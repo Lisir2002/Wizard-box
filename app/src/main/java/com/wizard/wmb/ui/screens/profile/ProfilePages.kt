@@ -35,7 +35,7 @@ internal enum class ProfilePage(val title: String) {
     Permissions("权限管理"),
     Appearance("主题"),
     Logs("运行日志"),
-    About("关于Wizard MagicBox"),
+    About("关于 Wizard MagicBox"),
     AiProviders("AI 供应商"),
     Search("搜索服务"),
     AgentPrompt("Agent 指令"),

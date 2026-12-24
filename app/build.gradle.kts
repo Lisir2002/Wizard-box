@@ -39,7 +39,7 @@ android {
     signingConfigs {
         create("release") {
             storeFile = rootProject.file(
-                keystoreProperties.getProperty("storeFile", "keystore/riolu-release.jks"),
+                keystoreProperties.getProperty("storeFile", "keystore/wizard-release.jks"),
             )
             storePassword = keystoreProperties.getProperty("storePassword")
             keyAlias = keystoreProperties.getProperty("keyAlias")

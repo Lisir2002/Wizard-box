@@ -66,9 +66,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p keystore
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > keystore/riolu-release.jks
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > keystore/wizard-release.jks
           {
-            echo "storeFile=keystore/riolu-release.jks"
+            echo "storeFile=keystore/wizard-release.jks"
             echo "storePassword=$KEYSTORE_PASSWORD"
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"

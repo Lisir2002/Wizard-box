@@ -167,7 +167,7 @@ fun ProfileScreen(
                     )
                     WizardDivider()
                     WizardNavRow(
-                        title = "关于Wizard MagicBox",
+                        title = "关于 Wizard MagicBox",
                         value = BuildConfig.VERSION_NAME,
                         onClick = { page = SettingPage.About.name },
                     )

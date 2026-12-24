@@ -18,11 +18,13 @@
 - 应用更名为 Wizard MagicBox，`namespace` / `applicationId` 调整为 `com.wizard.wmb`，版本重置为 `versionCode=1`、`versionName=0.0.1-alpha1`。
 - 底部导航保留一个占位 Tab（待开发），其余为对话、隧道与设置入口。
 - 启动链路改造：6 秒启动动画，可点击、返回或跳过；首启直接进入本地模式，退出登录回到本地模式；动画结束后再触发 bootstrap 初始化与字体清单刷新，权限弹窗相应延后；Checking/LoggedOut/Guest 统一进入本地模式，移除原加载占位页与启动文案。
+- 新增独有萌宠 IP「盒灵 · 墨墨」：圆角墨色方盒、盒盖帽、四芒星天线与心口棱彩星徽，提供招手与探头两种姿态（深/浅色主题自适应、轻量浮动与眨眼动画），并重写关于页为「品牌主视觉 + 认识墨墨 + 运行档案 + 组件致谢 + 隐私合规 + 开源反馈」结构。
 
 ### 改进
 - 文档与源码内的品牌命名由旧标识迁移为 Wizard MagicBox / Wizard 前缀（顶栏、图标、日志门面、终端桥接对象、主题样式与设置页标题等）。
 - 移除 OCR 可选组件：相关 Android 适配器、资产清单、可选组件脚本与 C 运行时源码一并清理；附件与多模态链路不再引导查找或安装 OCR。
 - README、内核/rootfs 构建说明、终端与检索等文档按 Wizard MagicBox 的实际功能与目录结构重写。
+- 发布签名另签为 Wizard 专用密钥：`keystore/wizard-release.jks`、别名 `wizard`（CN=Wizard MagicBox），CI 工作流改为解码到新路径，旧 `riolu-release.jks` 不再使用。
 
 ### 修复
 - 修复打开覆盖页（如全部节点页）时崩溃：底栏显隐状态的 `CompositionLocalProvider` 提升到根 Box 内包住全部覆盖页分支，避免子页读取尚未初始化的底栏状态。
@@ -31,6 +33,7 @@
 ### 已知问题
 - 新仓库 `Lisir2002/Wizard-box` 目前还没有 Release，应用更新检查读取订阅流为空时显示无可更新版本，引导手动检查，不会报错崩溃。
 - 内核 `.so` 与 Linux rootfs 预构建资产暂时仍沿用旧 Release 位置，新仓库重新发布前其下载地址保持不变。
+- GitHub Actions 的签名密钥 secret 仍指向旧证书，正式打 tag 发版前需把新的 `keystore/wizard-release.jks`（Base64）与口令、别名同步到仓库 secrets。
 
 ## v0.0.1-rc86
 

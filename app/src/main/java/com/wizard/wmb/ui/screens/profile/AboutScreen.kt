@@ -1,6 +1,8 @@
 package com.wizard.wmb.ui.screens.profile
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,38 +11,47 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
-import com.wizard.wmb.ui.vm.ProfileViewModel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wizard.wmb.BuildConfig
 import com.wizard.wmb.R
 import com.wizard.wmb.data.Repository
+import com.wizard.wmb.ui.components.MascotPose
+import com.wizard.wmb.ui.components.SectionTitle
+import com.wizard.wmb.ui.components.WizardButton
+import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
 import com.wizard.wmb.ui.components.WizardDivider
 import com.wizard.wmb.ui.components.WizardInfoRow
+import com.wizard.wmb.ui.components.WizardMascot
 import com.wizard.wmb.ui.components.WizardNavRow
-import com.wizard.wmb.ui.components.SectionTitle
+import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardSpace
 import com.wizard.wmb.ui.theme.WizardType
+import com.wizard.wmb.ui.vm.ProfileViewModel
 
 /**
- * 关于页：应用身份、运行信息、组成组件与合规说明。
+ * 关于页：品牌身份、吉祥物「盒灵 · 墨墨」、运行档案、组件致谢与合规说明。
  *
- * 只展示能核对到的事实：版本号取自构建产物，内核与线路状态取自运行时，
- * 组件与字体来源写在这里，用户不必去翻仓库也能知道这东西由什么拼起来。
+ * 结构按主流关于页约定组织：顶部身份 + 版本 + 更新入口（对应华为关于页的图标/名称/版本号），
+ * 中段品牌故事与吉祥物人设，底段放可核对的事实、开源许可与反馈入口。
+ * 所有版本与运行状态都取自构建产物和运行时，不写死文案。
  */
 @Composable
 internal fun AboutScreen(
@@ -49,88 +60,140 @@ internal fun AboutScreen(
     onOpenUpdate: () -> Unit,
 ) {
     val t = LocalTokens.current
-    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    // T-Profile：4 处 collectAsState 聚合为单一 ProfileUiState，交互与视觉零变化
     val vm: ProfileViewModel = viewModel(factory = ProfileViewModel.factory(repo))
     val state by vm.uiState.collectAsState()
     val kernelStatus = state.kernelStatus
     val lineName = state.lineName
     val nodes = state.nodes
+    val appName = stringResource(R.string.app_name)
 
     ProfileSubPage(title = ProfilePage.About.title, onBack = onBack) {
-        // 身份区：图标、名称、版本与一句定位
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = WizardSpace.md, bottom = WizardSpace.sm),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Image(
-                painter = painterResource(R.mipmap.ic_launcher_foreground),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(18.dp)),
-            )
-            Spacer(modifier = Modifier.height(WizardSpace.sm))
-            Text(
-                text = stringResource(R.string.app_name),
-                style = WizardType.headline,
-                color = t.textPrimary,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "运行在 mihomo 内核上的安卓隧道客户端",
-                style = WizardType.captionLarge,
-                color = t.textSecondary,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "版本 ${BuildConfig.VERSION_NAME}",
-                style = WizardType.footnote,
-                color = t.textTertiary,
-            )
-        }
+        Spacer(modifier = Modifier.height(WizardSpace.sm))
+        BrandHeroCard(
+            appName = appName,
+            onOpenUpdate = onOpenUpdate,
+        )
 
-        SectionTitle(text = "运行信息")
-        Spacer(modifier = Modifier.height(WizardSpace.xs))
-        WizardCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(horizontal = WizardSpace.md)) {
-                WizardInfoRow(label = "版本号", value = BuildConfig.VERSION_NAME)
-                WizardDivider()
-                WizardInfoRow(label = "构建版本", value = BuildConfig.VERSION_CODE.toString())
-                WizardDivider()
-                WizardInfoRow(label = "构建时间", value = BuildConfig.BUILD_STAMP)
-                WizardDivider()
-                WizardInfoRow(label = "内核组件", value = kernelStatusText(kernelStatus))
-                WizardDivider()
-                WizardInfoRow(label = "门户线路", value = lineName)
-                WizardDivider()
-                WizardInfoRow(label = "节点数量", value = "${nodes.size} 个")
-            }
-        }
-
+        // 萌宠 IP：盒灵墨墨的人设与品牌故事
         Spacer(modifier = Modifier.height(WizardSpace.lg))
-        SectionTitle(text = "组成")
+        SectionTitle(text = "认识魔盒里的墨墨")
         Spacer(modifier = Modifier.height(WizardSpace.xs))
         WizardCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(WizardSpace.md)) {
-                CreditLine(
-                    title = "mihomo",
-                    note = "代理内核，负责协议解析与隧道转发",
-                )
-                Spacer(modifier = Modifier.height(WizardSpace.sm))
-                CreditLine(
-                    title = "haze",
-                    note = "底部胶囊的玻璃材质与折射",
-                )
-                Spacer(modifier = Modifier.height(WizardSpace.sm))
-                CreditLine(
-                    title = "Jetpack Compose · OkHttp",
-                    note = "界面与网络请求",
-                )
-                Spacer(modifier = Modifier.height(WizardSpace.sm))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    WizardMascot(
+                        pose = MascotPose.Peek,
+                        modifier = Modifier.size(112.dp),
+                        animated = false,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "盒灵 · 墨墨",
+                            style = WizardType.bodyStrong,
+                            color = t.textPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "住在魔盒里的小盒灵。盒盖是它的帽子，四芒星是它的天线；每次你要找点什么，它都会从盒口探出头来。",
+                            style = WizardType.captionLarge,
+                            color = t.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TraitChip("好奇")
+                            TraitChip("靠谱")
+                            TraitChip("爱收纳")
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                WizardDivider()
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 3.dp, height = 30.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF9B87F5), Color(0xFF72C7FF)),
+                                ),
+                            ),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "“别急，让我翻翻盒子。”",
+                            style = WizardType.footnote,
+                            color = t.textPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "一盒万象 · 随取随用 —— 打开它，工具、连接与灵感都在里面。",
+                            style = WizardType.caption,
+                            color = t.textSecondary,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 运行档案：能核对的事实
+        Spacer(modifier = Modifier.height(WizardSpace.lg))
+        SectionTitle(text = "这只魔盒")
+        Spacer(modifier = Modifier.height(WizardSpace.xs))
+        WizardCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    StatCell(
+                        label = "版本号",
+                        value = BuildConfig.VERSION_NAME,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCell(
+                        label = "构建版本",
+                        value = BuildConfig.VERSION_CODE.toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                WizardDivider()
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    StatCell(
+                        label = "内核组件",
+                        value = kernelStatusText(kernelStatus),
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCell(
+                        label = "节点数量",
+                        value = "${nodes.size} 个",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                WizardDivider()
+                WizardInfoRow(label = "门户线路", value = lineName)
+                WizardDivider()
+                WizardInfoRow(label = "构建时间", value = BuildConfig.BUILD_STAMP)
+            }
+        }
+
+        // 组成与致谢
+        Spacer(modifier = Modifier.height(WizardSpace.lg))
+        SectionTitle(text = "魔盒里的家当")
+        Spacer(modifier = Modifier.height(WizardSpace.xs))
+        WizardCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 6.dp)) {
+                CreditLine(title = "mihomo", note = "代理内核，负责协议解析与隧道转发")
+                WizardDivider()
+                CreditLine(title = "haze", note = "底部胶囊的玻璃材质与折射")
+                WizardDivider()
+                CreditLine(title = "Jetpack Compose · OkHttp", note = "界面与网络请求")
+                WizardDivider()
                 CreditLine(
                     title = "开源字体",
                     note = "思源宋体、霞鹜文楷、得意黑、霞鹜漫黑，均按 SIL OFL 分发，按需下载",
@@ -138,27 +201,26 @@ internal fun AboutScreen(
             }
         }
 
+        // 隐私与合规：拆成可扫读的事实点
         Spacer(modifier = Modifier.height(WizardSpace.lg))
         SectionTitle(text = "隐私与合规")
         Spacer(modifier = Modifier.height(WizardSpace.xs))
         WizardCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(WizardSpace.md)) {
-                Text(
-                    text = "应用本身不收集使用数据，不含广告与第三方统计。订阅、节点与套餐由你登录的服务方提供，" +
-                        "应用只按其接口读写。应用启动及更新时会访问 GitHub 发布页检查版本，内核与字体资源同样从该发布页下载。" +
-                        "运行日志与崩溃记录仅保存在应用私有目录，可用于自行导出排查。",
-                    style = WizardType.body,
-                    color = t.textSecondary,
-                )
-                Spacer(modifier = Modifier.height(WizardSpace.sm))
+                PrivacyLine("不收集使用数据，不含广告与第三方统计")
+                PrivacyLine("订阅、节点与套餐由你登录的服务方提供，应用只按其接口读写")
+                PrivacyLine("启动及更新时访问 GitHub 发布页检查版本，内核与字体资源同样从发布页下载")
+                PrivacyLine("运行日志与崩溃记录仅保存在应用私有目录，可自行导出排查")
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "请遵守所在地法律法规与所接入服务的条款使用本应用。",
-                    style = WizardType.body,
-                    color = t.textSecondary,
+                    style = WizardType.caption,
+                    color = t.textTertiary,
                 )
             }
         }
 
+        // 开源与反馈
         Spacer(modifier = Modifier.height(WizardSpace.lg))
         SectionTitle(text = "开源与反馈")
         Spacer(modifier = Modifier.height(WizardSpace.xs))
@@ -166,21 +228,33 @@ internal fun AboutScreen(
             Column {
                 WizardNavRow(
                     title = "更新日志",
-                    subtitle = "查看每个版本的改动",
+                    subtitle = "看看魔盒里又装进了什么",
+                    icon = WizardIcons.refresh,
                     onClick = onOpenUpdate,
                 )
                 WizardDivider()
                 WizardNavRow(
-                    title = "项目地址",
+                    title = "项目主页",
                     subtitle = "github.com/Lisir2002/Wizard-box",
+                    icon = WizardIcons.globe,
                     onClick = {
                         runCatching { uriHandler.openUri("https://github.com/Lisir2002/Wizard-box") }
                     },
                 )
                 WizardDivider()
                 WizardNavRow(
+                    title = "问题反馈",
+                    subtitle = "遇到问题或想许愿新工具，来提 Issue",
+                    icon = WizardIcons.chat,
+                    onClick = {
+                        runCatching { uriHandler.openUri("https://github.com/Lisir2002/Wizard-box/issues") }
+                    },
+                )
+                WizardDivider()
+                WizardNavRow(
                     title = "开源许可",
                     subtitle = "第三方组件与字体授权说明",
+                    icon = WizardIcons.bulb,
                     onClick = {
                         runCatching {
                             uriHandler.openUri("https://github.com/Lisir2002/Wizard-box/blob/main/THIRD_PARTY_NOTICES.md")
@@ -190,11 +264,170 @@ internal fun AboutScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(WizardSpace.md))
+        // 页脚签名
+        Spacer(modifier = Modifier.height(WizardSpace.lg))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF9B87F5)),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "一盒万象 · 随取随用",
+                    style = WizardType.footnote,
+                    color = t.textTertiary,
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "© 2026 $appName · 构建 ${BuildConfig.BUILD_STAMP} · 签名 CN=Wizard MagicBox",
+                style = WizardType.footnote,
+                color = t.textTertiary,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** 顶部品牌主视觉：墨墨 + 名称 + 版本 + 定位 + 检查更新 */
+@Composable
+private fun BrandHeroCard(
+    appName: String,
+    onOpenUpdate: () -> Unit,
+) {
+    val t = LocalTokens.current
+    val shape = RoundedCornerShape(28.dp)
+    val violet = if (t.isDark) Color(0xFF9B87F5) else Color(0xFF9B87F5)
+    val azure = Color(0xFF72C7FF)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        violet.copy(alpha = if (t.isDark) 0.26f else 0.18f),
+                        azure.copy(alpha = if (t.isDark) 0.12f else 0.12f),
+                        t.bgSurface,
+                        t.bgSurface,
+                    ),
+                ),
+            ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            WizardMascot(
+                pose = MascotPose.Welcome,
+                modifier = Modifier.size(176.dp),
+                animated = true,
+            )
+            Text(
+                text = appName,
+                style = WizardType.title,
+                color = t.textPrimary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                VersionPill("v${BuildConfig.VERSION_NAME}")
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "一盒万象 · 随取随用",
+                    style = WizardType.captionLarge,
+                    color = t.textSecondary,
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "把连接、终端、对话与灵感，都收进同一只魔盒。",
+                style = WizardType.body,
+                color = t.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                WizardButton(
+                    text = "检查更新",
+                    onClick = onOpenUpdate,
+                    modifier = Modifier.weight(1f),
+                    style = WizardButtonStyle.Primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionPill(text: String) {
+    val t = LocalTokens.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(t.bgFill)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(text = text, style = WizardType.caption, color = t.textSecondary)
+    }
+}
+
+@Composable
+private fun TraitChip(text: String) {
+    val t = LocalTokens.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(t.bgFill)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(text = text, style = WizardType.caption, color = t.textSecondary)
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: String, modifier: Modifier = Modifier) {
+    val t = LocalTokens.current
+    Column(modifier = modifier) {
+        Text(text = label, style = WizardType.caption, color = t.textTertiary)
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = "构建 ${BuildConfig.BUILD_STAMP} · 签名 CN=Wizard MagicBox",
-            style = WizardType.footnote,
-            color = t.textTertiary,
+            text = value,
+            style = WizardType.bodyStrong,
+            color = t.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PrivacyLine(text: String) {
+    val t = LocalTokens.current
+    Row(
+        modifier = Modifier.padding(vertical = 5.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 7.dp)
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(if (t.isDark) Color(0xFF72C7FF) else Color(0xFF9B87F5)),
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = WizardType.captionLarge,
+            color = t.textSecondary,
         )
     }
 }
@@ -203,11 +436,9 @@ internal fun AboutScreen(
 @Composable
 private fun CreditLine(title: String, note: String) {
     val t = LocalTokens.current
-    Row(verticalAlignment = Alignment.Top) {
-        Column(modifier = Modifier.width(120.dp)) {
-            Text(text = title, style = WizardType.body, color = t.textPrimary)
-        }
-        Spacer(modifier = Modifier.width(WizardSpace.sm))
+    Column(modifier = Modifier.padding(vertical = 10.dp)) {
+        Text(text = title, style = WizardType.bodyStrong, color = t.textPrimary)
+        Spacer(modifier = Modifier.height(2.dp))
         Text(text = note, style = WizardType.captionLarge, color = t.textSecondary)
     }
 }
