@@ -33,9 +33,12 @@ import kotlin.math.sin
 /**
  * 品牌萌宠「盒灵 · 墨墨」。
  *
- * 它住在 Wizard MagicBox 的魔盒里：盒盖是帽子，四芒星是天线，心口有一点棱彩星光。
- * 造型只用圆角方盒、短手短脚和一顶掀起的盒盖建立轮廓，保证在 48dp 头像到 200dp 主视觉
- * 之间都能认出来；深色主题只调节光晕与投影强度，不改变角色本身的配色。
+ * 造型是一只见证「打开魔盒」的盒灵：方盒身体、两只由盒盖翘角化作的耳朵、
+ * 四芒星天线、棱彩星徽与短手短脚。大头小身的比例和圆润的墨色轮廓保证在
+ * 桌面图标、关于页主视觉和 48dp 头像之间都能一眼认出。
+ *
+ * 坐标系固定为 512×512，绘制内容与仓库 `design/mascot/` 下的源 SVG 保持同一套路径，
+ * 这样应用图标和页内形象永远来自同一份设计稿。
  */
 enum class MascotPose {
     /** 站立招手：关于页主视觉、欢迎与空状态 */
@@ -45,15 +48,25 @@ enum class MascotPose {
     Peek,
 }
 
-private val InkTop = Color(0xFF3B3C5E)
-private val InkBottom = Color(0xFF202137)
-private val InkDeep = Color(0xFF17182A)
-private val LidLight = Color(0xFFDCD2FF)
+private val InkTop = Color(0xFF454773)
+private val InkMid = Color(0xFF2B2C4E)
+private val InkBottom = Color(0xFF1B1C32)
+private val ArmTop = Color(0xFF3E4068)
+private val ArmBottom = Color(0xFF22233D)
+private val EarTop = Color(0xFF4A4C7C)
+private val EarBottom = Color(0xFF262742)
+private val InnerViolet = Color(0xFFC2B4FF)
+private val InnerVioletDeep = Color(0xFF7A6BE0)
+private val InnerAzure = Color(0xFFB4E7FF)
+private val InnerAzureDeep = Color(0xFF55B2F2)
 private val PrismViolet = Color(0xFF9B87F5)
 private val PrismAzure = Color(0xFF72C7FF)
 private val PrismWarm = Color(0xFFFFD48A)
+private val WarmLight = Color(0xFFFFE6AF)
+private val StarTip = Color(0xFFC9A2FF)
 private val CheekPink = Color(0xFFFF9DB8)
 private val EyeWhite = Color(0xFFFDFCFF)
+private val InkDeep = Color(0xFF17182A)
 
 @Composable
 fun WizardMascot(
@@ -72,7 +85,7 @@ fun WizardMascot(
         ),
         label = "mascotFloat",
     )
-    // 3.6 秒眨一次眼：用 0→1 的相位在最后 120ms 快速闭合再睁开
+    // 3.6 秒眨一次眼：最后 120ms 快速闭合再睁开，眨眼时虹膜一起收成笑眼
     val blink by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -105,432 +118,485 @@ fun WizardMascot(
             .aspectRatio(1f)
             .graphicsLayer { translationY = if (active) floatY else 0f },
     ) {
-        val unit = size.minDimension / 200f
+        val unit = size.minDimension / 512f
         withTransform({ scale(unit, unit, pivot = Offset.Zero) }) {
             val dark = t.isDark
+            val eyeOpen = if (active) 1f - 0.9f * blink else 1f
+            val power = if (active) aura else 1f
             when (pose) {
-                MascotPose.Welcome -> drawWelcomeMascot(
-                    dark = dark,
-                    eyeOpen = if (active) 1f - 0.9f * blink else 1f,
-                    aura = if (active) aura else 1f,
-                )
-
-                MascotPose.Peek -> drawPeekMascot(
-                    dark = dark,
-                    eyeOpen = 1f,
-                )
+                MascotPose.Welcome -> drawWelcomeMascot(dark = dark, eyeOpen = eyeOpen, aura = power)
+                MascotPose.Peek -> drawPeekMascot(dark = dark, eyeOpen = 1f, aura = power)
             }
         }
     }
 }
 
 private fun DrawScope.drawWelcomeMascot(dark: Boolean, eyeOpen: Float, aura: Float) {
-    // 地面投影与身后的棱彩光晕：深色底上稍收一点，避免角色被光晕吃掉
+    // 地面投影与身后的棱彩光晕
     drawOval(
-        color = Color.Black.copy(alpha = if (dark) 0.28f else 0.10f),
-        topLeft = Offset(54f, 168f),
-        size = Size(92f, 14f),
+        color = Color(0xFF12121F).copy(alpha = if (dark) 0.32f else 0.18f),
+        topLeft = Offset(142f, 432f),
+        size = Size(228f, 28f),
     )
     drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                PrismViolet.copy(alpha = (if (dark) 0.22f else 0.15f) * aura),
-                PrismViolet.copy(alpha = 0f),
-            ),
-            center = Offset(96f, 96f),
-            radius = 88f,
+        brush = radialAura(
+            color = PrismViolet,
+            alpha = (if (dark) 0.30f else 0.28f) * aura,
         ),
-        radius = 88f,
-        center = Offset(96f, 96f),
+        radius = 236f,
+        center = Offset(232f, 248f),
     )
     drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                PrismAzure.copy(alpha = (if (dark) 0.16f else 0.12f) * aura),
-                PrismAzure.copy(alpha = 0f),
-            ),
-            center = Offset(122f, 116f),
-            radius = 64f,
+        brush = radialAura(
+            color = PrismAzure,
+            alpha = (if (dark) 0.24f else 0.22f) * aura,
         ),
-        radius = 64f,
-        center = Offset(122f, 116f),
+        radius = 180f,
+        center = Offset(318f, 318f),
     )
 
-    drawFloatingGlyphs(dark = dark, aura = aura)
+    drawFloatingGlyphs()
 
     // 小短腿
-    drawRoundRect(
-        color = InkDeep,
-        topLeft = Offset(70f, 164f),
-        size = Size(22f, 16f),
-        cornerRadius = CornerRadius(9f, 9f),
-    )
-    drawRoundRect(
-        color = InkDeep,
-        topLeft = Offset(108f, 164f),
-        size = Size(22f, 16f),
-        cornerRadius = CornerRadius(9f, 9f),
-    )
+    drawRoundRect(color = InkDeep, topLeft = Offset(178f, 396f), size = Size(56f, 48f), cornerRadius = CornerRadius(24f, 24f))
+    drawRoundRect(color = InkDeep, topLeft = Offset(278f, 396f), size = Size(56f, 48f), cornerRadius = CornerRadius(24f, 24f))
+    drawOval(color = Color(0xFF3B3C5E).copy(alpha = 0.55f), topLeft = Offset(190f, 427f), size = Size(32f, 10f))
+    drawOval(color = Color(0xFF3B3C5E).copy(alpha = 0.55f), topLeft = Offset(290f, 427f), size = Size(32f, 10f))
 
-    // 左手臂自然垂下，右手臂高举挥手
-    rotate(degrees = -26f, pivot = Offset(64f, 126f)) {
+    // 左手臂自然垂下，右手高举挥手
+    rotate(degrees = -25f, pivot = Offset(156f, 334f)) {
         drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(InkTop, InkBottom),
-                startY = 108f,
-                endY = 154f,
-            ),
-            topLeft = Offset(54f, 108f),
-            size = Size(18f, 40f),
-            cornerRadius = CornerRadius(9f, 9f),
+            brush = Brush.verticalGradient(listOf(ArmTop, ArmBottom), startY = 286f, endY = 384f),
+            topLeft = Offset(132f, 286f),
+            size = Size(48f, 98f),
+            cornerRadius = CornerRadius(24f, 24f),
         )
+        drawRoundRect(
+            color = PrismViolet.copy(alpha = 0.45f),
+            topLeft = Offset(132f, 350f),
+            size = Size(48f, 12f),
+            cornerRadius = CornerRadius(6f, 6f),
+        )
+        drawOval(color = Color(0xFFD4CCFF).copy(alpha = 0.35f), topLeft = Offset(142f, 359f), size = Size(28f, 14f))
     }
-    rotate(degrees = 36f, pivot = Offset(138f, 118f)) {
+    rotate(degrees = 37f, pivot = Offset(360f, 286f)) {
         drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(InkTop, InkBottom),
-                startY = 88f,
-                endY = 140f,
-            ),
-            topLeft = Offset(130f, 88f),
-            size = Size(18f, 44f),
-            cornerRadius = CornerRadius(9f, 9f),
+            brush = Brush.verticalGradient(listOf(ArmTop, ArmBottom), startY = 228f, endY = 340f),
+            topLeft = Offset(336f, 228f),
+            size = Size(48f, 112f),
+            cornerRadius = CornerRadius(24f, 24f),
         )
-        // 挥起的小手带一点棱彩高光，动作更明确
-        drawCircle(
-            color = PrismAzure.copy(alpha = 0.55f),
-            radius = 4f,
-            center = Offset(139f, 91f),
+        drawRoundRect(
+            color = PrismAzure.copy(alpha = 0.50f),
+            topLeft = Offset(336f, 300f),
+            size = Size(48f, 12f),
+            cornerRadius = CornerRadius(6f, 6f),
         )
+        drawOval(color = Color(0xFFCBE9FF).copy(alpha = 0.45f), topLeft = Offset(343f, 226f), size = Size(34f, 20f))
     }
 
-    // 方盒身体：圆角 26 的墨色小方盒
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(InkTop, InkBottom),
-            startY = 82f,
-            endY = 174f,
-        ),
-        topLeft = Offset(62f, 82f),
-        size = Size(76f, 92f),
-        cornerRadius = CornerRadius(26f, 26f),
-    )
-    // 身体边缘的细高光与心口星徽
-    drawRoundRect(
-        color = Color.White.copy(alpha = 0.11f),
-        topLeft = Offset(63.5f, 83.5f),
-        size = Size(73f, 89f),
-        cornerRadius = CornerRadius(24.5f, 24.5f),
-        style = Stroke(width = 1.6f),
-    )
-    drawPath(
-        path = starPath(100f, 157f, 7.5f, 2.7f),
-        brush = Brush.linearGradient(
-            colors = listOf(PrismWarm, PrismViolet, PrismAzure),
-            start = Offset(93f, 150f),
-            end = Offset(108f, 164f),
-        ),
-    )
-
-    // 掀起的盒盖帽子：略微倾斜，左亮右蓝
-    rotate(degrees = -9f, pivot = Offset(100f, 82f)) {
-        drawRoundRect(
-            brush = Brush.linearGradient(
-                colors = listOf(PrismViolet, LidLight, PrismAzure),
-                start = Offset(62f, 72f),
-                end = Offset(140f, 86f),
-            ),
-            topLeft = Offset(62f, 69f),
-            size = Size(76f, 16f),
-            cornerRadius = CornerRadius(8f, 8f),
-        )
-        drawRoundRect(
-            color = InkDeep.copy(alpha = 0.28f),
-            topLeft = Offset(67f, 81f),
-            size = Size(66f, 4f),
-            cornerRadius = CornerRadius(2f, 2f),
-        )
+    // 盒盖翘角化作的两只耳朵：左紫右蓝
+    val leftEar = Path().apply {
+        moveTo(180f, 186f)
+        cubicTo(160f, 154f, 136f, 116f, 151f, 100f)
+        cubicTo(170f, 81f, 213f, 105f, 250f, 150f)
+        close()
     }
+    drawPath(leftEar, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(140f, 96f), end = Offset(240f, 190f)))
+    val leftInner = Path().apply {
+        moveTo(178f, 166f)
+        cubicTo(168f, 144f, 156f, 123f, 162f, 114f)
+        cubicTo(173f, 104f, 199f, 123f, 226f, 153f)
+        close()
+    }
+    drawPath(leftInner, brush = Brush.linearGradient(listOf(InnerVioletDeep, InnerViolet), start = Offset(160f, 160f), end = Offset(228f, 110f)))
+    val rightEar = Path().apply {
+        moveTo(332f, 186f)
+        cubicTo(352f, 154f, 376f, 116f, 361f, 100f)
+        cubicTo(342f, 81f, 299f, 105f, 262f, 150f)
+        close()
+    }
+    drawPath(rightEar, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(372f, 96f), end = Offset(272f, 190f)))
+    val rightInner = Path().apply {
+        moveTo(334f, 166f)
+        cubicTo(344f, 144f, 356f, 123f, 350f, 114f)
+        cubicTo(339f, 104f, 313f, 123f, 286f, 153f)
+        close()
+    }
+    drawPath(rightInner, brush = Brush.linearGradient(listOf(InnerAzureDeep, InnerAzure), start = Offset(352f, 160f), end = Offset(284f, 110f)))
 
     // 四芒星天线
-    drawLine(
-        color = Color(0xFFD6D1F5),
-        start = Offset(101f, 69f),
-        end = Offset(106f, 49f),
-        strokeWidth = 2.2f,
-        cap = StrokeCap.Round,
-    )
     drawCircle(
-        color = PrismWarm.copy(alpha = 0.24f * aura),
-        radius = 13f,
-        center = Offset(107f, 43f),
+        brush = radialAura(color = PrismWarm, alpha = 0.55f),
+        radius = 48f,
+        center = Offset(266f, 100f),
     )
     drawPath(
-        path = starPath(107f, 43f, 8.2f, 3.1f),
-        color = PrismWarm,
+        path = Path().apply {
+            moveTo(256f, 164f)
+            cubicTo(256f, 146f, 260f, 128f, 264f, 112f)
+        },
+        color = Color(0xFFE4DFFF),
+        style = Stroke(width = 6.5f, cap = StrokeCap.Round),
+    )
+    drawPath(
+        path = starPath(266f, 101f, 33f, 12.2f),
+        brush = Brush.linearGradient(
+            listOf(WarmLight, PrismWarm, StarTip),
+            start = Offset(240f, 72f),
+            end = Offset(300f, 132f),
+        ),
+    )
+    drawPath(
+        path = starPath(263f, 96f, 15f, 5.4f),
+        color = Color(0xFFFFF4D6).copy(alpha = 0.85f),
     )
 
-    // 表情：眨眼时眼睛压扁成一条笑眼
-    val eyeCenterY = 123f
-    val eyeH = 15f * eyeOpen.coerceAtLeast(0.12f)
-    listOf(83f, 117f).forEach { cx ->
-        drawRoundRect(
-            color = EyeWhite,
-            topLeft = Offset(cx - 5.2f, eyeCenterY - eyeH / 2f),
-            size = Size(10.4f, eyeH),
-            cornerRadius = CornerRadius(5.2f, 5.2f),
-        )
-        if (eyeOpen > 0.45f) {
-            drawCircle(color = InkDeep, radius = 2.7f, center = Offset(cx + 0.4f, eyeCenterY - 0.6f))
-            drawCircle(color = EyeWhite, radius = 1.1f, center = Offset(cx + 1.2f, eyeCenterY - 1.7f))
-        }
-    }
-    // 腮红
-    drawCircle(color = CheekPink.copy(alpha = 0.38f), radius = 5.2f, center = Offset(70f, 137f))
-    drawCircle(color = CheekPink.copy(alpha = 0.38f), radius = 5.2f, center = Offset(130f, 137f))
-    // 小小的 ω 形嘴
-    val mouth = Path().apply {
-        moveTo(93f, 136f)
-        quadraticBezierTo(96.5f, 140f, 100f, 136f)
-        quadraticBezierTo(103.5f, 140f, 107f, 136f)
-    }
-    drawPath(
-        path = mouth,
-        color = EyeWhite.copy(alpha = 0.92f),
-        style = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    // 方盒身体与边缘高光
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(InkTop, InkMid, InkBottom), startY = 156f, endY = 386f),
+        topLeft = Offset(150f, 156f),
+        size = Size(212f, 230f),
+        cornerRadius = CornerRadius(66f, 66f),
     )
+    drawOval(color = Color.White.copy(alpha = 0.07f), topLeft = Offset(176f, 180f), size = Size(108f, 52f))
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                InnerViolet.copy(alpha = 0.62f),
+                Color(0xFF8D8FBE).copy(alpha = 0.16f),
+                PrismAzure.copy(alpha = 0.62f),
+            ),
+            start = Offset(150f, 156f),
+            end = Offset(362f, 386f),
+        ),
+        topLeft = Offset(155f, 161f),
+        size = Size(202f, 220f),
+        cornerRadius = CornerRadius(61f, 61f),
+        style = Stroke(width = 5f),
+    )
+    drawPath(
+        path = Path().apply {
+            moveTo(178f, 186f)
+            cubicTo(182f, 222f, 180f, 276f, 186f, 322f)
+        },
+        color = Color(0xFFD9D1FF).copy(alpha = 0.20f),
+        style = Stroke(width = 6f, cap = StrokeCap.Round),
+    )
+
+    // 心口星徽
+    drawCircle(
+        brush = radialAura(color = PrismWarm, alpha = 0.55f),
+        radius = 34f,
+        center = Offset(256f, 346f),
+    )
+    drawPath(
+        path = starPath(256f, 346f, 26f, 9f),
+        brush = Brush.linearGradient(
+            listOf(Color(0xFFFFE0A6), Color(0xFFB4A0FF), Color(0xFF7FD2FF)),
+            start = Offset(238f, 326f),
+            end = Offset(274f, 366f),
+        ),
+    )
+    drawPath(path = starPath(256f, 346f, 10f, 3.2f), color = Color.White.copy(alpha = 0.55f))
+
+    drawMascotFace(eyeOpen = eyeOpen, eyeY = 264f, leftEyeX = 207f, rightEyeX = 305f)
+
+    // 腮红与小高光
+    drawOval(color = CheekPink.copy(alpha = 0.42f), topLeft = Offset(151f, 293f), size = Size(42f, 22f))
+    drawOval(color = CheekPink.copy(alpha = 0.42f), topLeft = Offset(319f, 293f), size = Size(42f, 22f))
+    drawCircle(color = Color.White.copy(alpha = 0.35f), radius = 3.5f, center = Offset(168f, 300f))
+    drawCircle(color = Color.White.copy(alpha = 0.35f), radius = 3.5f, center = Offset(336f, 300f))
 }
 
-private fun DrawScope.drawPeekMascot(dark: Boolean, eyeOpen: Float) {
-    // 投影与身后光晕
+private fun DrawScope.drawPeekMascot(dark: Boolean, eyeOpen: Float, aura: Float) {
     drawOval(
-        color = Color.Black.copy(alpha = if (dark) 0.28f else 0.10f),
-        topLeft = Offset(42f, 172f),
-        size = Size(116f, 15f),
+        color = Color(0xFF12121F).copy(alpha = if (dark) 0.34f else 0.18f),
+        topLeft = Offset(106f, 428f),
+        size = Size(300f, 36f),
     )
     drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                PrismViolet.copy(alpha = if (dark) 0.20f else 0.13f),
-                PrismViolet.copy(alpha = 0f),
-            ),
-            center = Offset(100f, 98f),
-            radius = 80f,
-        ),
-        radius = 80f,
-        center = Offset(100f, 98f),
+        brush = radialAura(color = PrismViolet, alpha = (if (dark) 0.28f else 0.25f) * aura),
+        radius = 230f,
+        center = Offset(256f, 274f),
     )
+    drawSparkle(112f, 138f, 10f, PrismWarm)
+    drawSparkle(422f, 164f, 8f, InnerViolet)
+    drawSparkle(436f, 382f, 7f, PrismAzure)
+    drawSparkle(84f, 370f, 6f, PrismWarm)
 
-    drawSparkle(36f, 58f, 6f, PrismWarm.copy(alpha = 0.8f))
-    drawSparkle(166f, 44f, 5f, PrismViolet.copy(alpha = 0.75f))
-    drawSparkle(160f, 144f, 4f, PrismAzure.copy(alpha = 0.7f))
-
-    // 向后掀开的盒盖：位于角色左后方
-    rotate(degrees = -24f, pivot = Offset(58f, 74f)) {
+    // 向后掀开的盒盖
+    rotate(degrees = -24f, pivot = Offset(150f, 258f)) {
         drawRoundRect(
             brush = Brush.linearGradient(
-                colors = listOf(PrismViolet, LidLight, PrismAzure),
-                start = Offset(26f, 56f),
-                end = Offset(90f, 90f),
+                listOf(PrismViolet, Color(0xFFDCD2FF), PrismAzure),
+                start = Offset(72f, 238f),
+                end = Offset(200f, 276f),
             ),
-            topLeft = Offset(28f, 58f),
-            size = Size(62f, 18f),
-            cornerRadius = CornerRadius(9f, 9f),
+            topLeft = Offset(72f, 238f),
+            size = Size(128f, 38f),
+            cornerRadius = CornerRadius(19f, 19f),
         )
         drawRoundRect(
-            color = InkDeep.copy(alpha = 0.24f),
-            topLeft = Offset(33f, 72f),
-            size = Size(52f, 4f),
-            cornerRadius = CornerRadius(2f, 2f),
+            color = InkDeep.copy(alpha = 0.26f),
+            topLeft = Offset(82f, 266f),
+            size = Size(108f, 8f),
+            cornerRadius = CornerRadius(4f, 4f),
         )
     }
 
-    // 盒口内侧的暗面与棱彩光
-    drawRoundRect(
-        color = InkDeep,
-        topLeft = Offset(42f, 88f),
-        size = Size(116f, 62f),
-        cornerRadius = CornerRadius(34f, 34f),
-    )
+    // 盒口内侧暗面与棱彩光
+    drawRoundRect(color = InkDeep, topLeft = Offset(104f, 244f), size = Size(304f, 210f), cornerRadius = CornerRadius(76f, 76f))
     drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(PrismAzure.copy(alpha = 0.34f), PrismViolet.copy(alpha = 0f)),
-            center = Offset(100f, 112f),
-            radius = 56f,
-        ),
-        radius = 56f,
-        center = Offset(100f, 112f),
+        brush = radialAura(color = PrismAzure, alpha = 0.34f * aura),
+        radius = 140f,
+        center = Offset(256f, 304f),
     )
 
-    // 探出来的头和上半身
+    // 探出来的墨墨：耳朵、天线、头
+    val leftEar = Path().apply {
+        moveTo(192f, 224f)
+        cubicTo(176f, 196f, 154f, 162f, 168f, 148f)
+        cubicTo(186f, 132f, 224f, 154f, 254f, 192f)
+        close()
+    }
+    drawPath(leftEar, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(160f, 144f), end = Offset(250f, 226f)))
+    val leftInner = Path().apply {
+        moveTo(190f, 206f)
+        cubicTo(182f, 186f, 172f, 168f, 177f, 160f)
+        cubicTo(186f, 151f, 208f, 168f, 232f, 194f)
+        close()
+    }
+    drawPath(leftInner, brush = Brush.linearGradient(listOf(InnerVioletDeep, InnerViolet), start = Offset(176f, 202f), end = Offset(234f, 156f)))
+    val rightEar = Path().apply {
+        moveTo(320f, 224f)
+        cubicTo(336f, 196f, 358f, 162f, 344f, 148f)
+        cubicTo(326f, 132f, 288f, 154f, 258f, 192f)
+        close()
+    }
+    drawPath(rightEar, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(352f, 144f), end = Offset(262f, 226f)))
+    val rightInner = Path().apply {
+        moveTo(322f, 206f)
+        cubicTo(330f, 186f, 340f, 168f, 335f, 160f)
+        cubicTo(326f, 151f, 304f, 168f, 280f, 194f)
+        close()
+    }
+    drawPath(rightInner, brush = Brush.linearGradient(listOf(InnerAzureDeep, InnerAzure), start = Offset(336f, 202f), end = Offset(278f, 156f)))
+
+    drawCircle(brush = radialAura(color = PrismWarm, alpha = 0.5f), radius = 38f, center = Offset(258f, 126f))
+    drawPath(
+        path = Path().apply {
+            moveTo(252f, 190f)
+            cubicTo(252f, 174f, 254f, 160f, 256f, 146f)
+        },
+        color = Color(0xFFE4DFFF),
+        style = Stroke(width = 6f, cap = StrokeCap.Round),
+    )
+    drawPath(
+        path = starPath(258f, 122f, 27f, 10f),
+        brush = Brush.linearGradient(listOf(WarmLight, PrismWarm, StarTip), start = Offset(232f, 96f), end = Offset(288f, 150f)),
+    )
+
     drawRoundRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(InkTop, InkBottom),
-            startY = 78f,
-            endY = 152f,
+        brush = Brush.verticalGradient(listOf(InkTop, InkMid, InkBottom), startY = 188f, endY = 364f),
+        topLeft = Offset(158f, 188f),
+        size = Size(196f, 176f),
+        cornerRadius = CornerRadius(60f, 60f),
+    )
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(InnerViolet.copy(alpha = 0.55f), Color(0xFF8D8FBE).copy(alpha = 0.14f), PrismAzure.copy(alpha = 0.55f)),
+            start = Offset(158f, 188f),
+            end = Offset(354f, 364f),
         ),
-        topLeft = Offset(63f, 78f),
-        size = Size(74f, 80f),
-        cornerRadius = CornerRadius(28f, 28f),
+        topLeft = Offset(162f, 192f),
+        size = Size(188f, 168f),
+        cornerRadius = CornerRadius(56f, 56f),
+        style = Stroke(width = 5f),
     )
-    drawLine(
-        color = Color(0xFFD6D1F5),
-        start = Offset(100f, 79f),
-        end = Offset(104f, 62f),
-        strokeWidth = 2.2f,
-        cap = StrokeCap.Round,
-    )
-    drawPath(path = starPath(105f, 56f, 7.2f, 2.8f), color = PrismWarm)
 
-    val eyeCenterY = 108f
-    val eyeH = 14f * eyeOpen.coerceAtLeast(0.12f)
-    listOf(84f, 116f).forEach { cx ->
+    drawMascotFace(eyeOpen = eyeOpen, eyeY = 272f, leftEyeX = 207f, rightEyeX = 305f, irisScale = 0.94f)
+    drawOval(color = CheekPink.copy(alpha = 0.40f), topLeft = Offset(160f, 294f), size = Size(40f, 20f))
+    drawOval(color = CheekPink.copy(alpha = 0.40f), topLeft = Offset(312f, 294f), size = Size(40f, 20f))
+
+    // 盒身前挡板
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(InkTop, InkMid, InkBottom), startY = 308f, endY = 454f),
+        topLeft = Offset(100f, 308f),
+        size = Size(312f, 146f),
+        cornerRadius = CornerRadius(56f, 56f),
+    )
+    drawRoundRect(
+        color = Color.White.copy(alpha = if (dark) 0.12f else 0.22f),
+        topLeft = Offset(106f, 314f),
+        size = Size(300f, 134f),
+        cornerRadius = CornerRadius(52f, 52f),
+        style = Stroke(width = 4f),
+    )
+    drawPath(
+        path = Path().apply {
+            moveTo(122f, 316f)
+            lineTo(390f, 316f)
+        },
+        brush = Brush.linearGradient(
+            listOf(PrismViolet.copy(alpha = 0.2f), PrismViolet, PrismAzure, PrismAzure.copy(alpha = 0.2f)),
+            start = Offset(122f, 316f),
+            end = Offset(390f, 316f),
+        ),
+        style = Stroke(width = 6f, cap = StrokeCap.Round),
+    )
+    // 两只搭在盒沿上的小手
+    listOf(174f, 338f).forEach { cx ->
+        drawOval(color = ArmTop, topLeft = Offset(cx - 19f, 296f), size = Size(38f, 26f))
+        drawOval(
+            color = InnerViolet.copy(alpha = 0.5f),
+            topLeft = Offset(cx - 14f, 299f),
+            size = Size(28f, 8f),
+            style = Stroke(width = 2.4f),
+        )
+    }
+    // 盒身上的星徽
+    drawCircle(brush = radialAura(color = PrismWarm, alpha = 0.45f), radius = 30f, center = Offset(256f, 382f))
+    drawPath(
+        path = starPath(256f, 382f, 22f, 7.6f),
+        brush = Brush.linearGradient(
+            listOf(Color(0xFFFFE0A6), Color(0xFFB4A0FF), Color(0xFF7FD2FF)),
+            start = Offset(238f, 364f),
+            end = Offset(274f, 400f),
+        ),
+    )
+    drawPath(path = starPath(256f, 382f, 8.5f, 2.8f), color = Color.White.copy(alpha = 0.5f))
+}
+
+/** 眼睛与 ω 形嘴：眨眼时眼白压扁、虹膜隐藏，留下笑眼 */
+private fun DrawScope.drawMascotFace(
+    eyeOpen: Float,
+    eyeY: Float,
+    leftEyeX: Float,
+    rightEyeX: Float,
+    irisScale: Float = 1f,
+) {
+    val eyeH = 52f * eyeOpen.coerceAtLeast(0.12f)
+    listOf(leftEyeX, rightEyeX).forEach { cx ->
         drawRoundRect(
             color = EyeWhite,
-            topLeft = Offset(cx - 5f, eyeCenterY - eyeH / 2f),
-            size = Size(10f, eyeH),
-            cornerRadius = CornerRadius(5f, 5f),
+            topLeft = Offset(cx - 19f, eyeY - eyeH / 2f),
+            size = Size(38f, eyeH),
+            cornerRadius = CornerRadius(19f, 19f),
         )
         if (eyeOpen > 0.45f) {
-            drawCircle(color = InkDeep, radius = 2.6f, center = Offset(cx + 0.4f, eyeCenterY - 0.5f))
-            drawCircle(color = EyeWhite, radius = 1.05f, center = Offset(cx + 1.2f, eyeCenterY - 1.6f))
+            val irisY = eyeY + 2f
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF5B67D8), Color(0xFF8D7BF2), Color(0xFF7FD2FF)),
+                    startY = irisY - 12.5f * irisScale,
+                    endY = irisY + 12.5f * irisScale,
+                ),
+                radius = 12.5f * irisScale,
+                center = Offset(cx, irisY),
+            )
+            drawCircle(color = Color(0xFF191A2E), radius = 6f * irisScale, center = Offset(cx, irisY + 2f))
+            drawCircle(color = Color.White, radius = 5f * irisScale, center = Offset(cx - 4.5f, irisY - 5.5f))
+            drawCircle(color = Color.White.copy(alpha = 0.85f), radius = 2.2f * irisScale, center = Offset(cx + 4.5f, irisY + 6f))
         }
     }
-    drawCircle(color = CheekPink.copy(alpha = 0.38f), radius = 5f, center = Offset(72f, 122f))
-    drawCircle(color = CheekPink.copy(alpha = 0.38f), radius = 5f, center = Offset(128f, 122f))
+    val mouthY = eyeY + 35f
     val mouth = Path().apply {
-        moveTo(94f, 121f)
-        quadraticBezierTo(97f, 125f, 100f, 121f)
-        quadraticBezierTo(103f, 125f, 106f, 121f)
+        moveTo(leftEyeX + 31f, mouthY)
+        quadraticBezierTo(leftEyeX + 40f, mouthY + 14f, leftEyeX + 49f, mouthY)
+        quadraticBezierTo(leftEyeX + 58f, mouthY + 14f, leftEyeX + 67f, mouthY)
     }
     drawPath(
         path = mouth,
-        color = EyeWhite.copy(alpha = 0.92f),
-        style = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-    )
-
-    // 盒身前挡板，遮住身体下半部分形成「探头」关系
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(InkTop, InkBottom),
-            startY = 116f,
-            endY = 178f,
-        ),
-        topLeft = Offset(42f, 116f),
-        size = Size(116f, 60f),
-        cornerRadius = CornerRadius(22f, 22f),
-    )
-    // 盒口前沿高光
-    drawLine(
-        color = PrismViolet.copy(alpha = 0.75f),
-        start = Offset(52f, 120f),
-        end = Offset(148f, 120f),
-        strokeWidth = 2.4f,
-        cap = StrokeCap.Round,
-    )
-    drawRoundRect(
-        color = Color.White.copy(alpha = if (dark) 0.16f else 0.35f),
-        topLeft = Offset(44f, 122f),
-        size = Size(112f, 52f),
-        cornerRadius = CornerRadius(20f, 20f),
-        style = Stroke(width = 1.4f),
-    )
-    // 搭在盒沿上的两只小手
-    listOf(72f, 128f).forEach { cx ->
-        drawOval(
-            color = InkTop,
-            topLeft = Offset(cx - 8f, 113f),
-            size = Size(16f, 13f),
-        )
-        drawOval(
-            color = PrismViolet.copy(alpha = 0.45f),
-            topLeft = Offset(cx - 6.5f, 114f),
-            size = Size(13f, 4f),
-            style = Stroke(width = 1.2f),
-        )
-    }
-    // 盒身的小星徽
-    drawPath(
-        path = starPath(100f, 151f, 7.5f, 2.6f),
-        brush = Brush.linearGradient(
-            colors = listOf(PrismWarm, PrismViolet, PrismAzure),
-            start = Offset(93f, 144f),
-            end = Offset(108f, 158f),
-        ),
+        color = EyeWhite.copy(alpha = 0.95f),
+        style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
 }
 
 /** 主视觉周围漂浮的三个小工具卡：地球、对话与四芒星，延续启动动画的「魔盒里装着工具」 */
-private fun DrawScope.drawFloatingGlyphs(dark: Boolean, aura: Float) {
-    val card = if (dark) Color(0xFF2B2C47) else Color(0xFFFFFFFF)
-    val line = if (dark) Color(0xFFDCD9F3) else Color(0xFF4A4762)
-    drawGlyphCard(30f, 56f, -12f, card, line, 0.86f) { cx, cy ->
-        // 地球：圆 + 经纬线
-        drawCircle(color = line, radius = 5f, center = Offset(cx, cy), style = Stroke(width = 1.5f))
+private fun DrawScope.drawFloatingGlyphs() {
+    drawGlyphCard(x = 72f, y = 138f, size = 62f, rotation = -12f, alpha = 0.92f) { left, top, side ->
+        val cx = left + side / 2f
+        val cy = top + side / 2f
+        drawCircle(color = Color(0xFF4A4762), radius = 13f, center = Offset(cx, cy), style = Stroke(width = 3.6f))
         drawOval(
-            color = line,
-            topLeft = Offset(cx - 2.4f, cy - 5f),
-            size = Size(4.8f, 10f),
-            style = Stroke(width = 1.2f),
+            color = Color(0xFF4A4762),
+            topLeft = Offset(cx - 6f, cy - 13f),
+            size = Size(12f, 26f),
+            style = Stroke(width = 2.8f),
         )
-        drawLine(color = line, start = Offset(cx - 5f, cy), end = Offset(cx + 5f, cy), strokeWidth = 1.2f)
+        drawLine(color = Color(0xFF4A4762), start = Offset(cx - 13f, cy), end = Offset(cx + 13f, cy), strokeWidth = 2.8f)
     }
-    drawGlyphCard(166f, 108f, 10f, card, line, 0.9f * aura.coerceAtMost(1f)) { cx, cy ->
-        // 对话气泡
+    drawGlyphCard(x = 391f, y = 262f, size = 60f, rotation = 10f, alpha = 0.92f, accent = PrismAzure) { left, top, side ->
+        val cx = left + side / 2f
+        val cy = top + side / 2f
         val bubble = Path().apply {
-            moveTo(cx - 5.5f, cy - 4.5f)
-            lineTo(cx + 5.5f, cy - 4.5f)
-            quadraticBezierTo(cx + 6.5f, cy - 4.5f, cx + 6.5f, cy - 3.5f)
-            lineTo(cx + 6.5f, cy + 1.5f)
-            quadraticBezierTo(cx + 6.5f, cy + 2.5f, cx + 5.5f, cy + 2.5f)
-            lineTo(cx - 1f, cy + 2.5f)
-            lineTo(cx - 4.5f, cy + 5.5f)
-            lineTo(cx - 4f, cy + 2.5f)
-            lineTo(cx - 5.5f, cy + 2.5f)
-            quadraticBezierTo(cx - 6.5f, cy + 2.5f, cx - 6.5f, cy + 1.5f)
-            lineTo(cx - 6.5f, cy - 3.5f)
-            quadraticBezierTo(cx - 6.5f, cy - 4.5f, cx - 5.5f, cy - 4.5f)
+            moveTo(cx - 14f, cy - 8f)
+            lineTo(cx + 14f, cy - 8f)
+            quadraticBezierTo(cx + 18f, cy - 8f, cx + 18f, cy - 4f)
+            lineTo(cx + 18f, cy + 9f)
+            quadraticBezierTo(cx + 18f, cy + 13f, cx + 14f, cy + 13f)
+            lineTo(cx - 1f, cy + 13f)
+            lineTo(cx - 10f, cy + 21f)
+            lineTo(cx - 8f, cy + 13f)
+            lineTo(cx - 14f, cy + 13f)
+            quadraticBezierTo(cx - 18f, cy + 13f, cx - 18f, cy + 9f)
+            lineTo(cx - 18f, cy - 4f)
+            quadraticBezierTo(cx - 18f, cy - 8f, cx - 14f, cy - 8f)
             close()
         }
-        drawPath(path = bubble, color = line, style = Stroke(width = 1.4f, join = StrokeJoin.Round))
+        drawPath(
+            path = bubble,
+            color = Color(0xFF4A4762),
+            style = Stroke(width = 3.4f, join = StrokeJoin.Round),
+        )
     }
-    drawGlyphCard(46f, 130f, 8f, card, line, 0.82f) { cx, cy ->
-        // 四芒星
-        drawPath(path = starPath(cx, cy, 5.8f, 2.1f), color = line, style = Stroke(width = 1.3f))
+    drawGlyphCard(x = 68f, y = 316f, size = 56f, rotation = 8f, alpha = 0.88f) { left, top, side ->
+        val cx = left + side / 2f
+        val cy = top + side / 2f
+        drawPath(
+            path = starPath(cx, cy, 20f, 7f),
+            color = PrismViolet,
+            style = Stroke(width = 3.2f, join = StrokeJoin.Round),
+        )
     }
 }
 
 private fun DrawScope.drawGlyphCard(
     x: Float,
     y: Float,
+    size: Float,
     rotation: Float,
-    fill: Color,
-    line: Color,
     alpha: Float,
-    glyph: DrawScope.(cx: Float, cy: Float) -> Unit,
+    accent: Color = PrismViolet,
+    glyph: DrawScope.(left: Float, top: Float, side: Float) -> Unit,
 ) {
-    rotate(degrees = rotation, pivot = Offset(x + 12f, y + 12f)) {
+    rotate(degrees = rotation, pivot = Offset(x + size / 2f, y + size / 2f)) {
         drawRoundRect(
-            color = fill.copy(alpha = alpha),
+            color = Color.White.copy(alpha = alpha),
             topLeft = Offset(x, y),
-            size = Size(24f, 24f),
-            cornerRadius = CornerRadius(8f, 8f),
+            size = Size(size, size),
+            cornerRadius = CornerRadius(size * 0.32f, size * 0.32f),
         )
         drawRoundRect(
-            color = PrismViolet.copy(alpha = 0.35f * alpha),
+            color = accent.copy(alpha = 0.42f),
             topLeft = Offset(x, y),
-            size = Size(24f, 24f),
-            cornerRadius = CornerRadius(8f, 8f),
-            style = Stroke(width = 1.2f),
+            size = Size(size, size),
+            cornerRadius = CornerRadius(size * 0.32f, size * 0.32f),
+            style = Stroke(width = 3f),
         )
-        glyph(x + 12f, y + 12f)
+        glyph(x, y, size)
     }
 }
 
 private fun DrawScope.drawSparkle(cx: Float, cy: Float, radius: Float, color: Color) {
-    drawCircle(color = color.copy(alpha = color.alpha * 0.18f), radius = radius * 1.8f, center = Offset(cx, cy))
+    drawCircle(color = color.copy(alpha = 0.16f), radius = radius * 1.8f, center = Offset(cx, cy))
     drawPath(path = starPath(cx, cy, radius, radius * 0.32f), color = color)
 }
+
+private fun radialAura(color: Color, alpha: Float): Brush = Brush.radialGradient(
+    colors = listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)),
+)
 
 private fun starPath(cx: Float, cy: Float, outer: Float, inner: Float): Path {
     val path = Path()
