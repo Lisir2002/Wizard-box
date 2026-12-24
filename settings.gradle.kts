@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "RioluVPN"
+rootProject.name = "WizardMagicBox"
 include(":app")

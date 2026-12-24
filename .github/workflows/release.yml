@@ -46,7 +46,7 @@ jobs:
 
       - name: 核对版本号
         run: |
-          if ! printf '%s' "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$'; then
+          if ! printf '%s' "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)[0-9]+)?$'; then
             echo "::error::tag 不符合版本格式：$GITHUB_REF_NAME"
             exit 1
           fi
@@ -205,4 +205,4 @@ jobs:
             build/notes/version.json
             build/notes/version.json.sig
           body_path: build/notes/body.md
-          prerelease: ${{ contains(github.ref_name, '-rc') }}
+          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}

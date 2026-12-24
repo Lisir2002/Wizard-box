@@ -17,13 +17,13 @@
         tools:ignore="QueryAllPackagesPermission" />
 
     <application
-        android:name=".RioluApp"
+        android:name=".WizardApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Riolu">
+        android:theme="@style/Theme.Wizard">
 
         <activity
             android:name=".MainActivity"
@@ -47,7 +47,7 @@
 
         <!-- 隧道运行期间以前台服务驻留，避免系统在后台管控中回收隧道 -->
         <service
-            android:name=".vpn.RioluVpnService"
+            android:name=".vpn.WizardVpnService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
             android:stopWithTask="false"

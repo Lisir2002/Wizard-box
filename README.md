@@ -1,24 +1,36 @@
-# 精灵VPN
+# Wizard MagicBox
 
-Android VPN 客户端，包名 `com.riolu.vpn`。界面用 Kotlin + Jetpack Compose，代理内核为 mihomo。
+Android 多功能工具箱，包名 `com.wizard.wmb`。界面用 Kotlin + Jetpack Compose，聚合了代理隧道、AI 对话助手、本地 Linux 环境与终端等多组能力；代理内核为 mihomo（mihomo 本体不随源码分发）。
 
 ## 功能
 
-- 账号登录与游客模式（不登录也能进入应用，账号相关功能按需登录）
-- 节点列表、节点测速与收藏
-- 隧道连接、连接期热切换节点、断线状态如实回落
-- 顶栏问号帮助：各页面的说明文字集中在右上角问号里，页面保持清爽
-- 运行日志：按级别筛选、关键词搜索、展开堆栈、清空与分享导出
+### 连接与隧道
+
+- 账号登录与游客模式：不登录也能进入应用，账号相关功能按需登录
+- 节点列表、节点测速与收藏；隧道连接、连接期热切换节点，断线状态如实回落
 - 分应用代理（全局 / 仅选定 / 排除选定），名单变更后重建隧道生效
 - 套餐余量、流量明细、签到
-- 主题：深浅模式、三十余套国风配色、字体资源包、四档字号
-- 内核与应用自身的在线更新：下载中都可以暂停、继续或取消，暂停保留已下载的部分，继续后接着下；大文件分块并行取回再拼装，下好没装的安装包下次进来还能直接安装，装完自动清理
-- 对话列表：本机保存的 agent 对话可新建、重命名、置顶、删除、搜索与长按拖动排序；左滑时卡片不动，操作画布从右侧展开（整块不透明）
+- 内核与应用自身的在线更新：下载中可暂停、继续或取消，暂停保留已下载部分，继续后接着下；大文件分块并行取回再拼装，下好没装的安装包下次进来还能直接安装，装完自动清理
+
+### AI 对话与工具
+
+- 对话列表：本机保存的对话可新建、重命名、置顶、删除、搜索与长按拖动排序；左滑时卡片不动，操作画布从右侧展开（整块不透明）
 - 对话聊天：进入对话可接入已启用的 AI 供应商模型流式对话，思考过程单独成块并可折叠，回复支持 Markdown、代码块与数学公式；列表首位有只读的内置「对话流演示」
 - AI 供应商设置：支持 OpenAI、Anthropic 与 Gemini 三种上游格式，可配名称、API Key、Base URL、自定义请求头、并发上限与新版接口开关，密钥加密存本机；编辑页底栏可切到「模型」一键拉取模型列表并选默认模型
-- 本地 Linux 环境：应用内置一套真正的 Linux 用户态（Alpine），模型可以在里面执行命令、读写文件；环境按需下载安装，模型发起的命令只会跑在独立私有进程的服务里，服务不可用时直接拒绝，不会退回应用主进程执行
-- 终端：完整可用的终端页，交互 shell 直接跑在本地 Linux 环境里，和模型共用工作目录；服务不可用时终端页会标明已切换到兼容模式
 - 工具调用：模型通过 Code Mode 元工具检索并编写同步 JavaScript 脚本，在沙箱中编排运行命令、读写文件、搜索网页等全部工具，脚本内每次调用都回到宿主执行；写入、运行命令、删除等高风险操作在调用时逐次确认，只读操作直接执行；长时间无进展或纯本地计算过久会挂起等待决策，多步骤脚本可按阶段续跑；脚本、调用的参数、输出与耗时都留在时间线里
+- 附件与多模态：图片、长截图切片、视频元数据/抽帧等随工具结果进入多模态上下文；文档正文、压缩包清单、结构化数据均可被解析读取；模型不支持看图时直接返回失败说明，不做降级兜底
+- 记忆库：本地 PostgreSQL 19 + pgvector 提供三级作用域记忆，对话结束后提炼会话记忆，全局级提升进入待审批队列
+
+### 本地 Linux 环境与终端
+
+- 本地 Linux 环境：应用内置一套真正的 Linux 用户态（Alpine），模型可以在里面执行命令、读写文件；环境按需下载安装，模型发起的命令只跑在独立私有进程的服务里，服务不可用时直接拒绝，不会退回应用主进程执行
+- 终端：完整可用的终端页，交互 shell 直接跑在本地 Linux 环境里，和模型共用工作目录；服务不可用时终端页会标明已切换到兼容模式
+
+### 外观与辅助
+
+- 主题：深浅模式、多套国风配色、字体资源包、四档字号
+- 顶栏问号帮助：各页面的说明文字集中在右上角问号里，页面保持清爽
+- 运行日志：按级别筛选、关键词搜索、展开堆栈、清空与分享导出
 
 ## 技术栈
 
@@ -43,12 +55,12 @@ export JAVA_HOME=/path/to/jdk-17
 ./gradlew :app:assembleRelease
 ```
 
-只编译校验可跑 `./gradlew :app:compileDebugKotlin`。
+只编译校验可跑 `./gradlew :app:compileDebugKotlin`；跑单元测试用 `./gradlew :app:testDebugUnitTest`。
 
 签名凭据从工程根目录的 `keystore.properties` 读取，该文件与 `keystore/` 均不入库：
 
 ```properties
-storeFile=keystore/riolu-release.jks
+storeFile=keystore/<你的 release 密钥库>.jks
 storePassword=...
 keyAlias=...
 keyPassword=...
@@ -58,11 +70,13 @@ keyPassword=...
 
 | 路径 | 内容 |
 | --- | --- |
-| `app/src/main/java/com/riolu/vpn/ui/` | 界面：页面、组件、图标、主题 |
-| `app/src/main/java/com/riolu/vpn/vpn/` | 隧道服务、内核生命周期与配置 |
-| `app/src/main/java/com/riolu/vpn/net/` | 门户接口、线路探测、凭证存储 |
-| `app/src/main/java/com/riolu/vpn/data/` | 数据仓库与状态流 |
-| `app/src/main/java/com/riolu/vpn/log/` | 日志门面、落盘存储、崩溃捕获与日志行解析 |
+| `app/src/main/java/com/wizard/wmb/ui/` | 界面：页面、组件、图标、主题 |
+| `app/src/main/java/com/wizard/wmb/vpn/` | 隧道服务、内核生命周期与配置 |
+| `app/src/main/java/com/wizard/wmb/net/` | 门户接口、线路探测、凭证存储 |
+| `app/src/main/java/com/wizard/wmb/data/` | 数据仓库与状态流 |
+| `app/src/main/java/com/wizard/wmb/linux/` | Linux 用户态环境、隔离会话与组件 |
+| `app/src/main/java/com/wizard/wmb/core/agent/` | Agent 工具定义、纯逻辑解析、提示词与记忆 |
+| `app/src/main/java/com/wizard/wmb/log/` | 日志门面、落盘存储、崩溃捕获与日志行解析 |
 | `fonts/` | 字体资源包与清单 `fonts.json` |
 | `scripts/fonts-manifest.py` | 按 `fonts/` 内容重算清单 |
 | `scripts/rootfs/` | Linux 环境 rootfs 的固定包清单、Dockerfile 与构建打包脚本 |
@@ -71,38 +85,35 @@ keyPassword=...
 | `.github/workflows/release.yml` | 打 tag 自动构建并发布 |
 | `.github/workflows/rootfs.yml` | 云端构建 arm64 rootfs 并发布 `rootfs-v*` Release |
 
-## 资源下发
+## 资源下发与 URL 策略
 
-内核与字体都不进安装包，按清单在运行时下载。
+内核、字体与 Linux 用户态都不进安装包，按清单在运行时下载。
 
-- 内核：`kernel.json` 给出版本、地址、大小与 SHA-256；下载把直连与公共代理线路放在一起抢答式探测，哪条先应答先用哪条并缓存几分钟，支持分段的线路分块并行取回再拼装，断线换线续传，落盘前核对摘要。
-- 公共下载镜像：内核、应用更新与 Linux 用户态默认会尝试第三方公共代理下载，代理站可以看到请求地址与访问来源；可在「我的 - 应用设置 - 公共下载镜像」关闭，关闭后只直连 GitHub 与 Alpine 官方源。
-- 字体：`fonts/fonts.json` 给出包名、地址、摘要与说明。新增字体只需把压缩包放进 `fonts/`、跑一次 `python3 scripts/fonts-manifest.py`、补上中文名与说明后提交，无需改代码或发版。
-- Linux 用户态：rootfs 不随包分发，首次使用时从 GitHub Release 下载项目自建的 Alpine 3.25.1 arm64 环境包（`rootfs-v*` 标签发布，内置 PostgreSQL 19、pgvector、curl 与 busybox），清单 `app/src/main/assets/linux-env.json` 配置版本、地址、SHA-256、体积与代理线路，支持断点续传，校验通过后解包到暂存目录再替换正式目录。
-- 环境包预置：rootfs 已带齐数据库组件时先补齐运行时用户条目与记忆库目录权限，再做本机 initdb、配置、启动、建库建表与 schema 迁移，不再默认执行 `apk add`；旧环境包缺少组件时保留镜像与官方源兜底安装，并把退出码、当前 uid、用户条目状态、缺失组件与日志尾部写入错误详情。
-- 数据保护：升级环境包时先校验 PGDATA 主版本，把 `/var/lib/riolu`（含 `pgdata` 与记忆库数据）复制到新环境包目录并逐文件核对路径、体积与 SHA-256，再切换目录；初始化或迁移失败会自动回滚旧环境与原数据。
-- 环境包构建：`scripts/rootfs/packages.txt` 固定全部包版本，`scripts/rootfs/Dockerfile` 校验 PostgreSQL 19 与 pgvector 文件，`scripts/rootfs/build-rootfs.sh` 支持本地 `--from-dir` 验证，也可由 `.github/workflows/rootfs.yml` 在云端构建并发布；详见 `docs/linux-rootfs.md`。
+- **应用更新（新仓库）**：更新检查读取新仓库 `Lisir2002/Wizard-box` 的订阅流与对应版本 `version.json`；清单原文与旁路签名同线路下载，内置公钥验签通过才解析。新仓库目前暂无 Release 时，订阅流为空，界面显示无可更新版本或引导手动检查，不会报错崩溃。
+- **字体（新仓库）**：字体清单 `fonts/fonts.json` 与字体包均从新仓库 `main` 分支 raw 地址下载；新增字体只需把压缩包放进 `fonts/`、跑一次 `python3 scripts/fonts-manifest.py`、补上中文名与说明后提交，无需改代码或发版。
+- **内核清单（新仓库清单 + 旧 Release 资产）**：`kernel.json` 清单 raw 地址在新仓库 `main`；当前内核 `.so` 二进制资产仍挂在旧 Release 位置 `Lisir2002/VPN`，在新仓库重新发布内核前，其下载地址保持不变。下载把直连与公共代理线路放在一起抢答式探测，哪条先应答先用哪条并缓存几分钟，支持分段线路分块并行取回再拼装，断线换线续传，落盘前核对 SHA-256。
+- **Linux 用户态（旧 Release 资产）**：rootfs 不随包分发，首次使用时从既有 Release 下载项目自建的 Alpine 3.25.1 arm64 环境包（`rootfs-v*`，内置 PostgreSQL 19、pgvector、curl 与 busybox）；清单 `app/src/main/assets/linux-env.json` 配置版本、地址、SHA-256、体积与代理线路，支持断点续传，校验通过后解包到暂存目录再替换正式目录。旧 Release 资产在新仓库重新发布前，下载地址保持不变。
+- **公共下载镜像**：内核、应用更新与 Linux 用户态默认会尝试第三方公共代理下载，代理站可以看到请求地址与访问来源；可在「设置 → 组件管理 → 公共下载镜像」关闭，关闭后只直连 GitHub 与 Alpine 官方源。
+- **环境包预置**：rootfs 已带齐数据库组件时先补齐运行时用户条目与记忆库目录权限，再做本机 initdb、配置、启动、建库建表与 schema 迁移，不再默认执行 `apk add`；旧环境包缺少组件时保留镜像与官方源兜底安装，并把退出码、当前 uid、用户条目状态、缺失组件与日志尾部写入错误详情。
+- **数据保护**：升级环境包时先校验 PGDATA 主版本，把记忆库数据复制到新环境包目录并逐文件核对路径、体积与 SHA-256，再切换目录；初始化或迁移失败会自动回滚旧环境与原数据。
+- **环境包构建**：`scripts/rootfs/packages.txt` 固定全部包版本，`scripts/rootfs/Dockerfile` 校验 PostgreSQL 19 与 pgvector 文件，`scripts/rootfs/build-rootfs.sh` 支持本地 `--from-dir` 验证，也可由 `.github/workflows/rootfs.yml` 在云端构建并发布；详见 `docs/linux-rootfs.md`。
 - Linux 随包运行时：proot 与 loader 取自 Termux 的 aarch64 包，依赖名改写脚本见 `scripts/patch-elf-needed.py`，取包脚本见 `scripts/fetch-linux-env.sh`。
 
 ## 发版
 
+> 本版本仅在本机完成改名、文档整理与编译校验；当前不在本仓库打 tag、创建 Release 或上传 APK。
+
 1. 修改 `app/build.gradle.kts` 的 `versionCode` 与 `versionName`
-2. 在 `CHANGELOG.md` 中把「未发布」一节的改动整理到新的 `## v0.0.1-rcXX` 段落；版本标题行保持纯版本号，否则版本清单解析会多出异常条目
+2. 在 `CHANGELOG.md` 中把「未发布」一节的改动整理到新的 `## vX.Y.Z` 段落；版本标题行保持纯版本号，否则版本清单解析会多出异常条目
 3. 提交后打 tag 并推送
 
-```bash
-git tag v0.0.1-rc30
-git push origin v0.0.1-rc30
-```
-
-Actions 核对 tag 与 `versionName` 一致后构建正式签名包，并把 `CHANGELOG.md` 中对应段落写入 Release 正文。
-`v*-kernel` 与 `v*-fonts` 标签不触发应用构建。
+版本号 tag 支持 `vX.Y.Z`、`-rcN`、`-betaN`、`-alphaN` 形式；`v*-kernel` 与 `v*-fonts` 标签不触发应用构建。
 
 发布密钥存放在 GitHub Environment `release` 的 Environment secrets 中（该环境配置 Required reviewers，且仅允许 `v*` 标签部署）。发布工作流拆分为「构建安装包」与「生成清单并发布」两个 job，均引用该环境：
 
 | 名称 | 内容 |
 | --- | --- |
-| `KEYSTORE_BASE64` | `riolu-release.jks` 的 base64 |
+| `KEYSTORE_BASE64` | release 密钥库的 base64 |
 | `KEYSTORE_PASSWORD` | 密钥库口令 |
 | `KEY_ALIAS` | 密钥别名 |
 | `KEY_PASSWORD` | 密钥口令 |
@@ -128,16 +139,16 @@ Actions 核对 tag 与 `versionName` 一致后构建正式签名包，并把 `CH
 
 ## 设计约定
 
-- 顶栏统一使用 `ui/components/RioluTopBar.kt`，状态栏留白由组件负责，页面不再叠加 `statusBarsPadding`
+- 顶栏统一使用 `ui/components/WizardTopBar.kt`，状态栏留白由组件负责，页面不再叠加 `statusBarsPadding`
 - 顶栏标题只放文字，不放图标前缀；左右图标按钮统一 48dp 触控区 + 24dp 图标，图标边缘与 20dp 内容边距对齐
-- 图标一律使用 `RioluIcons` 自绘线性图标，不使用 emoji 或字符符号（如 `↑`/`↓`、`›`）充当图标；节点名里的国旗 emoji 只作解析匹配键，不在界面显示
+- 图标一律使用 `WizardIcons` 自绘线性图标，不使用 emoji 或字符符号（如 `↑`/`↓`、`›`）充当图标；节点名里的国旗 emoji 只作解析匹配键，不在界面显示
 - 页面说明统一走顶栏的 `help` 参数（`HelpContent` / `HelpIconButton`），页面正文不再堆长段解释
 - 搜索挂在顶栏：页面持有 `rememberSearchState()`，交给自己与顶栏共用
 - 登录态共四种：检查中、未登录、游客与已登录；游客模式只开放本地功能，账号与订阅相关入口会引导登录
-- 日志统一经 `log/RioluLogger` 写入：发布版保留 INFO 及以上到内存与文件，logcat 只保留 WARN 及以上；日志行格式变化时同步更新 `LogEntryParser`
+- 日志统一经 `log/WizardLogger` 写入：发布版保留 INFO 及以上到内存与文件，logcat 只保留 WARN 及以上；日志行格式变化时同步更新 `LogEntryParser`
 - 对话列表与节点缓存由 `SecretStore` 加密后落盘，不写普通 SharedPreferences；旧版本明文数据首次启动时自动迁移并清理。对话 JSON 编解码集中在 `ConversationCodec` 并配单元测试；置顶在前、其余按更新时间倒序
 - 对话消息由同一个仓储加密落盘，编解码集中在 `ChatCodec`；内置演示对话的消息硬编码在 `DemoConversation`，不落盘也不可修改
-- 应用自身被排除在 VPN 之外：门户、订阅、内核与应用更新、AI 对话等请求由应用直接发出，不经过隧道；本地 Linux 环境里由模型执行的命令同样不经过隧道，只有被代理的应用流量走隧道
+- 应用自身被排除在隧道之外：门户、订阅、内核与应用更新、AI 对话等请求由应用直接发出，不经过隧道；本地 Linux 环境里由模型执行的命令同样不经过隧道，只有被代理的应用流量走隧道
 - 聊天请求在 `net/AiChatClient` 里按协议解析 SSE 流（OpenAI Chat/Responses、Anthropic、Gemini），流式事件交给 `ui/vm/ChatViewModel` 组装时间线
 - 回复渲染自写轻量 Markdown 解析（`core/model/MarkdownParser`）+ 原生 Compose 组件，公式用 jlatexmath-android 画成位图并缓存
 - AI 供应商配置模型在 `core/model/AiProvider.kt`，默认请求地址与鉴权头由 `AiEndpoints` 统一推导（OpenAI 走 /chat/completions 或 /responses，Anthropic 走 /v1/messages 并要求 anthropic-version，Gemini 走 generateContent 或 /v1beta/interactions），界面只展示预览不再自己拼路径

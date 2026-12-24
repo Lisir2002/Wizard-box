@@ -5,7 +5,7 @@
 -dontwarn go.**
 
 # 工作目录切换：按类名与方法名绑定 JNI 符号
--keep class com.riolu.vpn.vpn.NativeWorkDir { *; }
+-keep class com.wizard.wmb.vpn.NativeWorkDir { *; }
 
 # OkHttp 与其可选依赖
 -dontwarn okhttp3.**
@@ -43,3 +43,9 @@
     public <init>(...);
 }
 -dontwarn com.tom_roush.**
+
+# CMFA 内核桥接层：libbridge.so 按固定包名/类名/方法名回调 Kotlin，JNI 反射解析，禁止混淆与裁剪
+-keep class com.github.kr328.clash.core.bridge.** { *; }
+-keep class kotlinx.coroutines.CompletableDeferred { *; }
+-keep class kotlin.Unit { *; }
+-dontwarn com.github.kr328.clash.core.bridge.**

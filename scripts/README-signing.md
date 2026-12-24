@@ -75,7 +75,7 @@ python3 scripts/sign-manifest.py verify keys/manifest_ed25519.pub kernel.json ke
   交给 `KernelPackage` 解析；失败则该线路判失败，全部失败时 `latest()` 失败回退。
 - `AppUpdater`：`version.json` 同理。
 - `FontCatalog`：`fonts/fonts.json` 同理。
-- 验签使用下载的**原始字节**；失败记 `RioluLogger` 日志并走失败路径，
+- 验签使用下载的**原始字节**；失败记 `WizardLogger` 日志并走失败路径，
   不静默继续、不使用未通过验签的清单。
 
 

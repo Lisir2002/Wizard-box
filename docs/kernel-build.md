@@ -39,7 +39,7 @@
 
 1. 把新的 `libgojni-arm64-v8a.so.gz` 上传到 `v*-kernel` Release，并计算 `gzipSize`、`gzipSha256`、`soSize`、`soSha256`。
 2. 更新 `kernel.json`，用仓库的清单签名脚本重新签名生成 `kernel.json.sig`。
-3. 同步更新 `app/src/main/java/com/riolu/vpn/vpn/KernelManifest.kt` 里的内置版本信息后发版。
+3. 同步更新 `app/src/main/java/com/wizard/wmb/vpn/KernelManifest.kt` 里的内置版本信息后发版。
 
 ## 许可说明
 

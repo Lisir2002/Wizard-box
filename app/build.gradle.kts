@@ -18,16 +18,16 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    namespace = "com.riolu.vpn"
+    namespace = "com.wizard.wmb"
     compileSdk = 37
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
-        applicationId = "com.riolu.vpn"
+        applicationId = "com.wizard.wmb"
         minSdk = 26
         targetSdk = 35
-        versionCode = 86
-        versionName = "0.0.1-rc86"
+        versionCode = 1
+        versionName = "0.0.1-alpha1"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

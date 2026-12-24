@@ -375,7 +375,7 @@
 
   /* ------------------------- 对外接口 ------------------------- */
 
-  var RioluTerminal = {
+  var WizardTerminal = {
 
     createSession: function (id) {
       var record = createSession(id);
@@ -492,7 +492,7 @@
     focus: function () {}
   };
 
-  window.RioluTerminal = RioluTerminal;
+  window.WizardTerminal = WizardTerminal;
 
   /* ------------------------- 初始化 ------------------------- */
 

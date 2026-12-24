@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FONT_DIR = ROOT / "fonts"
 MANIFEST = FONT_DIR / "fonts.json"
-BASE = "https://raw.githubusercontent.com/Lisir2002/VPN/main/fonts/"
+BASE = "https://raw.githubusercontent.com/Lisir2002/Wizard-box/main/fonts/"
 
 FONT_SUFFIXES = {".ttf", ".otf"}
 

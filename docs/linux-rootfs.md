@@ -26,7 +26,7 @@ rootfs 内同时写入 `/etc/riolu-rootfs-release`，记录版本、Alpine、架
 云端构建（推荐）：
 
 ```bash
-gh workflow run rootfs.yml -R Lisir2002/VPN --ref main -f version=1.0.0
+gh workflow run rootfs.yml -R Lisir2002/Wizard-box --ref main -f version=1.0.0
 ```
 
 也可以推送 `rootfs-v1.0.0` 标签触发构建。工作流会启用 arm64 仿真，用固定镜像摘要构建 47 个固定版本包，执行版本与文件存在性检查，导出的压缩包经过时间戳、属主和 gzip 头归一化，重复构建结果稳定。

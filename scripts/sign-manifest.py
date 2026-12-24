@@ -202,7 +202,7 @@ def cmd_keygen(out_dir: Path) -> None:
     public_path.write_text(public_b64 + "\n")
     print(f"私钥：{private_path}（0600，绝不入库）")
     print(f"公钥：{public_path}")
-    print("把下面这行替换进 app/src/main/java/com/riolu/vpn/vpn/ManifestVerifier.kt：")
+    print("把下面这行替换进 app/src/main/java/com/wizard/wmb/vpn/ManifestVerifier.kt：")
     print(f'    const val MANIFEST_PUBLIC_KEY_BASE64: String = "{public_b64}"')
 
 

@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Riolu.Base" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.Wizard.Base" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
         <item name="android:statusBarColor">@color/canvas</item>
         <item name="android:navigationBarColor">@color/canvas</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
-    <style name="Theme.Riolu" parent="Theme.Riolu.Base" />
+    <style name="Theme.Wizard" parent="Theme.Wizard.Base" />
 </resources>
