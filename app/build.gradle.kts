@@ -148,7 +148,7 @@ dependencies {
     // —— 单元测试（JVM）——
     testImplementation("junit:junit:4.13.2")
     // AppRelease 的清单解析用 org.json，JVM 单测没有 Android 平台实现，补一个真实现
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
     // 协程测试调度器，供涉及 suspend 的用例使用
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // 本地假服务端，用来验证分块下载、分段响应与线路探测缓存
