@@ -6,10 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
-import java.util.zip.GZIPInputStream
 
 /** 内核部署状态：缺失 / 已就绪 / 校验损坏 */
 enum class KernelStatus { Missing, Ready, Corrupt }
@@ -30,9 +28,10 @@ data class KernelProgress(
 )
 
 /**
- * 内核文件的下载、校验、部署与加载。
+ * 内核组件的下载、校验、部署与加载。
  *
- * 内核本体不进安装包，按版本清单下载到应用专属内部目录，
+ * VPN 核心动态库（libclash + libbridge）与 Geo 规则数据都不进安装包，
+ * 按版本清单打成一个压缩包按需下载到应用专属内部目录，
  * 其他应用和文件管理器都无法访问，避免被误删。
  */
 object KernelManager {
@@ -47,11 +46,13 @@ object KernelManager {
 
     fun kernelDir(context: Context): File = File(context.filesDir, "kernel")
 
-    fun kernelFile(context: Context): File = File(kernelDir(context), KernelManifest.SO_NAME)
+    fun kernelFile(context: Context, name: String): File = File(kernelDir(context), name)
 
-    private fun tempFile(context: Context): File = File(kernelDir(context), "pkg.so.gz.tmp")
+    private fun tempFile(context: Context): File = File(context.filesDir, "kernel.pkg.zip.tmp")
 
-    private fun stagingFile(context: Context): File = File(kernelDir(context), "libgojni.so.new")
+    private fun stagingDir(context: Context): File = File(context.filesDir, "kernel.new")
+
+    private fun backupDir(context: Context): File = File(context.filesDir, "kernel.old")
 
     private fun versionFile(context: Context): File = File(kernelDir(context), "version.json")
 
@@ -66,6 +67,16 @@ object KernelManager {
 
     fun installedTag(context: Context): String? = installedPackage(context)?.tag
 
+    /** 已部署组件占用的总大小（核心库 + 规则数据 + 清单） */
+    fun installedSize(context: Context): Long {
+        val dir = kernelDir(context)
+        if (!dir.exists()) return 0L
+        val pkg = installedPackage(context)
+        return pkg?.let { p ->
+            p.installSize + runCatching { versionFile(context).length() }.getOrDefault(0L)
+        } ?: 0L
+    }
+
     private fun expectedPackage(context: Context): KernelPackage =
         installedPackage(context) ?: KernelManifest.builtin
 
@@ -74,51 +85,63 @@ object KernelManager {
      * 界面刷新用这个，避免在主线程上读几十兆的内核文件。
      */
     fun quickStatus(context: Context): KernelStatus {
-        val file = kernelFile(context)
-        if (!file.exists() || file.length() == 0L) return KernelStatus.Missing
-        return if (file.length() == expectedPackage(context).soSize) {
-            KernelStatus.Ready
-        } else {
-            KernelStatus.Corrupt
+        val dir = kernelDir(context)
+        val expected = expectedPackage(context)
+        val anyPresent = expected.files.any { File(dir, it.name).exists() }
+        if (!anyPresent) return KernelStatus.Missing
+        val allMatch = expected.files.all { spec ->
+            val file = File(dir, spec.name)
+            file.isFile && file.length() == spec.size
         }
+        return if (allMatch) KernelStatus.Ready else KernelStatus.Corrupt
     }
 
-    /** 按大小与 SHA-256 双重校验本地内核；会读完整文件，必须在后台线程调用 */
+    /** 按大小与 SHA-256 双重校验本地内核包；会读完整文件，必须在后台线程调用 */
     fun status(context: Context): KernelStatus {
         val quick = quickStatus(context)
         if (quick != KernelStatus.Ready) return quick
-        val sha = sha256(kernelFile(context)) ?: return KernelStatus.Corrupt
-        return if (sha.equals(expectedPackage(context).soSha256, ignoreCase = true)) {
-            KernelStatus.Ready
-        } else {
-            KernelStatus.Corrupt
+        val dir = kernelDir(context)
+        val expected = expectedPackage(context)
+        val allVerified = expected.files.all { spec ->
+            val file = File(dir, spec.name)
+            val sha = sha256(file) ?: return KernelStatus.Corrupt
+            file.length() == spec.size && sha.equals(spec.sha256, ignoreCase = true)
         }
+        return if (allVerified) KernelStatus.Ready else KernelStatus.Corrupt
     }
 
     /**
-     * 确保内核已部署并加载。未部署或损坏时抛出异常，由上层提示下载，
-     * 不会走到内核启动那一步才失败。
+     * 确保内核组件已部署并加载两个原生库。未部署或损坏时抛出异常，
+     * 由上层提示下载，不会走到内核启动那一步才失败。
      */
     fun ensureLoaded(context: Context) {
         if (loaded) return
         when (status(context)) {
-            KernelStatus.Missing -> throw IllegalStateException("内核未安装，请先在「我的」页面下载内核")
-            KernelStatus.Corrupt -> throw IllegalStateException("内核校验失败，请重新下载内核")
+            KernelStatus.Missing -> throw IllegalStateException("内核组件未安装，请先在「设置 → 组件管理 → 内核组件」下载")
+            KernelStatus.Corrupt -> throw IllegalStateException("内核组件校验失败，请重新下载内核组件")
             KernelStatus.Ready -> Unit
         }
-        System.load(kernelFile(context).absolutePath)
+        val dir = kernelDir(context)
+        // libbridge.so 依赖 libclash.so，必须先加载核心库；
+        // 动态加载的文件保持只读，满足新版 Android 对动态代码加载的约束
+        val clash = File(dir, KernelManifest.LIB_CLASH)
+        val bridge = File(dir, KernelManifest.LIB_BRIDGE)
+        clash.setReadOnly()
+        bridge.setReadOnly()
+        System.load(clash.absolutePath)
+        System.load(bridge.absolutePath)
         loaded = true
-        WizardLogger.i(TAG, "内核已加载：${kernelFile(context).name}")
+        WizardLogger.i(TAG, "内核库已从组件目录加载：${clash.name} ${clash.length()} 字节")
     }
 
     /**
-     * 下载指定版本的内核并部署到内部目录。
-     * 压缩包与解压后的文件各校验一次；中途取消会清理临时文件。
+     * 下载指定版本的内核组件压缩包并部署到内部目录。
+     * 压缩包整体与包内每个文件各校验一次；中途取消会清理临时文件。
      *
      * 下载走 [ChunkedDownload]：线路抢答式选择，支持分段的线路分块并行取回再拼装，
      * 断线自动换下一条并接着已下载的部分续传，全部线路都失败才报错。
      *
-     * 已加载的内核文件无法在进程内替换，更新后需要重启应用才会生效。
+     * 已加载的核心库无法在进程内替换，更新后需要重启应用才会生效。
      */
     suspend fun install(
         context: Context,
@@ -126,22 +149,23 @@ object KernelManager {
         onStage: (KernelStage) -> Unit,
         onProgress: (KernelProgress) -> Unit,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        kernelDir(context).mkdirs()
         val tmp = tempFile(context)
-        val staging = stagingFile(context)
-        val kernel = kernelFile(context)
+        val staging = stagingDir(context)
+        val backup = backupDir(context)
+        val target = kernelDir(context)
         gate.reset()
         // 上一次留下的半截文件无法确认是不是同一份内容，每次安装都从头开始
         tmp.delete()
+        staging.deleteRecursively()
 
         val result = runCatching {
-            WizardLogger.i(TAG, "开始下载内核：${pkg.tag}，压缩包 ${pkg.gzipSize} 字节")
+            WizardLogger.i(TAG, "开始下载内核组件：${pkg.tag}，压缩包 ${pkg.bundleSize} 字节，${pkg.files.size} 个文件")
             onStage(KernelStage.Connecting)
             var started = false
             ChunkedDownload.fetch(
                 rawUrl = pkg.url,
                 target = tmp,
-                expectedSize = pkg.gzipSize,
+                expectedSize = pkg.bundleSize,
                 gate = gate,
                 onProgress = { chunk ->
                     if (!started) {
@@ -154,49 +178,47 @@ object KernelManager {
                 },
             )
 
-            if (tmp.length() != pkg.gzipSize) {
-                throw IOException("下载不完整：${tmp.length()} / ${pkg.gzipSize} 字节")
+            if (tmp.length() != pkg.bundleSize) {
+                throw IOException("下载不完整：${tmp.length()} / ${pkg.bundleSize} 字节")
             }
-            val gzipSha = sha256(tmp) ?: throw IOException("无法校验下载内容")
-            if (!gzipSha.equals(pkg.gzipSha256, ignoreCase = true)) {
+            val bundleSha = sha256(tmp) ?: throw IOException("无法校验下载内容")
+            if (!bundleSha.equals(pkg.bundleSha256, ignoreCase = true)) {
                 throw IOException("下载内容与清单不一致")
             }
-            WizardLogger.i(TAG, "内核压缩包校验通过，开始解压安装")
+            WizardLogger.i(TAG, "内核组件压缩包校验通过，开始解压安装")
             onStage(KernelStage.Installing)
-            GZIPInputStream(FileInputStream(tmp)).use { gz ->
-                FileOutputStream(staging).use { out -> gz.copyTo(out) }
-            }
+            staging.mkdirs()
+            KernelArchive.extractVerified(tmp, staging, pkg.files)
             tmp.delete()
 
-            val soSha = sha256(staging)
-            if (staging.length() != pkg.soSize || soSha == null ||
-                !soSha.equals(pkg.soSha256, ignoreCase = true)
-            ) {
-                staging.delete()
-                throw IOException("内核校验未通过，已清理残留文件")
+            // 动态库先设为只读，加载前也满足 Android 对动态加载文件的要求
+            KernelManifest.libraryFiles.forEach { name ->
+                File(staging, name).setReadOnly()
             }
+            File(staging, "version.json").writeText(pkg.toJson())
 
-            if (kernel.exists() && !kernel.delete()) {
-                staging.delete()
-                throw IOException("无法替换旧内核文件")
+            backup.deleteRecursively()
+            if (target.exists() && !target.renameTo(backup)) {
+                throw IOException("无法暂存旧内核组件")
             }
-            if (!staging.renameTo(kernel)) {
-                staging.delete()
-                throw IOException("无法部署内核文件")
+            if (!staging.renameTo(target)) {
+                // 回滚旧环境，避免部署失败后内核组件整段消失
+                backup.renameTo(target)
+                throw IOException("无法部署新内核组件")
             }
-            versionFile(context).writeText(pkg.toJson())
+            backup.deleteRecursively()
             // 不改 loaded：进程里若已加载过旧内核，替换文件也不会让新版本生效，
             // 由调用方据此提示重启应用。
-            WizardLogger.i(TAG, "内核部署完成：${pkg.tag}，${kernel.length()} 字节")
+            WizardLogger.i(TAG, "内核组件部署完成：${pkg.tag}，${pkg.installSize} 字节")
         }
 
         result.onFailure {
             runCatching { tmp.delete() }
-            runCatching { staging.delete() }
+            runCatching { staging.deleteRecursively() }
             if (gate.isCancelled) {
-                WizardLogger.w(TAG, "内核下载已取消")
+                WizardLogger.w(TAG, "内核组件下载已取消")
             } else {
-                WizardLogger.e(TAG, "内核下载或部署失败", it)
+                WizardLogger.e(TAG, "内核组件下载或部署失败", it)
             }
         }
         result

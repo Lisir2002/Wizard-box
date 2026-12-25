@@ -1,8 +1,33 @@
 {
   "tag": "v0.0.1-rc1-kernel",
-  "url": "https://github.com/Lisir2002/Wizard-box/releases/download/v0.0.1-rc1-kernel/libgojni-arm64-v8a.so.gz",
-  "gzipSize": 32055394,
-  "gzipSha256": "7beccb93da1fd96fc7a53ba22ca2f790fbf53eb7917860c5f912fa44c0014e32",
-  "soSize": 70575984,
-  "soSha256": "642d38808721eb41ca91d3799d2ff481b738ed338eab20a8aa63eafdc22da50c"
+  "url": "https://github.com/Lisir2002/Wizard-box/releases/download/v0.0.1-rc1-kernel/kernel-arm64-v8a-1.0.0.zip",
+  "bundleSize": 34118418,
+  "bundleSha256": "ff0cd302d67dd4f0a2df921d3105d48bfd2b4d401aee523b9e62a7be859ec2cd",
+  "files": [
+    {
+      "name": "libclash.so",
+      "size": 69342136,
+      "sha256": "93f75f6df88a83c984972412879cf602b2f4a90226d88dca2c655201ddc51a87"
+    },
+    {
+      "name": "libbridge.so",
+      "size": 23912,
+      "sha256": "73b0464a7f0c36223d8e0fe3226cd4147cd81653207148253b29a62866fb9391"
+    },
+    {
+      "name": "geoip.metadb",
+      "size": 8595934,
+      "sha256": "2333be7ad9388d607a3b9d5bd2f0e985d940cec0d3213516937f649a2bb25db5"
+    },
+    {
+      "name": "GeoSite.dat",
+      "size": 4395667,
+      "sha256": "d51ea4b4e95075580d6677de1b73c911afc9a76eab0d3a841483c1af0d160f48"
+    },
+    {
+      "name": "ASN.mmdb",
+      "size": 9094343,
+      "sha256": "397f7c0549849a70463779c0710aa17c098ab705d98d0231f97e4cf4127a88c8"
+    }
+  ]
 }

@@ -23,9 +23,7 @@ internal object KernelComponentProvider : ComponentProvider {
     override fun entries(host: ComponentHost): List<ComponentEntry> {
         val vm = host.vm
         val state by vm.uiState.collectAsState()
-        val installedSize = runCatching { KernelManager.kernelFile(host.context).length() }
-            .getOrNull()
-            ?.takeIf { it > 0L }
+        val installedSize = KernelManager.installedSize(host.context).takeIf { it > 0L }
 
         val phase = when {
             state.kernelDownloading && state.kernelStage == KernelStage.Installing -> ComponentPhase.Working
@@ -64,7 +62,7 @@ internal object KernelComponentProvider : ComponentProvider {
 
         val detail = when {
             state.kernelError != null && phase == ComponentPhase.Failed -> state.kernelError
-            phase == ComponentPhase.Failed -> "内核文件校验失败，重新下载即可恢复。"
+            phase == ComponentPhase.Failed -> "内核组件校验失败，重新下载即可恢复。"
             phase == ComponentPhase.NeedsRestart -> "新内核已就位，重启应用后生效。"
             phase == ComponentPhase.UpdateAvailable -> state.kernelUpdateNote ?: "发现新版本 ${state.kernelUpdate?.tag.orEmpty()}"
             state.kernelError != null -> state.kernelError
@@ -91,7 +89,7 @@ internal object KernelComponentProvider : ComponentProvider {
                 summary = "代理内核与 Geo 数据，VPN 连接依赖",
                 icon = WizardIcons.layers,
                 version = state.kernelInstalledTag ?: if (state.kernelStatus == KernelStatus.Missing) null else "内置版本",
-                sizeBytes = if (phase.isInstalled) installedSize else state.kernelUpdate?.soSize,
+                sizeBytes = if (phase.isInstalled) installedSize else state.kernelUpdate?.installSize,
                 installedSizeBytes = if (phase.isInstalled) installedSize else null,
                 phase = phase,
                 statusLabel = statusLabel,

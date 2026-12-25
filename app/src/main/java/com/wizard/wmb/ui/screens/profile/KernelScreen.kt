@@ -253,7 +253,7 @@ private fun DownloadDialog(
                         installing -> "正在校验完整性，请稍候"
                         paused -> "已保存当前进度，点「继续下载」接着下"
                         downloading -> "下载完成后会自动解压并校验"
-                        else -> "内核约 32 MB，首次使用需要下载一次"
+                        else -> "内核与规则数据约 34 MB，首次使用需要下载一次"
                     },
                     style = WizardType.caption,
                     color = t.textSecondary,
@@ -293,11 +293,11 @@ private val KernelHelp = HelpContent(
     sections = listOf(
         HelpSection(
             heading = "安装与更新",
-            body = "内核首次使用时从发布页下载，约 32 MB；下载会自动挑最快的线路并分块并行取回，断线会换线路接着下，完成后校验完整性再解压；下载中可以先暂停，准备好了再接着下。",
+            body = "内核组件把 VPN 核心库与 Geo 规则数据（GeoIP、GeoSite、ASN）打成一个压缩包，首次使用时从发布页按需下载，约 34 MB；下载会自动挑最快的线路并分块并行取回，断线会换线路接着下，完成后校验整包与每个文件的 SHA-256 再解压；下载中可以先暂停，准备好了再接着下。",
         ),
         HelpSection(
             heading = "校验失败",
-            body = "内核文件损坏或校验不通过时状态会显示校验失败，点重新下载即可覆盖修复。",
+            body = "内核组件或其规则数据损坏、校验不通过时状态会显示校验失败，点重新下载即可覆盖修复。",
         ),
         HelpSection(
             heading = "更新后重启",

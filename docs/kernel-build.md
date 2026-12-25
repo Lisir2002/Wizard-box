@@ -1,8 +1,8 @@
 # 内核构建说明
 
 应用内的代理内核来自上游 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)（GNU GPL v3.0）。
-本仓库不分发内核源码，发布页 `v*-kernel` 下的 `libgojni-arm64-v8a.so.gz` 与 `app/libs/mihomo.aar`
-由上游源码按以下步骤构建；如需对应源码，请取发布该内核时所使用的上游提交或标签（见上游仓库 https://github.com/MetaCubeX/mihomo/tags ），
+本仓库不分发内核源码，发布页 `v*-kernel` 下的内核组件压缩包（如 `kernel-arm64-v8a-1.0.0.zip`）
+由上游源码构建；如需对应源码，请取发布该内核时所使用的上游提交或标签（见上游仓库 https://github.com/MetaCubeX/mihomo/tags ），
 如未能确认具体提交可在本仓库 Issues 索取。
 
 ## 构建步骤
@@ -32,13 +32,15 @@
      -o mihomo.aar ./mobile
    ```
 
-5. 内核本体 `libgojni-arm64-v8a.so` 取自上述构建产物，经 gzip 压缩后发布到 GitHub Release；
-   `kernel.json` 记录压缩包与解压后 `.so` 的大小和 SHA-256，应用下载后逐一核对摘要再加载。
+5. 内核组件压缩包包含以下文件，应用下载后先校验整包，再逐个文件核对大小与 SHA-256，最后解压到私有目录：
+   - `libclash.so`：mihomo 核心动态库（无 SONAME 的构建需补上 `SONAME=libclash.so`，供 `libbridge.so` 依赖解析）；
+   - `libbridge.so`：CMFA 约定的 JNI 桥接库，`DT_NEEDED` 依赖 `libclash.so`；
+   - `geoip.metadb`、`GeoSite.dat`、`ASN.mmdb`：GeoIP / GeoSite / ASN 规则数据。
 
 ## 更新内核清单
 
-1. 把新的 `libgojni-arm64-v8a.so.gz` 上传到 `v*-kernel` Release，并计算 `gzipSize`、`gzipSha256`、`soSize`、`soSha256`。
-2. 更新 `kernel.json`，用仓库的清单签名脚本重新签名生成 `kernel.json.sig`。
+1. 把新的内核组件压缩包（例如 `kernel-arm64-v8a-<版本>.zip`）上传到 `v*-kernel` Release，计算 `bundleSize`、`bundleSha256` 以及包内每个文件的 `name`、`size`、`sha256`。
+2. 更新 `kernel.json` 的 `tag`、`url`、`bundleSize`、`bundleSha256` 与 `files` 列表，用仓库的清单签名脚本重新签名生成 `kernel.json.sig`。
 3. 同步更新 `app/src/main/java/com/wizard/wmb/vpn/KernelManifest.kt` 里的内置版本信息后发版。
 
 ## 许可说明

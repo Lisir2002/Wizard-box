@@ -90,31 +90,43 @@ object CoreManager {
     /** 内核是否在运行 */
     fun running(): Boolean = runningFlag
 
-    /** 随包携带 Geo 数据库（来自 CMFA 发布包资源）：mihomo 离线初始化 GEOSITE/GEOIP 规则必需 */
+    /**
+     * 把内核组件里的 Geo 规则数据释放到 mihomo 的 home 目录：
+     * 规则数据随 VPN 核心一起按需下载，不在安装包里。
+     */
     private fun ensureGeoAssets(context: Context) {
         val home = clashHome(context)
         home.mkdirs()
+        val kernelDir = KernelManager.kernelDir(context)
+        val installed = KernelManager.installedPackage(context)
         val stamp = File(home, ".geo-stamp")
-        val current = runCatching { BuildConfig.BUILD_STAMP }.getOrDefault("") + "-geo3"
+        val current = runCatching { BuildConfig.BUILD_STAMP }.getOrDefault("") + "-geo4-" +
+            (installed?.bundleSha256 ?: "builtin")
         if (stamp.exists() && runCatching { stamp.readText() }.getOrNull() == current &&
-            listOf("geoip.metadb", "GeoSite.dat", "ASN.mmdb").all { File(home, it).length() > 0 }
+            KernelManifest.geoFiles.all { File(home, it).length() > 0 }
         ) {
             return
         }
-        // mihomo 用 EqualFold 在 home 里找 GeoSite.dat；早期版本下载失败可能留下同名残缺文件，
-        // 这里统一写成规范文件名 GeoSite.dat，并清掉大小写变体，避免加载到残缺数据
+        // mihomo 用 EqualFold 在 home 里找 GeoSite.dat；早期版本可能留下大小写变体，统一清掉
         runCatching { File(home, "geosite.dat").delete() }
         runCatching { File(home, "GeoSite.dat").delete() }
         runCatching { File(home, "GeoIP.dat").delete() }
-        listOf("geoip.metadb" to "geoip.metadb", "geosite.dat" to "GeoSite.dat", "ASN.mmdb" to "ASN.mmdb")
-            .forEach { (asset, targetName) ->
-                runCatching {
-                    val target = File(home, targetName)
-                    context.assets.open(asset).use { input ->
-                        java.io.FileOutputStream(target).use { output -> input.copyTo(output) }
-                    }
-                }.onFailure { WizardLogger.e(TAG, "释放 Geo 资源失败：$targetName", it) }
+        KernelManifest.geoFiles.forEach { name ->
+            val source = File(kernelDir, name)
+            if (!source.isFile || source.length() == 0L) {
+                throw IllegalStateException("内核组件缺少规则数据：$name")
             }
+            val target = File(home, name)
+            val temp = File(home, ".$name.tmp")
+            source.inputStream().use { input ->
+                java.io.FileOutputStream(temp).use { output -> input.copyTo(output) }
+            }
+            if (target.exists() && !target.delete()) throw IllegalStateException("无法替换规则数据：$name")
+            if (!temp.renameTo(target)) {
+                temp.delete()
+                throw IllegalStateException("无法写入规则数据：$name")
+            }
+        }
         runCatching { stamp.writeText(current) }
     }
 
@@ -142,8 +154,20 @@ object CoreManager {
      */
     suspend fun load(context: Context, store: SecretStore): CoreStartResult = withContext(Dispatchers.IO) {
         if (runningFlag) stopInternal()
+        // 内核组件（核心库 + Geo 规则数据）按需下载，未安装或校验失败时先给出明确提示
+        val kernel = runCatching { KernelManager.ensureLoaded(context) }
+        if (kernel.isFailure) {
+            val message = kernel.exceptionOrNull()?.message ?: "内核组件不可用"
+            WizardLogger.e(TAG, message, kernel.exceptionOrNull())
+            return@withContext CoreStartResult(false, message)
+        }
         // 先释放 Geo 数据库，避免内核初始化时联网下载 GeoSite.dat 失败导致配置加载超时
-        ensureGeoAssets(context)
+        val geo = runCatching { ensureGeoAssets(context) }
+        if (geo.isFailure) {
+            val message = "规则数据准备失败：${geo.exceptionOrNull()?.message ?: "未知错误"}"
+            WizardLogger.e(TAG, message, geo.exceptionOrNull())
+            return@withContext CoreStartResult(false, message)
+        }
         val initialized = runCatching { Bridge.init(context) }
         if (initialized.isFailure) {
             val message = "内核初始化失败：${initialized.exceptionOrNull()?.message}"

@@ -62,7 +62,8 @@ object Bridge {
     fun init(ctx: Context) {
         if (initialized) return
         context = ctx.applicationContext
-        System.loadLibrary("bridge")
+        // libclash.so / libbridge.so 由「内核组件」按需下载，加载前先确认组件完整
+        com.wizard.wmb.vpn.KernelManager.ensureLoaded(ctx)
         val home = File(ctx.filesDir, "clash").apply { mkdirs() }
         val versionName = runCatching {
             ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName

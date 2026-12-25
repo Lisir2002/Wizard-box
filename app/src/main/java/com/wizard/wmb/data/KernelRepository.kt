@@ -66,7 +66,7 @@ class KernelRepository(
         kernelPaused.value = false
         kernelError.value = null
         kernelStage.value = KernelStage.Connecting
-        kernelProgress.value = KernelProgress(0, pkg.gzipSize, 0)
+        kernelProgress.value = KernelProgress(0, pkg.bundleSize, 0)
         WizardLogger.i("Kernel", action)
 
         val result = KernelManager.install(

@@ -21,6 +21,8 @@ import com.wizard.wmb.core.model.VpnStatus
 import com.wizard.wmb.core.tunnel.TunnelStateHolder
 import com.wizard.wmb.vpn.AppRoutingMode
 import com.wizard.wmb.vpn.CoreManager
+import com.wizard.wmb.vpn.KernelManager
+import com.wizard.wmb.vpn.KernelStatus
 import com.wizard.wmb.vpn.WizardVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,6 +97,10 @@ fun rememberVpnConnector(repo: Repository): (String?) -> Unit {
         }
         val current = TunnelStateHolder.status.value
         if (current is VpnStatus.Connected || current is VpnStatus.Connecting) return@connector
+        if (KernelManager.quickStatus(context) != KernelStatus.Ready) {
+            repo.postNotice("内核组件未安装或已损坏，请先在「设置 → 组件管理 → 内核组件」下载")
+            return@connector
+        }
         // 点击瞬间先让界面进入「正在连接」，后续订阅检查/拉起服务不再让按钮看起来没反应
         TunnelStateHolder.setStatus(VpnStatus.Connecting)
         WizardLogger.i("VpnActions", "准备发起连接：${node ?: "自动选择"}")
