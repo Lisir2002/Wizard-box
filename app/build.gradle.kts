@@ -152,5 +152,5 @@ dependencies {
     // 协程测试调度器，供涉及 suspend 的用例使用
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // 本地假服务端，用来验证分块下载、分段响应与线路探测缓存
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
 }
