@@ -64,4 +64,26 @@ class WebSearchResultParserTest {
         assertEquals(1, cards!!.items.size)
         assertEquals(2, cards.items.single().index)
     }
+
+    @Test
+    fun 解析新版摘要标签并忽略预算省略提示() {
+        val cards = WebSearchResultParser.parse(
+            """
+            必应搜索「搜索设计」共 1 条结果：
+
+            [1] 搜索工具设计
+               https://example.com/search
+               来源 bing · 域名 example.com · 时间 2026-01-02
+               摘要: 介绍查询规划与上下文预算
+               正文摘录: 相关片段
+
+            …（受 max_chars=900 预算限制，已省略其余 1 条；可提高 max_chars、减少 limit 或关闭 fetch_top 后再试）
+            """.trimIndent(),
+        )
+        assertNotNull(cards)
+        val item = cards!!.items.single()
+        assertEquals("介绍查询规划与上下文预算", item.snippet)
+        assertEquals("相关片段", item.excerpt)
+        assertTrue(item.snippet.contains("查询规划"))
+    }
 }

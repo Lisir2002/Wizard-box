@@ -94,4 +94,91 @@ class WebSearchOptimizerTest {
         assertFalse(excerpt.contains("首页"))
         assertFalse(excerpt.contains("今天天气不错"))
     }
+
+    @Test
+    fun 显式补充查询与深度控制检索路数() {
+        val explicit = WebSearchOptimizer.planQueries(
+            "Android 后台应用被系统杀死怎么办",
+            listOf("Android 后台 保活", "Doze 模式 白名单", "Android 后台 保活"),
+            "balanced",
+        )
+        assertEquals(3, explicit.size)
+        assertEquals("Android 后台应用被系统杀死怎么办", explicit[0])
+        assertEquals(listOf("Android 后台 保活", "Doze 模式 白名单"), explicit.drop(1))
+        assertEquals(1, WebSearchOptimizer.planQueries("Android 后台保活", emptyList(), "fast").size)
+        val deep = WebSearchOptimizer.planQueries("2025年最值得关注的AI Agent开源项目有哪些？", emptyList(), "deep")
+        assertTrue(deep.any { it == "2025年最值得关注的AI Agent开源项目" })
+    }
+
+    @Test
+    fun 站点过滤支持子域名路径前缀与引擎查询提示() {
+        assertEquals("docs.python.org/3/library", WebSearchOptimizer.normalizeSiteFilter("https://Docs.Python.org/3/library/"))
+        assertTrue(WebSearchOptimizer.matchesSiteFilter("https://docs.python.org/3/library/re.html", "python.org"))
+        assertTrue(WebSearchOptimizer.matchesSiteFilter("https://docs.python.org/3/library/re.html", "docs.python.org/3/library"))
+        assertFalse(WebSearchOptimizer.matchesSiteFilter("https://docs.python.org/3/tutorial.html", "docs.python.org/3/library"))
+        val hits = listOf(
+            WebSearchHit("文档", "https://docs.python.org/3/library/re.html", "library"),
+            WebSearchHit("教程", "https://docs.python.org/3/tutorial.html", "tutorial"),
+            WebSearchHit("博客", "https://blog.python.org/post", "blog"),
+            WebSearchHit("广告", "https://pinterest.com/pin/1", "pin"),
+        )
+        val filtered = WebSearchOptimizer.filterHitsBySites(
+            hits,
+            allowedSites = listOf("python.org"),
+            excludeSites = listOf("docs.python.org/3/library", "pinterest.com"),
+        )
+        assertEquals(listOf("https://docs.python.org/3/tutorial.html", "https://blog.python.org/post"), filtered.map { it.url })
+        assertEquals(
+            "上下文 (site:python.org OR site:docs.python.org) -site:pinterest.com",
+            WebSearchOptimizer.applySiteFilters("上下文", listOf("python.org", "docs.python.org"), listOf("pinterest.com")),
+        )
+    }
+
+    @Test
+    fun 发布时间解析规范化并按范围和新鲜度排序() {
+        assertEquals(
+            java.time.Instant.parse("2026-01-01T00:00:00Z").toEpochMilli(),
+            WebSearchOptimizer.parsePublishedMs("Mon, 01 Jan 2026 00:00:00 GMT"),
+        )
+        assertEquals("2026-01-02", WebSearchOptimizer.formatPublished("2026-01-02T03:04:05Z"))
+        assertNull(WebSearchOptimizer.parseDateOnlyStart("2026-02-30"))
+        val now = java.time.Instant.parse("2026-01-10T00:00:00Z").toEpochMilli()
+        val oldHit = WebSearchHit("旧闻", "https://news.example.com/old", "春节 新闻", published = "2025-12-01", source = "bing")
+        val recentHit = WebSearchHit("最新进展", "https://news.example.com/new", "春节 新闻", published = "2026-01-09", source = "bing")
+        val undatedHit = WebSearchHit("无日期说明", "https://docs.example.com/note", "春节 新闻", source = "bing")
+        val ranked = WebSearchOptimizer.rank(
+            "春节 新闻",
+            listOf(listOf(oldHit, recentHit, undatedHit)),
+            5,
+            options = WebSearchRankOptions(timeRange = "week", nowMs = now),
+        )
+        assertTrue(ranked.none { it.url.contains("/old") })
+        assertEquals("https://news.example.com/new", ranked.first().url)
+        assertEquals("2026-01-09", ranked.first().published)
+        assertTrue(ranked.any { it.url.contains("/note") })
+
+        val bounded = WebSearchOptimizer.rank(
+            "春节 新闻",
+            listOf(listOf(oldHit, recentHit, undatedHit)),
+            5,
+            options = WebSearchRankOptions(publishedAfter = "2026-01-05", publishedBefore = "2026-01-08", nowMs = now),
+        )
+        assertTrue(bounded.none { it.url.contains("/new") })
+        assertTrue(bounded.none { it.url.contains("/old") })
+        assertTrue(bounded.any { it.url.contains("/note") })
+    }
+
+    @Test
+    fun 研究目标参与重排且不改变引用去重() {
+        val plain = WebSearchHit("压缩工具", "https://docs.example.com/plain", "介绍一些基础用法和配置方法", source = "bing")
+        val targeted = WebSearchHit("压缩工具", "https://docs.example.com/target", "说明手动触发阈值和摘要策略", source = "bing")
+        val ranked = WebSearchOptimizer.rank(
+            "压缩工具",
+            listOf(listOf(plain), listOf(targeted)),
+            2,
+            options = WebSearchRankOptions(objective = "手动触发阈值"),
+        )
+        assertEquals("https://docs.example.com/target", ranked.first().url)
+        assertEquals(2, ranked.size)
+    }
 }

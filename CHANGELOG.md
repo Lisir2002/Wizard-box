@@ -21,6 +21,7 @@
 - 修复下载按需内核后连接 VPN 被数据面校验误判失败：`/configs` 只返回 profile 的静态配置，原生 `startTun` 接管 fd 不会回写这里，因此总会读到 `tun.enable=false fd=0`。现改为与应用自身流量进入隧道（内核出站 socket 仍经 `protect` 直连防回环），以应用发起的新建 HTTPS 204 探针真实经过虚拟网卡与节点来校验数据面，并保留节点延迟探测；移除对 `/configs` 隧道字段的误用。
 
 ### 改进
+- 搜索与网页工具按前沿检索设计整体增强：`web_search` 新增 `objective`、`queries`(1–4 条互补查询)、`allowed_sites`/`exclude_sites`（支持域名与路径前缀）、`published_after`/`published_before`、`depth`（fast/balanced/deep）、`max_chars` 预算，`time_range` 支持 `hour`；本地按发布时间与站点硬过滤，排序叠加目标相关性、时效与轻量来源质量，输出带编号的摘要/摘录并在预算不足时整条省略而非截断 URL；`web_fetch` 改用主内容识别与近似 Markdown 输出，保留代码块、表格、引用和章节导航，按问题提取 3–8 段相关摘录；同步增强提示词与 Code Mode 工具索引，新增调研设计文档 `docs/web-search-tools.md` 及查询规划/过滤/时效/预算/网页结构测试。
 - 容器内路径与可见品牌名从 `riolu` 统一迁移为 `wizard`：数据目录改为 `/var/lib/wizard`，工作区隐藏目录改为 `/root/.wizard` 与 `/root/.wizard-checkpoints`，运行时用户名改为 `wizard`，记忆库与表改为 `wizard_memory` / `wizard_memories` / `wizard_memory_promotions`；旧数据目录、旧工作区目录、旧用户名、旧数据库与旧表在首次运行或升级时自动迁移并保留数据，rootfs 升级同时兼容旧路径。外部门户域名、旧版 SharedPreferences 键与 C 共享内存兼容库名仍保留兼容标识。
 - 重复数学结果卡片改为通用合并规则：不再只处理「推导步骤 / 校验结果」，而是除函数图象、平面几何、三维立体、数据图表等图形卡片外，所有文本型产物（计算结果、推导步骤、校验结果、数据表及未来新增类型）同类型超过一张即合并为一张列表卡，新类型自动纳入，不再逐个补丁。折叠态直接展示前两项摘要与补充信息（计算结果给出 `≈` 近似值，步骤给出步数/校验，校验给出方法，数据表给出行数），每条预览都可直接点开全屏；点标题或底部提示展开完整列表并逐项进入全屏画布。
 - VPN 核心与 Geo 规则数据改为整包按需下载：安装包移除 `libclash.so`、`libbridge.so` 与 `ASN.mmdb`、`geoip.metadb`、`geosite.dat`，APK 从 42.59 MB 降到约 8.31 MB；「内核组件」一次下载约 34.1 MB 的压缩包（核心库 + 桥接库 + 三份规则数据），校验整包与每个文件的 SHA-256 后整体替换部署目录，加载时按 `libclash` → `libbridge` 顺序从私有目录只读加载；连接前检查内核组件，未安装或损坏时提示先到「设置 → 组件管理 → 内核组件」下载。

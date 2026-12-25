@@ -8,10 +8,12 @@ import com.wizard.wmb.core.agent.SearchFailureClassifier
 import com.wizard.wmb.core.agent.SearchFailureCode
 import com.wizard.wmb.core.agent.SearchProviderConfig
 import com.wizard.wmb.core.agent.ToolOutcome
+import com.wizard.wmb.core.agent.WebSearchFormatter
 import com.wizard.wmb.core.agent.WebSearchHit
 import com.wizard.wmb.core.agent.WebPageExtractor
 import com.wizard.wmb.core.agent.WebSearchOptimizer
 import com.wizard.wmb.core.agent.WebSearchParser
+import com.wizard.wmb.core.agent.WebSearchRankOptions
 import com.wizard.wmb.core.agent.rethrowIfCancellation
 import com.wizard.wmb.core.agent.runCatchingCancellable
 import com.wizard.wmb.linux.LinuxEnv
@@ -34,6 +36,9 @@ import java.util.Locale
  *
  * 容器命令、地址校验和通用 HTTP 抓取由 [AgentToolHost] 注入，
  * 这里只保留搜索业务本身的流程，避免把各工具实现堆在同一个文件里。
+ *
+ * 设计上参考主流搜索 API 的“查询规划 + 来源过滤 + 内容预算 + 可追溯摘录”链路：
+ * 搜索只负责给出候选与证据片段，阅读细节仍由 web_fetch 或容器内脚本按需完成。
  */
 internal class WebSearchHost(
     private val linux: LinuxEnv,
@@ -44,8 +49,25 @@ internal class WebSearchHost(
     private val fetchTextRetry: suspend (String, Map<String, String>, String, String?, Int) -> String,
 ) {
 
-    private val searchOutputLimit = 10_000
+    private val searchCacheLimit = 16_000
     private val searchCacheDir = "/root/.cache/wizard-search"
+
+    private data class SearchRequest(
+        val provider: String,
+        val query: String,
+        val objective: String,
+        val queries: List<String>,
+        val count: Int,
+        val topPages: Int,
+        val depth: String,
+        val maxChars: Int,
+        val timeRange: String,
+        val publishedAfter: String,
+        val publishedBefore: String,
+        val allowedSites: List<String>,
+        val excludeSites: List<String>,
+        val rankOptions: WebSearchRankOptions,
+    )
 
     suspend fun webSearch(
         query: String,
@@ -54,28 +76,114 @@ internal class WebSearchHost(
         site: String,
         fetchTop: Int,
         timeRange: String = "",
+        objective: String = "",
+        queries: List<String> = emptyList(),
+        allowedSites: List<String> = emptyList(),
+        excludeSites: List<String> = emptyList(),
+        publishedAfter: String = "",
+        publishedBefore: String = "",
+        depth: String = "balanced",
+        maxChars: Int = 8_000,
     ): ToolOutcome {
         val text = query.replace(Regex("\\s+"), " ").trim()
         if (text.isEmpty()) return ToolOutcome("搜索关键词不能为空", true)
         if (text.length > 2000) return ToolOutcome("搜索关键词过长，请提炼到 2000 字符以内", true)
+        val cleanObjective = objective.replace(Regex("\\s+"), " ").trim()
+        if (cleanObjective.length > 500) return ToolOutcome("objective 过长，请控制在 500 字符以内", true)
+
         val cleanSite = WebSearchOptimizer.normalizeSite(site)
             ?: return ToolOutcome("site 不合法：" + site + "，请填写域名，例如 github.com", true)
-        val cleanRange = timeRange.trim().lowercase(Locale.ROOT)
-        if (cleanRange.isNotEmpty() && cleanRange !in setOf("any", "day", "week", "month", "year")) {
-            return ToolOutcome("time_range 只能是 any、day、week、month、year", true)
+        if (allowedSites.size > 10) return ToolOutcome("allowed_sites 最多 10 个", true)
+        if (excludeSites.size > 10) return ToolOutcome("exclude_sites 最多 10 个", true)
+        val allowed = mutableListOf<String>()
+        if (cleanSite.isNotEmpty()) allowed += cleanSite
+        for (raw in allowedSites) {
+            if (raw.isBlank()) continue
+            val normalized = WebSearchOptimizer.normalizeSiteFilter(raw)
+                ?: return ToolOutcome("allowed_sites 含不合法项：" + raw + "，请填写域名或域名/路径前缀", true)
+            if (normalized.isNotEmpty() && normalized !in allowed) allowed += normalized
+        }
+        val excluded = mutableListOf<String>()
+        for (raw in excludeSites) {
+            if (raw.isBlank()) continue
+            val normalized = WebSearchOptimizer.normalizeSiteFilter(raw)
+                ?: return ToolOutcome("exclude_sites 含不合法项：" + raw + "，请填写域名或域名/路径前缀", true)
+            if (normalized.isNotEmpty() && normalized !in excluded) excluded += normalized
+        }
+        if (allowed.size > 10) return ToolOutcome("站点允许列表合计最多 10 个", true)
+
+        val rangeRaw = timeRange.trim().lowercase(Locale.ROOT)
+        val cleanRange = if (rangeRaw in setOf("", "any")) "" else rangeRaw
+        if (cleanRange.isNotEmpty() && cleanRange !in setOf("hour", "day", "week", "month", "year")) {
+            return ToolOutcome("time_range 只能是 any、hour、day、week、month、year", true)
+        }
+        val after = publishedAfter.trim()
+        val before = publishedBefore.trim()
+        val afterMs = if (after.isNotEmpty()) {
+            WebSearchOptimizer.parseDateOnlyStart(after)
+                ?: return ToolOutcome("published_after 必须是有效日期，格式 YYYY-MM-DD", true)
+        } else null
+        val beforeMs = if (before.isNotEmpty()) {
+            WebSearchOptimizer.parseDateOnlyStart(before)
+                ?: return ToolOutcome("published_before 必须是有效日期，格式 YYYY-MM-DD", true)
+        } else null
+        if (afterMs != null && beforeMs != null && afterMs > beforeMs) {
+            return ToolOutcome("published_after 不能晚于 published_before", true)
+        }
+
+        val cleanDepth = depth.trim().lowercase(Locale.ROOT).ifEmpty { "balanced" }
+        if (cleanDepth !in setOf("fast", "balanced", "deep")) {
+            return ToolOutcome("depth 只能是 fast、balanced、deep", true)
         }
         val count = limit.coerceIn(1, 10)
-        val topPages = fetchTop.coerceIn(0, 3)
+        val rawTopPages = fetchTop.coerceIn(0, 3)
+        val topPages = if (cleanDepth == "deep" && rawTopPages == 0) minOf(2, count) else rawTopPages
+        val budget = maxChars.coerceIn(2_000, 12_000)
+        if (queries.size > 4) return ToolOutcome("queries 最多 4 条", true)
+        for (item in queries) {
+            if (item.length > 200) return ToolOutcome("queries 中单条查询请控制在 200 字符以内", true)
+        }
+        val plannedQueries = WebSearchOptimizer.planQueries(text, queries, cleanDepth)
         val provider = resolveSearchProvider(engine, text)
         if (provider !in ALL_SEARCH_PROVIDERS) {
             return ToolOutcome("不支持的 engine：" + engine + "，可用 auto / bing / github / douyin", true)
         }
-        val cacheKey = searchCacheKey(
-            listOf(provider, text, cleanSite, count.toString(), topPages.toString(), cleanRange),
+        val rankOptions = WebSearchRankOptions(
+            objective = cleanObjective,
+            timeRange = cleanRange,
+            publishedAfter = after,
+            publishedBefore = before,
+            allowedSites = allowed,
+            excludeSites = excluded,
         )
-        val ttlSeconds = when (provider) {
-            "douyin" -> 300L
-            "github" -> 600L
+        val request = SearchRequest(
+            provider = provider,
+            query = text,
+            objective = cleanObjective,
+            queries = plannedQueries,
+            count = count,
+            topPages = topPages,
+            depth = cleanDepth,
+            maxChars = budget,
+            timeRange = cleanRange,
+            publishedAfter = after,
+            publishedBefore = before,
+            allowedSites = allowed,
+            excludeSites = excluded,
+            rankOptions = rankOptions,
+        )
+        val cacheKey = searchCacheKey(
+            listOf(
+                provider, text, cleanObjective, plannedQueries.joinToString("\u001e"), count.toString(),
+                topPages.toString(), cleanDepth, budget.toString(), cleanRange, after, before,
+                allowed.joinToString(","), excluded.joinToString(","),
+            ),
+        )
+        val ttlSeconds = when {
+            provider == "douyin" -> 300L
+            provider == "github" -> 600L
+            cleanRange == "hour" -> 120L
+            cleanRange == "day" -> 300L
             else -> 900L
         }
         readSearchCache(cacheKey, ttlSeconds)?.let { cached ->
@@ -83,9 +191,9 @@ internal class WebSearchHost(
         }
         return try {
             val outcome = when (provider) {
-                SearchProviderConfig.PRIMARY_GITHUB -> searchGithub(text, count, topPages)
-                SearchProviderConfig.PRIMARY_DOUYIN -> searchDouyin(text, cleanSite, count, topPages)
-                else -> searchBing(text, cleanSite, count, topPages, cleanRange)
+                SearchProviderConfig.PRIMARY_GITHUB -> searchGithub(request)
+                SearchProviderConfig.PRIMARY_DOUYIN -> searchDouyin(request)
+                else -> searchBing(request)
             }
             if (!outcome.isError && topPages == 0 && outcome.output.isNotBlank()) {
                 writeSearchCache(cacheKey, outcome.output)
@@ -107,21 +215,63 @@ internal class WebSearchHost(
         return SearchProviderConfig.PRIMARY_BING
     }
 
-    private suspend fun searchBing(
-        text: String,
-        site: String,
-        count: Int,
-        topPages: Int,
-        timeRange: String = "",
+    private fun candidateLimit(req: SearchRequest): Int = when (req.depth) {
+        "fast" -> (req.count * 2).coerceIn(5, 20)
+        "deep" -> (req.count * 4).coerceIn(5, 30)
+        else -> (req.count * 3).coerceIn(5, 24)
+    }
+
+    private fun queryNote(req: SearchRequest): String =
+        if (req.queries.size > 1) {
+            "（并行 " + req.queries.size + " 组查询：" + req.queries.joinToString(" | ").take(240) + "）"
+        } else {
+            ""
+        }
+
+    private fun filterNote(req: SearchRequest): String {
+        val parts = mutableListOf<String>()
+        if (req.allowedSites.isNotEmpty()) parts += "仅限 " + req.allowedSites.joinToString(", ")
+        if (req.excludeSites.isNotEmpty()) parts += "排除 " + req.excludeSites.joinToString(", ")
+        if (req.timeRange.isNotEmpty()) parts += "时效 " + req.timeRange
+        if (req.publishedAfter.isNotEmpty() || req.publishedBefore.isNotEmpty()) {
+            parts += "发布时间 " + req.publishedAfter.ifEmpty { "不限" } + " ~ " + req.publishedBefore.ifEmpty { "不限" }
+        }
+        return if (parts.isEmpty()) "" else "（过滤：" + parts.joinToString("；") + "）"
+    }
+
+    /** 把头部与结果块一起控制在 max_chars 预算内，保证不超过单次工具输出上限 */
+    private fun renderSearchOutput(
+        header: String,
+        hits: List<WebSearchHit>,
+        excerpts: Map<Int, String>,
+        req: SearchRequest,
     ): ToolOutcome {
-        val baseQueries = WebSearchOptimizer.buildQueries(text)
-        val queries = baseQueries.map {
-            WebSearchOptimizer.applyTimeRange(WebSearchOptimizer.applySite(it, site), timeRange)
+        val head = header.trimEnd()
+        val bodyBudget = (req.maxChars - head.length - 2).coerceAtLeast(600)
+        val body = WebSearchFormatter.formatHits(hits, excerpts, bodyBudget)
+        return ToolOutcome(if (body.isBlank()) head else head + "\n\n" + body)
+    }
+
+    private fun filterHints(req: SearchRequest): String {
+        val parts = mutableListOf<String>()
+        if (req.allowedSites.isNotEmpty()) parts += "允许站点：" + req.allowedSites.joinToString(", ")
+        if (req.excludeSites.isNotEmpty()) parts += "排除站点：" + req.excludeSites.joinToString(", ")
+        if (req.timeRange.isNotEmpty()) parts += "时效：" + req.timeRange
+        if (req.publishedAfter.isNotEmpty() || req.publishedBefore.isNotEmpty()) {
+            parts += "发布时间：" + req.publishedAfter.ifEmpty { "不限" } + " ~ " + req.publishedBefore.ifEmpty { "不限" }
+        }
+        return if (parts.isEmpty()) "" else "；当前过滤条件 — " + parts.joinToString("；")
+    }
+
+    private suspend fun searchBing(req: SearchRequest): ToolOutcome {
+        val queries = req.queries.map { item ->
+            val withSites = WebSearchOptimizer.applySiteFilters(item, req.allowedSites, req.excludeSites)
+            WebSearchOptimizer.applyTimeRange(withSites, req.timeRange)
         }.distinct()
-        val candidateLimit = (count * 2).coerceIn(5, 20)
+        val limit = candidateLimit(req)
         val attempts = coroutineScope {
             queries.map { item ->
-                async { runCatchingCancellable { bingSearch(item, candidateLimit) } }
+                async { runCatchingCancellable { bingSearch(item, limit) } }
             }.awaitAll()
         }
         val lists = attempts.mapNotNull { it.getOrNull() }
@@ -132,20 +282,25 @@ internal class WebSearchHost(
                 true,
             )
         }
-        val hits = WebSearchOptimizer.rank(text, lists, count)
+        val hits = WebSearchOptimizer.rank(req.query, lists, req.count, options = req.rankOptions)
         if (hits.isEmpty()) {
-            return ToolOutcome("在必应搜索没有找到「" + text + "」的相关结果，可以换个关键词、去掉 site 限制或稍后重试。")
+            val detail = filterHints(req)
+            return ToolOutcome(
+                "在必应搜索没有找到「" + req.query + "」的相关结果" + detail +
+                    "。可以换个关键词、放宽站点/时间过滤或稍后重试。",
+            )
         }
-        val excerpts = fetchExcerpts(hits, topPages, text)
-        val extra = if (queries.size > 1) "（已自动拆分为 ${queries.size} 个查询）" else ""
-        return ToolOutcome(
-            "必应搜索「" + text + "」" + extra + "共 " + hits.size + " 条结果，已去重并重排：\n\n" +
-                formatHitsBody(hits, excerpts),
+        val excerpts = fetchExcerpts(hits, req)
+        return renderSearchOutput(
+            "必应搜索「" + req.query + "」" + queryNote(req) + filterNote(req) +
+                "共 " + hits.size + " 条结果（深度 " + req.depth + "，已去重并重排）：",
+            hits, excerpts, req,
         )
     }
 
-    private suspend fun searchGithub(text: String, count: Int, topPages: Int): ToolOutcome {
-        val candidateLimit = (count * 2).coerceIn(5, 20)
+    private suspend fun searchGithub(req: SearchRequest): ToolOutcome {
+        val text = req.query
+        val candidateLimit = candidateLimit(req)
         val baseQuery = WebSearchOptimizer.buildGithubQuery(text)
         val query = WebSearchOptimizer.buildGithubSearchQuery(text)
         if (query.isBlank()) {
@@ -246,8 +401,9 @@ internal class WebSearchHost(
                 fallbackHits = WebSearchOptimizer.rank(
                     text,
                     listOf(githubOnly),
-                    count,
-                    maxPerDomain = count,
+                    req.count,
+                    maxPerDomain = req.count,
+                    options = req.rankOptions,
                 )
                 if (fallbackHits.isEmpty()) {
                     failures += "Bing 站内兜底：未返回 github.com 结果"
@@ -262,17 +418,17 @@ internal class WebSearchHost(
         }
 
         if (fallbackHits.isNotEmpty()) {
-            val excerpts = fetchExcerpts(fallbackHits, topPages, text)
+            val excerpts = fetchExcerpts(fallbackHits, req)
             val prefix = if (page == null) {
                 val code = SearchFailureClassifier.classify(signals)
                 "GitHub 直连通道不可用 [" + code.name + "]，已自动改用 Bing 站内检索"
             } else {
                 "GitHub 直接搜索没有匹配结果 [EMPTY_RESULT]，已自动改用 Bing 站内检索"
             }
-            return ToolOutcome(
-                prefix + "「" + text + "」共 " + fallbackHits.size +
-                    " 条结果（通道：Bing 站内兜底，已去重并重排）：\n\n" +
-                    formatHitsBody(fallbackHits, excerpts),
+            return renderSearchOutput(
+                prefix + "「" + text + "」" + filterNote(req) + "共 " + fallbackHits.size +
+                    " 条结果（通道：Bing 站内兜底，已去重并重排）：",
+                fallbackHits, excerpts, req,
             )
         }
 
@@ -287,7 +443,12 @@ internal class WebSearchHost(
                 true,
             )
         }
-        val hits = WebSearchOptimizer.rank(text, listOf(resultPage.hits), count)
+        val hits = WebSearchOptimizer.rank(
+            text,
+            listOf(resultPage.hits),
+            req.count,
+            options = req.rankOptions,
+        )
         if (hits.isEmpty()) {
             val code = if (resultPage.error.isNotBlank()) {
                 SearchFailureClassifier.classify(listOf(resultPage.error))
@@ -301,14 +462,14 @@ internal class WebSearchHost(
             }
             return ToolOutcome(
                 "在 GitHub 开源搜索没有找到「" + text + "」的相关仓库 [" + code.name + "]" + hint + "。" +
-                    queryNote + "\n建议：" + SearchFailureClassifier.describe(code),
+                    queryNote + filterHints(req) + "\n建议：" + SearchFailureClassifier.describe(code),
             )
         }
-        val excerpts = fetchExcerpts(hits, topPages, text)
-        return ToolOutcome(
-            "GitHub 开源搜索「" + text + "」" + queryNote + "共 " + hits.size +
-                " 条结果（通道：" + channel + "，已去重并重排）：\n\n" +
-                formatHitsBody(hits, excerpts),
+        val excerpts = fetchExcerpts(hits, req)
+        return renderSearchOutput(
+            "GitHub 开源搜索「" + text + "」" + queryNote + filterNote(req) + "共 " + hits.size +
+                " 条结果（通道：" + channel + "，深度 " + req.depth + "，已去重并重排）：",
+            hits, excerpts, req,
         )
     }
 
@@ -317,13 +478,9 @@ internal class WebSearchHost(
         return domain == "github.com" || domain.endsWith(".github.com")
     }
 
-    private suspend fun searchDouyin(
-        text: String,
-        site: String,
-        count: Int,
-        topPages: Int,
-    ): ToolOutcome {
-        val candidateLimit = (count * 2).coerceIn(5, 20)
+    private suspend fun searchDouyin(req: SearchRequest): ToolOutcome {
+        val text = req.query
+        val candidateLimit = candidateLimit(req)
         val mobileHtml = runCatchingCancellable {
             val file = downloadSearchPageToScratch(
                 url = WebSearchOptimizer.buildDouyinMobileSearchUrl(text),
@@ -343,43 +500,49 @@ internal class WebSearchHost(
         val mobileHits = WebSearchOptimizer.rank(
             text,
             listOf(WebSearchParser.parseDouyinMobileHtml(mobileHtml, candidateLimit)),
-            count,
-            maxPerDomain = count,
+            req.count,
+            maxPerDomain = req.count,
+            options = req.rankOptions,
         )
         if (mobileHits.isNotEmpty()) {
-            val excerpts = fetchExcerpts(mobileHits, topPages, text)
-            return ToolOutcome(
-                "抖音移动端搜索「" + text + "」共 " + mobileHits.size + " 条结果，已去重并重排：\n\n" +
-                    formatHitsBody(mobileHits, excerpts),
+            val excerpts = fetchExcerpts(mobileHits, req)
+            return renderSearchOutput(
+                "抖音移动端搜索「" + text + "」" + queryNote(req) + filterNote(req) +
+                    "共 " + mobileHits.size + " 条结果（深度 " + req.depth + "，已去重并重排）：",
+                mobileHits, excerpts, req,
             )
         }
         val regexHits = WebSearchOptimizer.rank(
             text,
             listOf(WebSearchParser.parseDouyinHtml(mobileHtml, candidateLimit)),
-            count,
-            maxPerDomain = count,
+            req.count,
+            maxPerDomain = req.count,
+            options = req.rankOptions,
         )
         if (regexHits.isNotEmpty()) {
-            val excerpts = fetchExcerpts(regexHits, topPages, text)
-            return ToolOutcome(
-                "抖音搜索「" + text + "」共 " + regexHits.size + " 条结果，已去重并重排：\n\n" +
-                    formatHitsBody(regexHits, excerpts),
+            val excerpts = fetchExcerpts(regexHits, req)
+            return renderSearchOutput(
+                "抖音搜索「" + text + "」" + queryNote(req) + filterNote(req) +
+                    "共 " + regexHits.size + " 条结果（深度 " + req.depth + "，已去重并重排）：",
+                regexHits, excerpts, req,
             )
         }
-        val fallbackQuery = "site:" + site.ifBlank { "douyin.com" } + " " + text
+        val fallbackSite = req.allowedSites.firstOrNull()?.substringBefore('/').orEmpty().ifBlank { "douyin.com" }
+        val fallbackQuery = "site:" + fallbackSite + " " + text
         val fallback = runCatchingCancellable { bingSearch(fallbackQuery, candidateLimit) }.getOrElse { emptyList() }
-        val hits = WebSearchOptimizer.rank(text, listOf(fallback), count)
+        val hits = WebSearchOptimizer.rank(text, listOf(fallback), req.count, options = req.rankOptions)
         if (hits.isEmpty()) {
             return ToolOutcome(
-                "抖音搜索「" + text + "」没有返回结果（可能该词在抖音内容较少，或页面校验未通过）。" +
-                    "可以换用更短的关键词，或改用 web_search 搜索「" + text + " 抖音」相关内容。",
+                "抖音搜索「" + text + "」没有返回结果（可能该词在抖音内容较少，或页面校验未通过）" +
+                    filterHints(req) + "。可以换用更短的关键词，或改用 web_search 搜索「" + text + " 抖音」相关内容。",
                 true,
             )
         }
-        val excerpts = fetchExcerpts(hits, topPages, text)
-        return ToolOutcome(
-            "抖音移动端搜索未直接返回结果；以下是必应对抖音内容的站内检索（共 " +
-                hits.size + " 条，已去重并重排）：\n\n" + formatHitsBody(hits, excerpts),
+        val excerpts = fetchExcerpts(hits, req)
+        return renderSearchOutput(
+            "抖音移动端搜索未直接返回结果；以下是必应对抖音内容的站内检索" + filterNote(req) +
+                "（共 " + hits.size + " 条，已去重并重排）：",
+            hits, excerpts, req,
         )
     }
 
@@ -499,14 +662,20 @@ internal class WebSearchHost(
         return WebSearchParser.parseBingHtml(html, limit)
     }
 
-    /** 抓取排在前面的结果网页，并只提取与查询相关的少量正文 */
+    /** 抓取排在前面的结果网页，并只提取与查询/目标相关的少量正文 */
     private suspend fun fetchExcerpts(
         hits: List<WebSearchHit>,
-        topPages: Int,
-        query: String,
+        req: SearchRequest,
     ): Map<Int, String> {
-        if (topPages <= 0) return emptyMap()
-        val targets = hits.take(topPages)
+        if (req.topPages <= 0) return emptyMap()
+        val targets = hits.take(req.topPages)
+        val focus = listOf(req.query, req.objective).filter { it.isNotBlank() }.joinToString(" ")
+        val passages = if (req.depth == "deep") 3 else 2
+        val chars = when (req.depth) {
+            "fast" -> 480
+            "deep" -> 900
+            else -> 650
+        }
         val excerpts = coroutineScope {
             targets.map { hit ->
                 async {
@@ -521,7 +690,7 @@ internal class WebSearchHost(
                             null,
                             1,
                         )
-                        WebPageExtractor.extract(html, query, maxPassages = 2, maxChars = 600)
+                        WebPageExtractor.extract(html, focus, maxPassages = passages, maxChars = chars)
                     }.getOrDefault("")
                 }
             }.awaitAll()
@@ -532,23 +701,6 @@ internal class WebSearchHost(
         }
         return result
     }
-
-    private fun formatHitsBody(hits: List<WebSearchHit>, excerpts: Map<Int, String> = emptyMap()): String =
-        hits.mapIndexed { index, hit ->
-            val meta = buildList {
-                if (hit.source.isNotBlank()) add("来源 " + hit.source)
-                val domain = WebSearchOptimizer.domainOf(hit.url)
-                if (domain.isNotBlank()) add("域名 " + domain)
-                if (hit.published.isNotBlank()) add("时间 " + hit.published)
-            }.joinToString(" · ")
-            buildString {
-                append("[").append(index + 1).append("] ").append(hit.title)
-                append("\n   ").append(hit.url)
-                if (meta.isNotBlank()) append("\n   ").append(meta)
-                if (hit.snippet.isNotBlank()) append("\n   ").append(hit.snippet)
-                excerpts[index]?.takeIf { it.isNotBlank() }?.let { append("\n   正文摘录: ").append(it) }
-            }
-        }.joinToString("\n\n").take(searchOutputLimit)
 
     private fun searchCacheKey(parts: List<String>): String {
         val raw = parts.joinToString("\u001f")
@@ -573,7 +725,7 @@ internal class WebSearchHost(
     /** 把搜索结果写入容器缓存目录 */
     private suspend fun writeSearchCache(key: String, text: String) {
         val path = searchCacheDir + "/" + key + ".txt"
-        for (command in ContainerFiles.writeCommands(path, text.take(searchOutputLimit), append = false)) {
+        for (command in ContainerFiles.writeCommands(path, text.take(searchCacheLimit), append = false)) {
             val result = linux.run(command, 10_000L)
             if (result.exitCode != 0) return
         }

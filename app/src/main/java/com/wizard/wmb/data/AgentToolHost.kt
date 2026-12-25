@@ -3566,7 +3566,30 @@ class AgentToolHost(
         site: String,
         fetchTop: Int,
         timeRange: String,
-    ): ToolOutcome = webSearchHost.webSearch(query, engine, limit, site, fetchTop, timeRange)
+        objective: String,
+        queries: List<String>,
+        allowedSites: List<String>,
+        excludeSites: List<String>,
+        publishedAfter: String,
+        publishedBefore: String,
+        depth: String,
+        maxChars: Int,
+    ): ToolOutcome = webSearchHost.webSearch(
+        query = query,
+        engine = engine,
+        limit = limit,
+        site = site,
+        fetchTop = fetchTop,
+        timeRange = timeRange,
+        objective = objective,
+        queries = queries,
+        allowedSites = allowedSites,
+        excludeSites = excludeSites,
+        publishedAfter = publishedAfter,
+        publishedBefore = publishedBefore,
+        depth = depth,
+        maxChars = maxChars,
+    )
 
     override suspend fun webFetch(
         url: String,
@@ -3612,11 +3635,13 @@ class AgentToolHost(
         }
         val focus = query.replace(Regex("\\s+"), " ").trim()
         if (focus.isNotEmpty()) {
-            val excerpt = WebPageExtractor.extract(html, focus, maxPassages = 3, maxChars = limit)
+            val passages = (limit / 600).coerceIn(3, 8)
+            val excerpt = WebPageExtractor.extract(html, focus, maxPassages = passages, maxChars = limit)
             if (excerpt.isNotBlank()) {
                 return ToolOutcome(
                     buildPageHeader(cleaned, page, readable.length) +
-                        "\n正文共 " + readable.length + " 字符（已按问题提取相关片段）：\n\n" + excerpt,
+                        "\n相关片段（按问题提取，最多 " + passages + " 段）：\n\n" + excerpt +
+                        "\n\n提示：需要读全文时去掉 query，再按 offset 分页读取。",
                 )
             }
         }
@@ -3638,10 +3663,19 @@ class AgentToolHost(
         append("网页：").append(url)
         if (page.title.isNotBlank()) append("\n标题：").append(page.title)
         if (page.author.isNotBlank()) append("\n作者：").append(page.author)
-        if (page.published.isNotBlank()) append("\n发布时间：").append(page.published)
+        if (page.published.isNotBlank()) {
+            append("\n发布时间：").append(WebSearchOptimizer.formatPublished(page.published))
+        }
         if (page.site.isNotBlank()) append("\n站点：").append(page.site)
         if (page.canonicalUrl.isNotBlank()) append("\n规范地址：").append(page.canonicalUrl)
-        if (page.headings.isNotEmpty()) append("\n标题层级：").append(page.headings.size).append(" 段")
+        if (page.headings.isNotEmpty()) {
+            append("\n章节：")
+            val outline = page.headings.take(8).joinToString(" / ") { heading ->
+                "#".repeat(heading.level.coerceIn(1, 6)) + " " + heading.text.replace(Regex("\\s+"), " ").take(48)
+            }
+            append(outline)
+            if (page.headings.size > 8) append(" …（共 ").append(page.headings.size).append(" 段）")
+        }
         if (page.links.isNotEmpty()) append("\n正文链接：").append(page.links.size).append(" 条")
         append("\n正文共 ").append(totalChars).append(" 字符")
     }

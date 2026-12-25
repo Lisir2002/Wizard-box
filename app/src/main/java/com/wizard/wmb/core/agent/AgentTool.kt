@@ -183,7 +183,7 @@ interface ToolHost {
         limit: Int = 0,
     ): ToolOutcome
 
-    /** 用内置搜索引擎检索网页，支持域名限制、时间范围与可选正文摘录 */
+    /** 用内置搜索引擎检索网页，支持查询规划、站点/时间过滤、深度控制与可选正文摘录 */
     suspend fun webSearch(
         query: String,
         engine: String,
@@ -191,6 +191,14 @@ interface ToolHost {
         site: String = "",
         fetchTop: Int = 0,
         timeRange: String = "",
+        objective: String = "",
+        queries: List<String> = emptyList(),
+        allowedSites: List<String> = emptyList(),
+        excludeSites: List<String> = emptyList(),
+        publishedAfter: String = "",
+        publishedBefore: String = "",
+        depth: String = "balanced",
+        maxChars: Int = 8_000,
     ): ToolOutcome
 
     /** 抓取单个网页并提取可读正文，可按查询选片段并分段续读 */
@@ -1518,8 +1526,10 @@ object AgentTools {
             title = "网页搜索",
             description = "在容器内联网搜索网页资料。engine 可选 auto（默认，按问题自动选择）、" +
                 "bing（必应网页搜索）、github（GitHub 开源仓库搜索）、douyin（抖音内容搜索）。" +
-                "复杂问题会自动拆分查询，多路结果会按规范化 URL 去重并用相关性融合重排；" +
-                "可用 site 限定域名，用 fetch_top 抓取前几条结果的正文摘录。返回带编号的标题、链接、来源和摘要，回答时请引用对应编号。" +
+                "支持现代搜索链路：query 写核心问题，queries 可补 1-4 条互补短查询（不填则按问题自动拆分或关键词化），objective 写研究目标用于重排与摘录；" +
+                "site / allowed_sites / exclude_sites 限定或排除域名（支持域名或域名/路径前缀），time_range 与 published_after / published_before 过滤时效，" +
+                "depth=fast/balanced/deep 控制召回广度与摘录（deep 默认附带前 2 条正文摘录）。" +
+                "返回带编号的标题、链接、来源、规范化日期、摘要与相关摘录，受 max_chars 预算约束；回答时请引用对应编号，读细节用 web_fetch。" +
                 "github 引擎会自动匹配仓库名称、描述和 README，优先走网页通道避免 API 限流；网页与公开 API 都不可用时自动回退到 Bing 的 site:github.com 站内检索，失败会返回 [错误码] 和可行动建议。直接调用本工具即可，不需要再用 shell 或 curl 调用 GitHub API。",
             parameters = JSONObject()
                 .put("type", "object")
@@ -1529,7 +1539,7 @@ object AgentTools {
                         .put(
                             "query",
                             JSONObject().put("type", "string")
-                                .put("description", "搜索问题或关键词，尽量简洁明确，2000 字符以内"),
+                                .put("description", "搜索问题或核心关键词，尽量简洁明确，2000 字符以内"),
                         )
                         .put(
                             "engine",
@@ -1542,24 +1552,73 @@ object AgentTools {
                                 .put("description", "返回结果条数，默认 5，范围 1-10"),
                         )
                         .put(
+                            "objective",
+                            JSONObject().put("type", "string")
+                                .put("description", "可选，研究目标或真正想回答的问题（500 字以内），用于相关性重排和摘录选择，不要只重复 query"),
+                        )
+                        .put(
+                            "queries",
+                            JSONObject().put("type", "array")
+                                .put("items", JSONObject().put("type", "string"))
+                                .put("description", "可选，1-4 条互补检索词（每条≤200字），用于对比、多角度召回或长问题拆解；原 query 始终保留"),
+                        )
+                        .put(
                             "site",
                             JSONObject().put("type", "string")
                                 .put("description", "可选，只搜索指定域名，例如 github.com 或 docs.python.org"),
                         )
                         .put(
+                            "allowed_sites",
+                            JSONObject().put("type", "array")
+                                .put("items", JSONObject().put("type", "string"))
+                                .put("description", "可选，允许的站点列表（最多 10 个），支持域名或域名/路径前缀，如 docs.python.org、github.com/openai；自动匹配子域名"),
+                        )
+                        .put(
+                            "exclude_sites",
+                            JSONObject().put("type", "array")
+                                .put("items", JSONObject().put("type", "string"))
+                                .put("description", "可选，排除的站点列表（最多 10 个），支持域名或域名/路径前缀，如 pinterest.com、example.com/spam"),
+                        )
+                        .put(
                             "fetch_top",
                             JSONObject().put("type", "integer")
-                                .put("description", "可选，抓取前几条结果网页正文并附上相关摘录，默认 0，范围 0-3；需要读细节时再用"),
+                                .put("description", "可选，抓取前几条结果网页正文并附上相关摘录，默认 0，范围 0-3；只需要线索时保持 0"),
                         )
                         .put(
                             "time_range",
                             JSONObject().put("type", "string")
-                                .put("description", "可选，时效范围：any（默认）、day、week、month、year"),
+                                .put("description", "可选，时效范围：any（默认）、hour、day、week、month、year；按发布时间过滤并提升新结果"),
+                        )
+                        .put(
+                            "published_after",
+                            JSONObject().put("type", "string")
+                                .put("description", "可选，最早发布日期 YYYY-MM-DD（含当天）"),
+                        )
+                        .put(
+                            "published_before",
+                            JSONObject().put("type", "string")
+                                .put("description", "可选，最晚发布日期 YYYY-MM-DD（含当天）"),
+                        )
+                        .put(
+                            "depth",
+                            JSONObject().put("type", "string")
+                                .put("description", "可选，搜索深度：fast（快速单查询）、balanced（默认，最多 3 路）、deep（最多 4 路、更多候选，fetch_top=0 时默认抓前 2 条摘录）"),
+                        )
+                        .put(
+                            "max_chars",
+                            JSONObject().put("type", "integer")
+                                .put("description", "可选，结果正文的上下文预算，默认 8000，范围 2000-12000；预算不足时整条省略并提示，不会截断 URL"),
                         ),
                 )
                 .put("required", JSONArray().put("query")),
         ),
         run = { args ->
+            fun stringList(key: String): List<String> {
+                val array = args.optJSONArray(key) ?: return emptyList()
+                return (0 until array.length()).mapNotNull { index ->
+                    array.optString(index).trim().takeIf { it.isNotEmpty() }
+                }
+            }
             host.webSearch(
                 query = args.optString("query"),
                 engine = args.optString("engine").ifBlank { "auto" },
@@ -1567,10 +1626,17 @@ object AgentTools {
                 site = args.optString("site"),
                 fetchTop = args.optInt("fetch_top", 0),
                 timeRange = args.optString("time_range"),
+                objective = args.optString("objective"),
+                queries = stringList("queries"),
+                allowedSites = stringList("allowed_sites"),
+                excludeSites = stringList("exclude_sites"),
+                publishedAfter = args.optString("published_after"),
+                publishedBefore = args.optString("published_before"),
+                depth = args.optString("depth").ifBlank { "balanced" },
+                maxChars = args.optInt("max_chars", 8000),
             )
         },
     )
-
 
     private fun webFetch(host: ToolHost) = AgentTool(
         spec = AiToolSpec(

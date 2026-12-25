@@ -1,10 +1,27 @@
 package com.wizard.wmb.core.agent
 
 import java.net.URI
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** 搜索结果站点过滤与时效选项；默认值保持与旧行为兼容 */
+data class WebSearchRankOptions(
+    val objective: String = "",
+    val timeRange: String = "",
+    val publishedAfter: String = "",
+    val publishedBefore: String = "",
+    val allowedSites: List<String> = emptyList(),
+    val excludeSites: List<String> = emptyList(),
+    val nowMs: Long = System.currentTimeMillis(),
+)
+
 /**
- * 网页搜索结果的查询拆分、URL 规范化、去重、融合排序与来源区分。
+ * 网页搜索结果的查询规划、URL 规范化、去重、融合排序与来源区分。
  *
  * 这一层不访问网络，只处理已经由容器内 HTTP 请求取回的搜索结果，
  * 方便单元测试，也避免把搜索排序完全交给单一搜索引擎。
@@ -13,10 +30,17 @@ object WebSearchOptimizer {
 
     private val TRACKING_PARAMS = setOf(
         "gclid", "fbclid", "msclkid", "yclid", "mc_cid", "mc_eid", "igshid", "spm", "scm", "vd_source",
+        "ref", "ref_src", "ref_url", "trk", "sourceid", "ocid",
     )
 
     private val CJK_RUN = Regex("[\\u4e00-\\u9fff]+")
     private val WORD = Regex("[a-z0-9][a-z0-9_+#.-]*")
+    private val HOST = Regex("^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$")
+    private val DATE_ONLY = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val MONTHS = mapOf(
+        "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4, "may" to 5, "jun" to 6,
+        "jul" to 7, "aug" to 8, "sep" to 9, "oct" to 10, "nov" to 11, "dec" to 12,
+    )
 
     /** 支持的搜索来源；auto 会按查询词判断是否走垂直搜索 */
     fun detectEngine(requested: String, query: String): String {
@@ -101,25 +125,46 @@ object WebSearchOptimizer {
         }
     }
 
-    /** 校验并去掉 site 参数里的协议、路径与空白 */
+    /** 校验并去掉 site 参数里的协议、路径与空白（兼容旧的单域名参数） */
     fun normalizeSite(raw: String): String? {
         val value = raw.trim().lowercase(Locale.ROOT)
             .removePrefix("https://").removePrefix("http://")
             .substringBefore('/').substringBefore('?').substringBefore('#')
         if (value.isEmpty()) return ""
-        if (!Regex("^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$").matches(value)) return null
+        if (!HOST.matches(value)) return null
         return value
     }
 
-    /** 把 site 条件写进查询；用户已经写了 site: 时不重复追加 */
+    /**
+     * 校验现代搜索过滤项：允许 `example.com` 或 `example.com/docs` 这样的域名/路径前缀。
+     * 返回归一化值；非法过滤项返回 null。
+     */
+    fun normalizeSiteFilter(raw: String): String? {
+        val value = raw.trim().lowercase(Locale.ROOT)
+            .removePrefix("https://").removePrefix("http://")
+            .substringBefore('?').substringBefore('#')
+            .trim('/')
+        if (value.isEmpty()) return ""
+        val host = value.substringBefore('/')
+        if (!HOST.matches(host)) return null
+        val path = value.substringAfter('/', "").trim('/')
+        if (path.isEmpty()) return host
+        if (path.contains("..") || path.startsWith("\\") || path.any { it.isWhitespace() || it == '\\' }) return null
+        return host + "/" + path
+    }
+
+    private val POSITIVE_SITE = Regex("(?<!-)\\bsite:", RegexOption.IGNORE_CASE)
+
+    /** 把 site 条件写进查询；用户已经写了正向 site: 时不重复追加（排除用的 -site: 不算） */
     fun applySite(query: String, site: String?): String {
-        if (site.isNullOrBlank() || query.contains("site:", ignoreCase = true)) return query
+        if (site.isNullOrBlank() || POSITIVE_SITE.containsMatchIn(query)) return query
         return (query.trim() + " site:" + site).trim()
     }
 
-    /** 把时间范围约束折算成查询提示词；各引擎对日期操作符支持不一，这里只追加中性时效词 */
+    /** 把时间范围约束折算成查询提示词；精确筛选由本地时间过滤完成 */
     fun applyTimeRange(query: String, range: String?): String {
         val hint = when (range?.trim()?.lowercase(Locale.ROOT)) {
+            "hour" -> "最近一小时"
             "day" -> "最近一天"
             "week" -> "最近一周"
             "month" -> "最近一个月"
@@ -127,6 +172,39 @@ object WebSearchOptimizer {
             else -> return query
         }
         return (query.trim() + " " + hint).trim()
+    }
+
+    /**
+     * 把站点允许/排除条件转成引擎友好的查询提示。
+     *
+     * 允许列表只有一个域名时追加 site:；多个域名写成括号 OR；排除列表追加 -site:。
+     * 带路径的过滤项只做本地过滤，不强行拼进查询，避免搜索引擎语法差异导致漏召回。
+     */
+    fun applySiteFilters(
+        query: String,
+        allowedSites: List<String> = emptyList(),
+        excludeSites: List<String> = emptyList(),
+    ): String {
+        var result = query.trim()
+        val allowedDomains = allowedSites
+            .mapNotNull { normalizeSiteFilter(it) }
+            .map { it.substringBefore('/') }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (allowedDomains.isNotEmpty() && !POSITIVE_SITE.containsMatchIn(result)) {
+            result = if (allowedDomains.size == 1) {
+                "$result site:${allowedDomains[0]}"
+            } else {
+                "$result (" + allowedDomains.joinToString(" OR ") { "site:$it" } + ")"
+            }.trim()
+        }
+        for (excluded in excludeSites) {
+            val domain = normalizeSiteFilter(excluded)?.substringBefore('/').orEmpty()
+            if (domain.isEmpty()) continue
+            val operator = "-site:$domain"
+            if (!result.contains(operator, ignoreCase = true)) result = "$result $operator".trim()
+        }
+        return result
     }
 
     /**
@@ -154,6 +232,55 @@ object WebSearchOptimizer {
             }
         }
         return result.take(maxQueries)
+    }
+
+    /**
+     * 现代搜索工具的查询规划：支持模型显式给出的补充查询，未给出时按深度自动拆分，
+     * 并为长问句补充一条去掉口语疑问词的短查询。fast 只保留原查询，deep 最多 4 路。
+     */
+    fun planQueries(
+        query: String,
+        additionalQueries: List<String> = emptyList(),
+        depth: String = "balanced",
+    ): List<String> {
+        val original = normalizeQueryText(query)
+        if (original.isEmpty()) return emptyList()
+        val extras = additionalQueries
+            .map { normalizeQueryText(it).take(200) }
+            .filter { it.isNotEmpty() && it != original }
+            .distinct()
+        if (extras.isNotEmpty()) {
+            return (listOf(original) + extras).distinct().take(4)
+        }
+        val autoMax = when (depth.trim().lowercase(Locale.ROOT)) {
+            "fast" -> 1
+            "deep" -> 4
+            else -> 3
+        }
+        if (autoMax == 1) return listOf(original)
+        val result = buildQueries(original, autoMax).toMutableList()
+        if (result.size < autoMax) {
+            val keyword = keywordVariant(original)
+            if (keyword.isNotEmpty() && keyword != original && result.none { it == keyword }) {
+                result += keyword
+            }
+        }
+        return result.take(autoMax)
+    }
+
+    private fun normalizeQueryText(raw: String): String =
+        raw.replace(Regex("\\s+"), " ").trim().trim('"', '\'', '“', '”').trim()
+
+    private fun keywordVariant(raw: String): String {
+        var value = raw.replace(Regex("^(?:请问|请帮我|帮我|麻烦|我想知道|想了解一下|想了解|想查一下|想找|找一下|搜索一下|对比一下|比较一下|分析一下|介绍一下)\\s*"), "")
+        value = value.replace(Regex("(?:(?:有哪些|是什么|为什么|怎么样|怎么|如何|哪些|哪个|是否|吗|呢|？|\\?)\\s*)+$"), "")
+        value = value.replace(
+            Regex("(?i)^(?:how|what|why|when|where|which|who)\\s+(?:(?:to|is|are|does|do|can)\\s+)?"),
+            "",
+        ).replace(Regex("\\s*\\?$"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return value.takeIf { it.length >= 2 && it.length < raw.length } ?: ""
     }
 
     /** 统一 URL 形态用于去重：去片段、去追踪参数、排参数顺序、去末尾斜杠 */
@@ -184,6 +311,41 @@ object WebSearchOptimizer {
     fun domainOf(raw: String): String {
         val host = runCatching { URI(raw.trim()).host }.getOrNull()?.lowercase(Locale.ROOT).orEmpty()
         return host.removePrefix("www.")
+    }
+
+    /** 域名的裸主机名（用于站点过滤匹配） */
+    private fun hostOf(raw: String): String = domainOf(raw)
+
+    /**
+     * 判断 URL 是否命中站点过滤项。
+     * 过滤项 `example.com` 自动匹配 example.com 与其子域名；带路径时再要求路径前缀一致。
+     */
+    fun matchesSiteFilter(url: String, filter: String): Boolean {
+        val normalized = normalizeSiteFilter(filter) ?: return false
+        if (normalized.isEmpty()) return false
+        val filterHost = normalized.substringBefore('/').removePrefix("www.")
+        val host = hostOf(url)
+        if (host.isEmpty()) return false
+        if (host != filterHost && !host.endsWith(".$filterHost")) return false
+        val filterPath = normalized.substringAfter('/', "").trim('/')
+        if (filterPath.isEmpty()) return true
+        val path = runCatching { URI(url.trim()).path }.getOrNull().orEmpty().trim('/')
+        return path.equals(filterPath, ignoreCase = true) || path.startsWith("$filterPath/", ignoreCase = true)
+    }
+
+    /** 依次应用允许列表与排除列表；允许列表为空表示不限制 */
+    fun filterHitsBySites(
+        hits: List<WebSearchHit>,
+        allowedSites: List<String> = emptyList(),
+        excludeSites: List<String> = emptyList(),
+    ): List<WebSearchHit> {
+        val allowed = allowedSites.mapNotNull { normalizeSiteFilter(it) }.filter { it.isNotEmpty() }
+        val excluded = excludeSites.mapNotNull { normalizeSiteFilter(it) }.filter { it.isNotEmpty() }
+        return hits.filter { hit ->
+            val allowedOk = allowed.isEmpty() || allowed.any { matchesSiteFilter(hit.url, it) }
+            val excludedHit = excluded.any { matchesSiteFilter(hit.url, it) }
+            allowedOk && !excludedHit
+        }
     }
 
     /** 查询关键词：英文/数字词加中文二元组，用于轻量相关性打分 */
@@ -221,44 +383,173 @@ object WebSearchOptimizer {
         return (titleHits * 2.0 + bodyHits * 0.6) / (terms.size * 2.6) + exactTitle
     }
 
+    private fun authorityBoost(url: String): Double {
+        val value = url.lowercase(Locale.ROOT)
+        val domain = domainOf(value)
+        var score = if (value.startsWith("https://")) 0.05 else 0.0
+        if (domain.startsWith("docs.") || domain.startsWith("developer.") || domain.startsWith("learn.") ||
+            domain == "github.com" || domain == "wikipedia.org" || domain == "arxiv.org" ||
+            domain.endsWith(".gov") || domain.endsWith(".edu") || domain.endsWith(".org")
+        ) {
+            score += 0.12
+        }
+        return score
+    }
+
+    private fun queryBounds(options: WebSearchRankOptions): Pair<Long?, Long?> {
+        var start: Long? = null
+        var end: Long? = null
+        val now = options.nowMs
+        when (options.timeRange.trim().lowercase(Locale.ROOT)) {
+            "hour" -> start = now - 60L * 60L * 1000L
+            "day" -> start = now - 24L * 60L * 60L * 1000L
+            "week" -> start = now - 7L * 24L * 60L * 60L * 1000L
+            "month" -> start = now - 30L * 24L * 60L * 60L * 1000L
+            "year" -> start = now - 365L * 24L * 60L * 60L * 1000L
+        }
+        val after = parseDateOnlyStart(options.publishedAfter)
+        if (after != null) start = maxOf(start ?: Long.MIN_VALUE, after)
+        val before = parseDateOnlyStart(options.publishedBefore)
+        if (before != null) {
+            val beforeEnd = before + 24L * 60L * 60L * 1000L - 1L
+            end = minOf(end ?: Long.MAX_VALUE, beforeEnd)
+        }
+        return start to end
+    }
+
+    /** 解析 YYYY-MM-DD 为 UTC 当日 00:00 毫秒；非法或不存在日期返回 null */
+    fun parseDateOnlyStart(raw: String): Long? {
+        val value = raw.trim()
+        if (!DATE_ONLY.matches(value)) return null
+        return runCatching {
+            LocalDate.parse(value)
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull()
+    }
+
+    /** 解析 RSS / ISO / 常见网页日期为毫秒时间戳；无法识别返回 null */
+    fun parsePublishedMs(raw: String): Long? {
+        val value = raw.trim()
+        if (value.isEmpty()) return null
+        if (DATE_ONLY.matches(value)) return parseDateOnlyStart(value)
+        runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()?.let { return it }
+        runCatching { java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+        runCatching { ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }
+            .getOrNull()?.let { return it }
+        val rfcLike = Regex("\\b(\\d{1,2})\\s+([A-Za-z]{3})\\s+(\\d{4})\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(GMT|UTC|\\+0000)?", RegexOption.IGNORE_CASE)
+            .find(value)
+        if (rfcLike != null) {
+            val month = MONTHS[rfcLike.groupValues[2].lowercase(Locale.ROOT)] ?: return null
+            val day = rfcLike.groupValues[1].toIntOrNull() ?: return null
+            val year = rfcLike.groupValues[3].toIntOrNull() ?: return null
+            val hour = rfcLike.groupValues[4].toIntOrNull() ?: return null
+            val minute = rfcLike.groupValues[5].toIntOrNull() ?: return null
+            val second = rfcLike.groupValues[6].ifBlank { "0" }.toIntOrNull() ?: 0
+            return runCatching {
+                LocalDateTime.of(year, month, day, hour, minute, second).toInstant(ZoneOffset.UTC).toEpochMilli()
+            }.getOrNull()
+        }
+        val patterns = listOf(
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy/MM/dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm",
+            "yyyy/MM/dd HH:mm",
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                LocalDateTime.parse(value, DateTimeFormatter.ofPattern(pattern))
+                    .toInstant(ZoneOffset.UTC).toEpochMilli()
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return runCatching { LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+    }
+
+    /** 把抓到的发布时间统一成 YYYY-MM-DD，便于模型快速判断时效 */
+    fun formatPublished(raw: String): String {
+        val ms = parsePublishedMs(raw) ?: return raw.trim().take(40)
+        return DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(ms))
+    }
+
+    private fun freshnessScore(ms: Long?, options: WebSearchRankOptions, start: Long?, end: Long?): Double {
+        if (ms == null) return 0.0
+        val range = options.timeRange.trim().lowercase(Locale.ROOT)
+        val windowStart = when (range) {
+            "hour" -> options.nowMs - 60L * 60L * 1000L
+            "day" -> options.nowMs - 24L * 60L * 60L * 1000L
+            "week" -> options.nowMs - 7L * 24L * 60L * 60L * 1000L
+            "month" -> options.nowMs - 30L * 24L * 60L * 60L * 1000L
+            "year" -> options.nowMs - 365L * 24L * 60L * 60L * 1000L
+            else -> null
+        }
+        if (windowStart != null) {
+            val span = (options.nowMs - windowStart).coerceAtLeast(1L)
+            val age = (options.nowMs - ms).coerceAtLeast(0L)
+            return 0.45 * (1.0 - (age.toDouble() / span.toDouble()).coerceIn(0.0, 1.0))
+        }
+        if (start != null || end != null) return 0.25
+        return 0.0
+    }
+
     /**
      * 跨查询/跨来源融合排序。
      *
      * 同一规范化 URL 只保留一条，命中多个列表时累加 RRF 分数并合并摘要；
-     * 再叠加查询词匹配分和域名多样性约束，返回给模型的结果不再完全照搬引擎顺序。
+     * 再叠加查询词/研究目标匹配、发布时间时效与来源质量，按域名多样性吐出结果。
      */
     fun rank(
         query: String,
         resultLists: List<List<WebSearchHit>>,
         limit: Int,
         maxPerDomain: Int = 2,
+        options: WebSearchRankOptions = WebSearchRankOptions(),
     ): List<WebSearchHit> {
         if (limit <= 0) return emptyList()
+        val (startMs, endMs) = queryBounds(options)
         data class Acc(
             val hit: WebSearchHit,
             var rrf: Double = 0.0,
             var published: String = hit.published,
+            var publishedMs: Long? = null,
             val snippets: MutableList<String> = mutableListOf(),
             val sources: LinkedHashSet<String> = linkedSetOf(),
         )
         val byUrl = linkedMapOf<String, Acc>()
-        for (list in resultLists) {
+        val filteredLists = resultLists.map { filterHitsBySites(it, options.allowedSites, options.excludeSites) }
+        for (list in filteredLists) {
             list.forEachIndexed { rank, hit ->
+                val publishedMs = parsePublishedMs(hit.published)
+                if (publishedMs != null) {
+                    if (startMs != null && publishedMs < startMs) return@forEachIndexed
+                    if (endMs != null && publishedMs > endMs) return@forEachIndexed
+                }
                 val key = canonicalUrl(hit.url)
                 val acc = byUrl.getOrPut(key) { Acc(hit) }
                 acc.rrf += 1.0 / (60.0 + rank + 1.0)
                 if (hit.snippet.isNotBlank() && acc.snippets.none { it == hit.snippet }) acc.snippets += hit.snippet
                 if (hit.source.isNotBlank()) acc.sources += hit.source
-                if (acc.published.isBlank() && hit.published.isNotBlank()) acc.published = hit.published
+                if (acc.publishedMs == null && publishedMs != null) {
+                    acc.publishedMs = publishedMs
+                    acc.published = formatPublished(hit.published)
+                } else if (acc.published.isBlank() && hit.published.isNotBlank()) {
+                    acc.published = formatPublished(hit.published)
+                }
             }
         }
+        val objective = options.objective.trim()
         val scored = byUrl.map { (_, acc) ->
             val base = acc.hit.copy(
                 snippet = acc.snippets.joinToString(" … ").ifBlank { acc.hit.snippet }.take(400),
                 source = acc.sources.joinToString("/"),
-                published = acc.published,
+                published = if (acc.published.isNotBlank()) formatPublished(acc.published) else acc.published,
             )
-            val score = acc.rrf * 12.0 + lexicalScore(query, base) * 0.8
+            val score = acc.rrf * 12.0 +
+                lexicalScore(query, base) * 0.8 +
+                (if (objective.isNotEmpty()) lexicalScore(objective, base) * 0.3 else 0.0) +
+                freshnessScore(acc.publishedMs, options, startMs, endMs) +
+                authorityBoost(base.url)
             base.copy(score = score) to score
         }.sortedWith(compareByDescending<Pair<WebSearchHit, Double>> { it.second }
             .thenByDescending { it.first.title.length })

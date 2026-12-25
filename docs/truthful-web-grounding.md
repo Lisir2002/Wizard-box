@@ -94,11 +94,11 @@
 - 结果字段：标题、URL、发布时间（若有）、来源类型、摘要、检索时间、权威级别。
 - 排序：先按规范化 URL 去重（复用 `WebSearchOptimizer.canonicalUrl`），再叠加权威级别与既有词法/RRF 分；同域条数上限沿用现有 `maxPerDomain`。
 - Provider 诚实错误：现有通道为公开网页抓取、免密钥；通道不可用/被风控/空结果时返回中文错误与可行动建议，归类到既有 `SearchFailureCode`，不返回编造结果，也不硬编码已失效地址。
-- 工具参数：`web_search` 保留 query/engine/limit/site/fetch_top，新增可选 `time_range`（any/day/week/month/year）映射到查询约束；不增加万能 action。
+- 工具参数：`web_search` 保留 query/engine/limit/site/fetch_top，并扩展 `time_range`（any/hour/day/week/month/year）及现代检索参数 `objective` / `queries` / `allowed_sites` / `exclude_sites` / `published_after` / `published_before` / `depth` / `max_chars`；详见 `docs/web-search-tools.md`。不增加万能 action。
 
 ### 3.4 web_fetch 解析强化
 
-- 结构化输出：最终 URL/重定向链、canonical、标题、作者、发布/更新时间、站点；正文、标题层级、列表、表格、代码块、引用、JSON-LD 元数据；正文内链接相对路径按 base URL 绝对化。
+- 结构化输出：最终 URL/重定向链、canonical、标题、作者、发布/更新时间、站点；正文、标题层级、列表、表格、代码块、引用、JSON-LD 元数据；正文内链接相对路径按 base URL 绝对化。2026-12-26 起 `readableText()` 输出近似 Markdown（保留代码围栏与管道表），优先主内容区块，`extract()` 带章节上下文。
 - 编码：复用 `TextNormalizer` 的字符集探测与二进制识别；二进制/损坏编码不当正文。
 - 文件 URL（PDF/Office/CSV/Markdown/代码等）：复用下载→收件箱/提取器/归一化链路与既有附件工具，返回文本/结构产物与定位信息（段落/标题/页码/sheet/行段），不在 fetch 内重写一套文档解析。
 - 失败状态：登录墙/付费墙、JS 动态渲染、超时、超大页面、非文本文件、编码损坏、HTTP 错误码分别归类；失败页/验证页不当正文。限速、超时、体积上限、临时文件清理沿用现有下载约束；日志与错误不带 Cookie/Authorization。

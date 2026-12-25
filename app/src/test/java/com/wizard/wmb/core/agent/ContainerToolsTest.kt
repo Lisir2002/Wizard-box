@@ -118,7 +118,11 @@ class ContainerToolsTest {
             override suspend fun attachmentRead(id: String, startLine: Int, endLine: Int) = ToolOutcome("")
             override suspend fun imageSlice(id: String, region: PixelRect?, blockHeight: Int, overlapY: Int, cursor: Int, limit: Int) = ToolOutcome("")
             override suspend fun videoFrames(id: String, intervalSeconds: Int, startSeconds: Int, endSeconds: Int, cursor: Int, limit: Int) = ToolOutcome("")
-            override suspend fun webSearch(query: String, engine: String, limit: Int, site: String, fetchTop: Int, timeRange: String) = ToolOutcome("")
+            override suspend fun webSearch(
+                query: String, engine: String, limit: Int, site: String, fetchTop: Int, timeRange: String,
+                objective: String, queries: List<String>, allowedSites: List<String>, excludeSites: List<String>,
+                publishedAfter: String, publishedBefore: String, depth: String, maxChars: Int,
+            ) = ToolOutcome("")
             override suspend fun webFetch(url: String, query: String, offset: Int, maxChars: Int) = ToolOutcome("")
             override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int) = ToolOutcome("")
             override suspend fun checkpointTool(action: String, id: String, note: String) = ToolOutcome("")

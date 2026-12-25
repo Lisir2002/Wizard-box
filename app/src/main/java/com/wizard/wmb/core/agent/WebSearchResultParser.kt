@@ -23,7 +23,7 @@ data class WebSearchCards(
 /**
  * 解析 web_search 返回的编号结果文本。
  *
- * 结果格式由 AgentToolHost.formatHitsBody 统一生成，各搜索来源格式一致；
+ * 结果格式由 WebSearchFormatter.formatHits 统一生成，各搜索来源格式一致；
  * 这里只提取能安全打开的结果，无法解析时返回 null，由界面回退为原始文本。
  */
 object WebSearchResultParser {
@@ -92,6 +92,16 @@ object WebSearchResultParser {
                         excerpt.append(value)
                     }
                 }
+
+                line.startsWith("摘要:") || line.startsWith("摘要：") -> {
+                    val value = line.substringAfter(':', "").ifEmpty { line.substringAfter('：', "") }.trim()
+                    if (value.isNotEmpty()) {
+                        if (snippet.isNotEmpty()) snippet.append(' ')
+                        snippet.append(value)
+                    }
+                }
+
+                line.startsWith("…（受 max_chars") || line.startsWith("…（已省略其余") -> Unit
 
                 else -> {
                     if (snippet.isNotEmpty()) snippet.append(' ')
