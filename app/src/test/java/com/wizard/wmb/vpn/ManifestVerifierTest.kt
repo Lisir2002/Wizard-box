@@ -174,8 +174,12 @@ class ManifestVerifierTest {
         val wrongPqKeyId = envelopeWith(envelope) { items ->
             items.first { it.getString("alg") == "ml-dsa-44" }.put("keyId", "wmb-mldsa44-old")
         }
+        val wrongEdKeyId = envelopeWith(envelope) { items ->
+            items.first { it.getString("alg") == "ed25519" }.put("keyId", "wmb-ed25519-2026-12-15")
+        }
         val wrongFormat = JSONObject(envelope).put("format", "wmb-signature-v1").toString()
         assertFalse(ManifestVerifier.verifyEnvelope(raw, wrongPqKeyId, ManifestDomain.KERNEL))
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, wrongEdKeyId, ManifestDomain.KERNEL))
         assertFalse(ManifestVerifier.verifyEnvelope(raw, wrongFormat, ManifestDomain.KERNEL))
         assertFalse(ManifestVerifier.verifyEnvelope(raw, "not-json", ManifestDomain.KERNEL))
     }
@@ -184,8 +188,30 @@ class ManifestVerifierTest {
     fun 信封存在但无效时禁止回退旧签名() {
         val raw = fixture("kernel-fixture.json")
         val legacySig = fixtureText("kernel-fixture.sig")
-        assertTrue(ManifestVerifier.verifyManifest(raw, null, legacySig, ManifestDomain.KERNEL))
-        assertFalse(ManifestVerifier.verifyManifest(raw, "{broken", legacySig, ManifestDomain.KERNEL))
+        assertTrue(ManifestVerifier.verifyManifest(raw, null, legacySig, ManifestDomain.KERNEL, true))
+        assertFalse(ManifestVerifier.verifyManifest(raw, "{broken", legacySig, ManifestDomain.KERNEL, true))
+    }
+
+    @Test
+    fun 达到强制双签阈值后拒绝旧版签名回退() {
+        val raw = fixture("kernel-fixture.json")
+        val legacySig = fixtureText("kernel-fixture.sig")
+        val threshold = ManifestVerifier.DUAL_SIGN_REQUIRED_VERSION_CODE
+        assertFalse(ManifestVerifier.legacyFallbackAllowed(threshold))
+        assertFalse(ManifestVerifier.verifyManifest(raw, null, legacySig, ManifestDomain.KERNEL, false))
+        if (threshold > 0) {
+            assertTrue(ManifestVerifier.legacyFallbackAllowed(threshold - 1))
+        }
+        // 有合法信封时不受阈值影响
+        assertTrue(
+            ManifestVerifier.verifyManifest(
+                raw,
+                fixtureText("kernel-fixture.envelope.json"),
+                null,
+                ManifestDomain.KERNEL,
+                false,
+            ),
+        )
     }
 
     @Test

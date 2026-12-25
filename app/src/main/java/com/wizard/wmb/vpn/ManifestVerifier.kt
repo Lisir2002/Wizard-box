@@ -9,6 +9,7 @@ import org.bouncycastle.crypto.signers.MLDSASigner
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.Locale
 
 /** 清单类型：域标识、文件名与签名语义绑定，防止把一类清单的签名挪用到另一类清单。 */
 enum class ManifestDomain(val id: String, val fileName: String) {
@@ -103,6 +104,10 @@ internal object ManifestEnvelope {
  * Ed25519 由 BouncyCastle 提供（minSdk 26 没有系统原生 Ed25519）；
  * 后量子签名使用 NIST FIPS 204 的 ML-DSA-44（BouncyCastle 1.86）。
  * 发布私钥只保存在发布机 `keys/`（不入库、不上云）；公钥内置在应用中作为信任根。
+ *
+ * 信任窗口由 app 版本与密钥状态驱动，不依赖设备本地时钟（本地时间可被用户修改或漂移）：
+ * 从 `DUAL_SIGN_REQUIRED_VERSION_CODE` 起，客户端不再接受仅旧版 `.sig` 的清单；
+ * 旧 Ed25519 公钥仍用于验证历史 `.sig`，但不再被信任用于签发新的双签信封。
  */
 object ManifestVerifier {
 
@@ -149,14 +154,31 @@ object ManifestVerifier {
     private const val ED25519_KEY_ID_2026_12_25 = "wmb-ed25519-2026-12-25"
     private const val MLDSA44_KEY_ID = "wmb-mldsa44-2026-12-25"
 
-    private val TRUSTED_PUBLIC_KEYS: List<String> = listOf(
+    /**
+     * 强制双签的 app versionCode 阈值。
+     *
+     * versionCode 达到该值的客户端必须取得并验证 wmb-signature-v2 信封，
+     * 缺失信封即失败；旧 `.sig` 只继续发布给旧客户端读取，不再作为新客户端的降级路径。
+     */
+    const val DUAL_SIGN_REQUIRED_VERSION_CODE = 1
+
+    /** 旧版 `.sig` 兼容验签仍信任的 Ed25519 公钥（含已退出新信封签发的旧公钥） */
+    private val LEGACY_ED25519_PUBLIC_KEYS: List<String> = listOf(
         MANIFEST_PUBLIC_KEY_BASE64_2026_12_25,
         MANIFEST_PUBLIC_KEY_BASE64,
     )
 
-    private val ED25519_KEYS_BY_ID: Map<String, String> = mapOf(
-        ED25519_KEY_ID_2026_12_15 to MANIFEST_PUBLIC_KEY_BASE64,
+    /**
+     * 双签信封 Ed25519 信任表：只列处于 ACTIVE 状态的密钥。
+     * `2026-12-15` 旧公钥已退出新信封签发，仅保留在旧 `.sig` 兼容集合中。
+     */
+    private val ED25519_ENVELOPE_KEYS_BY_ID: Map<String, String> = mapOf(
         ED25519_KEY_ID_2026_12_25 to MANIFEST_PUBLIC_KEY_BASE64_2026_12_25,
+    )
+
+    /** 双签信封 ML-DSA-44 信任表：按 keyId 选钥，轮换时在此并存新旧公钥。 */
+    private val MLDSA44_ENVELOPE_KEYS_BY_ID: Map<String, String> = mapOf(
+        MLDSA44_KEY_ID to MANIFEST_MLDSA44_PUBLIC_KEY_BASE64,
     )
 
     private val SUPPORTED_ENVELOPE_ALGORITHMS = setOf(
@@ -184,7 +206,7 @@ object ManifestVerifier {
             WizardLogger.w(TAG, "签名缺失或格式不对，验签失败")
             return false
         }
-        val ok = TRUSTED_PUBLIC_KEYS.any { key ->
+        val ok = LEGACY_ED25519_PUBLIC_KEYS.any { key ->
             val publicRaw = decodeBase64(key) ?: return@any false
             verifyEd25519Raw(publicRaw, originalBytes, signature)
         }
@@ -227,15 +249,19 @@ object ManifestVerifier {
             }
         }
         val message = ManifestEnvelope.canonicalMessage(payload)
+        val totalStart = System.nanoTime()
 
         val ed = byAlg[ManifestEnvelope.ALG_ED25519]
         if (ed == null) {
             WizardLogger.w(TAG, "双签信封缺少 Ed25519 签名")
             return false
         }
-        val edKey = ED25519_KEYS_BY_ID[ed.keyId]
+        val edKey = ED25519_ENVELOPE_KEYS_BY_ID[ed.keyId]
         val edPublicRaw = edKey?.let { decodeBase64(it) }
-        if (edPublicRaw == null || !verifyEd25519Raw(edPublicRaw, message, ed.bytes)) {
+        val edStart = System.nanoTime()
+        val edOk = edPublicRaw != null && verifyEd25519Raw(edPublicRaw, message, ed.bytes)
+        val edMs = (System.nanoTime() - edStart) / 1_000_000.0
+        if (!edOk) {
             WizardLogger.w(TAG, "双签信封 Ed25519 验签失败（keyId=${ed.keyId}）")
             return false
         }
@@ -245,15 +271,34 @@ object ManifestVerifier {
             WizardLogger.w(TAG, "双签信封缺少 ML-DSA-44 签名")
             return false
         }
-        val pqPublicRaw = decodeBase64(MANIFEST_MLDSA44_PUBLIC_KEY_BASE64)
-        if (pq.keyId != MLDSA44_KEY_ID || pqPublicRaw == null ||
-            !verifyMlDsa44Raw(pqPublicRaw, message, pq.bytes)
-        ) {
+        val pqKey = MLDSA44_ENVELOPE_KEYS_BY_ID[pq.keyId]
+        val pqPublicRaw = pqKey?.let { decodeBase64(it) }
+        val pqStart = System.nanoTime()
+        val pqOk = pqPublicRaw != null && verifyMlDsa44Raw(pqPublicRaw, message, pq.bytes)
+        val pqMs = (System.nanoTime() - pqStart) / 1_000_000.0
+        if (!pqOk) {
             WizardLogger.w(TAG, "双签信封 ML-DSA-44 验签失败（keyId=${pq.keyId}）")
             return false
         }
+        val totalMs = (System.nanoTime() - totalStart) / 1_000_000.0
+        WizardLogger.i(
+            TAG,
+            String.format(
+                Locale.US,
+                "双签验签通过：%s/%s，Ed25519 %.1f ms，ML-DSA-44 %.1f ms，合计 %.1f ms",
+                domain.id,
+                domain.fileName,
+                edMs,
+                pqMs,
+                totalMs,
+            ),
+        )
         return true
     }
+
+    /** 当前 app 版本是否仍允许回退旧版 `.sig`；达到强制双签阈值后返回 false。 */
+    fun legacyFallbackAllowed(versionCode: Int): Boolean =
+        versionCode < DUAL_SIGN_REQUIRED_VERSION_CODE
 
     /**
      * 清单验签统一入口：
@@ -265,8 +310,13 @@ object ManifestVerifier {
         envelopeText: String?,
         legacySigText: String?,
         domain: ManifestDomain,
+        allowLegacyFallback: Boolean = true,
     ): Boolean = when {
         envelopeText != null -> verifyEnvelope(originalBytes, envelopeText, domain)
+        !allowLegacyFallback -> {
+            WizardLogger.w(TAG, "当前版本已强制双签，缺少签名信封，拒绝使用清单")
+            false
+        }
         legacySigText != null -> verify(originalBytes, legacySigText)
         else -> {
             WizardLogger.w(TAG, "清单没有可用的签名信封或旁路签名")

@@ -1,5 +1,6 @@
 package com.wizard.wmb.vpn
 
+import com.wizard.wmb.BuildConfig
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -139,14 +140,26 @@ object AppUpdater {
         for (source in GithubMirror.ordered(KernelManifest.candidates(url))) {
             val result = runCatching {
                 val raw = download(source, "版本清单")
+                val allowLegacyFallback = ManifestVerifier.legacyFallbackAllowed(BuildConfig.VERSION_CODE)
                 val envelopeText = downloadOptional("$source.envelope.json", "版本清单签名信封")
                     ?.toString(Charsets.UTF_8)
+                if (envelopeText == null && !allowLegacyFallback) {
+                    WizardLogger.w(TAG, "版本清单缺少双签信封，当前版本已强制双签：${GithubMirror.label(source)}")
+                    throw IOException("版本清单缺少双签信封，当前版本已强制双签")
+                }
                 val legacySig = if (envelopeText == null) {
                     download("$source.sig", "版本清单签名").toString(Charsets.UTF_8)
                 } else {
                     null
                 }
-                if (!ManifestVerifier.verifyManifest(raw, envelopeText, legacySig, ManifestDomain.VERSION)) {
+                if (!ManifestVerifier.verifyManifest(
+                        raw,
+                        envelopeText,
+                        legacySig,
+                        ManifestDomain.VERSION,
+                        allowLegacyFallback,
+                    )
+                ) {
                     WizardLogger.w(TAG, "版本清单验签失败，拒绝使用：${GithubMirror.label(source)}")
                     throw IOException("版本清单验签失败，已拒绝使用")
                 }

@@ -1,5 +1,6 @@
 package com.wizard.wmb.vpn
 
+import com.wizard.wmb.BuildConfig
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,14 +58,26 @@ object KernelUpdater {
     private fun fetchVerified(base: String): ByteArray {
         val stamp = System.currentTimeMillis()
         val raw = download("$base?t=$stamp", "清单")
+        val allowLegacyFallback = ManifestVerifier.legacyFallbackAllowed(BuildConfig.VERSION_CODE)
         val envelopeText = downloadOptional("$base.envelope.json?t=$stamp", "签名信封")
             ?.toString(Charsets.UTF_8)
+        if (envelopeText == null && !allowLegacyFallback) {
+            WizardLogger.w(TAG, "清单缺少双签信封，当前版本已强制双签：$base")
+            throw IOException("清单缺少双签信封，当前版本已强制双签")
+        }
         val legacySig = if (envelopeText == null) {
             download("$base.sig?t=$stamp", "签名文件").toString(Charsets.UTF_8)
         } else {
             null
         }
-        if (!ManifestVerifier.verifyManifest(raw, envelopeText, legacySig, ManifestDomain.KERNEL)) {
+        if (!ManifestVerifier.verifyManifest(
+                raw,
+                envelopeText,
+                legacySig,
+                ManifestDomain.KERNEL,
+                allowLegacyFallback,
+            )
+        ) {
             WizardLogger.w(TAG, "清单验签失败，拒绝使用：$base")
             throw IOException("清单验签失败，已拒绝使用")
         }

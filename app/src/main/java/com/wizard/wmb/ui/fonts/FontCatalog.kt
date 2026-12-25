@@ -1,6 +1,7 @@
 package com.wizard.wmb.ui.fonts
 
 import android.content.Context
+import com.wizard.wmb.BuildConfig
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.vpn.GithubMirror
 import com.wizard.wmb.ui.theme.FONT_PACK_PREFIX
@@ -97,7 +98,15 @@ object FontCatalog {
         } else {
             null
         }
-        if (!ManifestVerifier.verifyManifest(raw, envelopeText, sigText, ManifestDomain.FONTS)) {
+        val allowLegacyFallback = ManifestVerifier.legacyFallbackAllowed(BuildConfig.VERSION_CODE)
+        if (!ManifestVerifier.verifyManifest(
+                raw,
+                envelopeText,
+                sigText,
+                ManifestDomain.FONTS,
+                allowLegacyFallback,
+            )
+        ) {
             WizardLogger.w(TAG, "字体目录缓存验签失败，已忽略")
             return
         }
@@ -150,14 +159,26 @@ object FontCatalog {
      */
     private fun fetch(url: String): List<FontPack> {
         val raw = download(url, "字体目录")
+        val allowLegacyFallback = ManifestVerifier.legacyFallbackAllowed(BuildConfig.VERSION_CODE)
         val envelopeText = downloadOptional("$url.envelope.json", "字体目录签名信封")
             ?.toString(Charsets.UTF_8)
+        if (envelopeText == null && !allowLegacyFallback) {
+            WizardLogger.w(TAG, "字体目录缺少双签信封，当前版本已强制双签：$url")
+            throw IOException("字体目录缺少双签信封，当前版本已强制双签")
+        }
         val sigText = if (envelopeText == null) {
             download("$url.sig", "字体目录签名").toString(Charsets.UTF_8)
         } else {
             null
         }
-        if (!ManifestVerifier.verifyManifest(raw, envelopeText, sigText, ManifestDomain.FONTS)) {
+        if (!ManifestVerifier.verifyManifest(
+                raw,
+                envelopeText,
+                sigText,
+                ManifestDomain.FONTS,
+                allowLegacyFallback,
+            )
+        ) {
             WizardLogger.w(TAG, "字体目录验签失败，拒绝使用：$url")
             throw IOException("字体目录验签失败，已拒绝使用")
         }

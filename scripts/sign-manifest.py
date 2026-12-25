@@ -339,12 +339,16 @@ def cmd_sign_dual(
     pq_key_path: Path,
     manifests: "list[Path]",
     explicit_domain: "str | None" = None,
+    ed_key_id_override: "str | None" = None,
+    pq_key_id: str = MLDSA44_KEY_ID,
 ) -> None:
     ed_pem = load_private_pem(ed_key_path)
     ed_public_b64 = base64.b64encode(raw_public_from_pem(ed_pem)).decode()
-    ed_key_id = ED25519_KEY_IDS.get(ed_public_b64)
-    if ed_key_id is None:
-        die(f"Ed25519 公钥没有登记 keyId：{ed_public_b64}")
+    ed_key_id = ed_key_id_override or ED25519_KEY_IDS.get(ed_public_b64)
+    if not ed_key_id:
+        die(f"Ed25519 公钥没有登记 keyId：{ed_public_b64}；轮换时请用 --ed-key-id 显式指定")
+    if not pq_key_id:
+        die("ML-DSA-44 keyId 不能为空")
     pq_key = load_pq_private(pq_key_path)
     for manifest in manifests:
         if not manifest.is_file():
@@ -375,7 +379,7 @@ def cmd_sign_dual(
                 },
                 {
                     "alg": "ml-dsa-44",
-                    "keyId": MLDSA44_KEY_ID,
+                    "keyId": pq_key_id,
                     "sig": base64.b64encode(pq_sig).decode(),
                 },
             ],
@@ -497,6 +501,12 @@ def main() -> int:
         help="ML-DSA-44 私钥 PEM，默认 keys/manifest_mldsa44.pem",
     )
     p_dual.add_argument("--domain", default=None, help="签名域；默认按文件名推断")
+    p_dual.add_argument("--ed-key-id", default=None, help="覆盖 Ed25519 keyId（轮换时显式指定）")
+    p_dual.add_argument(
+        "--pq-key-id",
+        default=MLDSA44_KEY_ID,
+        help=f"ML-DSA-44 keyId，默认 {MLDSA44_KEY_ID}",
+    )
 
     p_pubkey = sub.add_parser("pubkey", help="打印 Ed25519 公钥与 Kotlin 常量")
     p_pubkey.add_argument("private", type=Path)
@@ -521,7 +531,14 @@ def main() -> int:
     elif args.command == "sign":
         cmd_sign(args.key, args.manifests)
     elif args.command == "sign-dual":
-        cmd_sign_dual(args.key, args.pq_key, args.manifests, args.domain)
+        cmd_sign_dual(
+            args.key,
+            args.pq_key,
+            args.manifests,
+            args.domain,
+            args.ed_key_id,
+            args.pq_key_id,
+        )
     elif args.command == "pubkey":
         cmd_pubkey(args.private)
     elif args.command == "verify":

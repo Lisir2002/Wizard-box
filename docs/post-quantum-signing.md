@@ -163,11 +163,15 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
 - 新客户端优先验证双签信封，信封 404 时才兼容旧 `.sig`；信封存在但无效绝不回退。
 - 单测覆盖合法样本、原文篡改、签名篡改、只过一套、重复/未知算法、错误 `keyId`、域不匹配与禁止降级。
 
-### 阶段 2：版本阈值与密钥轮换
+### 阶段 2：版本阈值与密钥轮换（2026-12-25 已实施）
 
-- 设置最低策略版本：某版本起，新清单必须满足双签。
-- 建立密钥轮换、吊销与信任窗口机制。
-- 区分“旧清单兼容验证”和“新发布必须满足的算法强度”。
+- `DUAL_SIGN_REQUIRED_VERSION_CODE = 1`：当前版本起必须取得双签信封，缺失即失败；
+  旧 `.sig` 仅随清单发布给旧客户端读取，不再是新客户端的降级路径。
+- 密钥按 `keyId` 建表：信封信任表只列 ACTIVE 密钥，旧 Ed25519 `2026-12-15` 已退出
+  新信封签发、仅留在旧 `.sig` 兼容集合；ML-DSA-44 信任表按 `keyId` 选钥，支持并存轮换。
+- 信任窗口由 app 版本与信任表状态驱动，不依赖设备本地时钟，避免改时间或时钟漂移绕过。
+- 区分“旧清单兼容验证”和“新发布必须满足的算法强度”：旧 `.sig` 只在不低于阈值的历史
+  客户端生效；新客户端一律要求双签。
 
 ### 阶段 3：长期锚点
 
@@ -207,5 +211,20 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
   才回退 `.sig`，其他网络错误与信封验签失败都直接失败。
 - **发布流程**：`.github/workflows/release.yml` 使用 `MANIFEST_SIGNING_KEY` 与
   `MANIFEST_MLDSA44_KEY` 双签 `version.json`，并上传两个旁路文件。
-- **后续（阶段 2）**：设定强制双签的最低 `versionCode`，建立确定性密钥轮换窗口与
-  旧公钥退场条件，并实测不同设备的 ML-DSA-44 验签耗时。
+- **耗时观测**：每次双签通过日志记录 `Ed25519 x ms，ML-DSA-44 y ms，合计 z ms`；
+  JVM 基准单测输出中位数/p95/极值，真机数据由运行日志采集。
+
+## 10. 阶段 2 落地记录（2026-12-25）
+
+- **版本阈值**：`ManifestVerifier.DUAL_SIGN_REQUIRED_VERSION_CODE = 1`，
+  `legacyFallbackAllowed(versionCode)` 决定是否允许旧 `.sig`；三处下载器在信封 404
+  且不允许回退时直接失败，不再请求 `.sig`。
+- **信任表与退场**：`ED25519_ENVELOPE_KEYS_BY_ID` 仅含 `wmb-ed25519-2026-12-25`；
+  `MLDSA44_ENVELOPE_KEYS_BY_ID` 按 `keyId` 选钥；旧 `wmb-ed25519-2026-12-15` 仅留在
+  `LEGACY_ED25519_PUBLIC_KEYS` 供历史 `.sig` 验签，用它伪造新信封会被拒绝。
+- **轮换工具**：`sign-manifest.py sign-dual` 新增 `--ed-key-id`、`--pq-key-id`，
+  轮换时无需改脚本即可写入新 keyId。
+- **耗时日志与基线**：`ManifestVerifier` 记录 Ed25519 / ML-DSA-44 / 合计耗时（毫秒）；
+  `ManifestVerificationBenchmarkTest` 在 JVM 预热后采样 20 次 ML-DSA-44 与 50 次
+  Ed25519 验签并打印中位数、p95、最小值、最大值。
+- **下一阶段（阶段 3）**：评估 SLH-DSA 长期归档锚点，结合真机耗时与包体增量决定是否引入。
