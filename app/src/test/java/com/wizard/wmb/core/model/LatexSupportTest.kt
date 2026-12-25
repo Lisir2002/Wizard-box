@@ -67,4 +67,16 @@ class LatexSupportTest {
         )
     }
 
+    @Test
+    fun 裸多行环境包成块级公式() {
+        val source = "所以：\n\\begin{aligned}\na &= 1 \\\\\nb &= 2\n\\end{aligned}\n得证。"
+        val wrapped = LatexSupport.wrapBareLatex(source)
+        assertEquals(
+            "所以：\n\$\$\n\\begin{aligned}\na &= 1 \\\\\nb &= 2\n\\end{aligned}\n\$\$\n得证。",
+            wrapped,
+        )
+        val blocks = MarkdownParser.parse(wrapped)
+        assertTrue(blocks.any { it is MarkdownBlock.Formula && it.latex.contains("aligned") })
+    }
+
 }

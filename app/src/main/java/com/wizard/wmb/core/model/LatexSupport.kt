@@ -174,9 +174,24 @@ object LatexSupport {
             if (isBareMathStart(source, i)) {
                 val end = scanBareMathEnd(source, i)
                 if (end > i) {
-                    out.append('$').append(source, i, end).append('$')
-                    i = end
-                    atLineStart = false
+                    val candidate = source.substring(i, end)
+                    if (candidate.contains('\n')) {
+                        // 裸的多行环境（aligned / cases）包成块级公式，而不是行内 $...$
+                        if (out.isNotEmpty() && out[out.length - 1] != '\n') out.append('\n')
+                        out.append("$$\n").append(candidate).append("\n$$")
+                        if (end < source.length && source[end] == '\n') {
+                            out.append('\n')
+                            i = end + 1
+                            atLineStart = true
+                        } else {
+                            i = end
+                            atLineStart = false
+                        }
+                    } else {
+                        out.append('$').append(candidate).append('$')
+                        i = end
+                        atLineStart = false
+                    }
                     continue
                 }
             }
@@ -242,7 +257,13 @@ object LatexSupport {
         var lastNonSpace = start
         while (i < source.length) {
             val c = source[i]
-            if (c == '\n' || c == '\r') break
+            if (c == '\r') break
+            if (c == '\n') {
+                if (envDepth == 0) break
+                i++
+                lastNonSpace = i
+                continue
+            }
             if (c == '\\') {
                 if (i + 1 >= source.length) break
                 val next = source[i + 1]
