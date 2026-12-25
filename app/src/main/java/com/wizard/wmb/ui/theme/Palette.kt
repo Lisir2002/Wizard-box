@@ -155,9 +155,9 @@ private fun Color.argb(): Long = toArgb().toLong() and 0xFFFFFFFFL
 internal fun ThemePalette.tokens(dark: Boolean): ColorTokens {
     val s = spec
     return if (dark) {
-        buildTokens(Color(s.darkBg), Color(s.darkPaper), Color(s.darkInk), true)
+        buildTokens(Color(s.darkBg), Color(s.darkPaper), Color(s.darkInk), true, accentOf(this, true))
     } else {
-        buildTokens(Color(s.lightBg), Color(s.lightPaper), Color(s.lightInk), false)
+        buildTokens(Color(s.lightBg), Color(s.lightPaper), Color(s.lightInk), false, accentOf(this, false))
     }
 }
 
@@ -165,7 +165,13 @@ internal fun ThemePalette.tokens(dark: Boolean): ColorTokens {
  * 由底、纸、墨三色推出全部层级：
  * 填充、分割、描边都是底与墨的中间值，只有明度差，不引入第二种色相。
  */
-private fun buildTokens(bg: Color, paper: Color, ink: Color, dark: Boolean): ColorTokens {
+private fun buildTokens(
+    bg: Color,
+    paper: Color,
+    ink: Color,
+    dark: Boolean,
+    accent: Color,
+): ColorTokens {
     val fill = lerp(bg, ink, if (dark) 0.10f else 0.05f)
     val divider = lerp(bg, ink, if (dark) 0.12f else 0.09f)
     val border = lerp(bg, ink, if (dark) 0.24f else 0.18f)
@@ -186,6 +192,7 @@ private fun buildTokens(bg: Color, paper: Color, ink: Color, dark: Boolean): Col
         textInverse = paper,
         status = if (dark) DarkTokens.status else LightTokens.status,
         data = if (dark) DarkTokens.data else LightTokens.data,
+        selection = selectionToneFor(accent, dark),
     )
 }
 

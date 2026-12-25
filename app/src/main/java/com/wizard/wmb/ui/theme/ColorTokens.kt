@@ -2,6 +2,8 @@ package com.wizard.wmb.ui.theme
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 /**
  * 全站配色令牌。
@@ -43,7 +45,51 @@ data class ColorTokens(
     val status: StatusColors,
     /** 数据色阶：延迟、丢包、吞吐共用 */
     val data: DataRamp,
+    /** 长按选词的高亮底与拖动手柄，按主题强调色推导 */
+    val selection: SelectionTone,
 )
+
+/**
+ * 文本选中态。高亮底不能直接拿 Material primary：全站 primary 是文字色，
+ * 亮色主题下是近白，选中后和纸底融在一起。
+ */
+data class SelectionTone(
+    val highlight: Color,
+    val handle: Color,
+)
+
+/**
+ * 由主题强调色推出选中态：亮色主题把过亮的黄、粉压深，暗色主题把过暗的
+ * 朱殷、赭石、花青提亮，再叠一层半透明底，保证七套手调主题和其余传统色
+ * 在各自底上都能看出选区，同时不压住文字。
+ */
+internal fun selectionToneFor(accent: Color, dark: Boolean): SelectionTone {
+    val target = if (dark) 0.62f else 0.30f
+    val tone = adjustSelectionLuminance(accent, target, towardLight = dark)
+    return SelectionTone(
+        highlight = tone.copy(alpha = if (dark) 0.40f else 0.36f),
+        handle = tone,
+    )
+}
+
+private fun adjustSelectionLuminance(color: Color, target: Float, towardLight: Boolean): Color {
+    val current = color.luminance()
+    if (towardLight && current >= target) return color
+    if (!towardLight && current <= target) return color
+    val pole = if (towardLight) Color.White else Color.Black
+    var low = 0f
+    var high = 1f
+    repeat(16) {
+        val mid = (low + high) / 2f
+        val candidate = lerp(color, pole, mid)
+        if (towardLight) {
+            if (candidate.luminance() < target) low = mid else high = mid
+        } else {
+            if (candidate.luminance() > target) low = mid else high = mid
+        }
+    }
+    return lerp(color, pole, high)
+}
 
 /** 语义状态色：base 用于亮色场景，dark 用于暗色场景，fill 为 8%~12% 透明度的弱化填充底 */
 data class StatusColors(
@@ -118,6 +164,7 @@ val DarkTokens = ColorTokens(
         poor = Color(0xFFD97E1F),
         bad = Color(0xFFE5484D),
     ),
+    selection = selectionToneFor(Color(0xFF1FA35F), dark = true),
 )
 
 /** 亮色令牌 */
@@ -159,6 +206,7 @@ val LightTokens = ColorTokens(
         poor = Color(0xFFB3660F),
         bad = Color(0xFFC62F33),
     ),
+    selection = selectionToneFor(Color(0xFF17854C), dark = false),
 )
 
 /** 当前主题使用的令牌，默认暗色 */

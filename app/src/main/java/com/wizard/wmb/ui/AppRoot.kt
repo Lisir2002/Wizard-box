@@ -78,6 +78,8 @@ import com.wizard.wmb.ui.theme.Appearance
 import com.wizard.wmb.ui.theme.LocalAppFont
 import com.wizard.wmb.ui.theme.LocalFontScale
 import com.wizard.wmb.ui.theme.LocalTokens
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import com.wizard.wmb.ui.theme.WizardSpace
 import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.theme.rememberAppearance
@@ -135,6 +137,10 @@ fun AppRoot(repo: Repository) {
     CompositionLocalProvider(
         LocalDensity provides Density(density = baseDensity.density, fontScale = 1f),
         LocalTokens provides tokens,
+        LocalTextSelectionColors provides TextSelectionColors(
+            handleColor = tokens.selection.handle,
+            backgroundColor = tokens.selection.highlight,
+        ),
         LocalAppFont provides appearance.fontId,
         LocalFontScale provides appearance.scale,
         LocalBarReserve provides barReserve,
