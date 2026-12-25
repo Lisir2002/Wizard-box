@@ -33,10 +33,10 @@
 - 签名慢（1.2 s 级）不影响客户端，但会影响离线发布脚本体验；且当前 Python `cryptography 51.0.1` 与 OpenSSL 3.0.2 都不支持 SLH-DSA，需要补一个基于 BouncyCastle 的 Java 签名工具。
 - 128f 签名快、验签反而比 128s 慢，说明“fast”参数是为签名吞吐优化，不适合这里；归档锚点应选 small 系列。
 
-## 3. APK 体积增量估算
+## 3. APK 体积增量实测
 
 - 只使用低层 `org.bouncycastle.crypto.signers.SLHDSASigner` 路径时，BC 1.86 中相关核心类共 **27 个、47,702 字节**未压缩字节码；`org.bouncycastle.jcajce` 下的 91 个 JCA 适配类合计 91,922 字节，不需要引入。
-- 当前 Release APK 为 8,525,783 字节。按核心类字节码加 DEX 转换开销估算，接入低层验签器预计增加**几十 KB**（不到 APK 的 1%）；最终数字应以把 `SLHDSASigner` 纳入生产引用后的 R8 构建实测为准。
+- 阶段 2 Release APK 为 8,525,783 字节；阶段 3 锚点接入后的 Release APK 为 **8,537,303 字节**，净增 **11,520 字节（+0.14%）**。DEX 8,374,616 字节（压缩后 4,093,379 字节），R8 产物确认包含 `SLHDSASigner`。实际增量远小于最初的“几十 KB”估算。
 - 若改为每份信封都带 SLH-DSA-192s，则不是 APK 体积问题，而是每次清单请求多 ~22 KB 载荷与一次额外验签；三份清单约多 65 KB 下载数据。
 
 ## 4. 为什么不是“每份清单加第三签”
@@ -81,9 +81,18 @@ L2 组件内容
 - 每份清单第三签的收益低、载荷与在线私钥风险高；
 - 锚点模式能真正提供跨算法迁移能力，但需要先把协议、签名工具、缓存和失败关闭规则做完整。
 
-若确认该方案，下一阶段实现：
+### 落地结果（2026-12-25）
 
-1. `archive-anchor.json` 协议与 `ArchiveAnchorVerifier`（三签、域分离、缓存、失败关闭）；
-2. 基于 BouncyCastle 1.86 的离线 Java 签名 CLI（生成/签名/校验锚点，密钥只留本地）；
-3. 锚点单测：三签缺一、摘要/域篡改、缓存回退、过期/撤销纪元、与现有 v2 信封互不影响；
-4. 先在测试与发布脚本演练，再选定强制版本阈值。
+已按上述方案完成阶段 3 锚点实现：
+
+1. `archive-anchor.json` 协议与 `ArchiveAnchorVerifier`：三签校验、域分离、SLH-DSA 裸公钥验签；
+   缓存读取时重新验签，拒绝篡改、回滚与同 epoch 替换；网络失败只回退已验签缓存，安全校验失败绝不回退。
+2. `scripts/ArchiveAnchorSigner.java`（BouncyCastle 1.86 离线 Java CLI）完成 `keygen` / `sign` /
+   `verify`，包装脚本 `scripts/sign-anchor.sh` 自动定位 jar；密钥只留本地 `keys/`（gitignored）。
+3. `ArchiveAnchorTest` 覆盖生产锚点三签、原文/签名篡改、缺签/重复/未知算法、错误 keyId/域、
+   非法正文、SLH-DSA 裸验签负向、缓存重验/回滚/同纪元替换/缓存篡改与生产样本一致性。
+4. 生产锚点 epoch 1 与三签信封已生成并提交仓库根目录；`WizardApp` 启动时后台每 24 小时刷新一次，
+   不阻塞启动。
+
+构建实测：Release APK 8,537,303 B（较阶段 2 +11,520 B，+0.14%），R8 DEX 内含 `SLHDSASigner`。
+尚未完成：把锚点接入 L1 日常清单的迁移授权、设定强制校验版本阈值。

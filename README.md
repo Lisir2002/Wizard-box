@@ -90,6 +90,7 @@ keyPassword=...
 内核、字体与 Linux 用户态都不进安装包，按清单在运行时下载。
 
 - **应用更新**：更新检查读取 `Lisir2002/Wizard-box` 的订阅流与对应版本 `version.json`，安装包、版本清单与签名都挂在新仓库 Release；清单原文与旁路双签信封（`<清单>.envelope.json`）同线路下载，内置 Ed25519 与 ML-DSA-44 公钥必须同时验签通过才解析；自 versionCode 1 起强制双签，信封缺失或无效均直接失败；旧版 `.sig` 仅继续发布给旧客户端兼容。
+- **归档锚点**：仓库根目录 `archive-anchor.json` 与 `archive-anchor.json.envelope.json` 构成长期信任锚点，信封由 Ed25519 + ML-DSA-44 + SLH-DSA-SHA2-192s 三签；客户端启动后后台每 24 小时刷新，验签通过后缓存到应用私有目录，读取时重新验签并拒绝篡改、回滚与同 epoch 替换；网络失败才回退已验证缓存，安全校验失败绝不回退。当前仅完成锚点分发与缓存闭环，尚未门控日常清单验签。
 - **字体（新仓库）**：字体清单 `fonts/fonts.json` 与字体包均从新仓库 `main` 分支 raw 地址下载；新增字体只需把压缩包放进 `fonts/`、跑一次 `python3 scripts/fonts-manifest.py`、补上中文名与说明后提交，无需改代码或发版。
 - **内核组件**：`kernel.json` 清单与组件压缩包都位于 `Lisir2002/Wizard-box`（清单在 `main`，资产在 Release）；组件包同时包含 VPN 核心库（`libclash.so`、`libbridge.so`）与 Geo 规则数据（`geoip.metadb`、`GeoSite.dat`、`ASN.mmdb`），不在安装包内，首次使用时按需下载。下载把直连与公共代理线路放在一起抢答式探测，哪条先应答先用哪条并缓存几分钟，支持分段线路分块并行取回再拼装，断线换线续传，压缩包整体与包内每个文件都核对大小与 SHA-256 后才部署。
 - **Linux 用户态**：rootfs 不随包分发，首次使用时从 `Lisir2002/Wizard-box` Release 下载项目自建的 Alpine 3.25.1 arm64 环境包（`rootfs-v*`，内置 PostgreSQL 19、pgvector、curl 与 busybox）；清单 `app/src/main/assets/linux-env.json` 配置版本、地址、SHA-256、体积与代理线路，支持断点续传，校验通过后解包到暂存目录再替换正式目录。
@@ -148,7 +149,9 @@ keyPassword=...
 
 ## 清单签名密钥
 
-`ManifestVerifier` 内置两把 Ed25519 公钥（`2026-12-15` 旧发布公钥、`2026-12-25` 新发布公钥）与一把 ML-DSA-44 后量子公钥（`wmb-mldsa44-2026-12-25`，1312 字节裸公钥）。当前清单使用域分离双签信封 `wmb-signature-v2`：Ed25519 与 ML-DSA-44 必须同时验签通过；当前版本起强制双签，旧 `.sig` 仅继续发布给旧客户端兼容，旧 Ed25519 公钥已退出新信封签发。私钥只保存在发布机 `keys/manifest_ed25519.pem`、`keys/manifest_mldsa44.pem`（不入库、不随构建分发）；CI 发布前需把两把私钥分别写入 `release` 环境的 `MANIFEST_SIGNING_KEY` 与 `MANIFEST_MLDSA44_KEY` secret。协议与轮换设计见 `scripts/README-signing.md` 与 `docs/post-quantum-signing.md`；SLH-DSA 长期归档锚点评估见 `docs/slh-dsa-evaluation.md`。
+`ManifestVerifier` 内置 L1 清单信任表：Ed25519 旧公钥 `2026-12-15` 已退出新信封签发、仅用于历史 `.sig` 兼容验签，新发布使用 Ed25519 `2026-12-25` 与 ML-DSA-44 后量子公钥（`wmb-mldsa44-2026-12-25`，1312 字节裸公钥）。当前清单使用域分离双签信封 `wmb-signature-v2`：Ed25519 与 ML-DSA-44 必须同时验签通过；当前版本起强制双签，旧 `.sig` 仅继续发布给旧客户端兼容。L0 长期信任锚点 `archive-anchor.json` 另由 Ed25519 + ML-DSA-44 + SLH-DSA-SHA2-192s 三签保护，客户端内置 SLH-DSA-SHA2-192s 公钥（`wmb-slhdsa192s-2026-12-25`，48 字节裸公钥）并后台刷新缓存，当前尚未门控日常清单验签。
+
+私钥只保存在发布机 `keys/`（`manifest_ed25519.pem`、`manifest_mldsa44.pem`、`archive_slhdsa192s.pem`，不入库、不上云、不随构建分发）；CI 发布前需把清单两把私钥分别写入 `release` 环境的 `MANIFEST_SIGNING_KEY` 与 `MANIFEST_MLDSA44_KEY` secret，锚点由本地离线工具签署，不依赖 CI 私钥。协议、轮换与锚点签名命令见 `scripts/README-signing.md` 与 `docs/post-quantum-signing.md`；SLH-DSA 评估见 `docs/slh-dsa-evaluation.md`。
 
 ## 设计约定
 

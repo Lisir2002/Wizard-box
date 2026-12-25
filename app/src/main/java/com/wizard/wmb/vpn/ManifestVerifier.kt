@@ -343,6 +343,18 @@ object ManifestVerifier {
         return verifyEd25519Raw(publicKey, originalBytes, signature)
     }
 
+    /** 供归档锚点等独立信封复用当前 ACTIVE 的 Ed25519 信任表 */
+    internal fun verifyEd25519Envelope(keyId: String, message: ByteArray, signature: ByteArray): Boolean {
+        val publicRaw = ED25519_ENVELOPE_KEYS_BY_ID[keyId]?.let { decodeBase64(it) } ?: return false
+        return verifyEd25519Raw(publicRaw, message, signature)
+    }
+
+    /** 供归档锚点等独立信封复用当前 ACTIVE 的 ML-DSA-44 信任表 */
+    internal fun verifyMlDsa44Envelope(keyId: String, message: ByteArray, signature: ByteArray): Boolean {
+        val publicRaw = MLDSA44_ENVELOPE_KEYS_BY_ID[keyId]?.let { decodeBase64(it) } ?: return false
+        return verifyMlDsa44Raw(publicRaw, message, signature)
+    }
+
     internal fun verifyEd25519Raw(publicRaw: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
         if (publicRaw.size != ED25519_PUBLIC_KEY_BYTES || signature.size != ED25519_SIGNATURE_BYTES) {
             return false

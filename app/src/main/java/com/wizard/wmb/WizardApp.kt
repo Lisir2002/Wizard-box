@@ -17,6 +17,7 @@ import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.net.PersistentCookieJar
 import com.wizard.wmb.net.PortalClient
 import com.wizard.wmb.net.SecretStore
+import com.wizard.wmb.vpn.ArchiveAnchorRepository
 import com.wizard.wmb.vpn.CoreApi
 import com.wizard.wmb.vpn.CoreManager
 import com.wizard.wmb.vpn.DownloadMirrors
@@ -44,8 +45,13 @@ class WizardApp : Application() {
         WizardLogger.i("App", "应用启动，版本 ${packageManager.getPackageInfo(packageName, 0).versionName}")
         container = AppContainer(this)
         // 站点有访问校验，启动时就把挑战请求发出去，让等待和界面展示重叠
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        background.launch {
             runCatching { container.portal.warmUp() }
+        }
+        // 归档锚点与日常清单解耦：启动时后台刷新（24 小时 TTL），失败不阻塞启动与连接
+        background.launch {
+            ArchiveAnchorRepository.refreshIfStale(this@WizardApp)
         }
     }
 }

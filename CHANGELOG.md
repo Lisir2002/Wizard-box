@@ -6,6 +6,7 @@
 ### 未发布
 
 ### 安全
+- 抗量子签名阶段 3 落地：新增长期信任锚点 `archive-anchor.json` 与三签信封（Ed25519 + ML-DSA-44 + SLH-DSA-SHA2-192s），客户端启动后后台每 24 小时刷新并按摘要缓存到私有目录，读取时重新三签验签，拒绝篡改、回滚与同 epoch 替换，网络失败只回退上一次已验证缓存，验签或纪元校验失败绝不回退；新增 Java 离线锚点签名/校验工具与生产锚点单测，SLH-DSA 只用于低频锚点、不进入每份日常清单，Release APK 仅增加约 11.5 KB（+0.14%）。当前只建立锚点与缓存闭环，尚未用锚点门控日常清单验签。
 - 双签进入强制阶段并收紧密钥窗口：当前 versionCode 1 起必须取得 `wmb-signature-v2` 信封，信封缺失（404）或无效均直接拒绝，不再回退旧 `.sig`；旧 Ed25519 公钥 `2026-12-15` 退出新信封签发、仅保留历史 `.sig` 验签，ML-DSA-44 与 Ed25519 信任表按 `keyId` 管理以支持并存轮换；验签日志记录 Ed25519 / ML-DSA-44 分项与合计耗时（毫秒）。
 - 发布清单信任链升级到 Ed25519 + ML-DSA-44（NIST FIPS 204）双签信封：`kernel.json`、`fonts/fonts.json` 与 `version.json` 新增 `wmb-signature-v2` 旁路信封，按 `domain / file / sha256` 做域分离并固定规范化消息，Ed25519 与后量子 ML-DSA-44 必须同时验签通过；外层下载器优先获取 `.envelope.json`，仅当 404（旧清单尚未迁移）才回退旧版 `.sig`，信封存在但无效时直接失败，不静默降级。离线签名脚本新增 `generate-pq-key`、`sign-dual` 与 `verify-envelope`，同步补齐 BouncyCastle 1.86 与双签正负向单元测试；发布工作流同时上传 `.sig` 与 `.envelope.json`。
 

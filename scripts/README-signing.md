@@ -1,12 +1,15 @@
-# 清单签名与验签（Ed25519 + ML-DSA-44 双签信封）
+# 清单签名与验签（L1 双签信封 + L0 归档锚点三签）
 
 清单（`kernel.json`、`version.json`、`fonts/fonts.json`）只带 SHA-256 摘要时，
 摘要与清单同通道下发，镜像可以整套替换来绕过校验。因此发布前对清单做两层签名，
 客户端内置公钥，解析前验签；镜像只当传输通道。
 
 - **旧版旁路签名** `<清单>.sig`：Ed25519 直接签清单原始字节，供旧客户端兼容；
-- **新版双签信封** `<清单>.envelope.json`：域分离信封，Ed25519 与 ML-DSA-44 对同一份
-  规范化消息双签，新客户端优先验证信封，两者缺一或任一失败即拒绝使用清单。
+- **L1 新版双签信封** `<清单>.envelope.json`：域分离信封，Ed25519 与 ML-DSA-44 对同一份
+  规范化消息双签，新客户端必须验证信封，两者缺一或任一失败即拒绝使用清单；
+- **L0 归档锚点** `archive-anchor.json` + `archive-anchor.json.envelope.json`：仓库根目录的长期
+  信任锚点，低频三签（Ed25519 + ML-DSA-44 + SLH-DSA-SHA2-192s），客户端后台刷新并按摘要缓存，
+  不进入每份日常清单。
 
 设计哲学与四阶段路线见 `docs/post-quantum-signing.md`。
 
@@ -87,6 +90,48 @@ WMB-MANIFEST-V2
 错误 `keyId`、任一签名缺失或验签失败都直接拒绝。Ed25519 签名 64 字节，
 ML-DSA-44 公钥 1312 字节、签名 2420 字节。
 
+
+## 归档锚点三签（L0）
+
+锚点正文 `archive-anchor.json` 与信封 `archive-anchor.json.envelope.json` 位于仓库根目录。
+协议格式为 `wmb-archive-anchor-v1` / `wmb-anchor-envelope-v1`，固定域 `archive`、文件
+`archive-anchor.json`，规范化消息为：
+
+```text
+WMB-ARCHIVE-ANCHOR-V1
+archive
+archive-anchor.json
+<锚点原文 sha256 lowercase hex>
+```
+
+三签必须同时包含 `ed25519`（`wmb-ed25519-2026-12-25`）、`ml-dsa-44`
+（`wmb-mldsa44-2026-12-25`）与 `slh-dsa-sha2-192s`（`wmb-slhdsa192s-2026-12-25`，公钥 48 B、
+签名 16,224 B）；缺一、重复、未知算法、错误 `keyId`、域或摘要不匹配都拒绝。
+
+离线工具需要 Java 17 与 BouncyCastle 1.86 的 `bcprov-jdk18on-1.86.jar`，包装脚本会自动在
+Gradle 缓存中定位，也可用 `BC_JAR=/path/to/jar` 指定：
+
+```bash
+# 生成 SLH-DSA-SHA2-192s 密钥（私钥 keys/archive_slhdsa192s.pem，0600；不覆盖已有密钥）
+./scripts/sign-anchor.sh keygen --out keys
+
+# 用三把私钥签锚点，默认输出 archive-anchor.json.envelope.json
+./scripts/sign-anchor.sh sign --anchor archive-anchor.json
+
+# 用三把公钥复验信封（同时核对签名与 keyId，默认读取 keys/*.pub）
+./scripts/sign-anchor.sh verify --anchor archive-anchor.json \
+  --envelope archive-anchor.json.envelope.json
+```
+
+`sign` 支持 `--ed-key` / `--ml-key` / `--slh-key` 与 `--ed-key-id` / `--ml-key-id` /
+`--slh-key-id` 轮换参数。`scripts/ArchiveAnchorSigner.java` 是单文件 Java 源码工具，
+也可直接执行 `java -cp <bcprov.jar> scripts/ArchiveAnchorSigner.java <command>`。
+
+客户端行为：`WizardApp` 启动时后台调用 `ArchiveAnchorRepository.refreshIfStale`，缓存 TTL
+24 小时，存放于 `filesDir/archive/`；每次读取重新三签验签，缓存篡改、旧 epoch 回滚、同 epoch
+替换正文均拒绝；网络失败只回退上一次已验签缓存，下载信封校验失败绝不回退。验签日志记录
+Ed25519 / ML-DSA-44 / SLH-DSA-192s 分项与合计耗时。
+
 ## 客户端行为
 
 - **强制双签阈值**：`ManifestVerifier.DUAL_SIGN_REQUIRED_VERSION_CODE = 1`，当前 app
@@ -111,14 +156,19 @@ python3 scripts/sign-manifest.py verify-envelope \
 
 ## 公钥状态与密钥轮换
 
-`ManifestVerifier.kt` 内置：
+`ManifestVerifier.kt` 内置 L1 清单信任表；`ArchiveAnchorSpec` 内置 L0 锚点使用的
+SLH-DSA-SHA2-192s 裸公钥：
 
 - **信封信任表（仅 ACTIVE）**：
   - Ed25519 公钥 `2026-12-25`（`wmb-ed25519-2026-12-25`）：当前 `kernel.json`、
     `fonts/fonts.json`、`version.json` 双签信封使用；
   - ML-DSA-44 公钥 `2026-12-25`（`wmb-mldsa44-2026-12-25`）：当前双签信封使用。
 - **旧 `.sig` 兼容集合**：Ed25519 `2026-12-15`（`wmb-ed25519-2026-12-15`）与
-  `2026-12-25`。`2026-12-15` 已退出新信封签发，只用于验证历史 `.sig`。
+  `2026-12-25`。`2026-12-15` 已退出新信封签发，只用于验证历史 `.sig`，并列入归档锚点的
+  `revokedKeyIds`。
+- **L0 归档锚点**：`ArchiveAnchorSpec` 固定内置 SLH-DSA-SHA2-192s 公钥
+  `wmb-slhdsa192s-2026-12-25`；Ed25519 与 ML-DSA-44 验签复用 `ManifestVerifier` 的 ACTIVE
+  信任表。
 - 信任窗口以 app 版本和信任表状态为准，不读取设备本地时间。
 
 只有**轮换密钥**（私钥泄露、合规换钥等）时才替换公钥：

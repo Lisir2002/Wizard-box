@@ -1,0 +1,25 @@
+{
+  "format": "wmb-archive-anchor-v1",
+  "epoch": 1,
+  "issuedAt": "2026-12-25T00:00:00Z",
+  "keys": [
+    {
+      "alg": "ed25519",
+      "keyId": "wmb-ed25519-2026-12-25",
+      "publicKey": "DxaGt51oAwGeAPjOYFEbZRlnYE/U9exLLbi0jBowkvk="
+    },
+    {
+      "alg": "ml-dsa-44",
+      "keyId": "wmb-mldsa44-2026-12-25",
+      "publicKey": "peDnbfK+CAiHyp0vEMMXbR6ypPiyiqtafevVv7N1mCYTgyMS0+vqStfXR6QgUUgVpjhwyBpCCArM4GL3kPmb3RG+9Ct8Vf9UlrizZT96TkgD8CkGIsAl90kL9KJzVlaDltGDP67SI0ki+i1aoC1BGsyk6OSSIqTEtLP7slicmA/dQloM6oKenpdqcgC1qCFrSQg8bvJ9mQe2sAq1r75aU+mPUjbLesonRUn7fEC9gnU9K+jJJvTqD7lRzh8slHYu9/ZjahT1kj92N5RdcXsdBck2Y8MUmGzudFzduznR6sntX6ep5cV5vfIQSPqZIdu9V1yezTC4MBW+hzrxvblRtuzkT97S30e9+ILwmBxIovTOCu606Mp6FZ/U5xtZEfQBssOzm8ssbKIbp61D1pfJS2ewRjEF3db5Io+0KYHKbTCX4PLFfco5HptmbE83DeqIJ1iappVgPYf6LxXVEMjG7Oi+8mquJHFm5xExO1RG7Z5KahzRlAJICl0cSnzlUve0wJuJo35qeywQEYzaPb2LddlOMqZ730F8dZ7UX0nbDfYrYQG8Bycv2zZOn29AU+I8PT/u8LsvpyBDgx2PiGOOB7NQogHKVjk6Saqsuo2ZAEoaHfY9cx+YlxNyBNFZoZ5Ej24zEMklrp8ECyk01vZnzvcMDxPyHvCvIjnOdOxjZOCr2mYaONUZiCgWJhbbgw/SGpVkq5W2FltHPFIrf7L3gheYwwse4+PWC7kD6wUujgsAslfzE/sI9rnUTqpM0lOIbCfjpN9brEMsQMXy629D9AWASAwEaRzavbszl3PvAwLWVTTa0HEknPH8rg88VJ75mL4H8JtDges3SRWPOcvE0vISWcMxP2PQ+hUVpynn+ytR17TZuiXwWm8PNK0p6rdjj247XzJ6EJqvJ22XrJbBVvepOAKpa6Ope5ssgPDGwW596hXvcQPLzHCNKfIDHb+6CzfigF9xPEVgt6B57E0srIj4htBUQwSeI5C1aG86AglLXcgfHGxaqJ4ohj4gLdTfiX/XqtOXS0G4HpviiajZVBGib8kJrbMO/ss2ONGDL9rffAdx2X1hm+4TBpBfD5x67z+5MDdoQd9BmjG8jXrdMaUi32RCFLIc0CvInwetGY/zbWal8QpmfzjLCr6t/t5zKdgsP7mB/kqhn19T40EJDX9HYgHO+UDCrVo8bYyKq/6YQm2PBXoH5yzUyyuRNRgSzwPjm1BAd4/N7zVntEUKxU6tsQBdlEkORUKtZ/QvbM/MYnMBCEsv/65MDIk6jJ2R/R74WDGPHZXdbyDZ3sFGiEYtjDir3EsIuF/lCIcQvYdz7kRDCXb/BC4VggLR19P8Xl5MfPvijxlSTUxZX9Wq/hbtmEmBucICMHH6ZIrqWoQmVcHSY+oWoHw8S7VTW8xU6PWFbbDSidu4JIB6d/Y1TSbOzqwrfuGSMnNXSr/e96fjPaYF/Sr+gWbJ/meezJvQtyiDEzZU2H2fJSizFDH9pujQIJQAW1otadI4OG/85Z2ic+Yt/MgVJFkBWNvCzkd6P8Pcedk4nvknI0WZ26xO/eD4pHtUpTLEzAKhFFrDLJFw+vdRBUHv12ra1XmzdspYhgVwV0REzaoIamSvmAGRk2KkwQTmKOSGBv7tztLbmo+DyKbCRnVCYLAEvDPWMZe1bpaBDKIXrp9VHVA7C4pX1nMkStBXgWdhsoC3e8N27xDzekHbQ7jn/ySvp4Nse2e5CullRCXtBaivs8EPcxsQuw=="
+    },
+    {
+      "alg": "slh-dsa-sha2-192s",
+      "keyId": "wmb-slhdsa192s-2026-12-25",
+      "publicKey": "CZzgu8gVWLGml7EDeXF9a8thckBHiqwlDzlq/QmchTs+3rWp4vKuZvCZ+NzzZgVG"
+    }
+  ],
+  "revokedKeyIds": [
+    "wmb-ed25519-2026-12-15"
+  ]
+}

@@ -188,7 +188,7 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
 - 设置包体预算与真机耗时预算，避免“为了未来安全”拖慢每一次启动。
 - 界面与日志只陈述事实：算法、密钥标识、结果；不做夸大承诺。
 
-## 8. 待确认的方向选择
+## 8. 待确认的方向选择（阶段 1 前的历史问题，均已在后续阶段形成结论）
 
 1. 后量子主力采用 **ML-DSA-44**，还是同时把 **SLH-DSA** 作为第二个独立家族纳入双签？
 2. 双签迁移从哪个版本开始强制？旧 Ed25519 单签兼容窗口保留多久？
@@ -244,4 +244,39 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
   BouncyCastle Java CLI 离线签锚点。
 - **决策**：不接入每份清单信封；采用 L0 归档锚点（三签：Ed25519 + ML-DSA-44 +
   SLH-DSA-SHA2-192s，低频校验并按锚点摘要缓存）+ L1 日常清单双签的分层结构。锚点协议、
-  离线 Java 签名 CLI、校验与缓存实现留待下一阶段。
+  离线 Java 签名 CLI、校验与缓存实现已在第 12 节落地。
+
+## 12. 阶段 3 归档锚点实现记录（2026-12-25）
+
+- **协议**：仓库根目录 `archive-anchor.json` 为长期信任锚点正文，格式 `wmb-archive-anchor-v1`；
+  旁路 `archive-anchor.json.envelope.json` 为三签信封，格式 `wmb-anchor-envelope-v1`，固定域
+  `archive`、文件 `archive-anchor.json`。规范化消息为四行 UTF-8 文本：
+  `WMB-ARCHIVE-ANCHOR-V1\narchive\narchive-anchor.json\n<锚点原文 sha256>\n`。
+  信封必须恰好包含 `ed25519`、`ml-dsa-44`、`slh-dsa-sha2-192s` 三种算法，缺一、重复、未知算法、
+  错误 `keyId`、域不匹配、摘要不符或任一签名失败都拒绝。
+- **生产锚点**：epoch 1，签发时间 `2026-12-25T00:00:00Z`，声明当前 Ed25519
+  （`wmb-ed25519-2026-12-25`）、ML-DSA-44（`wmb-mldsa44-2026-12-25`）与
+  SLH-DSA-SHA2-192s（`wmb-slhdsa192s-2026-12-25`，48 B 裸公钥）三把公钥，
+  撤销列表含旧 Ed25519 `wmb-ed25519-2026-12-15`；正文 2,338 B，SHA-256
+  `c7e6c3e0a73ebb50606c005b1f2da2b34483244726b6f282b24b9bc04e3c808b`，三签信封 25,469 B
+  （其中 SLH-DSA 签名 16,224 B）。
+- **离线工具**：`scripts/ArchiveAnchorSigner.java`（Java 17 单文件源码启动、BouncyCastle 1.86）
+  提供 `keygen` / `sign` / `verify`，`scripts/sign-anchor.sh` 自动定位 BC jar；`verify` 同时核对
+  三把公钥对应的签名与 `keyId`。SLH-DSA 密钥为 `keys/archive_slhdsa192s.pem`（0600）与
+  `keys/archive_slhdsa192s.pub`（48 B 裸公钥），与 Ed25519 / ML-DSA 私钥一样只留本地、
+  已被 `.gitignore` 忽略，不入库不上云。
+- **客户端**：`app/src/main/java/com/wizard/wmb/vpn/ArchiveAnchor.kt` 提供
+  `ArchiveAnchorVerifier`、`ArchiveAnchorCache`、`ArchiveAnchorRepository`。
+  `WizardApp` 启动时后台调用 `refreshIfStale`，不阻塞启动；缓存 TTL 24 小时，缓存位于
+  `filesDir/archive/`（`anchor.json`、`anchor.envelope.json`、`meta.json`）。每次读取都重新
+  三签验签并核对摘要、epoch、验签时间；缓存被篡改返回空，旧 epoch 拒绝回滚，同一 epoch 不允许
+  替换正文。联网失败只回退到上一次已验签缓存；下载内容验签或纪元校验失败直接失败，不回退。
+  验签通过日志记录三种算法分项耗时与合计耗时。
+- **单测**：`ArchiveAnchorTest` 覆盖生产锚点三签验证、原文与各签名篡改、缺签/重复/未知算法、
+  错误 `keyId`/域、非法正文、SLH-DSA 裸验签负向、缓存重验/回滚/同纪元替换/缓存篡改，
+  并核对仓库根目录生产锚点与测试样本一致；全量单测与 `assembleRelease` 通过。
+- **构建实测**：Release APK 从阶段 2 的 8,525,783 B 增至 **8,537,303 B**（+11,520 B，约 +0.14%），
+  SHA-256 `79cc1652177c8017daf98602d2982436b218c24b64efcabfb5eefcac6bc1171b`；DEX 8,374,616 B
+  （压缩后 4,093,379 B），R8 产物包含 `SLHDSASigner`，正式签名证书指纹不变。
+- **当前边界**：本期完成“锚点生成/三签/客户端刷新/缓存/失败关闭”闭环，锚点尚未用于门控
+  L1 日常清单验签，也未设定强制校验版本阈值；这两项留待后续版本按兼容窗口推进。
