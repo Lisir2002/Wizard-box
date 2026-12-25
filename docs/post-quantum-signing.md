@@ -173,10 +173,12 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
 - 区分“旧清单兼容验证”和“新发布必须满足的算法强度”：旧 `.sig` 只在不低于阈值的历史
   客户端生效；新客户端一律要求双签。
 
-### 阶段 3：长期锚点
+### 阶段 3：长期锚点（2026-12-25 完成评估）
 
 - 评估以 SLH-DSA 作为长期归档锚点，或形成“格签名 + 哈希签名 + Ed25519 兼容”的分层结构。
 - 根据真机验签耗时、包体增量与运维复杂度决定是否保留多套验签器。
+- **评估结论**：保留 SLH-DSA，采用「分层归档锚点」，不把第三签塞进每份日常清单；
+  详细数据与方案见 `docs/slh-dsa-evaluation.md`。
 
 ## 7. 工程约束与验收标准
 
@@ -207,8 +209,8 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
 - **信封**：`<清单>.envelope.json` 旁路文件，域分离消息
   `WMB-MANIFEST-V2\n{domain}\n{file}\n{sha256}\n`；`kernel.json`、
   `fonts/fonts.json` 与 Release `version.json` 均同时发布 `.sig` 与 `.envelope.json`。
-- **客户端**：`KernelUpdater`、`AppUpdater`、`FontCatalog` 优先拉取信封；只有 404
-  才回退 `.sig`，其他网络错误与信封验签失败都直接失败。
+- **客户端（阶段 1 状态）**：`KernelUpdater`、`AppUpdater`、`FontCatalog` 优先拉取信封；
+  阶段 2 起已关闭 404 回退 `.sig` 的路径，旧 `.sig` 只供旧客户端读取。
 - **发布流程**：`.github/workflows/release.yml` 使用 `MANIFEST_SIGNING_KEY` 与
   `MANIFEST_MLDSA44_KEY` 双签 `version.json`，并上传两个旁路文件。
 - **耗时观测**：每次双签通过日志记录 `Ed25519 x ms，ML-DSA-44 y ms，合计 z ms`；
@@ -228,3 +230,18 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
   `ManifestVerificationBenchmarkTest` 在 JVM 预热后采样 20 次 ML-DSA-44 与 50 次
   Ed25519 验签并打印中位数、p95、最小值、最大值。
 - **下一阶段（阶段 3）**：评估 SLH-DSA 长期归档锚点，结合真机耗时与包体增量决定是否引入。
+
+
+## 11. 阶段 3 评估落地记录（2026-12-25）
+
+- **基准**：新增 `SlhDsaEvaluationTest`，在 JVM 上实测 SLH-DSA-SHA2-192s 公钥 48 B、
+  签名 16,224 B、keygen 232.2 ms、签名 1187.0 ms、验签中位数 1.020 ms / p95 1.102 ms；
+  完整参数对比见 `docs/slh-dsa-evaluation.md`。
+- **包体**：低层 BC `SLHDSASigner` 路径相关核心类 27 个、47,702 字节原始字节；
+  jcajce 适配层 91 个类可不用。预计 DEX 增量几十 KB（<1% APK），远小于每份清单第三签
+  带来的约 22 KB Base64 载荷与每次验签开销。
+- **工具链**：Python `cryptography 51.0.1` 与 OpenSSL 3.0.2 不支持 SLH-DSA，需单独用
+  BouncyCastle Java CLI 离线签锚点。
+- **决策**：不接入每份清单信封；采用 L0 归档锚点（三签：Ed25519 + ML-DSA-44 +
+  SLH-DSA-SHA2-192s，低频校验并按锚点摘要缓存）+ L1 日常清单双签的分层结构。锚点协议、
+  离线 Java 签名 CLI、校验与缓存实现留待下一阶段。

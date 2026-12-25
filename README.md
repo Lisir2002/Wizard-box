@@ -148,7 +148,7 @@ keyPassword=...
 
 ## 清单签名密钥
 
-`ManifestVerifier` 内置两把 Ed25519 公钥（`2026-12-15` 旧发布公钥、`2026-12-25` 新发布公钥）与一把 ML-DSA-44 后量子公钥（`wmb-mldsa44-2026-12-25`，1312 字节裸公钥）。当前清单使用域分离双签信封 `wmb-signature-v2`：Ed25519 与 ML-DSA-44 必须同时验签通过；当前版本起强制双签，旧 `.sig` 仅继续发布给旧客户端兼容，旧 Ed25519 公钥已退出新信封签发。私钥只保存在发布机 `keys/manifest_ed25519.pem`、`keys/manifest_mldsa44.pem`（不入库、不随构建分发）；CI 发布前需把两把私钥分别写入 `release` 环境的 `MANIFEST_SIGNING_KEY` 与 `MANIFEST_MLDSA44_KEY` secret。协议与轮换设计见 `scripts/README-signing.md` 与 `docs/post-quantum-signing.md`。
+`ManifestVerifier` 内置两把 Ed25519 公钥（`2026-12-15` 旧发布公钥、`2026-12-25` 新发布公钥）与一把 ML-DSA-44 后量子公钥（`wmb-mldsa44-2026-12-25`，1312 字节裸公钥）。当前清单使用域分离双签信封 `wmb-signature-v2`：Ed25519 与 ML-DSA-44 必须同时验签通过；当前版本起强制双签，旧 `.sig` 仅继续发布给旧客户端兼容，旧 Ed25519 公钥已退出新信封签发。私钥只保存在发布机 `keys/manifest_ed25519.pem`、`keys/manifest_mldsa44.pem`（不入库、不随构建分发）；CI 发布前需把两把私钥分别写入 `release` 环境的 `MANIFEST_SIGNING_KEY` 与 `MANIFEST_MLDSA44_KEY` secret。协议与轮换设计见 `scripts/README-signing.md` 与 `docs/post-quantum-signing.md`；SLH-DSA 长期归档锚点评估见 `docs/slh-dsa-evaluation.md`。
 
 ## 设计约定
 
