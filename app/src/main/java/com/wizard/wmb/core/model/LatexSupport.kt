@@ -18,6 +18,19 @@ object LatexSupport {
     )
     private val qedCommand = Regex("""[ \t]*(?:\\quad|\\qquad)?[ \t]*\\(?:blacksquare|qed|qedhere)(?![a-zA-Z])""")
 
+    /** 大算子与上下标之间的空格会让部分 LaTeX 渲染器把 `_` / `^` 当普通字符，统一贴紧。 */
+    private val scriptSpacing = Regex("""[ \t]+(?=[_^])|(?<=[_^])[ \t]+""")
+
+    /** 模型偶尔把 `lim_{...}` / `sum_{...}` 写成不带反斜杠的函数名，补回命令。 */
+    private val bareScriptOperator = Regex(
+        """(?<![\\A-Za-z{])(lim|sum|prod|int|iint|iiint|oint|max|min|sup|inf)(?=[ \t]*[_^])""",
+    )
+
+    /** 公式内部的 `ln(...)` / `sin θ` / `sec^2 θ` 等裸函数名补回反斜杠，避免被当作斜体变量。 */
+    private val bareMathFunction = Regex(
+        """(?<![\\A-Za-z{])(arcsin|arccos|arctan|sinh|cosh|tanh|coth|sin|cos|tan|cot|sec|csc|ln|log|lg|exp|sqrt)(?=[ \t]*[\(\[]|[ \t]*[_^]|[ \t]*[0-9]|[ \t]+\S)""",
+    )
+
     fun normalize(source: String): String {
         var text = source.trim()
             .removePrefix("$$").removeSuffix("$$")
@@ -25,7 +38,11 @@ object LatexSupport {
             .removePrefix("\\(").removeSuffix("\\)")
             .trim()
         if (text.isEmpty()) return text
+        text = latexifyUnicodeMath(text).trim()
         text = dfrac.replace(text) { "\\frac" }
+        text = bareScriptOperator.replace(text) { match -> "\\" + match.groupValues[1] }
+        text = bareMathFunction.replace(text) { match -> "\\" + match.groupValues[1] }
+        text = scriptSpacing.replace(text, "")
         text = operatorname.replace(text) { match -> "\\mathrm{" + match.groupValues[1] + "}" }
         text = tag.replace(text) { match -> "\\quad (" + match.groupValues[1] + ")" }
         text = label.replace(text, "")
@@ -65,8 +82,10 @@ object LatexSupport {
 
     /** 裸公式里允许跟在空格后的普通 ASCII 数学词，其余 3 字母以上的英文单词视为散文而截断。 */
     private val mathWords = setOf(
-        "sin", "cos", "tan", "cot", "sec", "csc", "log", "ln", "lg", "exp",
-        "lim", "max", "min", "sup", "inf", "det", "deg", "gcd", "lcm", "mod",
+        "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+        "sinh", "cosh", "tanh", "coth", "log", "ln", "lg", "exp", "sqrt", "abs",
+        "floor", "ceil", "lim", "max", "min", "sup", "inf", "det", "deg", "gcd",
+        "lcm", "mod",
     )
 
     private fun isCjk(ch: Char): Boolean {
@@ -79,10 +98,55 @@ object LatexSupport {
     }
 
     private fun isCjkPunctuation(ch: Char): Boolean =
-        ch in "，。；：、！？（）【】《》〈〉「」『』“”‘’…—·"
+        ch in "，。；：、！？（）【】《》〈〉「」『』“”‘’…—"
 
     private fun isMathBoundary(ch: Char): Boolean =
-        isCjk(ch) || isCjkPunctuation(ch) || ch == '$' || ch == '`'
+        isCjk(ch) || isCjkPunctuation(ch) || ch == '$' || ch == '`' || ch == '?'
+
+    private val strongUnicodeMathStarts = setOf('∫', '∬', '∭', '∮', '∑', '∏', '∂')
+
+    private val unicodeSuperscripts = mapOf(
+        '⁰' to "0", '¹' to "1", '²' to "2", '³' to "3", '⁴' to "4",
+        '⁵' to "5", '⁶' to "6", '⁷' to "7", '⁸' to "8", '⁹' to "9", 'ⁿ' to "n",
+    )
+
+    /** 思考过程里模型常混写 Unicode 数学符号与伪 LaTeX，包公式前统一换成 TeX 命令。 */
+    private val unicodeMathCommands = mapOf(
+        '∫' to "\\int ", '∬' to "\\iint ", '∭' to "\\iiint ", '∮' to "\\oint ",
+        '∑' to "\\sum ", '∏' to "\\prod ", '∂' to "\\partial ", '∇' to "\\nabla ",
+        '∞' to "\\infty ", 'π' to "\\pi ", 'θ' to "\\theta ", 'α' to "\\alpha ",
+        'β' to "\\beta ", 'γ' to "\\gamma ", 'δ' to "\\delta ", 'ε' to "\\varepsilon ",
+        'ζ' to "\\zeta ", 'η' to "\\eta ", 'ι' to "\\iota ", 'κ' to "\\kappa ",
+        'λ' to "\\lambda ", 'μ' to "\\mu ", 'ν' to "\\nu ", 'ξ' to "\\xi ",
+        'ρ' to "\\rho ", 'σ' to "\\sigma ", 'τ' to "\\tau ", 'υ' to "\\upsilon ",
+        'φ' to "\\varphi ", 'χ' to "\\chi ", 'ψ' to "\\psi ", 'ω' to "\\omega ",
+        'Γ' to "\\Gamma ", 'Δ' to "\\Delta ", 'Θ' to "\\Theta ", 'Λ' to "\\Lambda ",
+        'Ξ' to "\\Xi ", 'Π' to "\\Pi ", 'Σ' to "\\Sigma ", 'Υ' to "\\Upsilon ",
+        'Φ' to "\\Phi ", 'Ψ' to "\\Psi ", 'Ω' to "\\Omega ",
+        '→' to "\\to ", '←' to "\\leftarrow ", '↔' to "\\leftrightarrow ",
+        '⇒' to "\\Rightarrow ", '⇐' to "\\Leftarrow ", '⇔' to "\\Leftrightarrow ",
+        '≤' to "\\le ", '≥' to "\\ge ", '≠' to "\\ne ", '≈' to "\\approx ",
+        '≡' to "\\equiv ", '±' to "\\pm ", '∓' to "\\mp ", '×' to "\\times ",
+        '÷' to "\\div ", '·' to "\\cdot ", '−' to "-", '∼' to "\\sim ",
+        '∝' to "\\propto ", '∈' to "\\in ", '∉' to "\\notin ", '⊂' to "\\subset ",
+        '⊆' to "\\subseteq ", '⊃' to "\\supset ", '⊇' to "\\supseteq ",
+        '∪' to "\\cup ", '∩' to "\\cap ", '∅' to "\\emptyset ",
+        '∀' to "\\forall ", '∃' to "\\exists ", '°' to "^{\\circ}",
+        '…' to "\\ldots ", '′' to "'", '″' to "''",
+        '∠' to "\\angle ", '⊥' to "\\perp ", '∥' to "\\parallel ",
+        '△' to "\\triangle ", '∴' to "\\therefore ", '∵' to "\\because ",
+    )
+
+    private fun latexifyUnicodeMath(source: String): String {
+        val out = StringBuilder(source.length + 16)
+        for (ch in source) {
+            out.append(unicodeMathCommands[ch] ?: unicodeSuperscripts[ch]?.let { "^$it" } ?: ch)
+        }
+        return out.toString()
+            .replace(Regex(""" {2,}"""), " ")
+            .replace(Regex("""\s+([}\)\]])"""), "$1")
+            .replace(Regex("""\s+([,;])"""), "$1")
+    }
 
     private fun commandAt(source: String, index: Int): String? {
         if (index >= source.length || source[index] != '\\' || index + 1 >= source.length) return null
@@ -96,12 +160,12 @@ object LatexSupport {
      * 把模型漏掉定界符的裸 LaTeX 片段包成 `$...$`，让思考过程与正文都能走公式渲染。
      *
      * 已有的 `$...$`、`$$...$$`、`\(...\)`、`\[...\]`、行内代码与代码围栏保持原样；
-     * 裸公式只从已知 LaTeX 命令或 `x^2` 形式的幂次开始识别，遇到中文、中文标点、换行、
-     * 队列末尾的完整英文句词或不配对的花括号就停止，避免把整段散文吞进公式。
+     * 裸公式从 LaTeX 命令、Unicode 数学符号（`∫ ∑ π θ ∞`）、带上下标的算子/函数
+     * （`lim_{...}` / `ln(...)`）、单变量等式（`I = ...`）或 `x^2` 形式开始识别，
+     * 遇到中文、中文标点、问号、换行、未写完的英文句词或不配对花括号就停止，避免吞散文。
      */
     fun wrapBareLatex(source: String): String {
         if (source.isEmpty()) return source
-        if (source.indexOf('\\') < 0 && source.indexOf('^') < 0) return source
         val out = StringBuilder(source.length + 32)
         var i = 0
         var inFence = false
@@ -178,7 +242,7 @@ object LatexSupport {
                     if (candidate.contains('\n') && candidate.contains("\\begin")) {
                         // 裸的多行环境（aligned / cases）包成块级公式，而不是行内 $...$
                         if (out.isNotEmpty() && out[out.length - 1] != '\n') out.append('\n')
-                        out.append("$$\n").append(candidate).append("\n$$")
+                        out.append("$$\n").append(latexifyUnicodeMath(candidate)).append("\n$$")
                         if (end < source.length && source[end] == '\n') {
                             out.append('\n')
                             i = end + 1
@@ -189,7 +253,7 @@ object LatexSupport {
                         }
                     } else {
                         // 积分/长公式被模型换行拆开时合并成同一个行内公式，虚线才能完整覆盖整条公式
-                        val inline = candidate.replace(Regex("""\s*\n\s*"""), " ").trim()
+                        val inline = latexifyUnicodeMath(candidate.replace(Regex("""\s*\n\s*"""), " ")).trim()
                         out.append('$').append(inline).append('$')
                         i = end
                         atLineStart = false
@@ -236,11 +300,82 @@ object LatexSupport {
         return -1
     }
 
+    private val bareScriptWords = setOf(
+        "lim", "sum", "prod", "int", "iint", "iiint", "oint", "max", "min", "sup", "inf",
+    )
+
+    /** 公式起点必须位于行首、空白、中文标点或成对括号/运算符之后，避免把 URL 参数等误当公式。 */
+    private fun isMathStartBoundary(source: String, index: Int, strict: Boolean = false): Boolean {
+        if (index <= 0) return true
+        val prev = source[index - 1]
+        if (prev.isWhitespace() || isCjk(prev) || isCjkPunctuation(prev)) return true
+        return if (strict) {
+            prev in "([{（【「『《,;:."
+        } else {
+            prev in "([{（【「『《,;:=+-*/·×<>≤≥≈\"'"
+        }
+    }
+
+    /** 识别没有反斜杠、但紧跟上下标的算子名，如 `lim_{n→∞}` / `sum_{k=0}`。 */
+    private fun bareScriptOperatorAt(source: String, index: Int): Boolean {
+        if (!source[index].isLetter()) return false
+        if (!isMathStartBoundary(source, index)) return false
+        var end = index
+        while (end < source.length && source[end].isLetter()) end++
+        if (source.substring(index, end) !in bareScriptWords) return false
+        var next = end
+        while (next < source.length && (source[next] == ' ' || source[next] == '\t')) next++
+        return next < source.length && (source[next] == '_' || source[next] == '^')
+    }
+
+    private val bareFunctionWords = setOf(
+        "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+        "sinh", "cosh", "tanh", "coth", "ln", "log", "lg", "exp", "sqrt",
+    )
+
+    /** 识别裸函数调用：`ln(...)`、`sec^2 θ`、`cos θ`、`ln2` 等。 */
+    private fun bareFunctionAt(source: String, index: Int): Boolean {
+        if (!source[index].isLetter()) return false
+        if (!isMathStartBoundary(source, index)) return false
+        var end = index
+        while (end < source.length && source[end].isLetter()) end++
+        val word = source.substring(index, end)
+        if (word !in bareFunctionWords) return false
+        var next = end
+        while (next < source.length && (source[next] == ' ' || source[next] == '\t')) next++
+        if (next >= source.length) return false
+        val ch = source[next]
+        return ch == '(' || ch == '[' || ch == '_' || ch == '^' || ch.isDigit() ||
+            ch in unicodeSuperscripts || ch in "πθαβγδεζηλμνξρστυφχψωΓΔΘΛΞΠΣΦΨΩ"
+    }
+
+    /** 识别单变量赋值/关系式开头（如 `I = ∫...`、`x = tan θ`），避免从公式中段才开始包。 */
+    private fun bareVariableEquationAt(source: String, index: Int): Boolean {
+        val c = source[index]
+        if (!c.isLetter() || c.code > 127) return false
+        if (!isMathStartBoundary(source, index, strict = true)) return false
+        if (index + 1 < source.length && (source[index + 1].isLetterOrDigit() || source[index + 1] == '_')) return false
+        var j = index + 1
+        while (j < source.length && (source[j] == ' ' || source[j] == '\t')) j++
+        if (j >= source.length) return false
+        return source[j] in "=≈<>≤≥≠"
+    }
+
     private fun isBareMathStart(source: String, index: Int): Boolean {
         val c = source[index]
         if (c == '\\') {
             val command = commandAt(source, index) ?: return false
             return command in knownCommands
+        }
+        if (c in strongUnicodeMathStarts) return true
+        if (bareScriptOperatorAt(source, index)) return true
+        if (bareFunctionAt(source, index)) return true
+        if (bareVariableEquationAt(source, index)) return true
+        // 处理裸写的 x²（Unicode 上标）：只有单个基字符且不在词中间时才识别
+        if (c.isLetterOrDigit() && index + 1 < source.length && source[index + 1] in unicodeSuperscripts &&
+            isMathStartBoundary(source, index, strict = true)
+        ) {
+            return true
         }
         // 处理裸写的 x^2 / I^2；不处理 snake_case，避免把普通标识符当成公式。
         if (!c.isLetterOrDigit() && c != ')' && c != ']') return false
@@ -256,7 +391,7 @@ object LatexSupport {
     private val operatorEnd = Regex(
         """\\(?:cdot|times|div|pm|mp|to|rightarrow|Rightarrow|leftarrow|Leftrightarrow|approx|sim|simeq|equiv|le|leq|ge|geq|ne|neq|implies|iff)$""",
     )
-    private val differential = Regex("""(?:d|\\mathrm\s*\{\s*d\s*\}|[,;]\s*d)\s*[A-Za-z]""")
+    private val differential = Regex("""(?:d|\\mathrm\s*\{\s*d\s*\}|[,;]\s*d)\s*[A-Za-z\u0370-\u03FF]""")
     private val bigOpEnd = Regex(
         """\\(?:sum|prod|lim)(?:_(?:\{[^{}]*\}|[^\s{}]+))?(?:\^(?:\{[^{}]*\}|[^\s{}]+))?$""",
     )
@@ -289,7 +424,8 @@ object LatexSupport {
 
         val last = candidate.last()
         val endsOperator = last in "=+-−*/·×÷<>^_([{," || operatorEnd.containsMatchIn(candidate)
-        val unfinishedIntegral = candidate.contains("\\int") && !differential.containsMatchIn(candidate)
+        val unfinishedIntegral = (candidate.contains("\\int") || candidate.any { it in "∫∬∭∮" }) &&
+            !differential.containsMatchIn(candidate)
         val unfinishedBigOp = bigOpEnd.containsMatchIn(candidate)
         val unfinishedFunction = trailingFunction.containsMatchIn(candidate)
         // 下一行以运算符开头（例如上一行是 \frac{1}{2}，下一行是 = 0.5）时视为同一公式续行
@@ -395,7 +531,7 @@ object LatexSupport {
         }
         if (depth != 0 || envDepth != 0) return start
         var end = lastNonSpace
-        while (end > start && source[end - 1] in ".,;:!") end--
+        while (end > start && source[end - 1] in ".,;:!?") end--
         while (end > start && source[end - 1].isWhitespace()) end--
         if (end <= start) return start
         if (source[end - 1] == '\\') return start
