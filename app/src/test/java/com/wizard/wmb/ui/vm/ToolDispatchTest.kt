@@ -1,11 +1,20 @@
 package com.wizard.wmb.ui.vm
 
+import com.wizard.wmb.core.model.ChatApproval
+import com.wizard.wmb.core.model.ChatBlock
+import com.wizard.wmb.core.model.ChatMessage
+import com.wizard.wmb.core.model.ChatOp
+import com.wizard.wmb.core.model.ChatOpState
+import com.wizard.wmb.core.model.ChatRole
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,5 +82,54 @@ class ToolDispatchTest {
         assertTrue("点确认应立即返回，而不是等后续准备跑完（实际 ${elapsedMs}ms）", elapsedMs < 300)
         assertTrue("确认后的工作最终应完成", done.await(2, TimeUnit.SECONDS))
         runBlocking { job.join() }
+    }
+
+    @Test
+    fun 审批状态原地更新后快照状态不相等并能驱动界面刷新() {
+        val live = mutableListOf(
+            ChatOp(
+                id = "call_1",
+                name = "code_execute",
+                state = ChatOpState.Running,
+                approval = ChatApproval.Pending,
+            ),
+        )
+        val oldState = ChatUiState(
+            messages = listOf(
+                ChatMessage(
+                    id = "msg_1",
+                    role = ChatRole.Assistant,
+                    blocks = listOf(
+                        ChatBlock.Operations(id = "ops_1", items = snapshotToolOps(live)),
+                    ),
+                ),
+            ),
+            generating = true,
+        )
+        val snapshot = snapshotToolOps(live)
+        assertNotSame("操作列表必须复制成独立快照", live, snapshot)
+
+        // 模拟 handleInner 在审批通过后原地修改 items
+        live[0] = live[0].copy(
+            approval = ChatApproval.Allowed,
+            progress = "已允许：shell",
+        )
+        assertEquals("旧状态不应被可变列表反写", ChatApproval.Pending, snapshot[0].approval)
+
+        val newState = oldState.copy(
+            messages = oldState.messages.map { message ->
+                message.copy(
+                    blocks = message.blocks.map { block ->
+                        (block as ChatBlock.Operations).copy(items = snapshotToolOps(live))
+                    },
+                )
+            },
+        )
+        assertNotEquals("审批通过后应生成不同的 UI 状态，避免 StateFlow 吞掉更新", oldState, newState)
+        val flow = MutableStateFlow(oldState)
+        flow.value = newState
+        val op = (flow.value.messages[0].blocks[0] as ChatBlock.Operations).items[0]
+        assertEquals(ChatApproval.Allowed, op.approval)
+        assertEquals("已允许：shell", op.progress)
     }
 }

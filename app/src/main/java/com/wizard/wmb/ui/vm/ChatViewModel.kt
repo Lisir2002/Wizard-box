@@ -114,6 +114,15 @@ internal suspend fun <T> runToolOffMain(block: suspend () -> T): T =
     withContext(Dispatchers.IO) { block() }
 
 /**
+ * 操作块写入 UI 状态前必须拍一份不可变快照。
+ *
+ * [runTools] 里的 `items` 会在审批、进度和完成时原地修改；若状态快照直接引用这个
+ * 可变列表，旧状态会被同步改掉，`MutableStateFlow` 的结构相等判断会认为没有变化，
+ * 导致点击允许或进度更新后界面不重组，直到下一轮新增 Segment 才一起刷新。
+ */
+internal fun snapshotToolOps(items: List<ChatOp>): List<ChatOp> = items.toList()
+
+/**
  * Code Mode 脚本回调回到宿主的桥接执行入口。
  *
  * Rhino 在求值线程上同步调用 bridge 回调；回调是普通函数类型，闭包不携带外层协程上下文，
@@ -923,11 +932,11 @@ class ChatViewModel(
             // 复用流式生成阶段已经展示的操作卡片，避免生成完成后又多出一张重复卡片
             liveBlocks[existingDraftIndex] = ChatBlock.Operations(
                 id = opsId,
-                items = items,
+                items = snapshotToolOps(items),
                 durationMs = draftDurationMs,
             )
         } else {
-            liveBlocks.add(ChatBlock.Operations(id = opsId, items = items, durationMs = 0L))
+            liveBlocks.add(ChatBlock.Operations(id = opsId, items = snapshotToolOps(items), durationMs = 0L))
         }
         dirty = true
 
@@ -1583,7 +1592,7 @@ class ChatViewModel(
             val previous = liveBlocks[index] as ChatBlock.Operations
             liveBlocks[index] = ChatBlock.Operations(
                 id = opsId,
-                items = items,
+                items = snapshotToolOps(items),
                 durationMs = durationMs ?: previous.durationMs,
             )
         }
