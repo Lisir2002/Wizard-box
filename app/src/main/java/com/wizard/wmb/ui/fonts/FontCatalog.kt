@@ -5,6 +5,7 @@ import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.vpn.GithubMirror
 import com.wizard.wmb.ui.theme.FONT_PACK_PREFIX
 import com.wizard.wmb.vpn.KernelManifest
+import com.wizard.wmb.vpn.ManifestDomain
 import com.wizard.wmb.vpn.ManifestVerifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,14 +80,24 @@ object FontCatalog {
     fun packOfFontId(fontId: String): FontPack? =
         if (fontId.startsWith(FONT_PACK_PREFIX)) pack(fontId.removePrefix(FONT_PACK_PREFIX)) else null
 
-    /** 读本地缓存，让界面在联网前就有列表；缓存同样先验签再解析 */
+    /** 读本地缓存，让界面在联网前就有列表；缓存同样优先验双签信封，再兼容旧签名 */
     fun loadCache(context: Context) {
         val file = cacheFile(context)
+        val envelopeFile = cacheEnvelopeFile(context)
         val sigFile = cacheSigFile(context)
-        if (!file.isFile || !sigFile.isFile) return
+        if (!file.isFile) return
         val raw = runCatching { file.readBytes() }.getOrNull() ?: return
-        val sigText = runCatching { sigFile.readText() }.getOrNull() ?: return
-        if (!ManifestVerifier.verify(raw, sigText)) {
+        val envelopeText = if (envelopeFile.isFile) {
+            runCatching { envelopeFile.readText() }.getOrNull()
+        } else {
+            null
+        }
+        val sigText = if (envelopeText == null && sigFile.isFile) {
+            runCatching { sigFile.readText() }.getOrNull()
+        } else {
+            null
+        }
+        if (!ManifestVerifier.verifyManifest(raw, envelopeText, sigText, ManifestDomain.FONTS)) {
             WizardLogger.w(TAG, "字体目录缓存验签失败，已忽略")
             return
         }
@@ -106,7 +117,18 @@ object FontCatalog {
                 _packs.value = packs
                 cacheFile(context).parentFile?.mkdirs()
                 runCatching { cacheFile(context).writeBytes(rawManifest ?: ByteArray(0)) }
-                runCatching { cacheSigFile(context).writeText(rawSignature.orEmpty()) }
+                val envelope = rawEnvelope
+                if (envelope != null) {
+                    runCatching { cacheEnvelopeFile(context).writeText(envelope) }
+                } else {
+                    runCatching { cacheEnvelopeFile(context).delete() }
+                }
+                val legacy = rawSignature
+                if (legacy != null) {
+                    runCatching { cacheSigFile(context).writeText(legacy) }
+                } else {
+                    runCatching { cacheSigFile(context).delete() }
+                }
                 _hint.value = null
                 WizardLogger.i(TAG, "字体目录就绪：${packs.size} 个资源包")
                 return@withContext Result.success(Unit)
@@ -120,12 +142,22 @@ object FontCatalog {
 
     private var rawManifest: ByteArray? = null
     private var rawSignature: String? = null
+    private var rawEnvelope: String? = null
 
-    /** 同线路下载清单原文与旁路签名（<URL>.sig），验签通过才解析 */
+    /**
+     * 同线路下载清单原文与旁路签名，验签通过才解析。
+     * 优先双签信封；信封 404（旧目录尚未迁移）才回退旧版 .sig。
+     */
     private fun fetch(url: String): List<FontPack> {
         val raw = download(url, "字体目录")
-        val sigText = download("$url.sig", "字体目录签名").toString(Charsets.UTF_8)
-        if (!ManifestVerifier.verify(raw, sigText)) {
+        val envelopeText = downloadOptional("$url.envelope.json", "字体目录签名信封")
+            ?.toString(Charsets.UTF_8)
+        val sigText = if (envelopeText == null) {
+            download("$url.sig", "字体目录签名").toString(Charsets.UTF_8)
+        } else {
+            null
+        }
+        if (!ManifestVerifier.verifyManifest(raw, envelopeText, sigText, ManifestDomain.FONTS)) {
             WizardLogger.w(TAG, "字体目录验签失败，拒绝使用：$url")
             throw IOException("字体目录验签失败，已拒绝使用")
         }
@@ -134,6 +166,7 @@ object FontCatalog {
         if (packs.isEmpty()) throw IOException("目录里没有字体包")
         rawManifest = raw
         rawSignature = sigText
+        rawEnvelope = envelopeText
         return packs
     }
 
@@ -145,6 +178,20 @@ object FontCatalog {
             .get()
             .build()
         client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("${label}返回 HTTP ${response.code}")
+            return response.body?.bytes() ?: throw IOException("${label}为空")
+        }
+    }
+
+    /** 可选资源（双签信封）：只有 404 表示尚未发布，其它失败仍按网络错误处理 */
+    private fun downloadOptional(url: String, label: String): ByteArray? {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Wizard MagicBox-Fonts")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (response.code == 404) return null
             if (!response.isSuccessful) throw IOException("${label}返回 HTTP ${response.code}")
             return response.body?.bytes() ?: throw IOException("${label}为空")
         }
@@ -183,6 +230,9 @@ object FontCatalog {
 
     private fun cacheSigFile(context: Context): File =
         File(File(context.filesDir, "fonts"), "catalog.json.sig")
+
+    private fun cacheEnvelopeFile(context: Context): File =
+        File(File(context.filesDir, "fonts"), "catalog.json.envelope.json")
 
     /** 体积文案，例如 19.9 MB */
     fun sizeText(bytes: Long): String =

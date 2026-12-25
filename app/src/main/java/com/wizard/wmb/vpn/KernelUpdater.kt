@@ -13,8 +13,9 @@ import java.util.concurrent.TimeUnit
  *
  * 清单是仓库里的一个静态文件，不走接口，没有调用频率限制；
  * 每次检查都带时间戳，避免拿到缓存里的旧清单。
- * 清单原文与旁路签名（<清单 URL>.sig）同线路下载，内置公钥验签通过才解析使用，
- * 验签不过该线路判失败，全部失败则 latest() 失败回退。
+ * 清单原文与旁路双签信封（<清单 URL>.envelope.json）同线路下载，
+ * 内置公钥验证 Ed25519 + ML-DSA-44 通过才解析使用；信封尚未发布的旧清单
+ * 回退校验旧版 `<清单 URL>.sig`。验签不过该线路判失败，全部失败则 latest() 失败回退。
  */
 object KernelUpdater {
 
@@ -50,13 +51,20 @@ object KernelUpdater {
 
     /**
      * 同线路下载清单原文与旁路签名，验签通过才返回原始字节。
-     * 验签失败视为该线路内容不可信，直接抛出，不再解析。
+     * 优先取双签信封；只有信封尚未发布（404）时才回退旧版 .sig。
+     * 信封存在但验签失败直接判该线路不可信，不允许静默降级。
      */
     private fun fetchVerified(base: String): ByteArray {
         val stamp = System.currentTimeMillis()
         val raw = download("$base?t=$stamp", "清单")
-        val sigText = download("$base.sig?t=$stamp", "签名文件").toString(Charsets.UTF_8)
-        if (!ManifestVerifier.verify(raw, sigText)) {
+        val envelopeText = downloadOptional("$base.envelope.json?t=$stamp", "签名信封")
+            ?.toString(Charsets.UTF_8)
+        val legacySig = if (envelopeText == null) {
+            download("$base.sig?t=$stamp", "签名文件").toString(Charsets.UTF_8)
+        } else {
+            null
+        }
+        if (!ManifestVerifier.verifyManifest(raw, envelopeText, legacySig, ManifestDomain.KERNEL)) {
             WizardLogger.w(TAG, "清单验签失败，拒绝使用：$base")
             throw IOException("清单验签失败，已拒绝使用")
         }
@@ -70,6 +78,19 @@ object KernelUpdater {
             .get()
             .build()
         client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("${label}返回 HTTP ${response.code}")
+            return response.body?.bytes() ?: throw IOException("${label}为空")
+        }
+    }
+
+    /** 可选资源（双签信封）：只有 404 表示尚未发布，其它失败仍按网络错误处理 */
+    private fun downloadOptional(url: String, label: String): ByteArray? {
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (response.code == 404) return null
             if (!response.isSuccessful) throw IOException("${label}返回 HTTP ${response.code}")
             return response.body?.bytes() ?: throw IOException("${label}为空")
         }

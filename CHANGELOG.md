@@ -5,6 +5,9 @@
 
 ### 未发布
 
+### 安全
+- 发布清单信任链升级到 Ed25519 + ML-DSA-44（NIST FIPS 204）双签信封：`kernel.json`、`fonts/fonts.json` 与 `version.json` 新增 `wmb-signature-v2` 旁路信封，按 `domain / file / sha256` 做域分离并固定规范化消息，Ed25519 与后量子 ML-DSA-44 必须同时验签通过；外层下载器优先获取 `.envelope.json`，仅当 404（旧清单尚未迁移）才回退旧版 `.sig`，信封存在但无效时直接失败，不静默降级。离线签名脚本新增 `generate-pq-key`、`sign-dual` 与 `verify-envelope`，同步补齐 BouncyCastle 1.86 与双签正负向单元测试；发布工作流同时上传 `.sig` 与 `.envelope.json`。
+
 ### 修复
 - 修复下载按需内核后连接 VPN 被数据面校验误判失败：`/configs` 只返回 profile 的静态配置，原生 `startTun` 接管 fd 不会回写这里，因此总会读到 `tun.enable=false fd=0`。现改为与应用自身流量进入隧道（内核出站 socket 仍经 `protect` 直连防回环），以应用发起的新建 HTTPS 204 探针真实经过虚拟网卡与节点来校验数据面，并保留节点延迟探测；移除对 `/configs` 隧道字段的误用。
 

@@ -120,7 +120,7 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
 
 ## 5. 签名信封概念模型
 
-下面是方向示意，不是最终序列化协议：
+阶段 1 已按以下协议落地（`ManifestVerifier.kt` / `scripts/sign-manifest.py`）：
 
 ```json
 {
@@ -131,11 +131,14 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
     "sha256": "<payload-sha256>"
   },
   "signatures": [
-    { "alg": "ed25519", "keyId": "wmb-2026-12-25", "sig": "<base64>" },
-    { "alg": "ml-dsa-44", "keyId": "wmb-pq-2026", "sig": "<base64>" }
+    { "alg": "ed25519", "keyId": "wmb-ed25519-2026-12-25", "sig": "<base64>" },
+    { "alg": "ml-dsa-44", "keyId": "wmb-mldsa44-2026-12-25", "sig": "<base64>" }
   ]
 }
 ```
+
+规范化签名消息固定为 `WMB-MANIFEST-V2\n{domain}\n{file}\n{sha256}\n` 的 UTF-8 字节；
+信封作为旁路文件 `<清单>.envelope.json` 发布，旧 `.sig` 保留。
 
 设计原则：
 
@@ -153,12 +156,12 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
 - 明确 Ed25519 是当前唯一生产验签算法。
 - 在文档中标记密码学资产与边界，避免后续构建被误删。
 
-### 阶段 1：验签抽象与双签能力
+### 阶段 1：验签抽象与双签能力（2026-12-25 已实现）
 
-- 抽出算法无关的验签入口与信任策略。
-- 发布脚本支持生成 `Ed25519 + 后量子签名` 双签信封。
-- 新客户端验证双签；旧客户端继续走旧 `.sig`。
-- 增加算法未知、签名篡改、只过一套、域不匹配等负向测试。
+- 抽出 `ManifestDomain`、`ManifestEnvelope`、`verifyEnvelope` 与统一入口 `verifyManifest`。
+- 发布脚本新增 `generate-pq-key`、`sign-dual`、`verify-envelope`，同时产出 `.sig` 与 `.envelope.json`。
+- 新客户端优先验证双签信封，信封 404 时才兼容旧 `.sig`；信封存在但无效绝不回退。
+- 单测覆盖合法样本、原文篡改、签名篡改、只过一套、重复/未知算法、错误 `keyId`、域不匹配与禁止降级。
 
 ### 阶段 2：版本阈值与密钥轮换
 
@@ -185,3 +188,24 @@ BouncyCastle 的 `lowmcL1/L3/L5.bin.properties` 是 Picnic 签名算法使用的
 2. 双签迁移从哪个版本开始强制？旧 Ed25519 单签兼容窗口保留多久？
 3. Picnic 是否只作为保留的算法研究资产，不进入生产验签策略？
 4. 签名信封是继续旁路 `.sig` 文件，还是升级为独立 `*.envelope.json` 并同步保留旧 `.sig`？
+
+## 9. 阶段 1 落地记录（2026-12-25）
+
+- **算法与密钥**：生产双签采用 Ed25519（`wmb-ed25519-2026-12-25`）与 ML-DSA-44
+  （`wmb-mldsa44-2026-12-25`，NIST FIPS 204，BouncyCastle 1.86）；旧 Ed25519
+  `wmb-ed25519-2026-12-15` 暂时保留用于兼容旧清单。
+- **Picnic/LowMC 保留方式**：BouncyCastle 1.86 上游移除了 Picnic/LowMC 类与查表资源，
+  因此把 1.78.1 的三份资源按原路径归档在 `app/src/main/resources/org/bouncycastle/pqc/crypto/picnic/`：
+  `lowmcL1.bin.properties`（118,306 B，SHA-256 `4f4ae14c…e133`）、
+  `lowmcL3.bin.properties`（350,101 B，SHA-256 `2f513e6c…d734`）、
+  `lowmcL5.bin.properties`（752,652 B，SHA-256 `b2b3a0e9…b9a`）；另有单测确保它们随包且大小不变。
+  它们仅作研究资产，不进入生产验签路径。
+- **信封**：`<清单>.envelope.json` 旁路文件，域分离消息
+  `WMB-MANIFEST-V2\n{domain}\n{file}\n{sha256}\n`；`kernel.json`、
+  `fonts/fonts.json` 与 Release `version.json` 均同时发布 `.sig` 与 `.envelope.json`。
+- **客户端**：`KernelUpdater`、`AppUpdater`、`FontCatalog` 优先拉取信封；只有 404
+  才回退 `.sig`，其他网络错误与信封验签失败都直接失败。
+- **发布流程**：`.github/workflows/release.yml` 使用 `MANIFEST_SIGNING_KEY` 与
+  `MANIFEST_MLDSA44_KEY` 双签 `version.json`，并上传两个旁路文件。
+- **后续（阶段 2）**：设定强制双签的最低 `versionCode`，建立确定性密钥轮换窗口与
+  旧公钥退场条件，并实测不同设备的 ML-DSA-44 验签耗时。

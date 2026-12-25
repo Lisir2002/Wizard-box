@@ -89,7 +89,7 @@ keyPassword=...
 
 内核、字体与 Linux 用户态都不进安装包，按清单在运行时下载。
 
-- **应用更新**：更新检查读取 `Lisir2002/Wizard-box` 的订阅流与对应版本 `version.json`，安装包、版本清单与签名都挂在新仓库 Release；清单原文与旁路签名同线路下载，内置公钥验签通过才解析。
+- **应用更新**：更新检查读取 `Lisir2002/Wizard-box` 的订阅流与对应版本 `version.json`，安装包、版本清单与签名都挂在新仓库 Release；清单原文与旁路双签信封（`<清单>.envelope.json`）同线路下载，内置 Ed25519 与 ML-DSA-44 公钥必须同时验签通过才解析；信封尚未发布（404）时兼容旧版 `.sig`，信封存在但无效则直接失败。
 - **字体（新仓库）**：字体清单 `fonts/fonts.json` 与字体包均从新仓库 `main` 分支 raw 地址下载；新增字体只需把压缩包放进 `fonts/`、跑一次 `python3 scripts/fonts-manifest.py`、补上中文名与说明后提交，无需改代码或发版。
 - **内核组件**：`kernel.json` 清单与组件压缩包都位于 `Lisir2002/Wizard-box`（清单在 `main`，资产在 Release）；组件包同时包含 VPN 核心库（`libclash.so`、`libbridge.so`）与 Geo 规则数据（`geoip.metadb`、`GeoSite.dat`、`ASN.mmdb`），不在安装包内，首次使用时按需下载。下载把直连与公共代理线路放在一起抢答式探测，哪条先应答先用哪条并缓存几分钟，支持分段线路分块并行取回再拼装，断线换线续传，压缩包整体与包内每个文件都核对大小与 SHA-256 后才部署。
 - **Linux 用户态**：rootfs 不随包分发，首次使用时从 `Lisir2002/Wizard-box` Release 下载项目自建的 Alpine 3.25.1 arm64 环境包（`rootfs-v*`，内置 PostgreSQL 19、pgvector、curl 与 busybox）；清单 `app/src/main/assets/linux-env.json` 配置版本、地址、SHA-256、体积与代理线路，支持断点续传，校验通过后解包到暂存目录再替换正式目录。
@@ -118,6 +118,7 @@ keyPassword=...
 | `KEY_ALIAS` | 密钥别名 |
 | `KEY_PASSWORD` | 密钥口令 |
 | `MANIFEST_SIGNING_KEY` | 清单 Ed25519 私钥 PEM 的 base64 |
+| `MANIFEST_MLDSA44_KEY` | 清单 ML-DSA-44 私钥 PEM 的 base64（与 Ed25519 组成双签信封） |
 
 ## 网络与安全
 
@@ -147,7 +148,7 @@ keyPassword=...
 
 ## 清单签名密钥
 
-`ManifestVerifier` 内置两把 Ed25519 公钥：`2026-12-15` 旧发布公钥（继续验证尚未重签的字体清单）与 `2026-12-25` 新发布公钥（用于 `Lisir2002/Wizard-box` 的 `kernel.json` 与 `version.json`）。新私钥只保存在发布机 `keys/manifest_ed25519.pem`（不入库、不随构建分发）；CI 发布前需把对应私钥写入 `release` 环境的 `MANIFEST_SIGNING_KEY` secret。
+`ManifestVerifier` 内置两把 Ed25519 公钥（`2026-12-15` 旧发布公钥、`2026-12-25` 新发布公钥）与一把 ML-DSA-44 后量子公钥（`wmb-mldsa44-2026-12-25`，1312 字节裸公钥）。当前清单使用域分离双签信封 `wmb-signature-v2`：Ed25519 与 ML-DSA-44 必须同时验签通过，旧 `.sig` 仅用于旧客户端与尚未发布信封的清单兼容。私钥只保存在发布机 `keys/manifest_ed25519.pem`、`keys/manifest_mldsa44.pem`（不入库、不随构建分发）；CI 发布前需把两把私钥分别写入 `release` 环境的 `MANIFEST_SIGNING_KEY` 与 `MANIFEST_MLDSA44_KEY` secret。协议与轮换设计见 `scripts/README-signing.md` 与 `docs/post-quantum-signing.md`。
 
 ## 设计约定
 

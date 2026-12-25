@@ -185,17 +185,21 @@ jobs:
           print("版本清单：%s，%d 条" % (tag, len(releases)))
           PY
 
-      - name: 签名版本清单
+      - name: 双签版本清单（Ed25519 + ML-DSA-44）
         env:
           MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+          MANIFEST_MLDSA44_KEY: ${{ secrets.MANIFEST_MLDSA44_KEY }}
         run: |
           set -e
           KEY_FILE="$RUNNER_TEMP/manifest_signing.pem"
-          trap 'rm -f "$KEY_FILE"' EXIT
+          PQ_KEY_FILE="$RUNNER_TEMP/manifest_mldsa44.pem"
+          trap 'rm -f "$KEY_FILE" "$PQ_KEY_FILE"' EXIT
           printf '%s' "$MANIFEST_SIGNING_KEY" | base64 -d > "$KEY_FILE"
-          chmod 600 "$KEY_FILE"
-          python3 scripts/sign-manifest.py sign build/notes/version.json --key "$KEY_FILE"
-          rm -f "$KEY_FILE"
+          printf '%s' "$MANIFEST_MLDSA44_KEY" | base64 -d > "$PQ_KEY_FILE"
+          chmod 600 "$KEY_FILE" "$PQ_KEY_FILE"
+          python3 scripts/sign-manifest.py sign-dual build/notes/version.json \
+            --key "$KEY_FILE" --pq-key "$PQ_KEY_FILE"
+          rm -f "$KEY_FILE" "$PQ_KEY_FILE"
 
       - name: 发布到 Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
@@ -204,5 +208,6 @@ jobs:
             dist/app-release.apk
             build/notes/version.json
             build/notes/version.json.sig
+            build/notes/version.json.envelope.json
           body_path: build/notes/body.md
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}

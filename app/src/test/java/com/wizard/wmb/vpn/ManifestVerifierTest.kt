@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 import java.util.Base64
 
 class ManifestVerifierTest {
@@ -73,4 +74,145 @@ class ManifestVerifierTest {
         assertEquals(32, Base64.getDecoder().decode(ManifestVerifier.MANIFEST_PUBLIC_KEY_BASE64).size)
         assertEquals(32, Base64.getDecoder().decode(ManifestVerifier.MANIFEST_PUBLIC_KEY_BASE64_2026_12_25).size)
     }
+
+    private fun fixture(name: String): ByteArray =
+        requireNotNull(javaClass.classLoader?.getResourceAsStream("manifest/$name")) {
+            "缺少测试样本 manifest/$name"
+        }.use { it.readBytes() }
+
+    private fun fixtureText(name: String): String = String(fixture(name), Charsets.UTF_8)
+
+    private fun envelopeWith(envelope: String, transform: (MutableList<JSONObject>) -> Unit): String {
+        val root = JSONObject(envelope)
+        val signatures = root.getJSONArray("signatures")
+        val items: MutableList<JSONObject> = MutableList(signatures.length()) { index ->
+            JSONObject(signatures.getJSONObject(index).toString())
+        }
+        transform(items)
+        val rebuilt = org.json.JSONArray()
+        items.forEach { rebuilt.put(it) }
+        root.put("signatures", rebuilt)
+        return root.toString()
+    }
+
+    @Test
+    fun 真实双签信封样本验证通过() {
+        val raw = fixture("kernel-fixture.json")
+        val envelope = fixtureText("kernel-fixture.envelope.json")
+        assertTrue(ManifestVerifier.verifyEnvelope(raw, envelope, ManifestDomain.KERNEL))
+        // 旧版 Ed25519 签名仍可被旧入口读取
+        assertTrue(ManifestVerifier.verify(raw, fixtureText("kernel-fixture.sig")))
+    }
+
+    @Test
+    fun 双签信封篡改原文时失败() {
+        val raw = fixture("kernel-fixture.json")
+        val tampered = String(raw, Charsets.UTF_8).replace("wmb-envelope", "wmb-envelopE").toByteArray()
+        assertFalse(
+            ManifestVerifier.verifyEnvelope(
+                tampered,
+                fixtureText("kernel-fixture.envelope.json"),
+                ManifestDomain.KERNEL,
+            ),
+        )
+    }
+
+    @Test
+    fun 双签信封域不匹配时失败() {
+        val raw = fixture("kernel-fixture.json")
+        val envelope = fixtureText("kernel-fixture.envelope.json")
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, envelope, ManifestDomain.VERSION))
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, envelope, ManifestDomain.FONTS))
+    }
+
+    @Test
+    fun 双签信封缺少任一算法时失败() {
+        val raw = fixture("kernel-fixture.json")
+        val envelope = fixtureText("kernel-fixture.envelope.json")
+        val onlyEd = envelopeWith(envelope) { items -> items.removeAll { it.getString("alg") == "ml-dsa-44" } }
+        val onlyPq = envelopeWith(envelope) { items -> items.removeAll { it.getString("alg") == "ed25519" } }
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, onlyEd, ManifestDomain.KERNEL))
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, onlyPq, ManifestDomain.KERNEL))
+    }
+
+    @Test
+    fun 双签信封重复或未知算法时失败() {
+        val raw = fixture("kernel-fixture.json")
+        val envelope = fixtureText("kernel-fixture.envelope.json")
+        val duplicate = envelopeWith(envelope) { items -> items.add(JSONObject(items.first().toString())) }
+        val unknown = envelopeWith(envelope) { items ->
+            items.first { it.getString("alg") == "ed25519" }.put("alg", "rsa-pkcs1")
+        }
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, duplicate, ManifestDomain.KERNEL))
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, unknown, ManifestDomain.KERNEL))
+    }
+
+    @Test
+    fun 双签信封任一签名被篡改时失败() {
+        val raw = fixture("kernel-fixture.json")
+        val envelope = fixtureText("kernel-fixture.envelope.json")
+        val badEd = envelopeWith(envelope) { items ->
+            val sig = items.first { it.getString("alg") == "ed25519" }
+            val bytes = Base64.getDecoder().decode(sig.getString("sig"))
+            bytes[0] = (bytes[0].toInt() xor 0x01).toByte()
+            sig.put("sig", Base64.getEncoder().encodeToString(bytes))
+        }
+        val badPq = envelopeWith(envelope) { items ->
+            val sig = items.first { it.getString("alg") == "ml-dsa-44" }
+            val bytes = Base64.getDecoder().decode(sig.getString("sig"))
+            bytes[0] = (bytes[0].toInt() xor 0x01).toByte()
+            sig.put("sig", Base64.getEncoder().encodeToString(bytes))
+        }
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, badEd, ManifestDomain.KERNEL))
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, badPq, ManifestDomain.KERNEL))
+    }
+
+    @Test
+    fun 双签信封keyId错误或信封格式非法时失败() {
+        val raw = fixture("kernel-fixture.json")
+        val envelope = fixtureText("kernel-fixture.envelope.json")
+        val wrongPqKeyId = envelopeWith(envelope) { items ->
+            items.first { it.getString("alg") == "ml-dsa-44" }.put("keyId", "wmb-mldsa44-old")
+        }
+        val wrongFormat = JSONObject(envelope).put("format", "wmb-signature-v1").toString()
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, wrongPqKeyId, ManifestDomain.KERNEL))
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, wrongFormat, ManifestDomain.KERNEL))
+        assertFalse(ManifestVerifier.verifyEnvelope(raw, "not-json", ManifestDomain.KERNEL))
+    }
+
+    @Test
+    fun 信封存在但无效时禁止回退旧签名() {
+        val raw = fixture("kernel-fixture.json")
+        val legacySig = fixtureText("kernel-fixture.sig")
+        assertTrue(ManifestVerifier.verifyManifest(raw, null, legacySig, ManifestDomain.KERNEL))
+        assertFalse(ManifestVerifier.verifyManifest(raw, "{broken", legacySig, ManifestDomain.KERNEL))
+    }
+
+    @Test
+    fun 没有信封与旧签名时失败() {
+        val raw = fixture("kernel-fixture.json")
+        assertFalse(ManifestVerifier.verifyManifest(raw, null, null, ManifestDomain.KERNEL))
+    }
+
+    @Test
+    fun LowMC保留资源仍随包携带() {
+        val expectedSizes = mapOf("lowmcL1" to 118306, "lowmcL3" to 350101, "lowmcL5" to 752652)
+        for ((name, size) in expectedSizes) {
+            val bytes = requireNotNull(
+                javaClass.classLoader?.getResourceAsStream(
+                    "org/bouncycastle/pqc/crypto/picnic/$name.bin.properties",
+                ),
+            ) { "缺少保留资源 $name.bin.properties" }.use { it.readBytes() }
+            assertEquals("$name 资源大小变化", size, bytes.size)
+        }
+    }
+
+    @Test
+    fun 内置MLDSA44公钥长度为1312字节() {
+        assertEquals(
+            1312,
+            Base64.getDecoder().decode(ManifestVerifier.MANIFEST_MLDSA44_PUBLIC_KEY_BASE64).size,
+        )
+    }
+
 }

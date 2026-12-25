@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit
  *
  * 两个地址都在 github.com 域名下，直连不通时可以整段交给镜像代理，
  * 不依赖接口调用配额。
- * 清单原文与旁路签名（<清单 URL>.sig）同线路下载，内置公钥验签通过才解析。
+ * 清单原文与旁路双签信封（<清单 URL>.envelope.json）同线路下载，
+ * 内置公钥验证 Ed25519 + ML-DSA-44 通过才解析；信封未发布时兼容旧版 `.sig`。
  */
 object AppUpdater {
 
@@ -129,16 +130,23 @@ object AppUpdater {
     }
 
     /**
-     * 同线路下载清单原文与旁路签名（<URL>.sig），验签通过才返回原文。
-     * 验签不过视为该线路内容不可信，换下一条；全部线路失败则抛出最后的原因。
+     * 同线路下载清单原文与旁路签名，验签通过才返回原文。
+     * 优先验证双签信封；信封 404（旧版本清单）才兼容旧版 .sig。
+     * 信封存在但无效直接判该线路不可信，禁止回退降级。
      */
     private suspend fun getVerified(url: String): String {
         var failure: Throwable = IOException("无法连接发布页")
         for (source in GithubMirror.ordered(KernelManifest.candidates(url))) {
             val result = runCatching {
                 val raw = download(source, "版本清单")
-                val sigText = download("$source.sig", "版本清单签名").toString(Charsets.UTF_8)
-                if (!ManifestVerifier.verify(raw, sigText)) {
+                val envelopeText = downloadOptional("$source.envelope.json", "版本清单签名信封")
+                    ?.toString(Charsets.UTF_8)
+                val legacySig = if (envelopeText == null) {
+                    download("$source.sig", "版本清单签名").toString(Charsets.UTF_8)
+                } else {
+                    null
+                }
+                if (!ManifestVerifier.verifyManifest(raw, envelopeText, legacySig, ManifestDomain.VERSION)) {
                     WizardLogger.w(TAG, "版本清单验签失败，拒绝使用：${GithubMirror.label(source)}")
                     throw IOException("版本清单验签失败，已拒绝使用")
                 }
@@ -159,6 +167,20 @@ object AppUpdater {
             .get()
             .build()
         client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("${label}返回 HTTP ${response.code}")
+            return response.body?.bytes() ?: throw IOException("${label}为空")
+        }
+    }
+
+    /** 可选资源（双签信封）：只有 404 表示尚未发布，其它失败仍按网络错误处理 */
+    private fun downloadOptional(url: String, label: String): ByteArray? {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Wizard MagicBox-Updater")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (response.code == 404) return null
             if (!response.isSuccessful) throw IOException("${label}返回 HTTP ${response.code}")
             return response.body?.bytes() ?: throw IOException("${label}为空")
         }
