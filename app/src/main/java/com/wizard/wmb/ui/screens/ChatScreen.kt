@@ -89,6 +89,7 @@ import com.wizard.wmb.core.agent.TodoResolver
 import com.wizard.wmb.ui.chat.AskUserDialog
 import com.wizard.wmb.ui.chat.FormulaPreviewRequest
 import com.wizard.wmb.ui.chat.FormulaPreviewScreen
+import com.wizard.wmb.ui.math.MathCanvasScreen
 import com.wizard.wmb.ui.chat.LocalFormulaPreview
 import com.wizard.wmb.ui.chat.AssistantTimeline
 import com.wizard.wmb.ui.chat.SuspendTaskDialog
@@ -161,6 +162,7 @@ fun ChatScreen(
     val inputFocus = remember { FocusRequester() }
     var detailOpId by rememberSaveable { mutableStateOf<String?>(null) }
     var formulaPreview by remember(conversation.id) { mutableStateOf<FormulaPreviewRequest?>(null) }
+    var mathArtifact by remember(conversation.id) { mutableStateOf<String?>(null) }
     val toggles: SnapshotStateMap<String, Boolean> = remember(conversation.id) {
         mutableStateMapOf<String, Boolean>()
     }
@@ -353,6 +355,7 @@ fun ChatScreen(
                                         toggles = toggles,
                                         onDecision = { allow, trust -> vm.respondApproval(allow, trust) },
                                         onOpenOp = { op -> detailOpId = op.id },
+                                        onOpenArtifact = { raw -> mathArtifact = raw },
                                     )
                                 }
                             }
@@ -470,6 +473,15 @@ fun ChatScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(2f),
+                )
+            }
+            mathArtifact?.let { raw ->
+                MathCanvasScreen(
+                    artifact = raw,
+                    onDismiss = { mathArtifact = null },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(3f),
                 )
             }
         }

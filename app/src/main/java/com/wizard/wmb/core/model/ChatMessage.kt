@@ -57,6 +57,8 @@ data class ChatOp(
     val exitCode: Int? = null,
     val durationMs: Long = 0L,
     val approval: ChatApproval? = null,
+    /** 可选：数学等工具产出的结构化交互卡片信封（JSON），用于对话流卡片与全屏画布，不进模型上下文 */
+    val artifact: String = "",
 )
 
 /**

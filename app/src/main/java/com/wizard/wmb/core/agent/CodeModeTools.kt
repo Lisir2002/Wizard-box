@@ -47,7 +47,7 @@ object CodeModeTools {
                         .put(
                             "group",
                             JSONObject().put("type", "string")
-                                .put("description", "可选，按分组过滤，例如 环境与命令、文件、网页与数据、记忆与任务、会话控制"),
+                                .put("description", "可选，按分组过滤，例如 环境与命令、文件、网页与数据、记忆与任务、数学、会话控制"),
                         )
                         .put(
                             "limit",
@@ -73,7 +73,7 @@ object CodeModeTools {
                 if (matches.isEmpty()) {
                     ToolOutcome(
                         "没有找到与「" + query + "」匹配的工具。可用分组：" + registry.groups.joinToString("、") +
-                            "；可以换更短或更通用的关键词（如 文件、搜索、任务、记忆、安装），或把 query 留空查看全部工具。",
+                            "；可以换更短或更通用的关键词（如 文件、搜索、任务、记忆、安装、数学、解方程、画图），或把 query 留空查看全部工具。",
                         true,
                     )
                 } else {
@@ -255,6 +255,8 @@ object CodeModeTools {
             append("（").append(meta.group).append(" · ").append(tool.spec.title).append("）\n")
             append("- 审批：").append(registry.approvalText(tool)).append('\n')
             append("- 关键词：").append(meta.keywords.joinToString("、")).append('\n')
+            if (meta.aliases.isNotEmpty()) append("- 口语别名：").append(meta.aliases.joinToString("、")).append('\n')
+            if (meta.notFor.isNotEmpty()) append("- 不适用（查询提到这些时应改用其它工具）：").append(meta.notFor.joinToString("、")).append('\n')
             append("说明：").append(tool.spec.description.trim()).append('\n')
             append("参数 schema（传给 tools.").append(tool.spec.name).append("({...})）：\n")
             val schema = tool.spec.parameters.toString(2)

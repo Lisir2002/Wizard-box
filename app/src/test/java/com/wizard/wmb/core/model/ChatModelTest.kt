@@ -12,7 +12,7 @@ class ChatModelTest {
         assertEquals("对话流演示", DemoConversation.conversation.title)
         assertTrue(DemoConversation.conversation.builtIn)
         assertTrue(DemoConversation.conversation.pinned)
-        val assistant = DemoConversation.messages.last { it.role == ChatRole.Assistant }
+        val assistant = DemoConversation.messages.first { it.role == ChatRole.Assistant }
         val segments = assistant.blocks.filterIsInstance<ChatBlock.Segment>()
         assertEquals(3, segments.size)
         assertEquals(2, assistant.blocks.filterIsInstance<ChatBlock.Operations>().size)
@@ -23,6 +23,10 @@ class ChatModelTest {
         assertTrue(finalReply.text.contains("\$\$"))
         assertTrue(finalReply.text.contains("```python"))
         assertTrue(finalReply.text.contains("\$I"))
+        val kinds = DemoConversation.messages.flatMap { msg ->
+            msg.blocks.filterIsInstance<ChatBlock.Operations>().flatMap { ops -> ops.items }
+        }.mapNotNull { op -> op.artifact.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it).optString("kind") } }.toSet()
+        assertTrue(kinds.containsAll(setOf("plot", "steps", "solid", "geometry2d", "chart", "table")))
     }
 
     @Test

@@ -999,7 +999,8 @@ class ChatViewModel(
                         detail = summary,
                         args = innerArgs.toString(),
                         state = if (outcome.isError) ChatOpState.Failed else ChatOpState.Done,
-                        output = outcome.output.take(400),
+                        output = outcome.output.take(if (outcome.artifact.isNotBlank()) 2000 else 400),
+                        artifact = outcome.artifact.take(120_000),
                     )
                     items.add(op)
                     publishOps(opsId, items)
@@ -1282,6 +1283,7 @@ class ChatViewModel(
                 progress = "",
                 progressPercent = null,
                 durationMs = System.currentTimeMillis() - started,
+                artifact = outcome.artifact.take(120_000),
             )
             publishOps(opsId, items)
             results += AiToolResult(call.id, call.name, outcome.output, outcome.isError, outcome.media)

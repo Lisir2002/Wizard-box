@@ -73,6 +73,11 @@ private object OrchestrationContributor : PromptContributor {
             append("- 脚本内用 tools.<工具名>({参数对象}) 调用，同步返回输出字符串；工具失败会抛出 JS Error，可用 try/catch 捕获后调整参数或继续。\n")
             append("- 脚本使用同步 JavaScript：通过 tools.* 调用宿主工具完成文件与网络操作，使用同步返回、循环和 JSON 处理。\n")
             append("- 文件写入成功后保持局部修改；局部调整优先使用编辑工具；专用工具优先处理文件读写、搜索、编辑、补丁、差异和记忆检索，专用工具不足时再使用 shell。\n")
+            if (context.hasAnyTool("math_calc", "math_solve", "math_plot")) {
+                append("- 数学任务（求值、化简、解方程与不等式、微积分、线代、统计、数论、优化、函数图象、平面/立体几何、数据图表、单位换算）必须先 code_search 检索对应 math_* / data_chart / unit_convert 工具；\n")
+                append("  按结果中的「不适用」提示排除相邻工具（例如解方程不要用 math_calc、画统计图用 data_chart 而非 math_plot），参数复杂时先 code_describe；\n")
+                append("  不要凭心算或肉眼估算给出数值结论，优先用数学工具计算并保留其步骤与校验；一次脚本可串联多个数学工具，只返回摘要和卡片结论。\n")
+            }
             if (context.hasTool("todo")) {
                 append("- 多步骤、跨文件或耗时任务用 todo 记录计划，同一时间只保留一项进行中，任务变化时及时更新。\n")
             }

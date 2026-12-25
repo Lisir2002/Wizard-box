@@ -80,6 +80,7 @@ import com.wizard.wmb.core.model.ReplyPlainText
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.icons.WizardIcons
+import com.wizard.wmb.ui.math.MathArtifactCards
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.theme.dangerColor
@@ -103,12 +104,20 @@ internal fun AssistantTimeline(
     toggles: SnapshotStateMap<String, Boolean>,
     onDecision: (Boolean, Boolean) -> Unit = { _, _ -> },
     onOpenOp: (ChatOp) -> Unit = {},
+    onOpenArtifact: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val blocks = message.blocks
     val lastSegment = blocks.lastOrNull() as? ChatBlock.Segment
     val finalSegment = lastSegment?.takeIf { it.reply == null || it.reply.kind == ChatReplyKind.Final }
     val processBlocks = if (finalSegment != null) blocks.dropLast(1) else blocks
+    val artifacts = remember(message.id, message.blocks) {
+        blocks.filterIsInstance<ChatBlock.Operations>()
+            .flatMap { it.items }
+            .filter { it.artifact.isNotBlank() && it.state != ChatOpState.Failed }
+            .map { it.artifact }
+            .distinct()
+    }
     val numbering = remember(message.id, message.blocks) {
         val map = mutableMapOf<String, Int>()
         var count = 0
@@ -154,6 +163,15 @@ internal fun AssistantTimeline(
                 streaming = streaming,
                 stopped = message.stopped,
                 toggles = toggles,
+            )
+        }
+        if (artifacts.isNotEmpty()) {
+            if (finalSegment != null) Spacer(modifier = Modifier.height(14.dp))
+            else if (processBlocks.isNotEmpty()) Spacer(modifier = Modifier.height(10.dp))
+            MathArtifactCards(
+                artifacts = artifacts,
+                onOpen = onOpenArtifact,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

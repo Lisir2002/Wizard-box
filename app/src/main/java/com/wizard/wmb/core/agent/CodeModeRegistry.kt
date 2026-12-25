@@ -14,6 +14,10 @@ data class CodeToolMeta(
     val summary: String,
     val keywords: List<String>,
     val readOnly: Boolean,
+    /** 明确不适用的能力或应改用其他工具的场景，用于检索降权与 code_describe 提示 */
+    val notFor: List<String> = emptyList(),
+    /** 用户常用口语别名，权重高于普通关键词 */
+    val aliases: List<String> = emptyList(),
 )
 
 /** 一次工具检索的结果 */
@@ -93,22 +97,34 @@ class CodeModeRegistry(val tools: List<AgentTool>) {
             val title = tool.spec.title.lowercase()
             val summary = meta.summary.lowercase()
             val keywords = meta.keywords.joinToString(" ").lowercase()
+            val aliases = meta.aliases.joinToString(" ").lowercase()
+            val positive = listOf(name, title, summary, keywords, aliases, meta.group.lowercase()).joinToString(" ")
             val description = tool.spec.description.lowercase()
-            val haystack = listOf(name, title, summary, keywords, description, meta.group.lowercase()).joinToString(" ")
+            val haystack = positive + " " + description
             var score = 0
             var tokenHits = 0
             if (name == q) score += 120
+            if (meta.aliases.any { it.lowercase() == q }) score += 60
             if (keywords.contains(q)) score += 45
+            if (aliases.contains(q)) score += 30
             if (summary.contains(q) || title.contains(q)) score += 20
             tokens.forEach { token ->
                 var hit = false
                 if (name.contains(token)) { score += 40; hit = true }
+                if (meta.aliases.any { it.lowercase().contains(token) }) { score += 16; hit = true }
                 if (title.contains(token)) { score += 24; hit = true }
                 if (keywords.contains(token)) { score += 18; hit = true }
                 if (summary.contains(token)) { score += 12; hit = true }
-                if (description.contains(token)) { score += 4; hit = true }
+                if (description.contains(token)) { score += 3; hit = true }
                 if (hit) tokenHits++
             }
+            // 反例降权：查询命中「明确不适用」且不在本工具正向描述里时，强压分数，避免相邻数学工具误选
+            val negativeHits = meta.notFor.count { phrase ->
+                val p = phrase.lowercase()
+                if (p.isEmpty()) return@count false
+                q.contains(p) || tokens.any { token -> token.length >= 2 && p.contains(token) && !positive.contains(token) }
+            }
+            if (negativeHits > 0) score -= negativeHits * 90
             if (q.length >= 2 && queryBigrams.isNotEmpty()) {
                 val target = bigrams(haystack)
                 val overlap = queryBigrams.count { it in target }
@@ -185,6 +201,104 @@ class CodeModeRegistry(val tools: List<AgentTool>) {
             CodeToolMeta("workspace_status", "记忆与任务", "查看工作区整体概况：文件统计、任务清单、最近检查点、临时目录与记忆库状态。", listOf("工作区状态", "工作区", "概况", "状态", "workspace", "status"), true),
             CodeToolMeta("ask_user", "会话控制", "向用户展示结构化选择题并等待回答，一次最多 4 题。", listOf("询问用户", "向用户提问", "提问", "询问", "用户", "选择", "澄清", "ask", "question"), false),
             CodeToolMeta("context_compress", "会话控制", "主动把更早的对话上下文压缩成摘要，释放上下文空间。", listOf("压缩上下文", "压缩", "上下文", "摘要", "context", "compress", "token"), false),
+            CodeToolMeta(
+                "math_calc", MathTools.GROUP, "对已给出的数学表达式求值（精确有理数或浮点），不做化简、解方程、求导或作图。",
+                listOf("计算", "求值", "数值计算", "算式", "表达式求值", "sin", "cos", "log", "阶乘", "百分比", "根号", "calc", "evaluate", "expression"),
+                true,
+                notFor = listOf("解方程", "化简", "因式分解", "求导", "积分", "画图", "作图", "矩阵"),
+                aliases = listOf("算一下", "计算", "求值", "算表达式", "精确计算", "数值计算", "calculator"),
+            ),
+            CodeToolMeta(
+                "math_algebra", MathTools.GROUP, "代数恒等变形：化简、展开、因式分解、配方、表达式代入，输出步骤与等价校验。",
+                listOf("化简", "展开", "因式分解", "分解因式", "配方", "配方完成", "代入", "恒等变形", "多项式", "代数", "algebra", "simplify", "expand", "factor", "complete square"),
+                true,
+                notFor = listOf("解方程", "解不等式", "求导", "积分", "数值求值", "画图"),
+                aliases = listOf("化简", "因式分解", "展开式子", "配方", "合并同类项"),
+            ),
+            CodeToolMeta(
+                "math_solve", MathTools.GROUP, "解一元方程、一元不等式与多元线性方程组，输出解集、步骤与验根。",
+                listOf("解方程", "求根", "方程", "不等式", "解集", "方程组", "线性方程组", "根", "solve", "equation", "roots", "inequality"),
+                true,
+                notFor = listOf("化简", "因式分解", "求导", "积分", "画图", "数值求值"),
+                aliases = listOf("解方程", "求根", "解不等式", "解方程组", "求解方程", "方程求解", "解出x"),
+            ),
+            CodeToolMeta(
+                "math_verify", MathTools.GROUP, "独立校验已有结论：验根、恒等式、真值关系、导数、定积分与极限，给出是否通过、反例或误差。",
+                listOf("验证", "校验", "核对答案", "验根", "检验", "恒等式", "反例", "verify", "check", "validate"),
+                true,
+                notFor = listOf("求根", "化简", "因式分解", "作图"),
+                aliases = listOf("验证答案", "检验答案", "验算", "核对", "检查对不对"),
+            ),
+            CodeToolMeta(
+                "math_calculus", MathTools.GROUP, "微积分与函数分析：求导、积分（符号优先、定积分数值兜底）、极限、泰勒展开、单调性/极值/拐点分析。",
+                listOf("求导", "导数", "微分", "积分", "定积分", "不定积分", "极限", "泰勒展开", "曲线分析", "单调区间", "极值", "拐点", "calculus", "derivative", "integral", "limit", "taylor"),
+                true,
+                notFor = listOf("解方程", "画图", "画函数", "矩阵", "化简"),
+                aliases = listOf("求导", "积分", "求极限", "泰勒展开", "导数", "微积分", "求极值"),
+            ),
+            CodeToolMeta(
+                "math_linalg", MathTools.GROUP, "线性代数：行列式、逆矩阵、RREF、秩、线性方程组、特征值/特征向量、最小二乘、矩阵乘法、点积/叉积/范数。",
+                listOf("矩阵", "行列式", "逆矩阵", "秩", "特征值", "特征向量", "线性方程组", "最小二乘", "转置", "点积", "叉积", "向量范数", "linear algebra", "matrix", "determinant", "inverse", "eigen", "rank"),
+                true,
+                notFor = listOf("解一元方程", "化简", "求导", "画图", "单位换算"),
+                aliases = listOf("矩阵运算", "算行列式", "求逆矩阵", "特征值", "线性代数", "解矩阵", "矩阵乘法"),
+            ),
+            CodeToolMeta(
+                "math_stats", MathTools.GROUP, "概率统计：描述统计、分位数、概率分布（正态/t/卡方/二项/泊松等）、置信区间、t 检验、相关与多项式回归。",
+                listOf("统计", "平均值", "均值", "标准差", "方差", "中位数", "分位数", "概率", "正态分布", "置信区间", "t检验", "相关系数", "回归", "stats", "statistics", "probability", "distribution", "regression"),
+                true,
+                notFor = listOf("画图", "画图表", "矩阵", "解方程", "单位换算"),
+                aliases = listOf("统计", "算均值", "算方差", "标准差", "正态分布", "概率计算", "置信区间", "回归分析"),
+            ),
+            CodeToolMeta(
+                "math_discrete", MathTools.GROUP, "离散数学与数论：gcd/lcm、质因数分解、素性、模逆/快速幂/CRT、阶乘与组合/排列、二项式系数、数列、命题逻辑真值表、集合、图论最短路与最小生成树。",
+                listOf("数论", "质因数", "素数", "最大公约数", "最小公倍数", "同余", "阶乘", "组合数", "排列数", "二项式", "数列", "斐波那契", "真值表", "逻辑", "集合", "图论", "最短路", "最小生成树", "discrete", "number theory", "prime", "gcd", "combinatorics", "truth table", "graph"),
+                true,
+                notFor = listOf("解方程", "矩阵", "统计", "画函数", "作图"),
+                aliases = listOf("数论", "最大公约数", "最小公倍数", "质因数分解", "组合数", "排列数", "真值表", "最短路", "最小生成树", "数列"),
+            ),
+            CodeToolMeta(
+                "math_optimize", MathTools.GROUP, "数学优化：至多 4 变量的线性规划（顶点枚举，可最大化/最小化）与至多 6 变量的 Nelder–Mead 数值优化。",
+                listOf("优化", "线性规划", "最大值", "最小值", "约束", "目标函数", "最优解", "数值优化", "optimize", "linear programming", "maximize", "minimize", "nelder mead"),
+                true,
+                notFor = listOf("解方程", "求导", "画图", "统计"),
+                aliases = listOf("线性规划", "求最大值", "求最小值", "最优化", "约束优化"),
+            ),
+            CodeToolMeta(
+                "math_plot", MathTools.GROUP, "生成可交互二维函数图象：显式/分段/参数/极坐标/隐函数/不等式区域，特征点、切线、积分阴影与参数滑杆。",
+                listOf("画函数", "函数图像", "绘图", "作图", "曲线", "切线", "极坐标", "参数曲线", "隐函数", "积分阴影", "plot", "graph", "function plot", "curve", "tangent", "polar"),
+                true,
+                notFor = listOf("三维", "立体", "几何图形", "三角形", "圆锥曲线", "统计图", "柱状图", "饼图"),
+                aliases = listOf("画图", "画函数图像", "函数图像", "画曲线", "作图", "画函数", "切线", "Plot函数"),
+            ),
+            CodeToolMeta(
+                "math_geometry2d", MathTools.GROUP, "平面几何与圆锥曲线：三角形全要素、圆/椭圆/抛物线/双曲线、线线/线圆锥/圆圆交点、切线、多边形与平面变换。",
+                listOf("平面几何", "几何", "三角形", "外接圆", "内心", "圆锥曲线", "圆", "椭圆", "抛物线", "双曲线", "交点", "切线", "多边形", "几何变换", "geometry", "conic", "triangle", "circle", "polygon"),
+                true,
+                notFor = listOf("函数图像", "三维", "立体", "柱状图", "解方程"),
+                aliases = listOf("平面几何", "几何", "三角形", "圆锥曲线", "求交点", "圆的切线", "多边形", "几何变换"),
+            ),
+            CodeToolMeta(
+                "math_solid", MathTools.GROUP, "三维立体几何：柱/锥/台/球/半球/正多面体/旋转体/组合体，解析计算体积表面积并生成可旋转剖面的三维场景。",
+                listOf("立体几何", "三维", "3D", "体积", "表面积", "圆柱", "圆锥", "球", "棱柱", "棱锥", "棱台", "圆台", "正多面体", "旋转体", "solid", "volume", "surface area", "polyhedron", "cylinder", "sphere"),
+                true,
+                notFor = listOf("平面几何", "二维", "函数图像", "画图", "统计图"),
+                aliases = listOf("立体几何", "三维", "体积", "表面积", "圆柱", "圆锥", "球体", "棱锥", "正多面体", "旋转体"),
+            ),
+            CodeToolMeta(
+                "data_chart", MathTools.GROUP, "把分类/数值数据画成可交互柱状图、折线图、饼图、散点图、面积图或直方图，并给出洞察。",
+                listOf("柱状图", "折线图", "饼图", "散点图", "面积图", "直方图", "统计图", "图表", "可视化", "chart", "bar chart", "line chart", "pie", "histogram", "scatter"),
+                true,
+                notFor = listOf("函数图像", "曲线", "三维", "立体", "几何", "解方程"),
+                aliases = listOf("柱状图", "折线图", "饼图", "散点图", "直方图", "统计图", "画图表"),
+            ),
+            CodeToolMeta(
+                "unit_convert", MathTools.GROUP, "同类物理量单位换算：长度、质量、时间、温度、面积、体积、速度、压强、能量、功率、角度、数据量等，附换算因子与反向校验；可列出分类。",
+                listOf("单位换算", "换算", "公里", "米", "厘米", "千克", "摄氏度", "华氏度", "升", "km/h", "mph", "GB", "MB", "角度", "弧度", "焦耳", "千焦", "单位", "convert", "unit conversion"),
+                true,
+                notFor = listOf("汇率", "货币", "解方程", "画图"),
+                aliases = listOf("单位换算", "换算单位", "公里换算", "摄氏转华氏", "长度换算", "重量换算", "字节换算", "角度弧度"),
+            ),
         ).associateBy { it.name }
     }
 }

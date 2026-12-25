@@ -537,7 +537,7 @@ private val formulaCache = object : LruCache<String, ImageBitmap>(64) {}
  * 用 JLatexMath 把一段 LaTeX 画成位图：按给定像素字号渲染，超出可用宽度时等比缩小。
  * 相同（公式、字号、颜色、最大宽度）的结果会缓存，滚动回看时不会重复排版。
  */
-private fun renderFormula(
+internal fun renderFormula(
     rawLatex: String,
     sizePx: Float,
     color: Color,

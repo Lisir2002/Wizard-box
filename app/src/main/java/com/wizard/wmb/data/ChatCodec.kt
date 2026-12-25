@@ -91,6 +91,7 @@ internal object ChatCodec {
                                                     if (item.exitCode != null) put("exitCode", item.exitCode)
                                                     put("durationMs", item.durationMs)
                                                     item.approval?.let { approval -> put("approval", approval.name.lowercase()) }
+                                                    if (item.artifact.isNotBlank()) put("artifact", item.artifact)
                                                 })
                                             }
                                         })
@@ -208,6 +209,7 @@ internal object ChatCodec {
                                     "denied" -> ChatApproval.Denied
                                     else -> null
                                 },
+                                artifact = item.optString("artifact"),
                             )
                         }
                     }

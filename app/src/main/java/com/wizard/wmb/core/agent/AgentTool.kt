@@ -24,6 +24,8 @@ data class ToolOutcome(
      * 不改用 OCR 或其他降级路径。
      */
     val visionRefused: Boolean = false,
+    /** 可选：结构化交互产物（如图表/几何/公式/校验卡片的 JSON 信封），仅用于界面展示，不进模型上下文。 */
+    val artifact: String = "",
 )
 
 /**
@@ -289,7 +291,7 @@ object AgentTools {
         diffFile(host),
         askUser(host),
         contextCompress(),
-    )
+    ) + MathTools.tools()
 
     private fun listTools(host: ToolHost) = AgentTool(
         spec = AiToolSpec(

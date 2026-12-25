@@ -48,6 +48,7 @@ class ChatCodecTest {
                                 name = "符号计算",
                                 detail = "solve()",
                                 state = ChatOpState.Running,
+                                artifact = "{\"v\":1,\"kind\":\"plot\",\"summary\":\"y=x^2\"}",
                             ),
                             ChatOp(
                                 id = "k1",
