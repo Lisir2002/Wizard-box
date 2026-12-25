@@ -170,7 +170,9 @@ class RootfsUpgradeTest {
         val setup = ContainerProvision.userSetupScript(uid)
         assertTrue(setup.contains("grep -q \":x:$uid:\" /etc/passwd"))
         assertTrue(setup.contains("grep -q \":x:$uid:\" /etc/group"))
-        assertTrue(setup.contains("chown -R $uid:$uid /var/lib/riolu"))
+        assertTrue(setup.contains("chown $uid:$uid /var/lib/riolu"))
+        assertTrue(!setup.contains("chown -R"))
+        assertTrue(setup.contains("[riolu] 容器用户与目录准备完成"))
         assertTrue(setup.contains("chmod 700 \"/var/lib/riolu/pgdata\""))
 
         val packageScript = ContainerProvision.packageScript(uid)

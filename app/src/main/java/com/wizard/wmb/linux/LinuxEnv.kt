@@ -422,15 +422,21 @@ class LinuxEnv(private val context: Context) {
                     "LinuxEnv",
                     "使用环境包内置 PostgreSQL ${ContainerProvision.BUNDLED_POSTGRES} 与 pgvector ${ContainerProvision.BUNDLED_PGVECTOR}",
                 )
-                val setup = runInternal(
-                    command = ContainerProvision.userSetupScript(context.applicationInfo.uid),
-                    timeoutMs = 30_000L,
-                    fakeRoot = true,
-                )
-                if (setup.exitCode != 0) {
-                    val detail = provisioningFailureDetail(setup, "容器用户与目录准备失败", runtimeVersion)
-                    return@withLock failProvisioning(detail)
+                // 用户条目（passwd/group）与目录、权限已在宿主侧准备完成；
+                // 之前再进 proot 跑一遍 chown/chmod 既多余，又可能在部分机型上因 proot 卡住而超时。
+                if (!ContainerProvision.isHostDirectoryReady(store.rootfsDir, context.applicationInfo.uid)) {
+                    return@withLock failProvisioning(
+                        provisioningFailureDetail(
+                            RunResult("", 1),
+                            "容器用户与目录准备失败",
+                            runtimeVersion,
+                        ),
+                    )
                 }
+                WizardLogger.i(
+                    "LinuxEnv",
+                    "容器用户与目录已在宿主侧准备完成（uid=${context.applicationInfo.uid}），跳过容器内准备脚本",
+                )
             } else {
                 WizardLogger.w("LinuxEnv", "当前环境包缺少内置组件：" + missing.joinToString("、") + "，尝试 apk 兼容安装")
                 val installed = installFallbackPackages()

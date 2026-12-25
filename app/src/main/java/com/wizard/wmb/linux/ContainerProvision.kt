@@ -1,5 +1,6 @@
 package com.wizard.wmb.linux
 
+import android.system.Os
 import java.io.File
 
 /**
@@ -195,11 +196,18 @@ internal object ContainerProvision {
         dataDir.setWritable(true, false)
         val pgData = File(rootfsDir, PGDATA.removePrefix("/"))
         pgData.mkdirs()
-        pgData.setReadable(true, false)
-        pgData.setExecutable(true, false)
-        pgData.setWritable(true, false)
+        // 宿主侧直接设定权限：/var/lib/riolu 0755，pgdata 0700。
+        // rootfs 由应用解压，文件本来就属于应用 uid（即容器运行 uid），无需再进容器 chown。
+        runCatching { Os.chmod(dataDir.absolutePath, 493) } // 0755
+        runCatching { Os.chmod(pgData.absolutePath, 448) } // 0700
         true
     }.getOrDefault(false)
+
+    /** 宿主侧是否已完成用户条目与记忆库目录准备（含权限） */
+    fun isHostDirectoryReady(rootfsDir: File, runtimeUid: Int): Boolean =
+        hasContainerUser(rootfsDir, runtimeUid) &&
+            File(rootfsDir, DATA_DIR.removePrefix("/")).isDirectory &&
+            File(rootfsDir, PGDATA.removePrefix("/")).isDirectory
 
     /** 容器内是否已存在该运行时 uid 的用户条目 */
     fun hasContainerUser(rootfsDir: File, runtimeUid: Int): Boolean =
@@ -230,12 +238,14 @@ internal object ContainerProvision {
      */
     fun userSetupScript(runtimeUid: Int): String = """
         set -e
+        echo "[riolu] 准备容器用户与目录"
         mkdir -p $DATA_DIR "$PGDATA"
         grep -q ":x:$runtimeUid:" /etc/passwd 2>/dev/null || echo '${passwdEntry(runtimeUid)}' >> /etc/passwd
         grep -q ":x:$runtimeUid:" /etc/group 2>/dev/null || echo '${groupEntry(runtimeUid)}' >> /etc/group
-        chown -R $runtimeUid:$runtimeUid $DATA_DIR 2>/dev/null || true
+        chown $runtimeUid:$runtimeUid $DATA_DIR "$PGDATA" 2>/dev/null || true
         chmod 755 $DATA_DIR
         chmod 700 "$PGDATA"
+        echo "[riolu] 容器用户与目录准备完成"
     """.trimIndent()
 
     /**
