@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wizard.wmb.core.agent.AttachmentActionPolicy
 import com.wizard.wmb.core.agent.AttachmentRecord
@@ -85,6 +87,9 @@ import com.wizard.wmb.core.model.activeAiChat
 import com.wizard.wmb.data.Repository
 import com.wizard.wmb.core.agent.TodoResolver
 import com.wizard.wmb.ui.chat.AskUserDialog
+import com.wizard.wmb.ui.chat.FormulaPreviewRequest
+import com.wizard.wmb.ui.chat.FormulaPreviewScreen
+import com.wizard.wmb.ui.chat.LocalFormulaPreview
 import com.wizard.wmb.ui.chat.AssistantTimeline
 import com.wizard.wmb.ui.chat.SuspendTaskDialog
 import com.wizard.wmb.ui.chat.TodoDock
@@ -155,6 +160,7 @@ fun ChatScreen(
     var input by rememberSaveable { mutableStateOf("") }
     val inputFocus = remember { FocusRequester() }
     var detailOpId by rememberSaveable { mutableStateOf<String?>(null) }
+    var formulaPreview by remember(conversation.id) { mutableStateOf<FormulaPreviewRequest?>(null) }
     val toggles: SnapshotStateMap<String, Boolean> = remember(conversation.id) {
         mutableStateMapOf<String, Boolean>()
     }
@@ -259,200 +265,213 @@ fun ChatScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(t.bgBase)
-            .imePadding(),
-    ) {
-        WizardTopBar(
-            title = conversation.title,
-            subtitle = subtitle,
-            onBack = onBack,
-            help = ChatHelp,
-        )
-        state.error?.let { error ->
-            Row(
+    CompositionLocalProvider(LocalFormulaPreview provides { request -> formulaPreview = request }) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = ScreenPadding, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .fillMaxSize()
+                    .background(t.bgBase)
+                    .imePadding(),
             ) {
-                WizardErrorBanner(
-                    text = error,
-                    modifier = Modifier.weight(1f),
+                WizardTopBar(
+                    title = conversation.title,
+                    subtitle = subtitle,
+                    onBack = onBack,
+                    help = ChatHelp,
                 )
-                WizardIconButton(
-                    icon = WizardIcons.close,
-                    contentDescription = "关闭错误提示",
-                    tint = t.textTertiary,
-                    onClick = { vm.dismissError() },
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            if (messages.isEmpty()) {
-                ChatEmptyState(
-                    canOpenDemo = onOpenDemo != null,
-                    onSuggestion = { starter ->
-                        input = starter
-                        followTail = true
-                        runCatching { inputFocus.requestFocus() }
-                    },
-                    onOpenDemo = { onOpenDemo?.invoke() },
-                )
-            } else {
-                LazyColumn(
-                    state = listState,
+                state.error?.let { error ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ScreenPadding, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WizardErrorBanner(
+                            text = error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        WizardIconButton(
+                            icon = WizardIcons.close,
+                            contentDescription = "关闭错误提示",
+                            tint = t.textTertiary,
+                            onClick = { vm.dismissError() },
+                        )
+                    }
+                }
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    when (event.type) {
-                                        PointerEventType.Press ->
-                                            lastTouch[0] = SystemClock.uptimeMillis()
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    if (messages.isEmpty()) {
+                        ChatEmptyState(
+                            canOpenDemo = onOpenDemo != null,
+                            onSuggestion = { starter ->
+                                input = starter
+                                followTail = true
+                                runCatching { inputFocus.requestFocus() }
+                            },
+                            onOpenDemo = { onOpenDemo?.invoke() },
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            when (event.type) {
+                                                PointerEventType.Press ->
+                                                    lastTouch[0] = SystemClock.uptimeMillis()
 
-                                        PointerEventType.Move -> {
-                                            followTail = false
-                                            lastTouch[0] = SystemClock.uptimeMillis()
+                                                PointerEventType.Move -> {
+                                                    followTail = false
+                                                    lastTouch[0] = SystemClock.uptimeMillis()
+                                                }
+
+                                                else -> Unit
+                                            }
                                         }
-
-                                        else -> Unit
                                     }
+                                },
+                            contentPadding = PaddingValues(
+                                start = ScreenPadding,
+                                end = ScreenPadding,
+                                top = WizardSpace.xs,
+                                bottom = WizardSpace.xs,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            items(messages, key = { it.id }) { message ->
+                                when (message.role) {
+                                    ChatRole.User -> UserMessage(message)
+                                    ChatRole.Assistant -> AssistantTimeline(
+                                        message = message,
+                                        streaming = message.id == streamingId,
+                                        toggles = toggles,
+                                        onDecision = { allow, trust -> vm.respondApproval(allow, trust) },
+                                        onOpenOp = { op -> detailOpId = op.id },
+                                    )
                                 }
                             }
-                        },
-                    contentPadding = PaddingValues(
-                        start = ScreenPadding,
-                        end = ScreenPadding,
-                        top = WizardSpace.xs,
-                        bottom = WizardSpace.xs,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(messages, key = { it.id }) { message ->
-                        when (message.role) {
-                            ChatRole.User -> UserMessage(message)
-                            ChatRole.Assistant -> AssistantTimeline(
-                                message = message,
-                                streaming = message.id == streamingId,
-                                toggles = toggles,
-                                onDecision = { allow, trust -> vm.respondApproval(allow, trust) },
-                                onOpenOp = { op -> detailOpId = op.id },
-                            )
                         }
                     }
                 }
-            }
-        }
-        if (!isDemo && active == null) {
-            WizardCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = ScreenPadding)
-                    .padding(bottom = 4.dp),
-            ) {
-                Text(
-                    text = "还没有可用的 AI 供应商：到「我的 → AI 供应商」添加一家、填好密钥并选好默认模型，再回来聊天。",
-                    style = WizardType.caption,
-                    color = t.textSecondary,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        }
-        if (isDemo) {
-            DemoReadOnlyBar()
-        } else {
-            if (todoState != null && todoState.items.isNotEmpty()) {
-                TodoDock(
-                    state = todoState,
-                    expanded = todoExpanded,
-                    onToggleExpanded = { todoExpanded = !todoExpanded },
-                    modifier = Modifier
-                        .padding(horizontal = ScreenPadding)
-                        .padding(bottom = 2.dp),
-                )
-            }
-            incoming?.let { record ->
-                AttachmentChip(
-                    record = record,
-                    retainedUri = repo.isAttachmentUriRetained(record.id),
-                    onDismiss = { repo.dismissIncomingAttachment() },
-                    onRetry = { scope.launch { repo.retryAttachment(record) } },
-                    onImport = { pendingImport = record },
-                )
-            }
-            ChatComposer(
-                value = input,
-                onValueChange = { input = it },
-                onSend = { submit() },
-                onStop = { vm.stop() },
-                onAttach = { picker.launch("*/*") },
-                generating = state.generating,
-                canSend = active != null,
-                hasAttachment = incoming != null,
-                focusRequester = inputFocus,
-                onFocus = { followTail = true },
-            )
-        }
-        if (detailOp != null) {
-            ToolDetailSheet(
-                op = detailOp,
-                onDismiss = { detailOpId = null },
-            )
-        }
-        state.pendingQuestion?.let { questions ->
-            AskUserDialog(
-                questions = questions,
-                onSubmit = { answers -> vm.answerQuestion(answers) },
-                onCancel = { vm.cancelQuestion() },
-            )
-        }
-        state.pendingSuspend?.let { evidence ->
-            SuspendTaskDialog(
-                evidence = evidence,
-                onContinue = vm::respondSuspendContinue,
-                onAbort = vm::respondSuspendAbort,
-                onRewrite = vm::respondSuspendRewrite,
-            )
-        }
-        pendingImport?.let { record ->
-            AlertDialog(
-                onDismissRequest = { pendingImport = null },
-                containerColor = t.bgSurface,
-                titleContentColor = t.textPrimary,
-                textContentColor = t.textSecondary,
-                title = { Text("导入工作区", style = WizardType.headline, color = t.textPrimary) },
-                text = {
-                    Text(
-                        "将「${record.originalName}」复制到当前工作区根目录；同名文件将被覆盖，压缩包与可执行内容不会自动解压。",
-                        style = WizardType.captionLarge,
-                        color = t.textSecondary,
+                if (!isDemo && active == null) {
+                    WizardCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ScreenPadding)
+                            .padding(bottom = 4.dp),
+                    ) {
+                        Text(
+                            text = "还没有可用的 AI 供应商：到「我的 → AI 供应商」添加一家、填好密钥并选好默认模型，再回来聊天。",
+                            style = WizardType.caption,
+                            color = t.textSecondary,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+                if (isDemo) {
+                    DemoReadOnlyBar()
+                } else {
+                    if (todoState != null && todoState.items.isNotEmpty()) {
+                        TodoDock(
+                            state = todoState,
+                            expanded = todoExpanded,
+                            onToggleExpanded = { todoExpanded = !todoExpanded },
+                            modifier = Modifier
+                                .padding(horizontal = ScreenPadding)
+                                .padding(bottom = 2.dp),
+                        )
+                    }
+                    incoming?.let { record ->
+                        AttachmentChip(
+                            record = record,
+                            retainedUri = repo.isAttachmentUriRetained(record.id),
+                            onDismiss = { repo.dismissIncomingAttachment() },
+                            onRetry = { scope.launch { repo.retryAttachment(record) } },
+                            onImport = { pendingImport = record },
+                        )
+                    }
+                    ChatComposer(
+                        value = input,
+                        onValueChange = { input = it },
+                        onSend = { submit() },
+                        onStop = { vm.stop() },
+                        onAttach = { picker.launch("*/*") },
+                        generating = state.generating,
+                        canSend = active != null,
+                        hasAttachment = incoming != null,
+                        focusRequester = inputFocus,
+                        onFocus = { followTail = true },
                     )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        scope.launch {
-                            val outcome = repo.importAttachmentToWorkspace(record.id, record.originalName)
-                            if (outcome.isError) repo.postNotice(outcome.output)
-                        }
-                        pendingImport = null
-                    }) {
-                        Text("导入", color = t.textPrimary)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingImport = null }) {
-                        Text("取消", color = t.textSecondary)
-                    }
-                },
-            )
+                }
+                if (detailOp != null) {
+                    ToolDetailSheet(
+                        op = detailOp,
+                        onDismiss = { detailOpId = null },
+                    )
+                }
+                state.pendingQuestion?.let { questions ->
+                    AskUserDialog(
+                        questions = questions,
+                        onSubmit = { answers -> vm.answerQuestion(answers) },
+                        onCancel = { vm.cancelQuestion() },
+                    )
+                }
+                state.pendingSuspend?.let { evidence ->
+                    SuspendTaskDialog(
+                        evidence = evidence,
+                        onContinue = vm::respondSuspendContinue,
+                        onAbort = vm::respondSuspendAbort,
+                        onRewrite = vm::respondSuspendRewrite,
+                    )
+                }
+                pendingImport?.let { record ->
+                    AlertDialog(
+                        onDismissRequest = { pendingImport = null },
+                        containerColor = t.bgSurface,
+                        titleContentColor = t.textPrimary,
+                        textContentColor = t.textSecondary,
+                        title = { Text("导入工作区", style = WizardType.headline, color = t.textPrimary) },
+                        text = {
+                            Text(
+                                "将「${record.originalName}」复制到当前工作区根目录；同名文件将被覆盖，压缩包与可执行内容不会自动解压。",
+                                style = WizardType.captionLarge,
+                                color = t.textSecondary,
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    val outcome = repo.importAttachmentToWorkspace(record.id, record.originalName)
+                                    if (outcome.isError) repo.postNotice(outcome.output)
+                                }
+                                pendingImport = null
+                            }) {
+                                Text("导入", color = t.textPrimary)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingImport = null }) {
+                                Text("取消", color = t.textSecondary)
+                            }
+                        },
+                    )
+                }
+            }
+            formulaPreview?.let { request ->
+                FormulaPreviewScreen(
+                    request = request,
+                    onDismiss = { formulaPreview = null },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(2f),
+                )
+            }
         }
     }
 }

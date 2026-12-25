@@ -576,4 +576,18 @@ object WizardIcons {
         arcTo(2f, 2f, 0f, false, true, 8f, 7f)
         close()
     }
+    /** 展开预览：四角撑开 */
+    val expand = lineIcon("expand") {
+        moveTo(14f, 4.5f)
+        lineTo(19.5f, 4.5f)
+        lineTo(19.5f, 10f)
+        moveTo(10f, 19.5f)
+        lineTo(4.5f, 19.5f)
+        lineTo(4.5f, 14f)
+        moveTo(19.5f, 4.5f)
+        lineTo(14f, 10f)
+        moveTo(4.5f, 19.5f)
+        lineTo(10f, 14f)
+    }
+
 }

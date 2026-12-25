@@ -7,11 +7,15 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.LruCache
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +36,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +46,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -199,6 +206,7 @@ internal fun InlineMarkdown(
     val t = LocalTokens.current
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
+    val onPreview = LocalFormulaPreview.current
     val tokens = remember(text) { MarkdownParser.parseInline(text) }
     val formulas = remember(tokens) {
         tokens.filterIsInstance<MarkdownInline.Formula>().map { it.latex to it.display }
@@ -240,12 +248,59 @@ internal fun InlineMarkdown(
                                 placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
                             ),
                         ) {
-                            Image(
-                                bitmap = bitmap,
-                                contentDescription = token.latex,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit,
+                            val interaction = remember { MutableInteractionSource() }
+                            val pressed by interaction.collectIsPressedAsState()
+                            val alpha by animateFloatAsState(
+                                targetValue = if (pressed) 0.55f else 1f,
+                                animationSpec = tween(110),
+                                label = "inlineFormulaPress",
                             )
+                            val previewable = onPreview != null
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (previewable) {
+                                            Modifier.clickable(
+                                                interactionSource = interaction,
+                                                indication = null,
+                                            ) {
+                                                onPreview?.invoke(
+                                                    FormulaPreviewRequest(
+                                                        latex = token.latex,
+                                                        display = token.display,
+                                                    ),
+                                                )
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .drawBehind {
+                                        if (previewable) {
+                                            val lineColor = t.textTertiary.copy(alpha = 0.72f)
+                                            drawLine(
+                                                color = lineColor,
+                                                start = Offset(1.dp.toPx(), size.height - 1.dp.toPx()),
+                                                end = Offset(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()),
+                                                strokeWidth = 1.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(
+                                                    floatArrayOf(1.5.dp.toPx(), 2.5.dp.toPx()),
+                                                ),
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = "公式：" + token.latex,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { this.alpha = alpha },
+                                    contentScale = ContentScale.Fit,
+                                )
+                            }
                         },
                     )
                 }
@@ -319,37 +374,89 @@ private fun buildInlineAnnotated(
     return builder.toAnnotatedString()
 }
 
-/** 独立成段的公式：宽度不够时等比缩小，左对齐；解析失败显示原始 LaTeX */
+/** 独立成段的公式：轻量可点卡片，宽度不够时等比缩小，右上角提示可全屏预览 */
 @Composable
 private fun FormulaBlock(latex: String, color: Color) {
     val t = LocalTokens.current
     val density = LocalDensity.current
+    val onPreview = LocalFormulaPreview.current
     if (latex.isBlank()) return
+    val previewable = onPreview != null
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = RoundedCornerShape(14.dp)
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(vertical = 4.dp)
+            .clip(shape)
+            .background(if (pressed) t.bgFill else t.bgSurface.copy(alpha = 0.55f))
+            .border(
+                width = 1.dp,
+                color = t.border.copy(alpha = if (pressed) 0.7f else 0.42f),
+                shape = shape,
+            )
+            .then(
+                if (previewable) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                    ) {
+                        onPreview?.invoke(FormulaPreviewRequest(latex = latex, display = true))
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 14.dp, vertical = 14.dp),
     ) {
         val sizePx = with(density) { (WizardType.body.fontSize.value * 1.3f).sp.toPx() }
-        val maxWidthPx = constraints.maxWidth
+        val sideReserve = if (previewable) 26.dp else 2.dp
+        val maxWidthPx = with(density) {
+            (constraints.maxWidth - sideReserve.toPx() * 2f).toInt().coerceAtLeast(1)
+        }
         val bitmap = remember(latex, sizePx, color, maxWidthPx) {
             renderFormula(latex, sizePx, color, maxWidthPx)
         }
-        if (bitmap != null) {
-            val width = with(density) { bitmap.width.toDp() }
-            val height = with(density) { bitmap.height.toDp() }
-            Image(
-                bitmap = bitmap,
-                contentDescription = latex,
-                modifier = Modifier.size(width, height),
-                contentScale = ContentScale.Fit,
-            )
-        } else {
-            Text(
-                text = latex,
-                style = WizardType.caption.copy(fontFamily = FontFamily.Monospace),
-                color = t.textTertiary,
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = sideReserve),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmap != null) {
+                val width = with(density) { bitmap.width.toDp() }
+                val height = with(density) { bitmap.height.toDp() }
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = "公式：" + latex,
+                    modifier = Modifier.size(width, height),
+                    contentScale = ContentScale.Fit,
+                )
+            } else {
+                Text(
+                    text = latex,
+                    style = WizardType.caption.copy(fontFamily = FontFamily.Monospace),
+                    color = t.textTertiary,
+                )
+            }
+        }
+        if (previewable) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(t.bgFill.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = WizardIcons.expand,
+                    contentDescription = "预览公式",
+                    tint = t.textTertiary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
         }
     }
 }
