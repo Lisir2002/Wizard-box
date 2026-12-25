@@ -80,6 +80,12 @@ class LinuxSession internal constructor(
             }
 
             is LinuxEvent.Failure -> {
+                // 启动失败等错误没有标准输出，把原因写进捕获文本，避免只显示“未捕获到输出”
+                if (capture && event.message.isNotBlank()) {
+                    synchronized(collected) {
+                        if (collected.isEmpty()) collected.append(event.message)
+                    }
+                }
                 finished.complete(-1)
                 eventChannel.trySend(event)
                 eventChannel.close()

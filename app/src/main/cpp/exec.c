@@ -181,7 +181,7 @@ static void free_string_array(char **items) {
  * 返回 [子进程 pid, 伪终端主端描述符]。
  */
 JNIEXPORT jintArray JNICALL
-Java_com_riolu_vpn_linux_NativeExec_spawn(JNIEnv *env, jobject thiz,
+Java_com_wizard_wmb_linux_NativeExec_spawn(JNIEnv *env, jobject thiz,
                                           jobjectArray argv_array, jobjectArray envp_array,
                                           jstring cwd, jint cols, jint rows, jint flags) {
     (void)thiz;
@@ -297,7 +297,7 @@ Java_com_riolu_vpn_linux_NativeExec_spawn(JNIEnv *env, jobject thiz,
  * 一次写不完时返回真实长度，调用方接着写剩下的部分。
  */
 JNIEXPORT jint JNICALL
-Java_com_riolu_vpn_linux_NativeExec_write(JNIEnv *env, jobject thiz, jint fd,
+Java_com_wizard_wmb_linux_NativeExec_write(JNIEnv *env, jobject thiz, jint fd,
                                            jbyteArray data, jint offset, jint length,
                                            jint flags) {
     (void)thiz;
@@ -375,7 +375,7 @@ static jint read_once(int fd, char *buffer, size_t length, int timeout_ms) {
  * 超时返回 -1，读到流末尾返回 -2，读到数据返回字节数。
  */
 JNIEXPORT jint JNICALL
-Java_com_riolu_vpn_linux_NativeExec_read(JNIEnv *env, jobject thiz, jint fd,
+Java_com_wizard_wmb_linux_NativeExec_read(JNIEnv *env, jobject thiz, jint fd,
                                           jbyteArray buffer, jint offset, jint length,
                                           jint timeout_ms, jint flags) {
     (void)thiz;
@@ -423,7 +423,7 @@ Java_com_riolu_vpn_linux_NativeExec_read(JNIEnv *env, jobject thiz, jint fd,
  * 等待子进程退出，返回退出码；被信号杀死时返回负的信号编号。
  */
 JNIEXPORT jint JNICALL
-Java_com_riolu_vpn_linux_NativeExec_waitFor(JNIEnv *env, jobject thiz, jint pid,
+Java_com_wizard_wmb_linux_NativeExec_waitFor(JNIEnv *env, jobject thiz, jint pid,
                                              jint flags) {
     (void)env;
     (void)thiz;
@@ -452,7 +452,7 @@ Java_com_riolu_vpn_linux_NativeExec_waitFor(JNIEnv *env, jobject thiz, jint pid,
  * 子进程自成一个进程组，用负的 pid 表示整组，目标程序派生的子进程一起收掉。
  */
 JNIEXPORT void JNICALL
-Java_com_riolu_vpn_linux_NativeExec_signal(JNIEnv *env, jobject thiz, jint pid,
+Java_com_wizard_wmb_linux_NativeExec_signal(JNIEnv *env, jobject thiz, jint pid,
                                             jint sig, jint flags) {
     (void)env;
     (void)thiz;
@@ -468,7 +468,7 @@ Java_com_riolu_vpn_linux_NativeExec_signal(JNIEnv *env, jobject thiz, jint pid,
  * 调整伪终端窗口大小，终端类程序收到信号后重新排版。
  */
 JNIEXPORT void JNICALL
-Java_com_riolu_vpn_linux_NativeExec_resize(JNIEnv *env, jobject thiz, jint fd,
+Java_com_wizard_wmb_linux_NativeExec_resize(JNIEnv *env, jobject thiz, jint fd,
                                             jint cols, jint rows, jint flags) {
     (void)env;
     (void)thiz;
@@ -486,7 +486,7 @@ Java_com_riolu_vpn_linux_NativeExec_resize(JNIEnv *env, jobject thiz, jint fd,
  * 关闭描述符。
  */
 JNIEXPORT void JNICALL
-Java_com_riolu_vpn_linux_NativeExec_closeFd(JNIEnv *env, jobject thiz, jint fd,
+Java_com_wizard_wmb_linux_NativeExec_closeFd(JNIEnv *env, jobject thiz, jint fd,
                                              jint flags) {
     (void)env;
     (void)thiz;

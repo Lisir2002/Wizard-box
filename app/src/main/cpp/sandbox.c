@@ -243,7 +243,7 @@ int riolu_install_sandbox(void) {
  * 只适合在确定用不到这些能力的子进程里用。
  */
 JNIEXPORT jboolean JNICALL
-Java_com_riolu_vpn_linux_NativeExec_installChildSandbox(JNIEnv *env, jobject thiz, jint flags) {
+Java_com_wizard_wmb_linux_NativeExec_installChildSandbox(JNIEnv *env, jobject thiz, jint flags) {
     (void)env;
     (void)thiz;
     (void)flags;
@@ -257,7 +257,7 @@ Java_com_riolu_vpn_linux_NativeExec_installChildSandbox(JNIEnv *env, jobject thi
  * 子进程 execve 后 dumpable 会恢复默认值，不影响 proot 跟踪自己的子进程。
  */
 JNIEXPORT jboolean JNICALL
-Java_com_riolu_vpn_linux_NativeExec_protectHostProcess(JNIEnv *env, jobject thiz, jint reserved) {
+Java_com_wizard_wmb_linux_NativeExec_protectHostProcess(JNIEnv *env, jobject thiz, jint reserved) {
     (void)env;
     (void)thiz;
     (void)reserved;

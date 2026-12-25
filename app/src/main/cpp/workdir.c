@@ -14,7 +14,7 @@ static int saved_stderr = -1;
  * 必须先切到应用自己的目录，内核才能正常初始化。
  */
 JNIEXPORT jint JNICALL
-Java_com_riolu_vpn_vpn_NativeWorkDir_nativeSet(JNIEnv *env, jclass clazz, jstring path) {
+Java_com_wizard_wmb_vpn_NativeWorkDir_nativeSet(JNIEnv *env, jclass clazz, jstring path) {
     if (path == NULL) {
         return -1;
     }
@@ -35,7 +35,7 @@ Java_com_riolu_vpn_vpn_NativeWorkDir_nativeSet(JNIEnv *env, jclass clazz, jstrin
  * 重复调用时保留第一次的备份，只还原一次。
  */
 JNIEXPORT jboolean JNICALL
-Java_com_riolu_vpn_vpn_NativeWorkDir_nativeRedirect(JNIEnv *env, jclass clazz, jstring path) {
+Java_com_wizard_wmb_vpn_NativeWorkDir_nativeRedirect(JNIEnv *env, jclass clazz, jstring path) {
     if (path == NULL || saved_stdout >= 0) {
         return JNI_FALSE;
     }
@@ -66,7 +66,7 @@ Java_com_riolu_vpn_vpn_NativeWorkDir_nativeRedirect(JNIEnv *env, jclass clazz, j
 
 /* 还原标准输出与标准错误 */
 JNIEXPORT void JNICALL
-Java_com_riolu_vpn_vpn_NativeWorkDir_nativeRestore(JNIEnv *env, jclass clazz) {
+Java_com_wizard_wmb_vpn_NativeWorkDir_nativeRestore(JNIEnv *env, jclass clazz) {
     if (saved_stdout < 0) {
         return;
     }
@@ -85,7 +85,7 @@ Java_com_riolu_vpn_vpn_NativeWorkDir_nativeRestore(JNIEnv *env, jclass clazz) {
  * 返回读取到的符号链接目标，失败时返回以 "error:" 开头的串。
  */
 JNIEXPORT jstring JNICALL
-Java_com_riolu_vpn_vpn_NativeWorkDir_nativeInspectFd(JNIEnv *env, jclass clazz, jint fd) {
+Java_com_wizard_wmb_vpn_NativeWorkDir_nativeInspectFd(JNIEnv *env, jclass clazz, jint fd) {
     char link[64];
     char target[256];
     snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
