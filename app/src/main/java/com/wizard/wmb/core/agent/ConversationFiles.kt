@@ -3,15 +3,15 @@ package com.wizard.wmb.core.agent
 import java.io.File
 
 /**
- * 每个对话专属的工作区子目录，位于项目工作区 /root 下的隐藏目录 `.riolu/chats/<会话id>/`。
+ * 每个对话专属的工作区子目录，位于项目工作区 /root 下的隐藏目录 `.wizard/chats/<会话id>/`。
  *
  * 附件导入默认目标、附件提取产生的正文副本等本对话派生文件统一放这里，
  * 避免污染项目根目录 /root；目录随对话隔离，不参与项目文件统计与检查点。
  */
 object ConversationFiles {
 
-    const val ROOT_RELATIVE = ".riolu/chats"
-    const val CONTAINER_ROOT = "/root/.riolu/chats"
+    const val ROOT_RELATIVE = ".wizard/chats"
+    const val CONTAINER_ROOT = "/root/.wizard/chats"
 
     /** 收敛为安全的单级目录名，避免路径分隔符与 .. 越界 */
     fun safeId(conversationId: String): String = ScratchWorkspace.safeTaskId(conversationId)

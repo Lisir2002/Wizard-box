@@ -6,7 +6,7 @@ import org.json.JSONObject
  * 可选组件包声明。
  *
  * 组件独立于 rootfs 与记忆库：有自己的版本、下载来源、SHA-256 与安装目录
- * （/var/lib/riolu/<id>），安装、升级或卸载组件都不影响系统文件与 PGDATA。
+ * （/var/lib/wizard/<id>），安装、升级或卸载组件都不影响系统文件与 PGDATA。
  * 产物未发布时 [sha256] 保持 pending-build，管理器拒绝下载并如实标记未就绪。
  */
 data class LinuxModuleSpec(

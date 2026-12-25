@@ -58,7 +58,7 @@ class ContextCompressionEngineTest {
 
     @Test
     fun token达到阈值自动触发并压缩为结构化摘要() {
-        val longText = "我们需要继续完成容器工具开发，已经完成 apk_tool 和 memory 工具，下一步检查上下文压缩阈值，注意保留用户偏好和关键路径 /var/lib/riolu/pgdata。".repeat(35)
+        val longText = "我们需要继续完成容器工具开发，已经完成 apk_tool 和 memory 工具，下一步检查上下文压缩阈值，注意保留用户偏好和关键路径 /var/lib/wizard/pgdata。".repeat(35)
         val history = (1..12).map { index ->
             msg("m$index", if (index % 2 == 0) ChatRole.Assistant else ChatRole.User, longText + " 分段$index")
         }
@@ -143,12 +143,12 @@ class ContextCompressionEngineTest {
         val rounds = listOf(
             AiToolRound(
                 text = "先检查目录",
-                calls = listOf(AiToolCall("c1", "shell", "{\"command\":\"ls -la /var/lib/riolu\"}")),
+                calls = listOf(AiToolCall("c1", "shell", "{\"command\":\"ls -la /var/lib/wizard\"}")),
                 results = listOf(
                     AiToolResult(
                         "c1",
                         "shell",
-                        "\u001B[31mERROR permission denied /var/lib/riolu/pgdata\u001B[0m\n" + "普通日志行 ".repeat(120),
+                        "\u001B[31mERROR permission denied /var/lib/wizard/pgdata\u001B[0m\n" + "普通日志行 ".repeat(120),
                         isError = true,
                     ),
                 ),
@@ -158,7 +158,7 @@ class ContextCompressionEngineTest {
         val second = ContextCompressionEngine.flattenToolRounds(rounds, "b")
         assertEquals(1, first.size)
         assertTrue(first[0].text.contains("ERROR permission denied"))
-        assertTrue(first[0].text.contains("/var/lib/riolu/pgdata"))
+        assertTrue(first[0].text.contains("/var/lib/wizard/pgdata"))
         assertTrue(!first[0].text.contains("\u001B"))
         assertTrue(first[0].id != second[0].id)
     }
@@ -176,7 +176,7 @@ class ContextCompressionEngineTest {
                     AiToolResult(
                         "c$index",
                         "shell",
-                        "工具输出内容".repeat(600) + "\nERROR 失败发生在 /var/lib/riolu/pgdata\n" + "尾部输出".repeat(80),
+                        "工具输出内容".repeat(600) + "\nERROR 失败发生在 /var/lib/wizard/pgdata\n" + "尾部输出".repeat(80),
                         isError = true,
                     ),
                 ),
@@ -187,7 +187,7 @@ class ContextCompressionEngineTest {
         assertNotNull(plan)
         plan!!
         assertTrue(plan.triggerReason.contains("token") || plan.triggerReason.contains("未压缩消息"))
-        assertTrue(plan.summary.contains("/var/lib/riolu/pgdata"))
+        assertTrue(plan.summary.contains("/var/lib/wizard/pgdata"))
     }
 
     @Test
@@ -196,7 +196,7 @@ class ContextCompressionEngineTest {
             msg(
                 "1",
                 ChatRole.User,
-                "请检查 /var/lib/riolu/pgdata 和 https://github.com/Lisir2002/Wizard-box ，版本 v0.0.1-rc55，参考 ContainerProvision.kt。",
+                "请检查 /var/lib/wizard/pgdata 和 https://github.com/Lisir2002/Wizard-box ，版本 v0.0.1-rc55，参考 ContainerProvision.kt。",
             ),
             msg("2", ChatRole.Assistant, "重复日志行".repeat(20)),
             msg("3", ChatRole.Assistant, "重复日志行".repeat(20)),
@@ -208,7 +208,7 @@ class ContextCompressionEngineTest {
         assertNotNull(plan)
         plan!!
         assertTrue(plan.summary.contains("关键标识"))
-        assertTrue(plan.summary.contains("/var/lib/riolu/pgdata"))
+        assertTrue(plan.summary.contains("/var/lib/wizard/pgdata"))
         assertTrue(plan.summary.contains("https://github.com/Lisir2002/Wizard-box"))
         assertTrue(plan.summary.contains("v0.0.1-rc55"))
         assertTrue(plan.summary.split("重复日志行").size - 1 <= 2)

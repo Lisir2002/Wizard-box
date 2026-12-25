@@ -23,10 +23,10 @@ object ContainerHttp {
     const val MAX_REQUEST_BODY_BYTES = 48 * 1024
     const val MAX_RESPONSE_BYTES = 480 * 1024
 
-    private const val STATUS_MARKER = "__RIOLU_STATUS__"
-    private const val LOCATION_MARKER = "__RIOLU_LOCATION__"
-    private const val BODY_MARKER = "__RIOLU_BODY__"
-    private const val ERROR_MARKER = "__RIOLU_ERROR__"
+    private const val STATUS_MARKER = "__WIZARD_STATUS__"
+    private const val LOCATION_MARKER = "__WIZARD_LOCATION__"
+    private const val BODY_MARKER = "__WIZARD_BODY__"
+    private const val ERROR_MARKER = "__WIZARD_ERROR__"
 
     private val HEADER_NAME = Regex("^[A-Za-z0-9-]+$")
 
@@ -74,7 +74,7 @@ object ContainerHttp {
         val curlBody = if (verb == "POST") "--data-binary @\"\$d/request\" " else ""
         return """
             set +e
-            d=${'$'}(mktemp -d /tmp/riolu-http.XXXXXX 2>/dev/null) || exit 1
+            d=${'$'}(mktemp -d /tmp/wizard-http.XXXXXX 2>/dev/null) || exit 1
             trap 'rm -rf "${'$'}d"' EXIT
             $bodyInit
             /usr/bin/curl -sS --connect-timeout 10 --max-time 25 --proto '=http,https' --max-redirs 0 --max-filesize 2097152 $resolvePart-D "${'$'}d/headers" -o "${'$'}d/out" $headerPart$curlBody${ContainerFiles.quote(url)}

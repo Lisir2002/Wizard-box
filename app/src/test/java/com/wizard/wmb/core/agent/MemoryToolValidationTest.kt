@@ -170,8 +170,8 @@ class MemoryToolValidationTest {
     @Test
     fun 表结构查询只覆盖固定记忆表且不接收外部语句() {
         val columns = MemorySql.schemaColumns()
-        assertTrue(columns.contains("riolu_memories"))
-        assertTrue(columns.contains("riolu_memory_promotions"))
+        assertTrue(columns.contains("wizard_memories"))
+        assertTrue(columns.contains("wizard_memory_promotions"))
         assertTrue(columns.contains("information_schema.columns"))
         val indexes = MemorySql.schemaIndexes()
         assertTrue(indexes.contains("pg_indexes"))
@@ -184,21 +184,21 @@ class MemoryToolValidationTest {
     @Test
     fun 表结构报告解析字段索引扩展与向量维度() {
         val columns = listOf(
-            MemorySchemaReport.parseColumn("riolu_memories\tembedding\tARRAY\tNO\t\tvector")!!,
-            MemorySchemaReport.parseColumn("riolu_memories\tcontent\ttext\tNO\t\ttext")!!,
-            MemorySchemaReport.parseColumn("riolu_memory_promotions\tstatus\ttext\tNO\t'pending'::text\ttext")!!,
+            MemorySchemaReport.parseColumn("wizard_memories\tembedding\tARRAY\tNO\t\tvector")!!,
+            MemorySchemaReport.parseColumn("wizard_memories\tcontent\ttext\tNO\t\ttext")!!,
+            MemorySchemaReport.parseColumn("wizard_memory_promotions\tstatus\ttext\tNO\t'pending'::text\ttext")!!,
         )
         val indexes = listOf(
-            MemorySchemaReport.parseIndex("riolu_memories\triolu_memories_kind_idx\tCREATE INDEX ON riolu_memories(kind)")!!,
+            MemorySchemaReport.parseIndex("wizard_memories\twizard_memories_kind_idx\tCREATE INDEX ON wizard_memories(kind)")!!,
         )
         val extensions = listOf(MemorySchemaReport.parseExtension("vector\t0.8.7")!!)
-        val vectors = listOf(MemorySchemaReport.parseVector("riolu_memories\tembedding\t260")!!)
+        val vectors = listOf(MemorySchemaReport.parseVector("wizard_memories\tembedding\t260")!!)
 
         assertEquals(256, MemorySchemaReport.vectorDimension(260))
         val report = MemorySchemaReport.format(columns, indexes, extensions, vectors)
         assertTrue(report.contains("embedding"))
         assertTrue(report.contains("维度 256"))
-        assertTrue(report.contains("riolu_memories_kind_idx"))
+        assertTrue(report.contains("wizard_memories_kind_idx"))
         assertTrue(report.contains("vector 版本 0.8.7"))
         assertTrue(report.contains("非空"))
 

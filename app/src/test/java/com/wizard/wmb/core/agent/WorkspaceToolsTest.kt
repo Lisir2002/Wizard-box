@@ -76,7 +76,7 @@ class WorkspaceToolsTest {
     @Test
     fun 文件差异命令覆盖检查点与双文件模式() {
         val cp = FileDiff.checkpointCommand("/root/src/Main.kt", "cp-20261217-034501", 3, 0, 120)
-        assertTrue(cp.contains("archive='/root/.riolu-checkpoints/cp-20261217-034501/workspace.tar.gz'"))
+        assertTrue(cp.contains("archive='/root/.wizard-checkpoints/cp-20261217-034501/workspace.tar.gz'"))
         assertTrue(cp.contains("member='./src/Main.kt'"))
         assertTrue(cp.contains("diff -U 3 -L 'a/src/Main.kt' -L 'b/src/Main.kt'"))
         assertTrue(cp.contains(FileDiff.META_MARKER))
@@ -86,7 +86,7 @@ class WorkspaceToolsTest {
         assertTrue(two.contains("oldPath='/root/a.txt'"))
         assertTrue(two.contains("newPath='/root/dir/b.txt'"))
         assertTrue(two.contains("diff -U 0 -L 'a/a.txt' -L 'b/dir/b.txt'"))
-        assertTrue(two.contains("echo '__RIOLU_DIFF_META__|'"))
+        assertTrue(two.contains("echo '__WIZARD_DIFF_META__|'"))
 
         var rejected = false
         try {

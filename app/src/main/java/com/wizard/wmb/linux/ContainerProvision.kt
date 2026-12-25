@@ -7,23 +7,27 @@ import java.io.File
  * 容器初始化时预置 PostgreSQL 向量数据库所需的脚本。
  *
  * rootfs 已内置 postgresql19 与 postgresql-pgvector，首次初始化只在本机创建
- * /var/lib/riolu/pgdata、启动数据库并建库建表；旧 rootfs 缺少组件时才走 apk
+ * /var/lib/wizard/pgdata、启动数据库并建库建表；旧 rootfs 缺少组件时才走 apk
  * 兜底安装。终端、工具和记忆功能共用同一个容器。
  */
 internal object ContainerProvision {
 
-    const val DATA_DIR = "/var/lib/riolu"
-    const val PGDATA = "/var/lib/riolu/pgdata"
+    const val DATA_DIR = "/var/lib/wizard"
+    const val LEGACY_DATA_DIR = "/var/lib/riolu"
+    const val PGDATA = "/var/lib/wizard/pgdata"
     const val PGPORT = "54329"
-    const val DATABASE = "riolu_memory"
+    const val DATABASE = "wizard_memory"
+    const val LEGACY_DATABASE = "riolu_memory"
     const val DB_USER = "postgres"
     /** PostgreSQL 监听的本机 Unix socket 目录，只供容器内本机连接，不对外暴露 */
     const val SOCKET_DIR = "/tmp"
-    const val MARKER = "/var/lib/riolu/.provisioned"
-    const val RUNTIME_MARKER = "/var/lib/riolu/.runtime"
-    const val MIRROR_MARKER = "/var/lib/riolu/.apk-mirror"
-    const val SHM_LIB = "/usr/lib/libriolu_shm.so"
-    const val SCHEMA_VERSION = 4
+    const val MARKER = "/var/lib/wizard/.provisioned"
+    const val RUNTIME_MARKER = "/var/lib/wizard/.runtime"
+    const val MIRROR_MARKER = "/var/lib/wizard/.apk-mirror"
+    const val SKILLS_DIR = "/var/lib/wizard/skills"
+    const val LEGACY_SHM_LIB = "/usr/lib/libriolu_shm.so"
+    const val SHM_LIB = "/usr/lib/libwizard_shm.so"
+    const val SCHEMA_VERSION = 5
     const val BUNDLED_PG_MAJOR = 19
     const val BUNDLED_POSTGRES = "19.0-r1"
     const val BUNDLED_PGVECTOR = "0.8.7-r0"
@@ -109,6 +113,7 @@ internal object ContainerProvision {
         }
         target.setReadable(true, false)
         target.setExecutable(true, false)
+        File(rootfsDir, LEGACY_SHM_LIB.removePrefix("/")).delete()
         true
     }.getOrDefault(false)
 
@@ -127,7 +132,7 @@ internal object ContainerProvision {
     fun mirrorScript(): String = """
         set -e
         [ -f $MIRROR_MARKER ] && exit 0
-        mkdir -p /var/lib/riolu /etc/apk
+        mkdir -p /var/lib/wizard /etc/apk
         VER="v$(cut -d. -f1,2 /etc/alpine-release 2>/dev/null || echo 3.25)"
         case "${'$'}VER" in
           v[0-9]*.[0-9]*) ;;
@@ -159,7 +164,7 @@ internal object ContainerProvision {
 
     /** 切回 Alpine 官方源，镜像安装失败时兜底 */
     fun officialRepositoriesScript(): String = """
-        mkdir -p /etc/apk /var/lib/riolu
+        mkdir -p /etc/apk /var/lib/wizard
         VER="v$(cut -d. -f1,2 /etc/alpine-release 2>/dev/null || echo 3.25)"
         case "${'$'}VER" in
           v[0-9]*.[0-9]*) ;;
@@ -170,9 +175,9 @@ internal object ContainerProvision {
     """.trimIndent()
 
     private fun passwdEntry(runtimeUid: Int): String =
-        "riolu:x:$runtimeUid:$runtimeUid:Wizard Container:/root:/bin/sh"
+        "wizard:x:$runtimeUid:$runtimeUid:Wizard Container:/root:/bin/sh"
 
-    private fun groupEntry(runtimeUid: Int): String = "riolu:x:$runtimeUid:"
+    private fun groupEntry(runtimeUid: Int): String = "wizard:x:$runtimeUid:"
 
     /**
      * 宿主 rootfs 内补运行时用户条目，并准备记忆库目录。
@@ -181,12 +186,16 @@ internal object ContainerProvision {
      * 返回值只表示本机文件写入是否成功，容器内权限映射由 [userSetupScript] 完成。
      */
     fun ensureContainerUser(rootfsDir: File, runtimeUid: Int): Boolean = runCatching {
+        // 旧版本使用 /var/lib/riolu，首次运行新版本时整体迁移到 /var/lib/wizard。
+        migrateLegacyDataDir(rootfsDir)
         val etc = File(rootfsDir, "etc")
         etc.mkdirs()
         val passwd = File(etc, "passwd")
         val group = File(etc, "group")
         if (!passwd.isFile) passwd.writeText("root:x:0:0:root:/root:/bin/sh\n")
         if (!group.isFile) group.writeText("root:x:0:\n")
+        replaceLegacyUser(passwd, runtimeUid, passwdEntry(runtimeUid))
+        replaceLegacyUser(group, runtimeUid, groupEntry(runtimeUid))
         appendIfMissing(passwd, passwdEntry(runtimeUid))
         appendIfMissing(group, groupEntry(runtimeUid))
         val dataDir = File(rootfsDir, DATA_DIR.removePrefix("/"))
@@ -196,18 +205,52 @@ internal object ContainerProvision {
         dataDir.setWritable(true, false)
         val pgData = File(rootfsDir, PGDATA.removePrefix("/"))
         pgData.mkdirs()
-        // 宿主侧直接设定权限：/var/lib/riolu 0755，pgdata 0700。
+        val skillsDir = File(rootfsDir, SKILLS_DIR.removePrefix("/"))
+        skillsDir.mkdirs()
+        skillsDir.setReadable(true, false)
+        skillsDir.setWritable(true, false)
+        skillsDir.setExecutable(true, false)
+        // 宿主侧直接设定权限：/var/lib/wizard 与 skills 0755，pgdata 0700。
         // rootfs 由应用解压，文件本来就属于应用 uid（即容器运行 uid），无需再进容器 chown。
         runCatching { Os.chmod(dataDir.absolutePath, 493) } // 0755
         runCatching { Os.chmod(pgData.absolutePath, 448) } // 0700
+        runCatching { Os.chmod(skillsDir.absolutePath, 493) } // 0755
         true
     }.getOrDefault(false)
 
-    /** 宿主侧是否已完成用户条目与记忆库目录准备（含权限） */
+    /** 宿主侧是否已完成用户条目、记忆库与技能目录准备（含权限） */
     fun isHostDirectoryReady(rootfsDir: File, runtimeUid: Int): Boolean =
         hasContainerUser(rootfsDir, runtimeUid) &&
             File(rootfsDir, DATA_DIR.removePrefix("/")).isDirectory &&
-            File(rootfsDir, PGDATA.removePrefix("/")).isDirectory
+            File(rootfsDir, PGDATA.removePrefix("/")).isDirectory &&
+            File(rootfsDir, SKILLS_DIR.removePrefix("/")).isDirectory
+
+    /** 把旧版 /var/lib/riolu 搬到 /var/lib/wizard；已有新目录时不覆盖 */
+    internal fun migrateLegacyDataDir(rootfsDir: File) {
+        val legacy = File(rootfsDir, LEGACY_DATA_DIR.removePrefix("/"))
+        val current = File(rootfsDir, DATA_DIR.removePrefix("/"))
+        if (!legacy.exists()) return
+        if (current.exists()) {
+            // 旧流程里的脚本可能先创建过空的 /var/lib/wizard，空目录不应阻止迁移
+            if (current.list()?.isNotEmpty() == true) return
+            if (!current.deleteRecursively()) return
+        }
+        if (legacy.renameTo(current)) return
+        runCatching {
+            legacy.copyRecursively(current, overwrite = false)
+            legacy.deleteRecursively()
+        }
+    }
+
+    /** 把旧品牌用户名改成 wizard，避免旧环境包继续保留 riolu 条目 */
+    private fun replaceLegacyUser(file: File, runtimeUid: Int, replacement: String) {
+        if (!file.isFile) return
+        val legacyPrefix = "riolu:x:$runtimeUid:"
+        val lines = file.readLines()
+        if (lines.none { it.startsWith(legacyPrefix) }) return
+        val updated = lines.map { if (it.startsWith(legacyPrefix)) replacement else it }
+        file.writeText(updated.joinToString("\n", postfix = "\n"))
+    }
 
     /** 容器内是否已存在该运行时 uid 的用户条目 */
     fun hasContainerUser(rootfsDir: File, runtimeUid: Int): Boolean =
@@ -215,13 +258,13 @@ internal object ContainerProvision {
 
     fun hasContainerPasswd(rootfsDir: File, runtimeUid: Int): Boolean = runCatching {
         File(rootfsDir, "etc/passwd").let {
-            it.isFile && it.readLines().any { line -> line.startsWith("riolu:x:$runtimeUid:") }
+            it.isFile && it.readLines().any { line -> line.startsWith("wizard:x:$runtimeUid:") }
         }
     }.getOrDefault(false)
 
     fun hasContainerGroup(rootfsDir: File, runtimeUid: Int): Boolean = runCatching {
         File(rootfsDir, "etc/group").let {
-            it.isFile && it.readLines().any { line -> line.startsWith("riolu:x:$runtimeUid:") }
+            it.isFile && it.readLines().any { line -> line.startsWith("wizard:x:$runtimeUid:") }
         }
     }.getOrDefault(false)
 
@@ -238,20 +281,20 @@ internal object ContainerProvision {
      */
     fun userSetupScript(runtimeUid: Int): String = """
         set -e
-        echo "[riolu] 准备容器用户与目录"
-        mkdir -p $DATA_DIR "$PGDATA"
+        echo "[wizard] 准备容器用户与目录"
+        mkdir -p $DATA_DIR "$PGDATA" $SKILLS_DIR
         grep -q ":x:$runtimeUid:" /etc/passwd 2>/dev/null || echo '${passwdEntry(runtimeUid)}' >> /etc/passwd
         grep -q ":x:$runtimeUid:" /etc/group 2>/dev/null || echo '${groupEntry(runtimeUid)}' >> /etc/group
-        chown $runtimeUid:$runtimeUid $DATA_DIR "$PGDATA" 2>/dev/null || true
-        chmod 755 $DATA_DIR
+        chown $runtimeUid:$runtimeUid $DATA_DIR "$PGDATA" $SKILLS_DIR 2>/dev/null || true
+        chmod 755 $DATA_DIR $SKILLS_DIR
         chmod 700 "$PGDATA"
-        echo "[riolu] 容器用户与目录准备完成"
+        echo "[wizard] 容器用户与目录准备完成"
     """.trimIndent()
 
     /**
      * 容器用户与软件包安装脚本：以 root 角色运行，先补齐用户条目与目录，再安装 PostgreSQL。
      *
-     * 下载缓存保留在 /var/lib/riolu/apk-cache，网络缓慢或中途失败后重试不必从头下载；
+     * 下载缓存保留在 /var/lib/wizard/apk-cache，网络缓慢或中途失败后重试不必从头下载；
      * apk 输出同时写入 apk.log 并回传会话，超时被杀时宿主仍能读取日志尾部定位原因。
      */
     fun packageScript(runtimeUid: Int): String = """
@@ -277,24 +320,24 @@ internal object ContainerProvision {
         set -e
         PGDATA="$PGDATA"
         ${shmPreloadExport()}
-        mkdir -p /var/lib/riolu "$PGDATA"
+        mkdir -p /var/lib/wizard "$PGDATA"
         PG_BIN=/usr/libexec/postgresql
         if [ -f "${'$'}PG_BIN/postgres.real" ]; then
           rm -f "${'$'}PG_BIN/postgres"
           mv "${'$'}PG_BIN/postgres.real" "${'$'}PG_BIN/postgres"
         fi
         if [ ! -f "$PGDATA/PG_VERSION" ]; then
-          /usr/bin/initdb -D "$PGDATA" -U $DB_USER --auth=trust --encoding=UTF8 --locale=C >/var/lib/riolu/initdb.log 2>&1 || {
-            tail -n 30 /var/lib/riolu/initdb.log
+          /usr/bin/initdb -D "$PGDATA" -U $DB_USER --auth=trust --encoding=UTF8 --locale=C >/var/lib/wizard/initdb.log 2>&1 || {
+            tail -n 30 /var/lib/wizard/initdb.log
             exit 1
           }
         fi
-        if ! grep -q "riolu-memory" "$PGDATA/postgresql.conf"; then
-          printf '\n# riolu-memory\nlisten_addresses = %s\nport = $PGPORT\nunix_socket_directories = %s\nshared_buffers = 16MB\nmax_connections = 20\n' "''" "'$SOCKET_DIR'" >> "$PGDATA/postgresql.conf"
+        if ! grep -q -E "wizard-memory|riolu-memory" "$PGDATA/postgresql.conf"; then
+          printf '\n# wizard-memory\nlisten_addresses = %s\nport = $PGPORT\nunix_socket_directories = %s\nshared_buffers = 16MB\nmax_connections = 20\n' "''" "'$SOCKET_DIR'" >> "$PGDATA/postgresql.conf"
         fi
         if ! /usr/bin/pg_ctl -D "$PGDATA" status >/dev/null 2>&1; then
-          /usr/bin/pg_ctl -D "$PGDATA" -l /var/lib/riolu/postgres.log -w start >/dev/null || {
-            tail -n 30 /var/lib/riolu/postgres.log 2>/dev/null || true
+          /usr/bin/pg_ctl -D "$PGDATA" -l /var/lib/wizard/postgres.log -w start >/dev/null || {
+            tail -n 30 /var/lib/wizard/postgres.log 2>/dev/null || true
             exit 1
           }
         fi
@@ -302,42 +345,75 @@ internal object ContainerProvision {
           /usr/bin/pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null 2>&1 || true
         }
         trap cleanup EXIT
-        /usr/bin/psql -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DATABASE;" >/dev/null 2>&1 || true
+        if ! /usr/bin/psql -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$DATABASE'" | grep -q 1; then
+          if /usr/bin/psql -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$LEGACY_DATABASE'" | grep -q 1; then
+            /usr/bin/psql -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE $LEGACY_DATABASE RENAME TO $DATABASE;" >/dev/null
+          else
+            /usr/bin/psql -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DATABASE;" >/dev/null
+          fi
+        fi
         /usr/bin/psql -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d $DATABASE -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
 CREATE EXTENSION IF NOT EXISTS vector;
-CREATE TABLE IF NOT EXISTS riolu_memories (
+DO $$
+BEGIN
+  IF to_regclass('public.wizard_memories') IS NULL AND to_regclass('public.riolu_memories') IS NOT NULL THEN
+    ALTER TABLE public.riolu_memories RENAME TO wizard_memories;
+  END IF;
+  IF to_regclass('public.wizard_memory_promotions') IS NULL AND to_regclass('public.riolu_memory_promotions') IS NOT NULL THEN
+    ALTER TABLE public.riolu_memory_promotions RENAME TO wizard_memory_promotions;
+  END IF;
+  IF to_regclass('public.riolu_memories_pkey') IS NOT NULL AND to_regclass('public.wizard_memories_pkey') IS NULL THEN
+    ALTER TABLE public.wizard_memories RENAME CONSTRAINT riolu_memories_pkey TO wizard_memories_pkey;
+  END IF;
+  IF to_regclass('public.riolu_memory_promotions_pkey') IS NOT NULL AND to_regclass('public.wizard_memory_promotions_pkey') IS NULL THEN
+    ALTER TABLE public.wizard_memory_promotions RENAME CONSTRAINT riolu_memory_promotions_pkey TO wizard_memory_promotions_pkey;
+  END IF;
+  IF to_regclass('public.riolu_memories_id_seq') IS NOT NULL AND to_regclass('public.wizard_memories_id_seq') IS NULL THEN
+    ALTER SEQUENCE public.riolu_memories_id_seq RENAME TO wizard_memories_id_seq;
+  END IF;
+  IF to_regclass('public.riolu_memory_promotions_id_seq') IS NOT NULL AND to_regclass('public.wizard_memory_promotions_id_seq') IS NULL THEN
+    ALTER SEQUENCE public.riolu_memory_promotions_id_seq RENAME TO wizard_memory_promotions_id_seq;
+  END IF;
+END $$;
+DROP INDEX IF EXISTS riolu_memories_workspace_idx;
+DROP INDEX IF EXISTS riolu_memories_scope_idx;
+DROP INDEX IF EXISTS riolu_memories_embedding_idx;
+DROP INDEX IF EXISTS riolu_memories_kind_idx;
+DROP INDEX IF EXISTS riolu_memories_hash_idx;
+DROP INDEX IF EXISTS riolu_memory_promotions_status_idx;
+CREATE TABLE IF NOT EXISTS wizard_memories (
   id BIGSERIAL PRIMARY KEY,
   content TEXT NOT NULL,
   embedding vector(256) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'fact';
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS importance REAL NOT NULL DEFAULT 0.5;
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT '';
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS content_hash TEXT NOT NULL DEFAULT '';
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS access_count INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS last_accessed TIMESTAMPTZ NOT NULL DEFAULT now();
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'workspace';
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS scope_key TEXT NOT NULL DEFAULT 'default';
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS parent_workspace_id TEXT;
-ALTER TABLE riolu_memories ADD COLUMN IF NOT EXISTS promoted_from TEXT NOT NULL DEFAULT '';
-UPDATE riolu_memories SET workspace_id = 'default' WHERE workspace_id IS NULL OR workspace_id = '';
-UPDATE riolu_memories SET scope = 'workspace' WHERE scope IS NULL OR scope = '';
-UPDATE riolu_memories SET scope_key = workspace_id WHERE scope = 'workspace' AND (scope_key IS NULL OR scope_key = '' OR scope_key = 'default');
-UPDATE riolu_memories SET parent_workspace_id = workspace_id WHERE scope = 'conversation' AND (parent_workspace_id IS NULL OR parent_workspace_id = '');
-UPDATE riolu_memories SET parent_workspace_id = NULL WHERE scope = 'workspace' AND parent_workspace_id = '';
-CREATE INDEX IF NOT EXISTS riolu_memories_workspace_idx ON riolu_memories(workspace_id);
-CREATE INDEX IF NOT EXISTS riolu_memories_scope_idx ON riolu_memories(scope, scope_key, active);
-UPDATE riolu_memories SET content_hash = encode(sha256(convert_to(regexp_replace(lower(btrim(content, E' \t\r\n')), '\s+', ' ', 'g'), 'UTF8')), 'hex') WHERE content_hash = '';
-DROP INDEX IF EXISTS riolu_memories_embedding_idx;
-CREATE INDEX riolu_memories_embedding_idx
-  ON riolu_memories USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 128);
-CREATE INDEX IF NOT EXISTS riolu_memories_kind_idx ON riolu_memories(kind);
-CREATE INDEX IF NOT EXISTS riolu_memories_hash_idx ON riolu_memories(content_hash);
-CREATE TABLE IF NOT EXISTS riolu_memory_promotions (
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'fact';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS importance REAL NOT NULL DEFAULT 0.5;
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT '';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS content_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS access_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS last_accessed TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'workspace';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS scope_key TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS parent_workspace_id TEXT;
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS promoted_from TEXT NOT NULL DEFAULT '';
+UPDATE wizard_memories SET workspace_id = 'default' WHERE workspace_id IS NULL OR workspace_id = '';
+UPDATE wizard_memories SET scope = 'workspace' WHERE scope IS NULL OR scope = '';
+UPDATE wizard_memories SET scope_key = workspace_id WHERE scope = 'workspace' AND (scope_key IS NULL OR scope_key = '' OR scope_key = 'default');
+UPDATE wizard_memories SET parent_workspace_id = workspace_id WHERE scope = 'conversation' AND (parent_workspace_id IS NULL OR parent_workspace_id = '');
+UPDATE wizard_memories SET parent_workspace_id = NULL WHERE scope = 'workspace' AND parent_workspace_id = '';
+CREATE INDEX IF NOT EXISTS wizard_memories_workspace_idx ON wizard_memories(workspace_id);
+CREATE INDEX IF NOT EXISTS wizard_memories_scope_idx ON wizard_memories(scope, scope_key, active);
+UPDATE wizard_memories SET content_hash = encode(sha256(convert_to(regexp_replace(lower(btrim(content, E' \t\r\n')), '\s+', ' ', 'g'), 'UTF8')), 'hex') WHERE content_hash = '';
+DROP INDEX IF EXISTS wizard_memories_embedding_idx;
+CREATE INDEX wizard_memories_embedding_idx
+  ON wizard_memories USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 128);
+CREATE INDEX IF NOT EXISTS wizard_memories_kind_idx ON wizard_memories(kind);
+CREATE INDEX IF NOT EXISTS wizard_memories_hash_idx ON wizard_memories(content_hash);
+CREATE TABLE IF NOT EXISTS wizard_memory_promotions (
   id BIGSERIAL PRIMARY KEY,
   content TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'fact',
@@ -351,9 +427,9 @@ CREATE TABLE IF NOT EXISTS riolu_memory_promotions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   decided_at TIMESTAMPTZ
 );
-CREATE INDEX IF NOT EXISTS riolu_memory_promotions_status_idx ON riolu_memory_promotions(status, created_at);
+CREATE INDEX IF NOT EXISTS wizard_memory_promotions_status_idx ON wizard_memory_promotions(status, created_at);
 SQL
-        mkdir -p /var/lib/riolu
+        mkdir -p /var/lib/wizard
         echo "$SCHEMA_VERSION" > "$MARKER"
         printf '%s\n' ${shellQuote(runtimeVersion)} > $RUNTIME_MARKER
     """.trimIndent()
@@ -366,7 +442,7 @@ SQL
             PGDATA="$PGDATA"
             ${shmPreloadExport()}
             /usr/bin/pg_ctl -D "${'$'}PGDATA" status >/dev/null 2>&1 && /usr/bin/pg_ctl -D "${'$'}PGDATA" -m fast -w stop >/dev/null 2>&1 || true
-            /usr/bin/pg_ctl -D "${'$'}PGDATA" -l /var/lib/riolu/postgres.log -w start >/dev/null
+            /usr/bin/pg_ctl -D "${'$'}PGDATA" -l /var/lib/wizard/postgres.log -w start >/dev/null
             cleanup() {
               /usr/bin/pg_ctl -D "${'$'}PGDATA" -m fast -w stop >/dev/null 2>&1 || true
             }

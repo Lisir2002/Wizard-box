@@ -185,7 +185,7 @@ object ContainerFiles {
             "if [ ! -f $q ]; then echo $notFile; exit 2; fi; " +
             "if /usr/bin/od -An -tx1 -N 4096 $q 2>/dev/null | /bin/grep -q ' 00'; then echo $binary; exit 3; fi; " +
             "total=\$(/usr/bin/awk 'END{print NR+0}' $q 2>/dev/null); " +
-            "printf '__RIOLU_TOTAL__%s\\n' \"\$total\"; " +
+            "printf '__WIZARD_TOTAL__%s\\n' \"\$total\"; " +
             "/bin/sed -n '${start},${end}p' -- $q 2>&1"
     }
 

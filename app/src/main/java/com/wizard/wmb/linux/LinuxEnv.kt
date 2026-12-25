@@ -255,7 +255,7 @@ class LinuxEnv(private val context: Context) {
             val result = apkMutex.withLock {
                 prepareApkMirrorLocked()
                 runInternal(
-                    command = "apk add --no-cache curl >/var/lib/riolu/apk-curl.log 2>&1 || { tail -n 20 /var/lib/riolu/apk-curl.log; exit 1; }",
+                    command = "apk add --no-cache curl >/var/lib/wizard/apk-curl.log 2>&1 || { tail -n 20 /var/lib/wizard/apk-curl.log; exit 1; }",
                     timeoutMs = 180_000L,
                     fakeRoot = true,
                 )
@@ -341,7 +341,7 @@ class LinuxEnv(private val context: Context) {
     /** 把安装失败的退出码、输出、apk.log 尾部与当时软件源拼成非空诊断信息 */
     private fun packageFailureDetail(result: RunResult): String {
         val outputTail = result.output.trim().takeLast(800)
-        val logTail = rootfsTail("var/lib/riolu/apk.log", maxLines = 40, maxChars = 1000)
+        val logTail = rootfsTail("var/lib/wizard/apk.log", maxLines = 40, maxChars = 1000)
         val repos = rootfsTail("etc/apk/repositories", maxLines = 6, maxChars = 400).replace("\n", " ")
         return buildString {
             append("安装 PostgreSQL 组件失败（退出码 ").append(result.exitCode)
@@ -386,7 +386,14 @@ class LinuxEnv(private val context: Context) {
         } else {
             WizardLogger.w("LinuxEnv", "共享内存兼容库安装失败：${shimSource.absolutePath}")
         }
+        if (SkillProvisioning.installTool(context.assets, store.rootfsDir)) {
+            WizardLogger.i("LinuxEnv", "已更新容器技能工具 wmb-skill")
+        } else {
+            WizardLogger.w("LinuxEnv", "容器技能工具 wmb-skill 投放失败")
+        }
         if (isProvisioned()) {
+            val seeded = SkillProvisioning.seedPreloaded(context.assets, store.rootfsDir)
+            if (seeded > 0) WizardLogger.i("LinuxEnv", "已预装 $seeded 个全局技能")
             _provisioned.value = true
             store.commitUpgrade()
             return true
@@ -401,6 +408,8 @@ class LinuxEnv(private val context: Context) {
             if (!ContainerProvision.ensureContainerUser(store.rootfsDir, context.applicationInfo.uid)) {
                 return@withLock failProvisioning("无法在 rootfs 内写入容器用户条目")
             }
+            val seeded = SkillProvisioning.seedPreloaded(context.assets, store.rootfsDir)
+            if (seeded > 0) WizardLogger.i("LinuxEnv", "已预装 $seeded 个全局技能")
             val previousSchema = ContainerProvision.markerSchema(store.rootfsDir)
             val previousRuntime = ContainerProvision.runtimeMarker(store.rootfsDir)
             if (previousSchema > 0) {
@@ -511,8 +520,8 @@ class LinuxEnv(private val context: Context) {
         runtimeVersion: String,
     ): String {
         val outputTail = result.output.trim().takeLast(800)
-        val initdbTail = rootfsTail("var/lib/riolu/initdb.log", maxLines = 30, maxChars = 600)
-        val postgresTail = rootfsTail("var/lib/riolu/postgres.log", maxLines = 20, maxChars = 400)
+        val initdbTail = rootfsTail("var/lib/wizard/initdb.log", maxLines = 30, maxChars = 600)
+        val postgresTail = rootfsTail("var/lib/wizard/postgres.log", maxLines = 20, maxChars = 400)
         val schema = ContainerProvision.markerSchema(store.rootfsDir)
         val runtime = ContainerProvision.runtimeMarker(store.rootfsDir).ifBlank { "无" }
         val runtimeUid = context.applicationInfo.uid

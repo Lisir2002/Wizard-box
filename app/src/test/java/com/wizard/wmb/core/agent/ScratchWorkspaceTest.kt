@@ -21,7 +21,7 @@ class ScratchWorkspaceTest {
             listOf("scripts", "screenshots", "logs").forEach { sub ->
                 assertTrue("缺少 $sub", File(dir, sub).isDirectory)
             }
-            assertEquals("/root/.riolu/scratch/task-a", ScratchWorkspace.containerPath("task-a"))
+            assertEquals("/root/.wizard/scratch/task-a", ScratchWorkspace.containerPath("task-a"))
             assertEquals("default", ScratchWorkspace.safeTaskId("../../etc/passwd"))
             assertFalse(ScratchWorkspace.safeTaskId("../evil").contains(".."))
         } finally {

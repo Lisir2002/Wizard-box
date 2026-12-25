@@ -13,24 +13,24 @@ data class CheckpointInfo(
  *
  * 快照用容器里的 tar 打包整个 /root（不含运行数据目录），
  * 恢复时先完整解包到临时目录，再替换工作目录内容，避免半途失败把原文件清空。
- * 检查点目录固定在 /root/.riolu-checkpoints 下，随工作目录持久保留。
+ * 检查点目录固定在 /root/.wizard-checkpoints 下，随工作目录持久保留。
  */
 object Checkpoints {
 
-    const val ROOT = "/root/.riolu-checkpoints"
+    const val ROOT = "/root/.wizard-checkpoints"
     const val MAX_KEEP = 20
-    const val OK_MARKER = "__RIOLU_CHECKPOINT_OK__"
-    const val EXISTS_MARKER = "__RIOLU_CHECKPOINT_EXISTS__"
-    const val EMPTY_MARKER = "__RIOLU_CHECKPOINT_EMPTY__"
-    const val MISSING_MARKER = "__RIOLU_CHECKPOINT_MISSING__"
-    const val BROKEN_MARKER = "__RIOLU_CHECKPOINT_BROKEN__"
-    const val NO_DIFF_MARKER = "__RIOLU_NO_DIFF__"
-    const val RESTORE_OK_MARKER = "__RIOLU_RESTORE_OK__"
+    const val OK_MARKER = "__WIZARD_CHECKPOINT_OK__"
+    const val EXISTS_MARKER = "__WIZARD_CHECKPOINT_EXISTS__"
+    const val EMPTY_MARKER = "__WIZARD_CHECKPOINT_EMPTY__"
+    const val MISSING_MARKER = "__WIZARD_CHECKPOINT_MISSING__"
+    const val BROKEN_MARKER = "__WIZARD_CHECKPOINT_BROKEN__"
+    const val NO_DIFF_MARKER = "__WIZARD_NO_DIFF__"
+    const val RESTORE_OK_MARKER = "__WIZARD_RESTORE_OK__"
 
     private val idRegex = Regex("^cp-[0-9]{8}-[0-9]{6}(?:-[0-9]{1,2})?$")
 
     /** 运行数据目录：不进入快照，恢复时也保留 */
-    private val runtimeDirs = listOf(".riolu-checkpoints", ".riolu", ".cache")
+    private val runtimeDirs = listOf(".wizard-checkpoints", ".wizard", ".cache")
 
     fun validId(id: String): Boolean = idRegex.matches(id)
 
@@ -103,7 +103,7 @@ object Checkpoints {
             appendLine("mkdir -p \"\$tmp\" || exit 3")
             appendLine("trap 'rm -rf \"\$tmp\"' EXIT")
             appendLine("tar -xzf \"\$dir/workspace.tar.gz\" -C \"\$tmp\" || { echo '$BROKEN_MARKER'; exit 4; }")
-            appendLine("diff -rq \"\$tmp\" /root 2>&1 | grep -v -E 'Only in /root: \\.(riolu-checkpoints|riolu|cache)\$' | sed \"s#\$tmp#快照#g\"")
+            appendLine("diff -rq \"\$tmp\" /root 2>&1 | grep -v -E 'Only in /root: \\.(wizard-checkpoints|wizard|cache)\$' | sed \"s#\$tmp#快照#g\"")
             appendLine("exit 0")
         }
     }
@@ -121,7 +121,7 @@ object Checkpoints {
             appendLine("mkdir -p \"\$tmp\" || exit 3")
             appendLine("trap 'rm -rf \"\$tmp\"' EXIT")
             appendLine("tar -xzf \"\$dir/workspace.tar.gz\" -C \"\$tmp\" || { echo '$BROKEN_MARKER'; exit 4; }")
-            appendLine("find /root -mindepth 1 -maxdepth 1 ! -name '.riolu-checkpoints' ! -name '.riolu' ! -name '.cache' -exec rm -rf {} + || exit 5")
+            appendLine("find /root -mindepth 1 -maxdepth 1 ! -name '.wizard-checkpoints' ! -name '.wizard' ! -name '.cache' -exec rm -rf {} + || exit 5")
             appendLine("for f in \"\$tmp\"/* \"\$tmp\"/.[!.]* \"\$tmp\"/..?*; do")
             appendLine("  [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue")
             appendLine("  mv \"\$f\" /root/ || exit 6")

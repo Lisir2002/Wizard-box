@@ -118,7 +118,7 @@ private const val DEFAULT_FONT_SIZE = 14
 private val TERMINAL_BANNER = buildString {
     append("\r\n")
     append("\u001b[38;5;79m  ╭──────────────────────────────╮\u001b[0m\r\n")
-    append("\u001b[38;5;79m  │\u001b[0m  \u001b[1mRIOLU\u001b[0m \u001b[38;5;250mTERMINAL\u001b[0m \u001b[2m· Alpine 3.25.1\u001b[0m  \u001b[38;5;79m│\u001b[0m\r\n")
+    append("\u001b[38;5;79m  │\u001b[0m  \u001b[1mWIZARD\u001b[0m \u001b[38;5;250mTERMINAL\u001b[0m \u001b[2m· Alpine 3.25.1\u001b[0m  \u001b[38;5;79m│\u001b[0m\r\n")
     append("\u001b[38;5;79m  │\u001b[0m  \u001b[2m本地会话 · 内置 PostgreSQL 19\u001b[0m        \u001b[38;5;79m│\u001b[0m\r\n")
     append("\u001b[38;5;79m  ╰──────────────────────────────╯\u001b[0m\r\n")
     append("\u001b[2m  输入命令开始，下方快捷键常驻底部。\u001b[0m\r\n\r\n")

@@ -23,7 +23,7 @@ private val WizardScheme = lightColorScheme(
 )
 
 @Composable
-private fun rioluTypography(): Typography = Typography(
+private fun wizardTypography(): Typography = Typography(
     displayLarge = WizardType.display,
     displayMedium = WizardType.title,
     displaySmall = WizardType.headline,
@@ -41,7 +41,7 @@ private fun rioluTypography(): Typography = Typography(
 fun WizardTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = WizardScheme,
-        typography = rioluTypography(),
+        typography = wizardTypography(),
         content = content,
     )
 }

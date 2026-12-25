@@ -1,0 +1,665 @@
+#!/bin/sh
+# Wizard MagicBox 容器侧技能管理工具。
+#
+# 技能是标准 SKILL.md 文件包：
+#   全局：/var/lib/wizard/skills/<name>/
+#   工作区：/root/.wizard/skills/<name>/
+# 默认作用域是全局；同名工作区技能覆盖全局技能。
+# 兼容 busybox ash，不依赖 Python。
+
+set -u
+
+GLOBAL_ROOT="${WIZARD_GLOBAL_SKILLS:-/var/lib/wizard/skills}"
+WORKSPACE_ROOT="${WIZARD_WORKSPACE_SKILLS:-/root/.wizard/skills}"
+TAB="$(printf '\t')"
+MAX_FILES=500
+MAX_KB=20480
+TMP_DIR=""
+
+cleanup() {
+    if [ -n "${TMP_DIR:-}" ] && [ -d "$TMP_DIR" ]; then
+        rm -rf "$TMP_DIR"
+    fi
+}
+trap cleanup EXIT HUP INT TERM
+
+die() {
+    printf 'wmb-skill: %s\n' "$*" >&2
+    exit 1
+}
+
+warn() {
+    printf 'wmb-skill: %s\n' "$*" >&2
+}
+
+usage() {
+    cat <<'EOF'
+用法：
+  wmb-skill list [--scope all|global|workspace] [--all] [--json]
+  wmb-skill show <name> [--scope global|workspace]
+  wmb-skill validate <目录|压缩包>
+  wmb-skill install <目录|压缩包> [--scope global|workspace] [--force]
+  wmb-skill remove <name> [--scope global|workspace]
+  wmb-skill pack <name> [输出文件] [--scope global|workspace]
+  wmb-skill reindex
+
+说明：
+  - 不带 --scope 安装时默认全局；工作区技能仅当前工作区可见。
+  - 技能是包含 SKILL.md 的目录，或含单个顶层技能目录的 .zip / .skill 包。
+  - 同名时工作区技能覆盖全局技能；覆盖已有技能或遮蔽同名全局技能需要 --force。
+  - 工作区暂存目录：/root/.wizard/skills/.staging/<name>/
+EOF
+}
+
+ensure_tmp() {
+    if [ -z "$TMP_DIR" ]; then
+        TMP_DIR="${TMPDIR:-/tmp}/wmb-skill.$$"
+        rm -rf "$TMP_DIR"
+        mkdir -p "$TMP_DIR" || die "无法创建临时目录：$TMP_DIR"
+    fi
+}
+
+valid_name() {
+    case "$1" in
+        ""|-*|*-|*--*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1 ;;
+    esac
+    [ "${#1}" -le 64 ]
+}
+
+parse_frontmatter() {
+    awk '
+        function trim(s) {
+            sub(/^[[:space:]]+/, "", s)
+            sub(/[[:space:]]+$/, "", s)
+            return s
+        }
+        function unquote(s) {
+            s = trim(s)
+            if (length(s) >= 2) {
+                first = substr(s, 1, 1)
+                last = substr(s, length(s), 1)
+                if ((first == "\"" && last == "\"") || (first == "\047" && last == "\047")) {
+                    s = substr(s, 2, length(s) - 2)
+                }
+            }
+            return s
+        }
+        function clean(s) {
+            gsub(/[\t\r\n]+/, " ", s)
+            return trim(s)
+        }
+        BEGIN {
+            fm = 0; done = 0; meta = 0; block = 0
+            name = ""; desc = ""; version = ""; topver = ""; desc_block = ""
+        }
+        NR == 1 {
+            line = $0
+            sub(/\r$/, "", line)
+            if (line != "---") exit 2
+            fm = 1
+            next
+        }
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            if (fm && !done) {
+                if (line ~ /^---[[:space:]]*$/) {
+                    if (block && desc_block != "") desc = desc_block
+                    done = 1
+                    next
+                }
+                if (line ~ /^[A-Za-z0-9_-]+[[:space:]]*:/) {
+                    if (block && desc_block != "") desc = desc_block
+                    block = 0
+                    desc_block = ""
+                    meta = 0
+                    key = line
+                    sub(/[[:space:]]*:.*$/, "", key)
+                    val = line
+                    sub(/^[^:]*:[[:space:]]*/, "", val)
+                    if (key == "name") {
+                        name = unquote(val)
+                    } else if (key == "description") {
+                        v = trim(val)
+                        if (v ~ /^[|>][-+]?[0-9]?$/) {
+                            block = 1
+                        } else {
+                            desc = unquote(val)
+                        }
+                    } else if (key == "version") {
+                        topver = unquote(val)
+                    } else if (key == "metadata") {
+                        meta = 1
+                        mv = trim(val)
+                        if (mv ~ /^\{.*version[[:space:]]*:.*\}$/) {
+                            sub(/^.*version[[:space:]]*:[[:space:]]*/, "", mv)
+                            sub(/[},].*$/, "", mv)
+                            version = unquote(mv)
+                        }
+                    }
+                    next
+                }
+                if (block) {
+                    v = trim(line)
+                    if (v != "") {
+                        if (desc_block == "") desc_block = v
+                        else desc_block = desc_block " " v
+                    }
+                    next
+                }
+                if (meta && line ~ /^[[:space:]]+version[[:space:]]*:/) {
+                    v = line
+                    sub(/^[[:space:]]+version[[:space:]]*:[[:space:]]*/, "", v)
+                    version = unquote(v)
+                    next
+                }
+            }
+        }
+        END {
+            if (!fm || !done) exit 3
+            if (block && desc_block != "") desc = desc_block
+            if (version == "") version = topver
+            printf "%s\t%s\t%s\n", clean(name), clean(desc), clean(version)
+        }
+    ' "$1"
+}
+
+validate_skill_dir() {
+    dir="$1"
+    expected="$2"
+    [ -d "$dir" ] || die "技能目录不存在：$dir"
+    file="$dir/SKILL.md"
+    [ -f "$file" ] || die "缺少 SKILL.md：$dir"
+    [ -L "$file" ] && die "SKILL.md 不能是符号链接：$file"
+
+    meta="$(parse_frontmatter "$file")" || die "SKILL.md 的 frontmatter 缺失或未闭合：$file"
+    VALID_NAME=""
+    VALID_DESC=""
+    VALID_VERSION=""
+    IFS="$TAB" read -r VALID_NAME VALID_DESC VALID_VERSION <<EOF
+$meta
+EOF
+    [ -n "$VALID_NAME" ] || die "frontmatter 缺少 name：$file"
+    [ -n "$VALID_DESC" ] || die "frontmatter 缺少 description：$file"
+    valid_name "$VALID_NAME" || die "name 不合法（小写字母/数字/连字符，1–64 字符，不能首尾或连续连字符）：$VALID_NAME"
+    if [ -n "$expected" ] && [ "$VALID_NAME" != "$expected" ]; then
+        die "name（$VALID_NAME）必须与目录名（$expected）一致"
+    fi
+    [ -n "$VALID_VERSION" ] || VALID_VERSION="-"
+
+    awk '
+        NR == 1 {
+            line = $0
+            sub(/\r$/, "", line)
+            if (line == "---") { fm = 1; next }
+        }
+        fm && !done && $0 ~ /^---[[:space:]]*$/ { done = 1; next }
+        done && $0 ~ /[^[:space:]]/ { found = 1 }
+        END { exit(found ? 0 : 1) }
+    ' "$file" || die "SKILL.md 正文不能为空：$file"
+
+    link="$(find "$dir" -type l -print 2>/dev/null | head -n 1)"
+    [ -z "$link" ] || die "技能包含符号链接：$link"
+    special="$(find "$dir" ! -type f ! -type d -print 2>/dev/null | head -n 1)"
+    [ -z "$special" ] || die "技能包含特殊文件：$special"
+    count="$(find "$dir" -type f 2>/dev/null | wc -l | tr -d ' ')"
+    [ "${count:-0}" -le "$MAX_FILES" ] || die "技能文件数超过上限 $MAX_FILES：$count"
+    kb="$(du -sk "$dir" 2>/dev/null | awk '{print $1}')"
+    [ "${kb:-0}" -le "$MAX_KB" ] || die "技能体积超过上限 ${MAX_KB}KB：${kb}KB"
+}
+
+validate_archive_entries() {
+    awk '
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            if (line == "") next
+            if (line ~ /^\// || line ~ /\\/) {
+                print "非法绝对路径或反斜杠：" line > "/dev/stderr"
+                bad = 1
+                exit 2
+            }
+            n = split(line, parts, "/")
+            for (i = 1; i <= n; i++) {
+                if (parts[i] == "..") {
+                    print "包含 .. 路径：" line > "/dev/stderr"
+                    bad = 1
+                    exit 2
+                }
+            }
+        }
+        END { if (bad) exit 2 }
+    '
+}
+
+list_zip_entries() {
+    archive="$1"
+    if unzip -Z1 "$archive" > "$TMP_DIR/entries.txt" 2>/dev/null; then
+        return 0
+    fi
+    unzip -l "$archive" 2>/dev/null | awk '
+        /^[[:space:]]*Length[[:space:]]+Date[[:space:]]+Time[[:space:]]+Name/ { started = 1; next }
+        started && /^[[:space:]]*-+[[:space:]]+-+[[:space:]]+-+[[:space:]]+-+[[:space:]]*$/ {
+            if (!sep) { sep = 1; next }
+            exit
+        }
+        started && sep {
+            line = $0
+            sub(/^[[:space:]]+/, "", line)
+            if (line == "") next
+            if (line ~ /^[0-9]+[[:space:]]+files?/) exit
+            if (line ~ /^-+([[:space:]]+-+)*[[:space:]]*$/) next
+            n = split(line, parts, /[[:space:]]+/)
+            if (n < 4) next
+            sub(/^[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "", line)
+            print line
+        }
+    ' > "$TMP_DIR/entries.txt"
+}
+
+prepare_source() {
+    source="$1"
+    SRC_ROOT=""
+    if [ -d "$source" ]; then
+        abs="$(cd "$source" 2>/dev/null && pwd)" || die "无法进入目录：$source"
+        base="$(basename "$abs")"
+        validate_skill_dir "$abs" "$base"
+        SRC_ROOT="$abs"
+        return 0
+    fi
+    [ -f "$source" ] || die "来源不存在：$source"
+    ensure_tmp
+    extract="$TMP_DIR/extract"
+    mkdir -p "$extract" || die "无法创建解包目录"
+    case "$source" in
+        *.zip)
+            list_zip_entries "$source"
+            validate_archive_entries < "$TMP_DIR/entries.txt" || die "压缩包路径不安全：$source"
+            [ -s "$TMP_DIR/entries.txt" ] || die "压缩包为空：$source"
+            unzip -q "$source" -d "$extract" 2>/dev/null || die "无法解开 zip 包：$source"
+            ;;
+        *.skill|*.tar.gz|*.tgz)
+            tar -tzf "$source" 2>/dev/null > "$TMP_DIR/entries.txt" || die "无法读取技能包：$source"
+            validate_archive_entries < "$TMP_DIR/entries.txt" || die "压缩包路径不安全：$source"
+            [ -s "$TMP_DIR/entries.txt" ] || die "技能包为空：$source"
+            tar -xzf "$source" -C "$extract" 2>/dev/null || die "无法解开技能包：$source"
+            ;;
+        *)
+            die "不支持的包格式（支持目录、.zip、.skill/.tar.gz）：$source"
+            ;;
+    esac
+
+    if [ -f "$extract/SKILL.md" ]; then
+        validate_skill_dir "$extract" ""
+        SRC_ROOT="$extract"
+        return 0
+    fi
+
+    top_count=0
+    top=""
+    for entry in "$extract"/*; do
+        [ -e "$entry" ] || continue
+        top_count=$((top_count + 1))
+        top="$entry"
+    done
+    if [ "$top_count" -ne 1 ] || [ ! -d "$top" ] || [ ! -f "$top/SKILL.md" ]; then
+        die "技能包根目录必须直接包含 SKILL.md，或只包含一个带 SKILL.md 的顶层目录"
+    fi
+    top_name="$(basename "$top")"
+    validate_skill_dir "$top" "$top_name"
+    SRC_ROOT="$top"
+}
+
+scan_entries() {
+    # 扫描某个作用域，每行输出：name<TAB>scope<TAB>version<TAB>description<TAB>path
+    root="$1"
+    scope="$2"
+    [ -d "$root" ] || return 0
+    for dir in "$root"/*; do
+        [ -d "$dir" ] || continue
+        [ -L "$dir" ] && continue
+        base="$(basename "$dir")"
+        case "$base" in .*) continue ;; esac
+        [ -f "$dir/SKILL.md" ] || continue
+        meta="$(parse_frontmatter "$dir/SKILL.md" 2>/dev/null)" || continue
+        n=""; d=""; v=""
+        IFS="$TAB" read -r n d v <<EOF
+$meta
+EOF
+        valid_name "$n" || continue
+        [ "$n" = "$base" ] || continue
+        [ -n "$d" ] || continue
+        [ -n "$v" ] || v="-"
+        printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$scope" "$v" "$d" "$dir"
+    done
+}
+
+emit_row() {
+    name="$1"; scope="$2"; version="$3"; desc="$4"; path="$5"
+    if [ "$JSON" = "1" ]; then
+        en="$(printf '%s' "$name" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+        es="$(printf '%s' "$scope" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+        ev="$(printf '%s' "$version" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+        ed="$(printf '%s' "$desc" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+        ep="$(printf '%s' "$path" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+        if [ "$JSON_FIRST" = "1" ]; then
+            JSON_FIRST=0
+        else
+            printf ','
+        fi
+        printf '{"name":"%s","scope":"%s","version":"%s","description":"%s","path":"%s"}' \
+            "$en" "$es" "$ev" "$ed" "$ep"
+    else
+        if [ "$ALL" = "1" ]; then
+            if [ "$EFFECTIVE" = "1" ]; then state="effective"; else state="shadowed"; fi
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$scope" "$version" "$state" "$desc" "$path"
+        else
+            printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$scope" "$version" "$desc" "$path"
+        fi
+    fi
+}
+
+list_skills() {
+    ensure_tmp
+    case "$SCOPE" in
+        global) roots="$GLOBAL_ROOT" ;;
+        workspace) roots="$WORKSPACE_ROOT" ;;
+        *) roots="$WORKSPACE_ROOT $GLOBAL_ROOT" ;;
+    esac
+    : > "$TMP_DIR/all.rows"
+    for root in $roots; do
+        scope="global"
+        if [ "$root" = "$WORKSPACE_ROOT" ]; then scope="workspace"; fi
+        scan_entries "$root" "$scope" >> "$TMP_DIR/all.rows"
+    done
+
+    if [ "$ALL" = "1" ]; then
+        sort -t "$TAB" -k1,1 -k2,2 "$TMP_DIR/all.rows" > "$TMP_DIR/sorted.rows"
+        awk -F '\t' '$2 == "workspace" { print $1 }' "$TMP_DIR/all.rows" > "$TMP_DIR/ws.names"
+    else
+        # 同名保留工作区，其次全局
+        awk -F '\t' '
+            {
+                name = $1
+                if (!(name in seen) || $2 == "workspace") {
+                    seen[name] = 1
+                    row[name] = $0
+                }
+            }
+            END { for (name in row) print row[name] }
+        ' "$TMP_DIR/all.rows" | sort -t "$TAB" -k1,1 > "$TMP_DIR/sorted.rows"
+    fi
+
+    JSON_FIRST=1
+    if [ "$JSON" = "1" ]; then
+        printf '['
+    else
+        if [ "$ALL" = "1" ]; then
+            printf 'name\tscope\tversion\tstate\tdescription\tpath\n'
+        else
+            printf 'name\tscope\tversion\tdescription\tpath\n'
+        fi
+    fi
+
+    while IFS="$TAB" read -r n s v d p; do
+        [ -n "$n" ] || continue
+        EFFECTIVE=1
+        if [ "$ALL" = "1" ]; then
+            if [ "$s" = "global" ] && grep -Fxq "$n" "$TMP_DIR/ws.names" 2>/dev/null; then
+                EFFECTIVE=0
+            fi
+        fi
+        emit_row "$n" "$s" "$v" "$d" "$p"
+    done < "$TMP_DIR/sorted.rows"
+
+    if [ "$JSON" = "1" ]; then
+        printf ']\n'
+    fi
+}
+
+find_skill_path() {
+    name="$1"
+    scope="$2"
+    valid_name "$name" || return 1
+    if [ "$scope" = "global" ]; then
+        path="$GLOBAL_ROOT/$name"
+        [ -f "$path/SKILL.md" ] && { printf '%s' "$path"; return 0; }
+        return 1
+    fi
+    if [ "$scope" = "workspace" ]; then
+        path="$WORKSPACE_ROOT/$name"
+        [ -f "$path/SKILL.md" ] && { printf '%s' "$path"; return 0; }
+        return 1
+    fi
+    if [ -f "$WORKSPACE_ROOT/$name/SKILL.md" ]; then
+        printf '%s' "$WORKSPACE_ROOT/$name"
+        return 0
+    fi
+    if [ -f "$GLOBAL_ROOT/$name/SKILL.md" ]; then
+        printf '%s' "$GLOBAL_ROOT/$name"
+        return 0
+    fi
+    return 1
+}
+
+write_index() {
+    out="$1"
+    shift
+    ensure_tmp
+    rows="$TMP_DIR/index.rows"
+    : > "$rows"
+    for root in "$@"; do
+        scope="global"
+        if [ "$root" = "$WORKSPACE_ROOT" ]; then scope="workspace"; fi
+        scan_entries "$root" "$scope" >> "$rows"
+    done
+    awk -F '\t' '
+        {
+            if (!($1 in seen) || $2 == "workspace") {
+                seen[$1] = 1
+                row[$1] = $0
+            }
+        }
+        END { for (n in row) print row[n] }
+    ' "$rows" | sort -t "$TAB" -k1,1 > "$rows.sorted"
+    tmp="$out.tmp.$$"
+    {
+        printf 'name\tscope\tversion\tdescription\tpath\n'
+        while IFS="$TAB" read -r n s v d p; do
+            [ -n "$n" ] || continue
+            printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$s" "$v" "$d" "$p"
+        done < "$rows.sorted"
+    } > "$tmp" || { rm -f "$tmp"; return 1; }
+    mv "$tmp" "$out" || { rm -f "$tmp"; return 1; }
+}
+
+reindex_all() {
+    mkdir -p "$GLOBAL_ROOT" 2>/dev/null || die "无法创建全局技能目录：$GLOBAL_ROOT"
+    mkdir -p "$WORKSPACE_ROOT" 2>/dev/null || die "无法创建工作区技能目录：$WORKSPACE_ROOT"
+    write_index "$GLOBAL_ROOT/.index.tsv" "$GLOBAL_ROOT" || die "写入全局索引失败"
+    write_index "$WORKSPACE_ROOT/.index.tsv" "$WORKSPACE_ROOT" "$GLOBAL_ROOT" || die "写入工作区索引失败"
+}
+
+cmd_list() {
+    if [ "$SCOPE" = "" ]; then SCOPE="all"; fi
+    case "$SCOPE" in global|workspace|all) ;; *) die "无效作用域：$SCOPE" ;; esac
+    list_skills
+}
+
+cmd_show() {
+    [ -n "$ARG1" ] || die "用法：wmb-skill show <name> [--scope global|workspace]"
+    path="$(find_skill_path "$ARG1" "$SCOPE")" || die "找不到技能：$ARG1"
+    printf 'path: %s\n\n' "$path"
+    cat "$path/SKILL.md"
+}
+
+cmd_validate() {
+    [ -n "$ARG1" ] || die "用法：wmb-skill validate <目录|压缩包>"
+    prepare_source "$ARG1"
+    printf 'OK\t%s\t%s\t%s\n' "$VALID_NAME" "$VALID_VERSION" "$VALID_DESC"
+}
+
+cmd_install() {
+    [ -n "$ARG1" ] || die "用法：wmb-skill install <目录|压缩包> [--scope global|workspace] [--force]"
+    if [ "$SCOPE" = "" ]; then SCOPE="global"; fi
+    case "$SCOPE" in global|workspace) ;; *) die "install 只支持 --scope global 或 workspace" ;; esac
+    prepare_source "$ARG1"
+    name="$VALID_NAME"
+    target_root="$GLOBAL_ROOT"
+    if [ "$SCOPE" = "workspace" ]; then target_root="$WORKSPACE_ROOT"; fi
+    mkdir -p "$target_root" || die "无法创建技能目录：$target_root"
+    target="$target_root/$name"
+    if [ -e "$target" ]; then
+        [ "$FORCE" = "1" ] || die "技能已存在：$target（使用 --force 覆盖）"
+    elif [ "$SCOPE" = "workspace" ] && [ -d "$GLOBAL_ROOT/$name" ]; then
+        [ "$FORCE" = "1" ] || die "工作区技能 $name 会遮蔽同名全局技能（使用 --force 确认）"
+    fi
+    if [ -d "$SRC_ROOT" ] && [ "$SRC_ROOT" = "$target" ]; then
+        die "来源与安装目标相同：$target"
+    fi
+
+    new_dir="$target_root/.${name}.new.$$"
+    old_dir="$target_root/.${name}.old.$$"
+    rm -rf "$new_dir" "$old_dir"
+    mkdir -p "$new_dir" || die "无法创建安装暂存目录"
+    cp -R "$SRC_ROOT"/. "$new_dir"/ || { rm -rf "$new_dir"; die "复制技能文件失败"; }
+    chmod -R u+rwX "$new_dir" 2>/dev/null || true
+
+    if [ -e "$target" ]; then
+        mv "$target" "$old_dir" || { rm -rf "$new_dir"; die "无法备份旧技能：$target"; }
+        if mv "$new_dir" "$target"; then
+            rm -rf "$old_dir"
+        else
+            mv "$old_dir" "$target" 2>/dev/null || true
+            rm -rf "$new_dir"
+            die "替换技能失败：$target"
+        fi
+    else
+        mv "$new_dir" "$target" || { rm -rf "$new_dir"; die "安装技能失败：$target"; }
+    fi
+
+    reindex_all >/dev/null 2>&1 || warn "技能已安装，但重建索引失败；可运行 wmb-skill reindex"
+    printf '已安装 %s（scope=%s）\n%s\n' "$name" "$SCOPE" "$target"
+}
+
+cmd_remove() {
+    [ -n "$ARG1" ] || die "用法：wmb-skill remove <name> [--scope global|workspace]"
+    valid_name "$ARG1" || die "技能名不合法：$ARG1"
+    target=""
+    if [ "$SCOPE" = "global" ] || [ "$SCOPE" = "workspace" ]; then
+        root="$GLOBAL_ROOT"
+        if [ "$SCOPE" = "workspace" ]; then root="$WORKSPACE_ROOT"; fi
+        target="$root/$ARG1"
+    else
+        if [ -f "$WORKSPACE_ROOT/$ARG1/SKILL.md" ]; then
+            target="$WORKSPACE_ROOT/$ARG1"
+        elif [ -f "$GLOBAL_ROOT/$ARG1/SKILL.md" ]; then
+            target="$GLOBAL_ROOT/$ARG1"
+        fi
+    fi
+    [ -n "$target" ] && [ -d "$target" ] || die "找不到技能：$ARG1"
+    rm -rf "$target" || die "删除技能失败：$target"
+    reindex_all >/dev/null 2>&1 || warn "技能已删除，但重建索引失败；可运行 wmb-skill reindex"
+    printf '已删除 %s\n%s\n' "$ARG1" "$target"
+}
+
+cmd_pack() {
+    [ -n "$ARG1" ] || die "用法：wmb-skill pack <name> [输出文件] [--scope global|workspace]"
+    path="$(find_skill_path "$ARG1" "$SCOPE")" || die "找不到技能：$ARG1"
+    parent="$(dirname "$path")"
+    name="$(basename "$path")"
+    out="$ARG2"
+    if [ -z "$out" ]; then out="./${name}.skill"; fi
+    case "$out" in
+        /*) out_abs="$out" ;;
+        *) out_abs="$(pwd)/$out" ;;
+    esac
+    mkdir -p "$(dirname "$out_abs")" || die "无法创建输出目录"
+    rm -f "$out_abs"
+    tar -czf "$out_abs" -C "$parent" "$name" || die "打包失败：$out_abs"
+    printf '已打包 %s\n%s\n' "$name" "$out_abs"
+}
+
+cmd_reindex() {
+    reindex_all
+    gcount="$(awk -F '\t' 'NR > 1 { c++ } END { print c + 0 }' "$GLOBAL_ROOT/.index.tsv" 2>/dev/null)"
+    wcount="$(awk -F '\t' 'NR > 1 { c++ } END { print c + 0 }' "$WORKSPACE_ROOT/.index.tsv" 2>/dev/null)"
+    printf '已重建索引：global=%s workspace=%s\n' "$gcount" "$wcount"
+}
+
+[ "$#" -ge 1 ] || { usage; exit 2; }
+CMD="$1"
+shift
+case "$CMD" in
+    -h|--help|help) usage; exit 0 ;;
+esac
+
+SCOPE=""
+ALL="0"
+FORCE="0"
+JSON="0"
+ARG1=""
+ARG2=""
+ARG_COUNT=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --scope)
+            [ "$#" -ge 2 ] || die "--scope 缺少值"
+            SCOPE="$2"
+            shift 2
+            ;;
+        --scope=*)
+            SCOPE="${1#--scope=}"
+            shift
+            ;;
+        --all)
+            ALL="1"
+            shift
+            ;;
+        --force)
+            FORCE="1"
+            shift
+            ;;
+        --json)
+            JSON="1"
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            while [ "$#" -gt 0 ]; do
+                ARG_COUNT=$((ARG_COUNT + 1))
+                if [ "$ARG_COUNT" -eq 1 ]; then ARG1="$1"; elif [ "$ARG_COUNT" -eq 2 ]; then ARG2="$1"; else die "参数过多"; fi
+                shift
+            done
+            ;;
+        -*)
+            die "未知参数：$1"
+            ;;
+        *)
+            ARG_COUNT=$((ARG_COUNT + 1))
+            if [ "$ARG_COUNT" -eq 1 ]; then
+                ARG1="$1"
+            elif [ "$ARG_COUNT" -eq 2 ]; then
+                ARG2="$1"
+            else
+                die "参数过多"
+            fi
+            shift
+            ;;
+    esac
+done
+
+case "$CMD" in
+    list) cmd_list ;;
+    show) cmd_show ;;
+    validate) cmd_validate ;;
+    install) cmd_install ;;
+    remove) cmd_remove ;;
+    pack) cmd_pack ;;
+    reindex) cmd_reindex ;;
+    *) usage; die "未知命令：$CMD" ;;
+esac

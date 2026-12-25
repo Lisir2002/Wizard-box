@@ -16,14 +16,14 @@ class AgentPromptFilesTest {
     @Test
     fun 读取工作区规则与任务清单() {
         val root = tempDir()
-        val riolu = File(root, ".riolu").apply { mkdirs() }
-        File(riolu, "AGENTS.md").writeText("项目目录 /root/site，启动端口 8080。")
+        val wizard = File(root, ".wizard").apply { mkdirs() }
+        File(wizard, "AGENTS.md").writeText("项目目录 /root/site，启动端口 8080。")
         val todoJson = TodoList.encode(
             listOf(TodoItem("写页面", "completed"), TodoItem("启动服务", "in_progress")),
             explanation = "正在部署",
             updatedAt = 1L,
         )
-        File(riolu, "todo.json").writeText(todoJson)
+        File(wizard, "todo.json").writeText(todoJson)
 
         assertEquals("项目目录 /root/site，启动端口 8080。", AgentPromptFiles.readWorkspaceRules(root))
         val todo = AgentPromptFiles.readTodoSummary(root)
@@ -37,16 +37,16 @@ class AgentPromptFilesTest {
         val root = tempDir()
         assertEquals("", AgentPromptFiles.readWorkspaceRules(root))
         assertEquals("", AgentPromptFiles.readTodoSummary(root))
-        val riolu = File(root, ".riolu").apply { mkdirs() }
-        File(riolu, "todo.json").writeText("不是 JSON")
+        val wizard = File(root, ".wizard").apply { mkdirs() }
+        File(wizard, "todo.json").writeText("不是 JSON")
         assertEquals("", AgentPromptFiles.readTodoSummary(root))
     }
 
     @Test
     fun 规则内容过长会被截断() {
         val root = tempDir()
-        val riolu = File(root, ".riolu").apply { mkdirs() }
-        File(riolu, "AGENTS.md").writeText("规".repeat(5000))
+        val wizard = File(root, ".wizard").apply { mkdirs() }
+        File(wizard, "AGENTS.md").writeText("规".repeat(5000))
         val rules = AgentPromptFiles.readWorkspaceRules(root)
         assertTrue(rules.length <= 3000)
         assertFalse(rules.isEmpty())
@@ -55,8 +55,20 @@ class AgentPromptFilesTest {
     @Test
     fun 空任务清单不注入上下文() {
         val root = tempDir()
-        val riolu = File(root, ".riolu").apply { mkdirs() }
-        File(riolu, "todo.json").writeText(TodoList.encode(emptyList(), "", 1L))
+        val wizard = File(root, ".wizard").apply { mkdirs() }
+        File(wizard, "todo.json").writeText(TodoList.encode(emptyList(), "", 1L))
         assertEquals("", AgentPromptFiles.readTodoSummary(root))
+    }
+
+    @Test
+    fun 旧版riolu目录在迁移前仍可读取() {
+        val root = tempDir()
+        val legacy = File(root, ".riolu").apply { mkdirs() }
+        File(legacy, "AGENTS.md").writeText("旧工作区规则")
+        File(legacy, "todo.json").writeText(
+            TodoList.encode(listOf(TodoItem("旧任务", "pending")), "", 1L),
+        )
+        assertEquals("旧工作区规则", AgentPromptFiles.readWorkspaceRules(root))
+        assertTrue(AgentPromptFiles.readTodoSummary(root).contains("旧任务"))
     }
 }

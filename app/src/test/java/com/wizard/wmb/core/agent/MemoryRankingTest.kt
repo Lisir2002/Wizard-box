@@ -66,7 +66,7 @@ class MemoryRankingTest {
         assertEquals("preference", MemoryRanking.normalizeKind("", "用户希望以后回答简洁一点"))
         assertEquals("task", MemoryRanking.normalizeKind("", "下一步继续修复容器"))
         assertEquals("conclusion", MemoryRanking.normalizeKind("", "已经完成登录模块，结论是通过"))
-        assertEquals("fact", MemoryRanking.normalizeKind("unknown", "容器路径是 /var/lib/riolu"))
+        assertEquals("fact", MemoryRanking.normalizeKind("unknown", "容器路径是 /var/lib/wizard"))
         assertEquals("preference", MemoryRanking.normalizeKind("偏好", "随便"))
         assertEquals("conclusion", MemoryRanking.normalizeKind("结论", "随便"))
         assertEquals("preference", MemoryRanking.normalizeKindFilter("preference"))

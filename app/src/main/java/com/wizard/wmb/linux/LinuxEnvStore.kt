@@ -136,12 +136,14 @@ class LinuxEnvStore(private val context: Context) {
 
     /** 准备工作区目录与权限：新建的工作区首次执行命令或开终端前调用 */
     fun prepareWorkspaceDirs(workspaceId: String): Boolean = runCatching {
+        val root = workspaceRoot(workspaceId)
+        if (!root.isDirectory) root.mkdirs()
+        WorkspaceRuntimeDirs.migrate(root)
         if (workspaceId != WorkspaceDefaults.DEFAULT_ID) {
             envDir.setExecutable(true, false)
             workspacesDir.mkdirs()
             workspacesDir.setReadable(true, false)
             workspacesDir.setExecutable(true, false)
-            val root = workspaceRoot(workspaceId).apply { mkdirs() }
             val tmp = workspaceTmp(workspaceId).apply { mkdirs() }
             root.setReadable(true, false)
             root.setWritable(true, false)
@@ -252,6 +254,7 @@ class LinuxEnvStore(private val context: Context) {
         workDir.setReadable(true, false)
         workDir.setWritable(true, false)
         workDir.setExecutable(true, false)
+        WorkspaceRuntimeDirs.migrate(workDir)
         // 运行时库直接使用安装包的原生库目录（只读且受签名保护），数据目录里不再存放可执行副本
         libDir.setReadable(true, true)
         libDir.setWritable(true, true)
@@ -719,7 +722,7 @@ class LinuxEnvStore(private val context: Context) {
             throw ExtractionError(error.message ?: "压缩包无法解开", error)
         }
 
-        // 升级前先校验 PGDATA 主版本，并把 /var/lib/riolu 完整复制到新目录逐文件校验。
+        // 升级前先校验 PGDATA 主版本，并把 /var/lib/wizard 完整复制到新目录逐文件校验。
         val hadOld = rootfsDir.exists()
         if (hadOld) {
             RootfsUpgrade.pgVersionError(rootfsDir, ContainerProvision.BUNDLED_PG_MAJOR)?.let { message ->
@@ -823,7 +826,7 @@ class LinuxEnvStore(private val context: Context) {
 
     /**
      * 环境升级或记忆库迁移失败时回滚到旧环境目录。
-     * 旧目录保留着升级前完整的 /var/lib/riolu，回滚不会丢 PGDATA 与记忆数据。
+     * 旧目录保留着升级前完整的 /var/lib/wizard，回滚不会丢 PGDATA 与记忆数据。
      */
     fun rollbackUpgrade(): Boolean {
         if (!backupDir.isDirectory) return false

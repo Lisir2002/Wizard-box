@@ -26,7 +26,7 @@ class DocumentExtractViewTest {
             format = "docx",
             sizeBytes = 35_993,
             detail = "解压 word/document.xml",
-            copyGuestPath = "/root/.riolu/chats/c1/蓝图副本.txt",
+            copyGuestPath = "/root/.wizard/chats/c1/蓝图副本.txt",
             truncated = false,
             limit = 200,
             structureNote = "段落 337 个，提取正文 337 行",
@@ -35,9 +35,9 @@ class DocumentExtractViewTest {
         assertTrue(rendered.contains("行段：1–200 / 337 · truncated: false（行号从 1 起）"))
         assertTrue(rendered.contains("源：/root/蓝图副本.docx（docx, 35.1 KB, 解压 word/document.xml）"))
         assertTrue(rendered.contains("结构：段落 337 个，提取正文 337 行"))
-        assertTrue(rendered.contains("正文副本：/root/.riolu/chats/c1/蓝图副本.txt"))
+        assertTrue(rendered.contains("正文副本：/root/.wizard/chats/c1/蓝图副本.txt"))
         assertTrue(rendered.contains("续读：还有 137 行未返回，继续读取请传 offset=201&limit=200"))
-        assertTrue(rendered.contains("read_file(path=/root/.riolu/chats/c1/蓝图副本.txt, offset=201, limit=200)"))
+        assertTrue(rendered.contains("read_file(path=/root/.wizard/chats/c1/蓝图副本.txt, offset=201, limit=200)"))
     }
 
     @Test
@@ -95,7 +95,7 @@ class DocumentExtractViewTest {
             format = "text",
             sizeBytes = 100,
             detail = "",
-            copyGuestPath = "/root/.riolu/chats/c1/a.txt",
+            copyGuestPath = "/root/.wizard/chats/c1/a.txt",
             truncated = false,
             limit = 10,
             charLimit = 10,
@@ -115,7 +115,7 @@ class DocumentExtractViewTest {
             format = "docx",
             sizeBytes = 1024,
             detail = "解压 word/document.xml",
-            copyGuestPath = "/root/.riolu/chats/c1/big.txt",
+            copyGuestPath = "/root/.wizard/chats/c1/big.txt",
             truncated = true,
             limit = 200,
         )

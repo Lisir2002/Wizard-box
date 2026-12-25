@@ -59,8 +59,8 @@ jobs:
           bash scripts/rootfs/build-rootfs.sh \
             --version "$ROOTFS_VERSION" \
             --out dist
-          cat "dist/riolu-rootfs-${ROOTFS_VERSION}-aarch64.files.txt" | head -20
-          cat dist/riolu-rootfs-manifest.json
+          cat "dist/wizard-rootfs-${ROOTFS_VERSION}-aarch64.files.txt" | head -20
+          cat dist/wizard-rootfs-manifest.json
 
       - name: 上传构建产物
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -84,7 +84,7 @@ jobs:
             - 内置 curl 8.24.0-r0、busybox 1.38.0-r9 与 CA 证书
             - 压缩包、SHA-256、文件清单与清单 JSON 同页发布
           files: |
-            dist/riolu-rootfs-${{ steps.meta.outputs.version }}-aarch64.tar.gz
-            dist/riolu-rootfs-${{ steps.meta.outputs.version }}-aarch64.tar.gz.sha256
-            dist/riolu-rootfs-${{ steps.meta.outputs.version }}-aarch64.files.txt
-            dist/riolu-rootfs-manifest.json
+            dist/wizard-rootfs-${{ steps.meta.outputs.version }}-aarch64.tar.gz
+            dist/wizard-rootfs-${{ steps.meta.outputs.version }}-aarch64.tar.gz.sha256
+            dist/wizard-rootfs-${{ steps.meta.outputs.version }}-aarch64.files.txt
+            dist/wizard-rootfs-manifest.json

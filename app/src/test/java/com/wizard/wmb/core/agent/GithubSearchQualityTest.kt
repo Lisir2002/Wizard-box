@@ -88,13 +88,13 @@ class GithubSearchQualityTest {
             com.wizard.wmb.core.agent.prompt.AgentPromptContext(
                 model = "test-model",
                 toolNames = setOf("scratch"),
-                scratchPath = "/root/.riolu/scratch/task-1",
+                scratchPath = "/root/.wizard/scratch/task-1",
                 scratchMemory = "目标：完成测试\n下一步：- 验证",
             ),
         )
         assertTrue(prompt.sectionIds.contains("context-memory"))
         assertTrue(prompt.sectionIds.contains("scratch-context"))
-        assertTrue(prompt.text.contains("/root/.riolu/scratch/task-1"))
+        assertTrue(prompt.text.contains("/root/.wizard/scratch/task-1"))
         assertTrue(prompt.text.contains("目标：完成测试"))
     }
 

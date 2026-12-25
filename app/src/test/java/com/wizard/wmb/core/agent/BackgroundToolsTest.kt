@@ -146,14 +146,14 @@ class BackgroundToolsTest {
         val id = "cp-20261217-034501"
         val create = Checkpoints.createCommand(id, "第一次修改前", "2026-12-17 03:45:01")
         assertTrue(create.contains("tar -czf"))
-        assertTrue(create.contains("'.riolu-checkpoints' '.riolu' '.cache'"))
+        assertTrue(create.contains("'.wizard-checkpoints' '.wizard' '.cache'"))
         assertTrue(create.contains("mkdir \"\$dir\""))
         assertTrue(create.contains("echo '${Checkpoints.OK_MARKER} $id' \$size"))
         assertTrue(create.contains("-gt ${Checkpoints.MAX_KEEP}"))
 
         val restore = Checkpoints.restoreCommand(id)
         assertTrue(restore.contains("tar -xzf"))
-        assertTrue(restore.contains("! -name '.riolu-checkpoints' ! -name '.riolu' ! -name '.cache'"))
+        assertTrue(restore.contains("! -name '.wizard-checkpoints' ! -name '.wizard' ! -name '.cache'"))
         assertTrue(restore.contains(Checkpoints.RESTORE_OK_MARKER))
         assertTrue(restore.contains("mv \"\$f\" /root/"))
 

@@ -39,7 +39,7 @@ import kotlinx.coroutines.delay
  * Agent 指令设置：编辑追加到系统提示词末尾的用户自定义指令。
  *
  * 指令只补充个人偏好与工作习惯，不覆盖内置安全边界；
- * 容器里的 /root/.riolu/AGENTS.md 也可以写工作区级规则，同样会注入动态上下文。
+ * 容器里的 /root/.wizard/AGENTS.md 也可以写工作区级规则，同样会注入动态上下文。
  */
 @Composable
 internal fun AgentPromptScreen(repo: Repository, onBack: () -> Unit) {
@@ -123,7 +123,7 @@ internal fun AgentPromptScreen(repo: Repository, onBack: () -> Unit) {
         SectionTitle(text = "工作区规则")
         Spacer(modifier = Modifier.height(WizardSpace.xs))
         Text(
-            text = "在容器里创建 /root/.riolu/AGENTS.md 可以写当前工作区的项目约定，例如目录结构、构建命令、不要修改的文件。内容会在每次对话开始时读取并放在动态上下文中；单次最多读取 3000 字。",
+            text = "在容器里创建 /root/.wizard/AGENTS.md 可以写当前工作区的项目约定，例如目录结构、构建命令、不要修改的文件。内容会在每次对话开始时读取并放在动态上下文中；单次最多读取 3000 字。",
             style = WizardType.footnote,
             color = t.textTertiary,
         )
@@ -147,7 +147,7 @@ private val AgentPromptHelp = HelpContent(
         ),
         HelpSection(
             heading = "工作区规则",
-            body = "容器里的 /root/.riolu/AGENTS.md 用于记录具体项目的约定，和用户自定义指令分开放，便于在不同项目间切换。",
+            body = "容器里的 /root/.wizard/AGENTS.md 用于记录具体项目的约定，和用户自定义指令分开放，便于在不同项目间切换。",
         ),
         HelpSection(
             heading = "提示词结构",

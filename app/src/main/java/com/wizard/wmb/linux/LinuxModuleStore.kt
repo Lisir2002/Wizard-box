@@ -27,9 +27,9 @@ import javax.net.ssl.SSLException
 /**
  * 可选组件包管理器。
  *
- * 组件包下载到应用私有缓存，校验 SHA-256 后解包到 rootfs 的 /var/lib/riolu/<id>，
+ * 组件包下载到应用私有缓存，校验 SHA-256 后解包到 rootfs 的 /var/lib/wizard/<id>，
  * 和 rootfs 升级、记忆库预置互相独立：装或卸组件不会改动系统文件与 PGDATA，
- * 环境升级保留 /var/lib/riolu 时组件也会随数据目录保留下来。
+ * 环境升级保留 /var/lib/wizard 时组件也会随数据目录保留下来。
  *
  * 状态按受控的组件 id 放在 StateFlow 中，安装、暂停、失败、完成都会实时推给界面；
  * 产物 SHA-256 尚未回填时直接标记 Unavailable，不发请求、不伪造安装结果。
@@ -495,12 +495,17 @@ class LinuxModuleStore(
         }
     }
 
-    private fun targetDir(id: String): File = File(rootfsDir, "var/lib/riolu/" + id)
+    private fun targetDir(id: String): File = File(rootfsDir, "var/lib/wizard/" + id)
 
     private fun partFile(spec: LinuxModuleSpec): File =
         File(File(modulesRoot, spec.id), spec.version + ".tar.gz.part")
 
-    private fun markerFile(id: String): File = File(targetDir(id), MARKER_NAME)
+    private fun markerFile(id: String): File {
+        val current = File(targetDir(id), MARKER_NAME)
+        if (current.isFile) return current
+        val legacy = File(targetDir(id), LEGACY_MARKER_NAME)
+        return if (legacy.isFile) legacy else current
+    }
 
     /** 把网络异常翻成用户能看懂的原因 */
     private fun friendlyNetworkError(error: IOException): String = when (error) {
@@ -519,7 +524,8 @@ class LinuxModuleStore(
         private const val TAG = "LinuxModule"
 
         /** 组件安装目录内的标记文件：记录 id、版本、包 SHA-256 与安装时间 */
-        const val MARKER_NAME = ".riolu-module.json"
+        const val MARKER_NAME = ".wizard-module.json"
+        const val LEGACY_MARKER_NAME = ".riolu-module.json"
 
         const val UNPUBLISHED_REASON = "组件产物尚未发布：缺少固定版本 SHA-256 或下载地址"
 

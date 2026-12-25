@@ -107,7 +107,7 @@ class StructuredDataInspectorTest {
             AgentPromptContext(
                 model = "test-model",
                 toolNames = setOf("shell", "extract_data", "scratch", "web_fetch"),
-                scratchPath = "/root/.riolu/scratch/task-1",
+                scratchPath = "/root/.wizard/scratch/task-1",
             ),
         )
         assertTrue(prompt.sectionIds.contains("context-memory"))

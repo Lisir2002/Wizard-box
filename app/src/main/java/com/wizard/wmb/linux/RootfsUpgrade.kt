@@ -12,14 +12,16 @@ import java.util.TreeMap
 /**
  * rootfs 升级时对用户记忆数据的保护。
  *
- * 新环境包解到暂存目录后，把旧环境里的 /var/lib/riolu（包含 PGDATA、日志和
+ * 新环境包解到暂存目录后，把旧环境里的 /var/lib/wizard（包含 PGDATA、日志和
  * 初始化标记）复制到新目录并逐文件校验；校验通过才替换正式目录，旧目录保留到
  * 记忆库迁移成功后再清理。升级失败时还能靠旧目录回滚，不破坏原有记忆数据。
  */
 internal object RootfsUpgrade {
 
-    const val DATA_DIR = "var/lib/riolu"
-    const val PGDATA_DIR = "var/lib/riolu/pgdata"
+    const val DATA_DIR = "var/lib/wizard"
+    const val PGDATA_DIR = "var/lib/wizard/pgdata"
+    const val LEGACY_DATA_DIR = "var/lib/riolu"
+    const val LEGACY_PGDATA_DIR = "var/lib/riolu/pgdata"
 
     data class DataStats(
         val files: Int,
@@ -31,8 +33,9 @@ internal object RootfsUpgrade {
 
     /** 读取旧环境 PGDATA 的主版本；还没初始化过返回 null */
     fun pgVersion(rootfsDir: File): Int? {
-        val file = File(rootfsDir, "$PGDATA_DIR/PG_VERSION")
-        if (!file.isFile) return null
+        val file = listOf(PGDATA_DIR, LEGACY_PGDATA_DIR)
+            .map { File(rootfsDir, "$it/PG_VERSION") }
+            .firstOrNull { it.isFile } ?: return null
         return runCatching { file.readText().trim().toIntOrNull() }.getOrNull()
     }
 
@@ -51,8 +54,11 @@ internal object RootfsUpgrade {
      * 旧环境没有数据目录时返回空统计；复制或校验失败抛出 [UpgradeException]。
      */
     fun preserveData(oldRootfs: File, stagingRootfs: File): DataStats {
-        val source = File(oldRootfs, DATA_DIR)
-        if (!source.exists()) return DataStats(0, 0, 0)
+        val existing = listOf(DATA_DIR, LEGACY_DATA_DIR)
+            .map { File(oldRootfs, it) }
+            .filter { it.exists() }
+        val source = existing.firstOrNull { hasPayload(it) } ?: existing.firstOrNull()
+            ?: return DataStats(0, 0, 0)
         val target = File(stagingRootfs, DATA_DIR)
         try {
             if (!target.isDirectory && !target.mkdirs()) {
@@ -64,6 +70,15 @@ internal object RootfsUpgrade {
             throw error
         } catch (error: Throwable) {
             throw UpgradeException("备份记忆数据失败：" + (error.message ?: error.javaClass.simpleName))
+        }
+    }
+
+    /** 新 rootfs 里可能已带空的 /var/lib/wizard，不能因此忽略旧目录里的真实数据 */
+    private fun hasPayload(dir: File): Boolean {
+        if (File(dir, "pgdata/PG_VERSION").isFile) return true
+        if (File(dir, ".provisioned").isFile) return true
+        return listOf("skills", "modules").any { name ->
+            File(dir, name).list()?.isNotEmpty() == true
         }
     }
 

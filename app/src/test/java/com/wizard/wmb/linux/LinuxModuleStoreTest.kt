@@ -74,7 +74,7 @@ class LinuxModuleStoreTest {
         assertFalse(store.install("ocr"))
         assertTrue(store.states.value.getValue("ocr") is LinuxModuleState.Unavailable)
         assertEquals(0, server.requestCount)
-        assertFalse(File(rootfs, "var/lib/riolu/ocr").exists())
+        assertFalse(File(rootfs, "var/lib/wizard/ocr").exists())
     }
 
     @Test
@@ -88,7 +88,7 @@ class LinuxModuleStoreTest {
         val state = store.states.value.getValue("ocr")
         assertTrue(state is LinuxModuleState.Installed)
         assertEquals("1.0.0", (state as LinuxModuleState.Installed).version)
-        val target = File(rootfs, "var/lib/riolu/ocr")
+        val target = File(rootfs, "var/lib/wizard/ocr")
         assertTrue(File(target, "bin/ocr-runtime").isFile)
         assertTrue(File(target, "models/det.onnx").isFile)
         assertTrue(File(target, "dict/keys.txt").isFile)
@@ -113,7 +113,7 @@ class LinuxModuleStoreTest {
         assertTrue(state is LinuxModuleState.Failed)
         assertTrue((state as LinuxModuleState.Failed).message.contains("校验"))
         assertFalse(File(modulesRoot, "ocr/1.0.0.tar.gz.part").exists())
-        assertFalse(File(rootfs, "var/lib/riolu/ocr").exists())
+        assertFalse(File(rootfs, "var/lib/wizard/ocr").exists())
     }
 
     @Test
@@ -146,7 +146,7 @@ class LinuxModuleStoreTest {
         assertFalse(store.install("ocr"))
         val state = store.states.value.getValue("ocr") as LinuxModuleState.Failed
         assertTrue(state.message.contains("缺少文件"))
-        assertFalse(File(rootfs, "var/lib/riolu/ocr").exists())
+        assertFalse(File(rootfs, "var/lib/wizard/ocr").exists())
     }
 
     @Test
@@ -169,7 +169,7 @@ class LinuxModuleStoreTest {
         val store = LinuxModuleStore(modulesRoot, rootfs, listOf(spec))
         assertTrue(store.install("ocr"))
         assertTrue(store.remove("ocr"))
-        assertFalse(File(rootfs, "var/lib/riolu/ocr").exists())
+        assertFalse(File(rootfs, "var/lib/wizard/ocr").exists())
         assertTrue(File(rootfs, "bin/busybox").isFile)
         assertTrue(store.states.value.getValue("ocr") is LinuxModuleState.NotInstalled)
     }

@@ -26,21 +26,21 @@ class RootfsUpgradeTest {
         try {
             val old = File(base, "old")
             val staging = File(base, "staging")
-            old.write("var/lib/riolu/pgdata/PG_VERSION", "19\n")
-            old.write("var/lib/riolu/pgdata/base/1/1259", "catalog-data")
-            old.write("var/lib/riolu/.provisioned", "4\n")
-            old.write("var/lib/riolu/logs/init.log", "done")
-            staging.write("var/lib/riolu/.keep", "new-rootfs")
+            old.write("var/lib/wizard/pgdata/PG_VERSION", "19\n")
+            old.write("var/lib/wizard/pgdata/base/1/1259", "catalog-data")
+            old.write("var/lib/wizard/.provisioned", "4\n")
+            old.write("var/lib/wizard/logs/init.log", "done")
+            staging.write("var/lib/wizard/.keep", "new-rootfs")
 
             val stats = RootfsUpgrade.preserveData(old, staging)
             assertEquals(4, stats.files)
-            assertEquals("19", File(staging, "var/lib/riolu/pgdata/PG_VERSION").readText().trim())
+            assertEquals("19", File(staging, "var/lib/wizard/pgdata/PG_VERSION").readText().trim())
             assertEquals(
                 "catalog-data",
-                File(staging, "var/lib/riolu/pgdata/base/1/1259").readText(),
+                File(staging, "var/lib/wizard/pgdata/base/1/1259").readText(),
             )
-            assertEquals("4", File(staging, "var/lib/riolu/.provisioned").readText().trim())
-            assertEquals("new-rootfs", File(staging, "var/lib/riolu/.keep").readText())
+            assertEquals("4", File(staging, "var/lib/wizard/.provisioned").readText().trim())
+            assertEquals("new-rootfs", File(staging, "var/lib/wizard/.keep").readText())
         } finally {
             base.deleteRecursively()
         }
@@ -52,11 +52,11 @@ class RootfsUpgradeTest {
         try {
             val old = File(base, "old")
             val staging = File(base, "staging")
-            old.write("var/lib/riolu/pgdata/PG_VERSION", "19\n")
-            old.write("var/lib/riolu/pgdata/data.bin", "original")
+            old.write("var/lib/wizard/pgdata/PG_VERSION", "19\n")
+            old.write("var/lib/wizard/pgdata/data.bin", "original")
             RootfsUpgrade.preserveData(old, staging)
 
-            File(staging, "var/lib/riolu/pgdata/data.bin").writeText("modified")
+            File(staging, "var/lib/wizard/pgdata/data.bin").writeText("modified")
             val error = assertThrows(RootfsUpgrade.UpgradeException::class.java) {
                 RootfsUpgrade.verifyCopy(
                     File(old, RootfsUpgrade.DATA_DIR),
@@ -75,11 +75,11 @@ class RootfsUpgradeTest {
         try {
             val old = File(base, "old")
             val staging = File(base, "staging")
-            old.write("var/lib/riolu/pgdata/PG_VERSION", "19\n")
-            old.write("var/lib/riolu/pgdata/data.bin", "original")
+            old.write("var/lib/wizard/pgdata/PG_VERSION", "19\n")
+            old.write("var/lib/wizard/pgdata/data.bin", "original")
             RootfsUpgrade.preserveData(old, staging)
 
-            File(staging, "var/lib/riolu/pgdata/data.bin").delete()
+            File(staging, "var/lib/wizard/pgdata/data.bin").delete()
             val error = assertThrows(RootfsUpgrade.UpgradeException::class.java) {
                 RootfsUpgrade.verifyCopy(
                     File(old, RootfsUpgrade.DATA_DIR),
@@ -111,7 +111,7 @@ class RootfsUpgradeTest {
         val base = tempDir("pgver")
         try {
             val old = File(base, "old")
-            old.write("var/lib/riolu/pgdata/PG_VERSION", "17\n")
+            old.write("var/lib/wizard/pgdata/PG_VERSION", "17\n")
             val message = RootfsUpgrade.pgVersionError(old, 19)
             assertTrue(message.orEmpty().contains("PostgreSQL 17"))
             assertTrue(message.orEmpty().contains("内置 PostgreSQL 19"))
@@ -127,12 +127,12 @@ class RootfsUpgradeTest {
         val base = tempDir("marker")
         try {
             val rootfs = File(base, "rootfs")
-            rootfs.write("var/lib/riolu/.provisioned", "4\n")
+            rootfs.write("var/lib/wizard/.provisioned", "5\n")
             assertFalse(ContainerProvision.isProvisioned(rootfs, "1.0.0"))
-            rootfs.write("var/lib/riolu/.runtime", "1.0.0\n")
+            rootfs.write("var/lib/wizard/.runtime", "1.0.0\n")
             assertTrue(ContainerProvision.isProvisioned(rootfs, "1.0.0"))
             assertFalse(ContainerProvision.isProvisioned(rootfs, "1.0.1"))
-            rootfs.write("var/lib/riolu/.provisioned", "3\n")
+            rootfs.write("var/lib/wizard/.provisioned", "3\n")
             assertFalse(ContainerProvision.isProvisioned(rootfs, "1.0.0"))
             val status = ContainerProvision.provisionStatus(rootfs, "1.0.0")
             assertTrue(status.contains("schema=3"))
@@ -152,13 +152,13 @@ class RootfsUpgradeTest {
             assertTrue(ContainerProvision.hasContainerUser(rootfs, uid))
             val passwd = File(rootfs, "etc/passwd")
             val group = File(rootfs, "etc/group")
-            assertEquals(1, passwd.readLines().count { it.startsWith("riolu:x:$uid:") })
-            assertEquals(1, group.readLines().count { it.startsWith("riolu:x:$uid:") })
+            assertEquals(1, passwd.readLines().count { it.startsWith("wizard:x:$uid:") })
+            assertEquals(1, group.readLines().count { it.startsWith("wizard:x:$uid:") })
 
             assertTrue(ContainerProvision.ensureContainerUser(rootfs, uid))
-            assertEquals(1, passwd.readLines().count { it.startsWith("riolu:x:$uid:") })
-            assertEquals(1, group.readLines().count { it.startsWith("riolu:x:$uid:") })
-            assertTrue(File(rootfs, "var/lib/riolu/pgdata").isDirectory)
+            assertEquals(1, passwd.readLines().count { it.startsWith("wizard:x:$uid:") })
+            assertEquals(1, group.readLines().count { it.startsWith("wizard:x:$uid:") })
+            assertTrue(File(rootfs, "var/lib/wizard/pgdata").isDirectory)
         } finally {
             base.deleteRecursively()
         }
@@ -170,10 +170,10 @@ class RootfsUpgradeTest {
         val setup = ContainerProvision.userSetupScript(uid)
         assertTrue(setup.contains("grep -q \":x:$uid:\" /etc/passwd"))
         assertTrue(setup.contains("grep -q \":x:$uid:\" /etc/group"))
-        assertTrue(setup.contains("chown $uid:$uid /var/lib/riolu"))
+        assertTrue(setup.contains("chown $uid:$uid /var/lib/wizard"))
         assertTrue(!setup.contains("chown -R"))
-        assertTrue(setup.contains("[riolu] 容器用户与目录准备完成"))
-        assertTrue(setup.contains("chmod 700 \"/var/lib/riolu/pgdata\""))
+        assertTrue(setup.contains("[wizard] 容器用户与目录准备完成"))
+        assertTrue(setup.contains("chmod 700 \"/var/lib/wizard/pgdata\""))
 
         val packageScript = ContainerProvision.packageScript(uid)
         assertTrue(packageScript.contains(setup))
@@ -187,8 +187,8 @@ class RootfsUpgradeTest {
         assertFalse(script.contains("exec /usr/libexec/postgresql/postgres.real"))
         assertFalse(script.contains("-c shared_memory_type=mmap"))
         assertTrue(script.contains("mv \"\$PG_BIN/postgres.real\" \"\$PG_BIN/postgres\""))
-        assertTrue(script.contains("LD_PRELOAD=\"/usr/lib/libriolu_shm.so"))
-        assertTrue(ContainerProvision.queryScript("SELECT 1").contains("LD_PRELOAD=\"/usr/lib/libriolu_shm.so"))
+        assertTrue(script.contains("LD_PRELOAD=\"/usr/lib/libwizard_shm.so"))
+        assertTrue(ContainerProvision.queryScript("SELECT 1").contains("LD_PRELOAD=\"/usr/lib/libwizard_shm.so"))
     }
 
     @Test
@@ -200,7 +200,7 @@ class RootfsUpgradeTest {
             source.writeBytes(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
 
             assertTrue(ContainerProvision.installShim(rootfs, source))
-            val target = File(rootfs, "usr/lib/libriolu_shm.so")
+            val target = File(rootfs, "usr/lib/libwizard_shm.so")
             assertTrue(target.isFile)
             assertEquals(source.readBytes().toList(), target.readBytes().toList())
             assertTrue(target.canRead())
@@ -235,5 +235,63 @@ class RootfsUpgradeTest {
         } finally {
             base.deleteRecursively()
         }
+    }
+
+    @Test
+    fun 旧品牌数据目录与容器用户迁移到wizard() {
+        val base = tempDir("legacy-data")
+        try {
+            val rootfs = File(base, "rootfs")
+            val uid = 10447
+            rootfs.write("var/lib/riolu/pgdata/PG_VERSION", "19\n")
+            rootfs.write("var/lib/riolu/.provisioned", "4\n")
+            rootfs.write("etc/passwd", "root:x:0:0:root:/root:/bin/sh\nriolu:x:$uid:$uid:Riolu:/root:/bin/sh\n")
+            rootfs.write("etc/group", "root:x:0:\nriolu:x:$uid:\n")
+            File(rootfs, "var/lib/wizard").mkdirs()
+
+            assertTrue(ContainerProvision.ensureContainerUser(rootfs, uid))
+            assertFalse(File(rootfs, "var/lib/riolu").exists())
+            assertEquals("19", File(rootfs, "var/lib/wizard/pgdata/PG_VERSION").readText().trim())
+            assertEquals("4", File(rootfs, "var/lib/wizard/.provisioned").readText().trim())
+            assertTrue(File(rootfs, "var/lib/wizard/skills").isDirectory)
+            val passwd = File(rootfs, "etc/passwd").readLines()
+            assertEquals(1, passwd.count { it.startsWith("wizard:x:$uid:") })
+            assertEquals(0, passwd.count { it.startsWith("riolu:x:$uid:") })
+            assertEquals(0, File(rootfs, "etc/group").readLines().count { it.startsWith("riolu:") })
+            assertEquals(19, RootfsUpgrade.pgVersion(rootfs))
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rootfs升级时把旧品牌数据复制到wizard目录() {
+        val base = tempDir("legacy-preserve")
+        try {
+            val old = File(base, "old").apply { mkdirs() }
+            val staging = File(base, "staging").apply { mkdirs() }
+            // 新 rootfs 可能自带空的 /var/lib/wizard，不应因此忽略旧目录里的数据
+            File(old, "var/lib/wizard").mkdirs()
+            old.write("var/lib/riolu/pgdata/PG_VERSION", "19\n")
+            old.write("var/lib/riolu/skills/demo/SKILL.md", "demo")
+
+            val stats = RootfsUpgrade.preserveData(old, staging)
+            assertEquals(2, stats.files)
+            assertEquals("19", File(staging, "var/lib/wizard/pgdata/PG_VERSION").readText().trim())
+            assertEquals("demo", File(staging, "var/lib/wizard/skills/demo/SKILL.md").readText())
+            assertEquals(19, RootfsUpgrade.pgVersion(old))
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun 数据库迁移脚本重命名旧品牌数据库与表并保留数据() {
+        val script = ContainerProvision.databaseInitScript("1.0.0")
+        assertTrue(script.contains("ALTER DATABASE riolu_memory RENAME TO wizard_memory"))
+        assertTrue(script.contains("ALTER TABLE public.riolu_memories RENAME TO wizard_memories"))
+        assertTrue(script.contains("ALTER TABLE public.riolu_memory_promotions RENAME TO wizard_memory_promotions"))
+        assertTrue(script.contains("wizard_memory_promotions_status_idx"))
+        assertTrue(script.contains("echo \"5\" >"))
     }
 }

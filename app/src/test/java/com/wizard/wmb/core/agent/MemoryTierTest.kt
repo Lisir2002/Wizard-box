@@ -162,7 +162,7 @@ class MemoryTierTest {
             scopeKey = "w1",
         )
         assertTrue(sql.contains("scope = 'workspace' AND scope_key = 'w1'"))
-        assertTrue(sql.contains("INSERT INTO riolu_memories"))
+        assertTrue(sql.contains("INSERT INTO wizard_memories"))
         assertFalse(sql.contains("scope_key = 'global'"))
         val globalSql = MemorySql.store(
             text = "用户偏好简洁回答",
@@ -199,10 +199,10 @@ class MemoryTierTest {
         assertFalse(purgeConv.contains("scope = 'global'"))
 
         val queued = MemorySql.queuePromotion("用户偏好简洁回答", "preference", 0.8, "c1", "conversation:c1#1")
-        assertTrue(queued.contains("riolu_memory_promotions"))
+        assertTrue(queued.contains("wizard_memory_promotions"))
         assertTrue(queued.contains("'global'"))
         assertTrue(queued.contains("status = 'pending'"))
-        assertFalse(queued.contains("INSERT INTO riolu_memories"))
+        assertFalse(queued.contains("INSERT INTO wizard_memories"))
     }
 
     @Test

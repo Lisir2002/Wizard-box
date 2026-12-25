@@ -32,7 +32,7 @@ class MemoryAuditTest {
               "memories": [
                 {"content": "用户希望以后回答简洁，不要使用表情", "kind": "preference", "importance": 0.9},
                 {"content": "用户希望以后回答简洁，不要使用表情", "kind": "preference", "importance": 0.8},
-                {"content": "项目路径在 /var/lib/riolu/pgdata", "kind": "fact"},
+                {"content": "项目路径在 /var/lib/wizard/pgdata", "kind": "fact"},
                 {"content": "用户 {不确定} 的内容", "kind": "fact", "importance": 2.5},
                 {"content": "第五条", "kind": "task", "importance": 0.6},
                 {"content": "第六条应该被截断", "kind": "conclusion", "importance": 0.7},

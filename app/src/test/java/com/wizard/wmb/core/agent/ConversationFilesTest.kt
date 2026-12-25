@@ -13,11 +13,11 @@ class ConversationFilesTest {
 
     @Test
     fun `对话目录位于工作区隐藏的riolu_chats下`() {
-        assertEquals(".riolu/chats/conv-1", ConversationFiles.relativeDir("conv-1"))
-        assertEquals("/root/.riolu/chats/conv-1", ConversationFiles.containerDir("conv-1"))
+        assertEquals(".wizard/chats/conv-1", ConversationFiles.relativeDir("conv-1"))
+        assertEquals("/root/.wizard/chats/conv-1", ConversationFiles.containerDir("conv-1"))
         val dir = ConversationFiles.ensure(tempRoot(), "conv-1")
         assertTrue(dir.isDirectory)
-        assertTrue(dir.path.replace('\\', '/').endsWith(".riolu/chats/conv-1"))
+        assertTrue(dir.path.replace('\\', '/').endsWith(".wizard/chats/conv-1"))
     }
 
     @Test
@@ -26,7 +26,7 @@ class ConversationFilesTest {
         assertEquals("default", ConversationFiles.safeId("a/b"))
         assertEquals("conv_1", ConversationFiles.safeId("conv_1"))
         val guest = ConversationFiles.defaultImportGuestPath("conv-1", "../蓝图 副本.docx")
-        assertTrue(guest.startsWith("/root/.riolu/chats/conv-1/"))
+        assertTrue(guest.startsWith("/root/.wizard/chats/conv-1/"))
         assertFalse(guest.contains(".."))
         assertTrue(guest.contains("蓝图"))
     }

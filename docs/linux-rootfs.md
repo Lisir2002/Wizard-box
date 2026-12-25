@@ -14,12 +14,14 @@ Linux 环境使用的 Alpine rootfs 由项目自己构建、校验和发布，�
 
 每个 `rootfs-v<version>` Release 包含：
 
-- `riolu-rootfs-<version>-aarch64.tar.gz`：规范化后的 rootfs 压缩包
-- `riolu-rootfs-<version>-aarch64.tar.gz.sha256`：压缩包 SHA-256
-- `riolu-rootfs-<version>-aarch64.files.txt`：按路径排序的文件清单（路径、类型、权限、体积）
-- `riolu-rootfs-manifest.json`：版本、Alpine 版本、架构、SHA-256、体积、文件数、PostgreSQL/pgvector 版本与全部包版本映射
+- `wizard-rootfs-<version>-aarch64.tar.gz`：规范化后的 rootfs 压缩包
+- `wizard-rootfs-<version>-aarch64.tar.gz.sha256`：压缩包 SHA-256
+- `wizard-rootfs-<version>-aarch64.files.txt`：按路径排序的文件清单（路径、类型、权限、体积）
+- `wizard-rootfs-manifest.json`：版本、Alpine 版本、架构、SHA-256、体积、文件数、PostgreSQL/pgvector 版本与全部包版本映射
 
-rootfs 内同时写入 `/etc/riolu-rootfs-release`，记录版本、Alpine、架构与 PostgreSQL/pgvector 版本。
+rootfs 内同时写入 `/etc/wizard-rootfs-release`，记录版本、Alpine、架构与 PostgreSQL/pgvector 版本。
+
+> 已发布的 `rootfs-v1.0.0` 资产仍沿用历史文件名 `riolu-rootfs-*`；新构建统一使用 `wizard-rootfs-*`。App 侧会兼容旧 rootfs 中的 `/var/lib/riolu` 数据目录并迁移到 `/var/lib/wizard`。
 
 ## 构建与发布
 
@@ -44,7 +46,7 @@ bash scripts/rootfs/build-rootfs.sh --version 1.0.0 --arch x86_64 --from-dir /pa
 
 `app/src/main/assets/linux-env.json` 的 `rootfs` 字段包含：
 
-- `version`：rootfs 版本，预置成功后会写入 rootfs 的 `/var/lib/riolu/.runtime`
+- `version`：rootfs 版本，预置成功后会写入 rootfs 的 `/var/lib/wizard/.runtime`
 - `alpine`、`postgres`、`pgvector`：界面展示与兼容性说明
 - `url`、`sha256`、`size`：GitHub 直连地址与校验信息
 - `mirrors`：GitHub 前缀代理线路；设置里关闭公共下载镜像时只使用直连地址
@@ -53,7 +55,9 @@ bash scripts/rootfs/build-rootfs.sh --version 1.0.0 --arch x86_64 --from-dir /pa
 
 ## 预置、升级与数据保护
 
-- 首次安装：下载校验后解包到暂存目录，检查内置 PostgreSQL 与 pgvector 文件；预置前先在 rootfs 的 `passwd`/`group` 补齐运行 uid，准备 `/var/lib/riolu` 与 PGDATA 目录权限；组件齐全时只在本机执行 `initdb`、配置、启动、建库建表与 schema 迁移，不默认调用 `apk add`。
+- 首次安装：下载校验后解包到暂存目录，检查内置 PostgreSQL 与 pgvector 文件；预置前先在 rootfs 的 `passwd`/`group` 补齐运行 uid，准备 `/var/lib/wizard` 与 PGDATA 目录权限；组件齐全时只在本机执行 `initdb`、配置、启动、建库建表与 schema 迁移，不默认调用 `apk add`。
 - 旧环境包：缺少内置组件时保留镜像与官方源安装兜底；仍失败时把退出码、超时标记、缺失组件、软件源与 `apk.log` / `initdb.log` / `postgres.log` 尾部写入错误详情，不会出现空白报错。
-- 升级 rootfs：替换前校验旧 PGDATA 主版本，把 `/var/lib/riolu`（含 `pgdata` 与记忆数据）复制进新 rootfs 暂存目录并逐文件校验路径、类型、体积与 SHA-256；旧环境目录暂存用于回滚。
+- 升级 rootfs：替换前校验旧 PGDATA 主版本，把 `/var/lib/wizard`（含 `pgdata` 与记忆数据）复制进新 rootfs 暂存目录并逐文件校验路径、类型、体积与 SHA-256；旧环境目录暂存用于回滚。
+- 技能与工具：每次环境就绪时把 APK 内的 `wmb-skill` 投放到 `/usr/local/bin/wmb-skill`；随包技能只在首次投放时复制到 `/var/lib/wizard/skills`（已有技能不覆盖，删除后不复活）。全局技能随 `/var/lib/wizard` 在 rootfs 升级时保留。
+- 旧品牌迁移：旧环境的 `/var/lib/riolu` 在首次运行或 rootfs 升级时迁移到 `/var/lib/wizard`；记忆数据库/表在 schema 5 迁移为 `wizard_*` 名称，旧数据保留。
 - 幂等与回滚：初始化或迁移失败时删除新环境并恢复旧环境与旧预置标记；成功后才清理备份。数据库已运行时跳过启动，升级后 `.runtime` 与清单版本不一致会重新执行幂等迁移。

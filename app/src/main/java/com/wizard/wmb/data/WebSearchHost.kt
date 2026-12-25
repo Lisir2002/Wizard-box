@@ -45,7 +45,7 @@ internal class WebSearchHost(
 ) {
 
     private val searchOutputLimit = 10_000
-    private val searchCacheDir = "/root/.cache/riolu-search"
+    private val searchCacheDir = "/root/.cache/wizard-search"
 
     suspend fun webSearch(
         query: String,
@@ -422,30 +422,30 @@ internal class WebSearchHost(
                 val pinPart = if (pinArgs.isEmpty()) "" else pinArgs.joinToString(" ") + " "
                 val command = """
                     set +e
-                    d=${'$'}(mktemp -d /tmp/riolu-search.XXXXXX 2>/dev/null) || exit 1
+                    d=${'$'}(mktemp -d /tmp/wizard-search.XXXXXX 2>/dev/null) || exit 1
                     trap 'rm -rf "${'$'}d"' EXIT
                     code=${'$'}(/usr/bin/curl -sS --connect-timeout 10 --max-time 25 --proto '=http,https' --max-redirs 0 --max-filesize $maxBytes $pinPart$headerPart-o ${ContainerFiles.quote(containerFile)} -D "${'$'}d/hdr" -w '%{http_code}' -- ${ContainerFiles.quote(current)} 2>"${'$'}d/err")
                     rc=${'$'}?
-                    if [ ${'$'}rc -ne 0 ]; then echo "__RIOLU_DL_ERROR__"; tail -c 300 "${'$'}d/err"; exit 1; fi
-                    printf '__RIOLU_DL_CODE__%s\n' "${'$'}code"
+                    if [ ${'$'}rc -ne 0 ]; then echo "__WIZARD_DL_ERROR__"; tail -c 300 "${'$'}d/err"; exit 1; fi
+                    printf '__WIZARD_DL_CODE__%s\n' "${'$'}code"
                     cat "${'$'}d/hdr"
                 """.trimIndent()
                 val result = linux.run(command, 60_000L)
                 if (result.exitCode != 0 || !hostFile.isFile) {
-                    val detail = result.output.replace("__RIOLU_DL_ERROR__", "").trim().take(300)
+                    val detail = result.output.replace("__WIZARD_DL_ERROR__", "").trim().take(300)
                         .ifEmpty { "退出码 " + result.exitCode }
                     throw IllegalStateException("下载搜索页失败：" + detail)
                 }
                 val normalizedOutput = result.output.replace("\r\n", "\n")
-                val codeLine = normalizedOutput.lineSequence().firstOrNull { it.startsWith("__RIOLU_DL_CODE__") }
+                val codeLine = normalizedOutput.lineSequence().firstOrNull { it.startsWith("__WIZARD_DL_CODE__") }
                     ?: throw IllegalStateException("下载搜索页失败：容器没有返回状态码")
-                val status = codeLine.removePrefix("__RIOLU_DL_CODE__").trim().toIntOrNull()
+                val status = codeLine.removePrefix("__WIZARD_DL_CODE__").trim().toIntOrNull()
                     ?: throw IllegalStateException("下载搜索页失败：无法解析状态码")
                 if (status in 200..299) break
                 if (status in 300..399) {
                     if (hops >= 5) throw IllegalStateException("下载搜索页失败：重定向次数过多")
                     val headerText = normalizedOutput.lines()
-                        .dropWhile { !it.startsWith("__RIOLU_DL_CODE__") }
+                        .dropWhile { !it.startsWith("__WIZARD_DL_CODE__") }
                         .drop(1)
                         .joinToString("\n")
                     val location = Regex("(?im)^location:\\s*(.+?)\\s*$").findAll(headerText)

@@ -111,7 +111,7 @@ class FileToolsTest {
     @Test
     fun 新文件工具命令构造符合容器环境() {
         val read = ContainerFiles.readRangeCommand("/root/a b.txt", 101, 300)
-        assertTrue(read.contains("__RIOLU_TOTAL__"))
+        assertTrue(read.contains("__WIZARD_TOTAL__"))
         assertTrue(read.contains("sed -n '101,300p'"))
         assertTrue(read.contains("'/root/a b.txt'"))
         val find = ContainerFiles.findStatCommand("/root", 5, "file", includeHidden = false)

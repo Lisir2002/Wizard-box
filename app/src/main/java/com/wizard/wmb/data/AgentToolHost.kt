@@ -280,9 +280,9 @@ class AgentToolHost(
             return ToolOutcome("读取失败：" + cleaned + "\n" + reason, true)
         }
         val outputLines = result.output.split('\n')
-        val markerIndex = outputLines.indexOfFirst { it.startsWith("__RIOLU_TOTAL__") }
+        val markerIndex = outputLines.indexOfFirst { it.startsWith("__WIZARD_TOTAL__") }
         if (markerIndex < 0) return ToolOutcome("读取失败：容器返回内容缺少行数信息", true)
-        val total = outputLines[markerIndex].removePrefix("__RIOLU_TOTAL__").trim().toIntOrNull()
+        val total = outputLines[markerIndex].removePrefix("__WIZARD_TOTAL__").trim().toIntOrNull()
             ?: return ToolOutcome("读取失败：无法解析文件总行数", true)
         if (total == 0) return ToolOutcome("文件存在但内容为空：" + cleaned)
         if (startLine > total) {
@@ -638,7 +638,7 @@ class AgentToolHost(
         }
         val cleanMax = maxResults.coerceIn(1, 200)
         val token = UUID.randomUUID().toString().take(12)
-        val tempList = "/root/.cache/riolu-tools/search-list-" + token + ".bin"
+        val tempList = "/root/.cache/wizard-tools/search-list-" + token + ".bin"
         val payload = selected.joinToString("\u0000") + "\u0000"
         for (command in ContainerFiles.writeCommands(tempList, payload, append = false)) {
             val written = linux.run(command, 30_000L)
@@ -963,14 +963,14 @@ class AgentToolHost(
         if (dest == ContainerFiles.HOME) return ToolOutcome("保存路径不能是 /root 本身", true)
         val destQ = ContainerFiles.quote(dest)
         val existsCheck = linux.run(
-            "if [ -e $destQ ] || [ -L $destQ ]; then echo __RIOLU_EXISTS__; else echo __RIOLU_FREE__; fi",
+            "if [ -e $destQ ] || [ -L $destQ ]; then echo __WIZARD_EXISTS__; else echo __WIZARD_FREE__; fi",
             10_000L,
         )
-        if (existsCheck.output.contains("__RIOLU_EXISTS__") && !overwrite) {
+        if (existsCheck.output.contains("__WIZARD_EXISTS__") && !overwrite) {
             return ToolOutcome("目标文件已存在：" + displayWorkPath(dest) + "；如需覆盖请传 overwrite=true。", true)
         }
         if (!linux.ensureCurl()) return ToolOutcome("容器内缺少 curl 且安装失败，无法下载文件。", true)
-        val tempDir = "/tmp/riolu-dl-" + UUID.randomUUID().toString().take(12)
+        val tempDir = "/tmp/wizard-dl-" + UUID.randomUUID().toString().take(12)
         val bodyFile = tempDir + "/body"
         val headerFile = tempDir + "/headers"
         val errorFile = tempDir + "/error"
@@ -995,23 +995,23 @@ class AgentToolHost(
                     " -D " + ContainerFiles.quote(headerFile) +
                     " -w '%{http_code}' -- " + ContainerFiles.quote(current.toString()) +
                     " 2>" + ContainerFiles.quote(errorFile) + "); rc=\$?; " +
-                    "if [ \$rc -ne 0 ]; then echo '__RIOLU_DL_ERROR__'; /bin/cat " + ContainerFiles.quote(errorFile) + "; exit 1; fi; " +
-                    "printf '__RIOLU_DL_CODE__%s\\n' \"\$code\"; /bin/cat " + ContainerFiles.quote(headerFile)
+                    "if [ \$rc -ne 0 ]; then echo '__WIZARD_DL_ERROR__'; /bin/cat " + ContainerFiles.quote(errorFile) + "; exit 1; fi; " +
+                    "printf '__WIZARD_DL_CODE__%s\\n' \"\$code\"; /bin/cat " + ContainerFiles.quote(headerFile)
                 val result = linux.run(command, 90_000L)
-                if (result.exitCode != 0 || result.output.contains("__RIOLU_DL_ERROR__")) {
-                    val detail = result.output.replace("__RIOLU_DL_ERROR__", "").trim().take(500)
+                if (result.exitCode != 0 || result.output.contains("__WIZARD_DL_ERROR__")) {
+                    val detail = result.output.replace("__WIZARD_DL_ERROR__", "").trim().take(500)
                     return ToolOutcome("下载失败：" + (detail.ifEmpty { "curl 退出码 " + result.exitCode }), true)
                 }
                 val lines = result.output.replace("\r\n", "\n").split('\n')
-                val statusLine = lines.firstOrNull { it.startsWith("__RIOLU_DL_CODE__") }
+                val statusLine = lines.firstOrNull { it.startsWith("__WIZARD_DL_CODE__") }
                     ?: return ToolOutcome("下载失败：容器没有返回 HTTP 状态码", true)
-                val status = statusLine.removePrefix("__RIOLU_DL_CODE__").trim().toIntOrNull()
+                val status = statusLine.removePrefix("__WIZARD_DL_CODE__").trim().toIntOrNull()
                     ?: return ToolOutcome("下载失败：无法解析 HTTP 状态码", true)
                 finalStatus = status
                 if (status in 200..299) break
                 if (status in redirectCodes) {
                     if (hops >= maxRedirects) return ToolOutcome("下载失败：重定向次数过多", true)
-                    val headerText = lines.dropWhile { !it.startsWith("__RIOLU_DL_CODE__") }.drop(1).joinToString("\n")
+                    val headerText = lines.dropWhile { !it.startsWith("__WIZARD_DL_CODE__") }.drop(1).joinToString("\n")
                     val location = Regex("(?im)^location:\\s*(.+?)\\s*$").findAll(headerText)
                         .map { it.groupValues[1] }.lastOrNull()
                         ?: return ToolOutcome("下载失败：HTTP $status 没有 Location 响应头", true)
@@ -1024,10 +1024,10 @@ class AgentToolHost(
                 }
                 return ToolOutcome("下载失败：HTTP $status", true)
             }
-            val moveCommand = "if [ ! -f " + ContainerFiles.quote(bodyFile) + " ]; then echo '__RIOLU_NO_BODY__'; exit 1; fi; " +
+            val moveCommand = "if [ ! -f " + ContainerFiles.quote(bodyFile) + " ]; then echo '__WIZARD_NO_BODY__'; exit 1; fi; " +
                 "/bin/mkdir -p -- " + ContainerFiles.quote(ContainerFiles.parentPath(dest)) + " && " +
                 (if (!overwrite) {
-                    "if [ -e $destQ ] || [ -L $destQ ]; then echo '__RIOLU_EXISTS__'; exit 2; fi; "
+                    "if [ -e $destQ ] || [ -L $destQ ]; then echo '__WIZARD_EXISTS__'; exit 2; fi; "
                 } else {
                     ""
                 }) +
@@ -1132,7 +1132,7 @@ class AgentToolHost(
         val result = linux.run(script, 60_000L)
         val parsed = ContainerHttp.parseOutput(result.output)
         if (parsed != null) return parsed to ""
-        val detail = result.output.replace("__RIOLU_ERROR__", "").trim()
+        val detail = result.output.replace("__WIZARD_ERROR__", "").trim()
             .ifEmpty { "退出码 " + result.exitCode }
         return null to detail.take(800)
     }
@@ -3069,7 +3069,7 @@ class AgentToolHost(
         if (!local.isFile) {
             return ToolOutcome(
                 "错误码：ERR_NOT_FOUND\n检测到：工作区内不存在文件 " + path + "（或不是普通文件）。\n" +
-                    "建议：确认路径相对 /root，可先用 list_dir 或 find_files 查找；已导入的附件也可能在本对话目录 /root/.riolu/chats/ 下。",
+                    "建议：确认路径相对 /root，可先用 list_dir 或 find_files 查找；已导入的附件也可能在本对话目录 /root/.wizard/chats/ 下。",
                 true,
             )
         }
@@ -3979,8 +3979,8 @@ class AgentToolHost(
             return ToolOutcome("还有 $active 个后台任务在运行，先停止它们再恢复检查点，避免文件被同时改写。", true)
         }
         val archive = Checkpoints.ROOT + "/" + key + "/workspace.tar.gz"
-        val check = linux.run("if [ -f " + ContainerFiles.quote(archive) + " ]; then echo '__RIOLU_FOUND__'; else echo '__RIOLU_MISSING__'; fi", 10_000L)
-        if (!check.output.contains("__RIOLU_FOUND__")) {
+        val check = linux.run("if [ -f " + ContainerFiles.quote(archive) + " ]; then echo '__WIZARD_FOUND__'; else echo '__WIZARD_MISSING__'; fi", 10_000L)
+        if (!check.output.contains("__WIZARD_FOUND__")) {
             return ToolOutcome("检查点不存在或已损坏：$key（用 action=list 查看可用检查点）。", true)
         }
         val (safety, safetyError) = createCheckpointSnapshot("恢复 $key 前自动备份")
@@ -4002,7 +4002,7 @@ class AgentToolHost(
         return ToolOutcome(
             "已把工作目录 /root 恢复到检查点 $key。\n" +
                 "恢复前的状态自动备份为：${safety.id}\n" +
-                "运行数据目录（.riolu、.riolu-checkpoints、.cache）保持不变。",
+                "运行数据目录（.wizard、.wizard-checkpoints、.cache）保持不变。",
         )
     }
 
@@ -4011,14 +4011,14 @@ class AgentToolHost(
             "read" -> {
                 val path = ContainerFiles.quote(TODO_FILE)
                 val result = linux.run(
-                    "if [ -f $path ]; then cat -- $path; else echo '__RIOLU_TODO_EMPTY__'; fi",
+                    "if [ -f $path ]; then cat -- $path; else echo '__WIZARD_TODO_EMPTY__'; fi",
                     30_000L,
                 )
                 if (result.exitCode != 0) {
                     return ToolOutcome("读取任务清单失败：" + result.output.trim().take(600), true)
                 }
                 val raw = result.output.trim()
-                if (raw.isEmpty() || raw == "__RIOLU_TODO_EMPTY__") {
+                if (raw.isEmpty() || raw == "__WIZARD_TODO_EMPTY__") {
                     return ToolOutcome("当前没有任务清单。可以用 action=write 写入清单。")
                 }
                 val (state, error) = TodoList.decode(raw)
@@ -4126,20 +4126,20 @@ class AgentToolHost(
 
     override suspend fun workspaceStatus(): ToolOutcome {
         val statCmd = "cd /root || exit 2; " +
-            "files=\$(find . -type f ! -path './.riolu-checkpoints/*' ! -path './.riolu/*' ! -path './.cache/*' 2>/dev/null | wc -l | tr -d ' '); " +
+            "files=\$(find . -type f ! -path './.wizard-checkpoints/*' ! -path './.wizard/*' ! -path './.cache/*' 2>/dev/null | wc -l | tr -d ' '); " +
             "size=\$(du -sk . 2>/dev/null | cut -f1 | tr -d ' '); " +
-            "echo '__RIOLU_WS_STAT__|'\$files'|'\$size; " +
-            "ls -1A . 2>/dev/null | grep -v -E '^\\.(riolu|riolu-checkpoints|cache)\$' | head -20"
+            "echo '__WIZARD_WS_STAT__|'\$files'|'\$size; " +
+            "ls -1A . 2>/dev/null | grep -v -E '^\\.(wizard|wizard-checkpoints|cache)\$' | head -20"
         val stat = linux.run(statCmd, 30_000L)
         if (stat.exitCode != 0) {
             return ToolOutcome("读取工作区状态失败：" + stat.output.trim().ifEmpty { "退出码 " + stat.exitCode }.take(600), true)
         }
         val statLines = stat.output.lines().map { it.trimEnd('\r') }
-        val markerIndex = statLines.indexOfFirst { it.startsWith("__RIOLU_WS_STAT__|") }
+        val markerIndex = statLines.indexOfFirst { it.startsWith("__WIZARD_WS_STAT__|") }
         if (markerIndex < 0) {
             return ToolOutcome("读取工作区状态失败：容器没有返回统计信息。", true)
         }
-        val statParts = statLines[markerIndex].removePrefix("__RIOLU_WS_STAT__|").split('|')
+        val statParts = statLines[markerIndex].removePrefix("__WIZARD_WS_STAT__|").split('|')
         val files = statParts.getOrNull(0)?.trim()?.toLongOrNull() ?: 0L
         val sizeKb = statParts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L
         val entries = statLines.drop(markerIndex + 1).map { it.trim() }.filter { it.isNotEmpty() }.take(20)
@@ -4657,8 +4657,8 @@ class AgentToolHost(
     }
 
     private companion object {
-        const val JOB_DIR = "/root/.riolu/jobs"
-        const val TODO_FILE = "/root/.riolu/todo.json"
+        const val JOB_DIR = "/root/.wizard/jobs"
+        const val TODO_FILE = "/root/.wizard/todo.json"
         const val MAX_ACTIVE_JOBS = 6
         const val MAX_RETAINED_JOBS = 30
         const val JOB_BUFFER_CHARS = 128 * 1024

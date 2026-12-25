@@ -67,7 +67,7 @@ class ContainerToolsTest {
         assertTrue(script.contains("--data-binary"))
         assertTrue(script.contains("--header 'Content-Type: application/json'"))
         assertTrue(script.contains("mktemp -d"))
-        assertTrue(script.contains("__RIOLU_STATUS__"))
+        assertTrue(script.contains("__WIZARD_STATUS__"))
         assertTrue(script.contains("head -c"))
         assertNotNull(ContainerHttp.validateHeaders(mapOf("X-Test" to "a\r\nb")))
         assertNotNull(ContainerHttp.validateHeaders(mapOf("Bad Header" to "x")))
@@ -76,14 +76,14 @@ class ContainerToolsTest {
 
     @Test
     fun 解析容器HTTP输出与错误标记() {
-        val raw = "__RIOLU_STATUS__302\n__RIOLU_LOCATION__https://example.com/next\n__RIOLU_BODY__\nhello"
+        val raw = "__WIZARD_STATUS__302\n__WIZARD_LOCATION__https://example.com/next\n__WIZARD_BODY__\nhello"
         val parsed = ContainerHttp.parseOutput(raw)
         assertNotNull(parsed)
         assertEquals(302, parsed!!.status)
         assertEquals("https://example.com/next", parsed.location)
         assertEquals("hello", parsed.body)
-        assertNull(ContainerHttp.parseOutput("__RIOLU_ERROR__\nwget: bad address"))
-        assertNull(ContainerHttp.parseOutput("__RIOLU_BODY__\nno status"))
+        assertNull(ContainerHttp.parseOutput("__WIZARD_ERROR__\nwget: bad address"))
+        assertNull(ContainerHttp.parseOutput("__WIZARD_BODY__\nno status"))
     }
 
     @Test

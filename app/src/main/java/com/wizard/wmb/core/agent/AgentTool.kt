@@ -375,7 +375,7 @@ object AgentTools {
             name = "extract_data",
             title = "提取网页数据",
             description = "从工作区里的 JSON 或 HTML 文件中提取少量结构化数据，避免把几 MB 的 JSON、HTML 或内嵌脚本直接打印到 shell 导致输出截断。" +
-                "大页面先用 download_file 或 shell 的 curl -o 保存到临时目录（例如 .riolu/scratch/<任务>/logs/page.html）。" +
+                "大页面先用 download_file 或 shell 的 curl -o 保存到临时目录（例如 .wizard/scratch/<任务>/logs/page.html）。" +
                 "action=summary 查看 JSON 结构或 HTML 内嵌脚本列表（识别 RENDER_DATA、__INIT_PROPS__、__NEXT_DATA__ 等）；" +
                 "action=json_get 用点号路径 key 读取 JSON 字段（例如 data.items.0.title）；" +
                 "action=html_get 用 script 指定脚本 id 或标记（例如 RENDER_DATA），可选 key 深入字段；" +
@@ -394,7 +394,7 @@ object AgentTools {
                         .put(
                             "path",
                             JSONObject().put("type", "string")
-                                .put("description", "工作区内的文件路径（相对 /root），例如 .riolu/scratch/<任务>/logs/page.html"),
+                                .put("description", "工作区内的文件路径（相对 /root），例如 .wizard/scratch/<任务>/logs/page.html"),
                         )
                         .put(
                             "key",
@@ -1133,7 +1133,7 @@ object AgentTools {
         spec = AiToolSpec(
             name = "memory_schema",
             title = "查看记忆库表结构",
-            description = "只读查看记忆库 PostgreSQL 的系统目录：riolu_memories、riolu_memory_promotions 两张表的字段名、类型、可空性、默认值、索引定义、向量列维度与已安装扩展版本。" +
+            description = "只读查看记忆库 PostgreSQL 的系统目录：wizard_memories、wizard_memory_promotions 两张表的字段名、类型、可空性、默认值、索引定义、向量列维度与已安装扩展版本。" +
                 "只查询固定的系统目录视图，不执行任意 SQL，也不提供 psql 或 shell 入口；需要回忆具体记忆内容用 memory_search。",
             parameters = JSONObject()
                 .put("type", "object")
@@ -1193,7 +1193,7 @@ object AgentTools {
                 "图像读取尺寸并保留原件路径，压缩包生成逐文件清单（目录/文本/二进制/未判定、大小、行数与编码，footer 按条目数计并注明不是文本行数）；旧版 .doc/.xls/.ppt 与 RTF 不支持时只说明原因，不伪装已提取。产物留在附件缓存，不写入工作区。" +
                 "文档类附件会直接附带正文首页（[正文] + 行段：X–Y / 总行数 · truncated，行号从 1 起），长文档分页用 document_extract(id=...)；" +
                 "压缩包单文件用 document_extract(id=..., file=\"相对路径\", offset=1, limit=200) 分页取件，二进制条目只回元信息；" +
-                "文本与文档提取结果尾部附带完整性标记，可直接确认是否读全；文本/文档正文副本会同步写入本对话文件目录 /root/.riolu/chats/<会话id>/，返回 chat_copy 路径供容器内直接使用。" +
+                "文本与文档提取结果尾部附带完整性标记，可直接确认是否读全；文本/文档正文副本会同步写入本对话文件目录 /root/.wizard/chats/<会话id>/，返回 chat_copy 路径供容器内直接使用。" +
                 "参数名必须是 id。",
             parameters = JSONObject()
                 .put("type", "object")
@@ -1332,7 +1332,7 @@ object AgentTools {
         spec = AiToolSpec(
             name = "attachment_import",
             title = "导入附件到工作区",
-            description = "把收件箱里的附件复制到工作区；不传 target 时默认放进本对话文件目录 /root/.riolu/chats/<会话id>/<原始名>，" +
+            description = "把收件箱里的附件复制到工作区；不传 target 时默认放进本对话文件目录 /root/.wizard/chats/<会话id>/<原始名>，" +
                 "不污染项目根目录 /root；显式传 /root/... 或相对路径才按项目工作区路径落盘。同名覆盖、解压可执行内容与安装应用都需要用户确认。" +
                 "普通读取与提取产物不写入长期记忆。",
             parameters = JSONObject()
@@ -1627,7 +1627,7 @@ object AgentTools {
                 "action=status 查看某个任务状态与最近输出；action=list 列出全部任务；" +
                 "action=logs 读取任务输出，传 offset（上次返回的 next_offset）只取新增内容，不传 offset 返回最近若干行；" +
                 "action=stop 结束任务。构建、下载、长测试、启动服务等耗时命令优先用这个工具，短命令仍用 shell。" +
-                "任务在容器内运行，完整输出保存在容器 /root/.riolu/jobs/<任务编号>.log；" +
+                "任务在容器内运行，完整输出保存在容器 /root/.wizard/jobs/<任务编号>.log；" +
                 "任务只随当前应用进程存活，应用被杀后任务会停止。",
             parameters = JSONObject()
                 .put("type", "object")
@@ -1686,7 +1686,7 @@ object AgentTools {
                 "action=restore 传 id 把整个工作目录恢复到该快照，恢复前会自动把当前状态另存为一份安全检查点，" +
                 "后台任务正在运行时拒绝恢复。批量修改或运行有风险的命令前建议先 create，改坏了用 restore。" +
                 "查看与检查点的差异请用 diff_file；" +
-                "快照覆盖文件增删改和目录变化，不包含 .riolu、.riolu-checkpoints、.cache 运行数据，" +
+                "快照覆盖文件增删改和目录变化，不包含 .wizard、.wizard-checkpoints、.cache 运行数据，" +
                 "也不包含容器外或远程系统的状态；最多保留最近 20 个。",
             parameters = JSONObject()
                 .put("type", "object")
@@ -1726,7 +1726,7 @@ object AgentTools {
         spec = AiToolSpec(
             name = "todo",
             title = "任务清单",
-            description = "维护当前任务的清单，跨轮次和上下文压缩后仍然保留，保存在容器 /root/.riolu/todo.json。" +
+            description = "维护当前任务的清单，跨轮次和上下文压缩后仍然保留，保存在容器 /root/.wizard/todo.json。" +
                 "action=write 用 items 整表替换清单：每项包含 content 和 status，" +
                 "status 只能是 pending、in_progress、completed、cancelled，同一时间最多一项 in_progress，" +
                 "最多 20 项；action=read 读取当前清单。" +
@@ -1797,7 +1797,7 @@ object AgentTools {
         spec = AiToolSpec(
             name = "scratch",
             title = "临时目录",
-            description = "管理当前任务专属的临时目录（位于工作区 .riolu/scratch/<任务>，不进入项目文件统计和检查点）。" +
+            description = "管理当前任务专属的临时目录（位于工作区 .wizard/scratch/<任务>，不进入项目文件统计和检查点）。" +
                 "临时测试脚本放 scripts/、临时截图放 screenshots/、临时日志放 logs/，避免污染项目根目录。" +
                 "action=status 查看临时目录路径、文件占用和临时记忆摘要；" +
                 "action=clear 清理当前任务的临时目录，需要用户审批；清理前把需要交付的文件复制到工作区正式位置。" +
@@ -1831,7 +1831,7 @@ object AgentTools {
         spec = AiToolSpec(
             name = "task_memory",
             title = "临时任务记忆",
-            description = "保存和读取当前任务专属的临时记忆（位于临时目录 .riolu/scratch/<任务>/memory.md 与 memory.json），" +
+            description = "保存和读取当前任务专属的临时记忆（位于临时目录 .wizard/scratch/<任务>/memory.md 与 memory.json），" +
                 "跨多轮对话和上下文压缩保留目标、已验证结论、下一步和产物。" +
                 "action=read 读取当前临时记忆；action=write 合并更新，传入的字段覆盖旧值，未传的字段保留。" +
                 "中断、上下文压缩或隔了很久继续任务前先 read 恢复进度；任务目标、验证过的事实和下一步及时写入；" +

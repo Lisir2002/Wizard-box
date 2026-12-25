@@ -11,21 +11,21 @@ import java.io.File
  */
 object AgentPromptFiles {
 
-    const val RULES_RELATIVE = ".riolu/AGENTS.md"
-    const val TODO_RELATIVE = ".riolu/todo.json"
+    const val RULES_RELATIVE = ".wizard/AGENTS.md"
+    const val TODO_RELATIVE = ".wizard/todo.json"
+    const val LEGACY_RULES_RELATIVE = ".riolu/AGENTS.md"
+    const val LEGACY_TODO_RELATIVE = ".riolu/todo.json"
     private const val RULES_MAX_BYTES = 12_000
     private const val TODO_MAX_BYTES = 64_000
     private const val RULES_MAX_CHARS = 3000
 
     fun readWorkspaceRules(workDir: File): String {
-        val file = safeChild(workDir, RULES_RELATIVE) ?: return ""
-        if (!file.isFile) return ""
+        val file = existingFile(workDir, RULES_RELATIVE, LEGACY_RULES_RELATIVE) ?: return ""
         return readTextLimited(file, RULES_MAX_BYTES).trim().take(RULES_MAX_CHARS)
     }
 
     fun readTodoSummary(workDir: File): String {
-        val file = safeChild(workDir, TODO_RELATIVE) ?: return ""
-        if (!file.isFile) return ""
+        val file = existingFile(workDir, TODO_RELATIVE, LEGACY_TODO_RELATIVE) ?: return ""
         val raw = readTextLimited(file, TODO_MAX_BYTES)
         if (raw.isBlank()) return ""
         val (state, _) = TodoList.decode(raw)
@@ -33,6 +33,11 @@ object AgentPromptFiles {
         if (items.isEmpty()) return ""
         return TodoList.render(items, state?.explanation.orEmpty())
     }
+
+    private fun existingFile(root: File, vararg relatives: String): File? =
+        relatives.asSequence()
+            .mapNotNull { safeChild(root, it) }
+            .firstOrNull { it.isFile }
 
     private fun safeChild(root: File, relative: String): File? {
         return runCatching {

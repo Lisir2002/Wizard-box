@@ -52,14 +52,14 @@ data class ScratchClearResult(
  * 每个任务专属的临时工作目录与轻量临时记忆。
  *
  * 宿主侧直接操作绑定到容器 /root 的工作区目录：临时文件统一放在
- * `.riolu/scratch/<taskId>/`，不进入项目顶层文件统计与检查点。
- * 所有删除都限定在 `.riolu/scratch` 的直属任务目录内，先校验真实路径，
+ * `.wizard/scratch/<taskId>/`，不进入项目顶层文件统计与检查点。
+ * 所有删除都限定在 `.wizard/scratch` 的直属任务目录内，先校验真实路径，
  * 遇到 `..`、符号链接或越出根目录的路径一律拒绝。
  */
 object ScratchWorkspace {
 
-    const val ROOT_RELATIVE = ".riolu/scratch"
-    const val CONTAINER_ROOT = "/root/.riolu/scratch"
+    const val ROOT_RELATIVE = ".wizard/scratch"
+    const val CONTAINER_ROOT = "/root/.wizard/scratch"
     const val SCRIPTS_DIR = "scripts"
     const val SCREENSHOTS_DIR = "screenshots"
     const val LOGS_DIR = "logs"
@@ -88,7 +88,7 @@ object ScratchWorkspace {
 
     fun containerPath(taskId: String): String = CONTAINER_ROOT + "/" + safeTaskId(taskId)
 
-    fun scratchRoot(workDir: File): File = File(File(workDir, ".riolu"), "scratch")
+    fun scratchRoot(workDir: File): File = File(File(workDir, ".wizard"), "scratch")
 
     fun taskDir(workDir: File, taskId: String): File = File(scratchRoot(workDir), safeTaskId(taskId))
 

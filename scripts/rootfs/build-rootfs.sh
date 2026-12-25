@@ -78,7 +78,7 @@ esac
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/riolu-rootfs-build.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/wizard-rootfs-build.XXXXXX")"
 cleanup() {
   if [ -n "$CONTAINER_ID" ]; then
     docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
@@ -105,7 +105,7 @@ else
     echo "当前 docker 不支持 buildx，请升级 Docker 或使用 --from-dir 做本地验证" >&2
     exit 1
   fi
-  IMAGE_TAG="riolu-rootfs-build:${VERSION}-${ARCH}"
+  IMAGE_TAG="wizard-rootfs-build:${VERSION}-${ARCH}"
   echo "构建 rootfs 镜像（$PLATFORM）：$IMAGE_TAG"
   docker buildx build \
     --platform "$PLATFORM" \
@@ -149,9 +149,9 @@ if command -v file >/dev/null 2>&1; then
   done
 fi
 
-mkdir -p "$ROOTFS/var/lib/riolu" "$ROOTFS/etc"
-chmod 0755 "$ROOTFS/var/lib/riolu"
-cat > "$ROOTFS/etc/riolu-rootfs-release" <<EOF
+mkdir -p "$ROOTFS/var/lib/wizard" "$ROOTFS/etc"
+chmod 0755 "$ROOTFS/var/lib/wizard"
+cat > "$ROOTFS/etc/wizard-rootfs-release" <<EOF
 version=$VERSION
 alpine=$ALPINE_VERSION
 arch=$ARCH
@@ -159,9 +159,9 @@ postgresql=19.0-r1
 pgvector=0.8.7-r0
 EOF
 
-TAR_NAME="riolu-rootfs-${VERSION}-${ARCH}.tar.gz"
-FILES_NAME="riolu-rootfs-${VERSION}-${ARCH}.files.txt"
-MANIFEST_NAME="riolu-rootfs-manifest.json"
+TAR_NAME="wizard-rootfs-${VERSION}-${ARCH}.tar.gz"
+FILES_NAME="wizard-rootfs-${VERSION}-${ARCH}.files.txt"
+MANIFEST_NAME="wizard-rootfs-manifest.json"
 
 # 文件清单按路径排序，记录类型、权限与体积，用于排查包内差异。
 (

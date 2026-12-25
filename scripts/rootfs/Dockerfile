@@ -8,12 +8,12 @@ FROM ${BASE_IMAGE}
 
 ARG ROOTFS_VERSION=dev
 
-COPY packages.txt /tmp/riolu-packages.txt
+COPY packages.txt /tmp/wizard-packages.txt
 
 RUN set -eux; \
     apk add --no-cache \
-      $(sed 's/#.*//' /tmp/riolu-packages.txt | xargs); \
-    rm -f /tmp/riolu-packages.txt; \
+      $(sed 's/#.*//' /tmp/wizard-packages.txt | xargs); \
+    rm -f /tmp/wizard-packages.txt; \
     test -x /usr/libexec/postgresql/postgres; \
     test -x /usr/libexec/postgresql/initdb; \
     test -x /usr/libexec/postgresql/pg_ctl; \
@@ -24,6 +24,6 @@ RUN set -eux; \
     test -x /bin/busybox; \
     postgres --version | grep -q ' 19\.0'; \
     initdb --version | grep -q ' 19\.0'; \
-    mkdir -p /var/lib/riolu; \
-    chmod 0755 /var/lib/riolu; \
-    printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\n' "$ROOTFS_VERSION" > /etc/riolu-build-info
+    mkdir -p /var/lib/wizard; \
+    chmod 0755 /var/lib/wizard; \
+    printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\n' "$ROOTFS_VERSION" > /etc/wizard-build-info

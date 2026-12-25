@@ -556,7 +556,7 @@ private fun MemoryStatusCard(
                 EnvInfoRow(label = "数据保护", value = "升级环境时自动备份并校验 PGDATA")
                 Spacer(modifier = Modifier.height(WizardSpace.xs))
                 Text(
-                    text = "记忆数据保存在容器的 /var/lib/riolu/pgdata。环境升级只替换系统文件，" +
+                    text = "记忆数据保存在容器的 /var/lib/wizard/pgdata。环境升级只替换系统文件，" +
                         "旧数据会先备份到新目录并逐文件核对，迁移失败自动回滚。",
                     style = WizardType.caption,
                     color = t.textTertiary,
@@ -808,7 +808,7 @@ private val LinuxEnvHelp = HelpContent(
         ),
         HelpSection(
             heading = "记忆库与隔离",
-            body = "记忆按对话、工作区、全局三级隔离，全局写入需要确认；记忆数据保存在容器的 /var/lib/riolu/pgdata。" +
+            body = "记忆按对话、工作区、全局三级隔离，全局写入需要确认；记忆数据保存在容器的 /var/lib/wizard/pgdata。" +
                 "命令跑在独立的私有进程中，通过 proot 限制在 Linux 环境与工作目录内，并叠加系统调用过滤；" +
                 "模型发起的命令只会在该进程里执行，服务不可用时直接拒绝；终端页在设备不支持时可退回兼容模式，顶栏会如实标出当前模式。",
         ),

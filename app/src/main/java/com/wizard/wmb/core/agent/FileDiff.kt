@@ -26,9 +26,9 @@ sealed interface FileDiffResult {
  */
 object FileDiff {
 
-    const val ERROR_MARKER = "__RIOLU_DIFF_ERROR__"
-    const val NONE_MARKER = "__RIOLU_DIFF_NONE__"
-    const val META_MARKER = "__RIOLU_DIFF_META__"
+    const val ERROR_MARKER = "__WIZARD_DIFF_ERROR__"
+    const val NONE_MARKER = "__WIZARD_DIFF_NONE__"
+    const val META_MARKER = "__WIZARD_DIFF_META__"
 
     /** 与当前检查点快照比较，guestPath 是 /root 下的绝对路径 */
     fun checkpointCommand(

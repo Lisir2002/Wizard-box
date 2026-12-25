@@ -58,6 +58,10 @@ class AgentPromptBuilderTest {
         assertTrue(dynamicText.contains("用户喜欢简洁的回答"))
         assertTrue(dynamicText.contains("2026-12-17 12:30 星期四"))
         assertTrue(dynamicText.contains("mimo-v2.6-flash"))
+        assertTrue(dynamicText.contains("wmb-skill list"))
+        assertTrue(dynamicText.contains("/var/lib/wizard/skills"))
+        assertTrue(dynamicText.contains("/root/.wizard/skills"))
+        assertFalse(staticText.contains("wmb-skill"))
         assertTrue(prompt.text.startsWith(staticText))
         assertTrue(prompt.text.endsWith(dynamicText))
 
@@ -74,11 +78,11 @@ class AgentPromptBuilderTest {
     @Test
     fun 对话文件目录与提问规则进入动态上下文() {
         val context = fullContext().copy(
-            conversationPath = "/root/.riolu/chats/conv-1",
+            conversationPath = "/root/.wizard/chats/conv-1",
             toolNames = fullContext().toolNames + setOf("attachment_import", "attachment_extract"),
         )
         val prompt = AgentPromptBuilder().build(context)
-        assertTrue(prompt.dynamicText.contains("本对话文件目录：/root/.riolu/chats/conv-1"))
+        assertTrue(prompt.dynamicText.contains("本对话文件目录：/root/.wizard/chats/conv-1"))
         assertTrue(prompt.dynamicText.contains("根目录只放用户明确要求保存的项目文件"))
         assertTrue(prompt.text.contains("不传 target 时默认放进本对话文件目录"))
         assertTrue(prompt.dynamicText.contains("保留在会话目录"))
@@ -102,6 +106,7 @@ class AgentPromptBuilderTest {
         assertFalse(prompt.staticText.contains("## 升级兜底"))
         assertFalse(prompt.staticText.contains("todo"))
         assertFalse(prompt.dynamicText.contains("### 当前任务清单"))
+        assertFalse(prompt.dynamicText.contains("wmb-skill"))
         assertTrue(prompt.dynamicText.contains("可编排工具：0 个"))
     }
 
