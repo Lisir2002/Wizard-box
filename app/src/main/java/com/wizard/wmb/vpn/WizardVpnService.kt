@@ -235,19 +235,26 @@ class WizardVpnService : VpnService() {
     /**
      * 接管网卡后的数据面校验。
      *
-     * 本应用自身始终排除在隧道之外（内核出站也依赖这一点避免回环），
-     * 因此不能从应用进程内发起 HTTPS 探针；改为两步真实校验：
-     * 1. 读取内核 /configs，确认 tun.enable=true 且已拿到有效的 file-descriptor；
-     * 2. 让内核经当前节点再发起一次 204 延迟请求，确认接管网卡后节点出口仍然可用。
+     * /configs 返回的是 profile 的静态配置，原生 startTun 接管 fd 不会回写这里，
+     * 因此不能拿 tun.enable/file-descriptor 判断运行态。本应用自身已纳入 VPN，
+     * 这里改走真实链路：
+     * 1. 系统虚拟网卡描述符仍然有效；
+     * 2. 应用进程发起一次全新 HTTPS 204 探针，请求经虚拟网卡进入内核并最终经当前节点出站；
+     * 3. 再经内核控制接口探测当前节点，确认节点在网卡接管后仍可用。
      */
     private suspend fun verifyDataPlane(api: CoreApi, node: String): Boolean {
         val started = System.currentTimeMillis()
         val fd = tunnelFd
-        val state = api.tunState()
-        if (state == null || !state.enable || state.fileDescriptor == null || state.fileDescriptor < 0) {
+        val fdInfo = fd?.let { NativeWorkDir.inspectFd(it) } ?: "unavailable"
+        if (fd == null || fdInfo == "unavailable" || fdInfo.startsWith("error:")) {
+            WizardLogger.w("VpnService", "数据面校验失败：虚拟网卡描述符无效（fd=${fd ?: "无"}，状态=$fdInfo）")
+            return false
+        }
+        val probe = DataPlaneProbe.probe()
+        if (!probe.ok) {
             WizardLogger.w(
                 "VpnService",
-                "数据面校验失败：内核未挂接虚拟网卡（tun=${state?.let { "enable=${it.enable} fd=${it.fileDescriptor} stack=${it.stack}" } ?: "读取失败"}，期望 fd=$fd）",
+                "数据面校验失败：应用经虚拟网卡访问 ${DataPlaneProbe.PROBE_URL} 失败（${probe.error ?: "超时"}，${probe.elapsedMs}ms，fd=$fd $fdInfo）",
             )
             return false
         }
@@ -255,13 +262,13 @@ class WizardVpnService : VpnService() {
         if (!delay.ok) {
             WizardLogger.w(
                 "VpnService",
-                "数据面校验失败：节点 $node 在网卡接管后探测失败（${delay.error ?: "超时"}，tun fd=${state.fileDescriptor} stack=${state.stack}）",
+                "数据面校验失败：节点 $node 在网卡接管后探测失败（${delay.error ?: "超时"}，fd=$fd $fdInfo）",
             )
             return false
         }
         WizardLogger.i(
             "VpnService",
-            "数据面校验通过（${System.currentTimeMillis() - started}ms）：tun enable=true fd=${state.fileDescriptor} stack=${state.stack}，节点 $node ${delay.delayMs}ms",
+            "数据面校验通过（${System.currentTimeMillis() - started}ms）：HTTPS 204 经隧道 ${probe.elapsedMs}ms，fd=$fd $fdInfo，节点 $node ${delay.delayMs}ms",
         )
         return true
     }
@@ -564,7 +571,7 @@ class WizardVpnService : VpnService() {
                     WizardLogger.i("VpnService", "内核日志级别已临时调到 info")
                 }
             }
-            WizardLogger.i("VpnService", "启动时内核隧道配置快照：${api.tunState() ?: "读取失败"}")
+            WizardLogger.i("VpnService", "内核日志已订阅，数据面以 HTTPS 探针实时校验")
         }
     }
 
@@ -581,7 +588,6 @@ class WizardVpnService : VpnService() {
         scope.launch {
             var lastAlive = true
             var lastFd: String? = null
-            var lastTun: String? = null
             var failCount = 0
             var tick = 0
             while (TunnelStateHolder.status.value is VpnStatus.Connected) {
@@ -599,16 +605,7 @@ class WizardVpnService : VpnService() {
                     }
                 }
                 tick++
-                if (tick % 3 == 1) {
-                    val desc = api.tunState()?.let {
-                        "enable=${it.enable} fd=${it.fileDescriptor} stack=${it.stack} device=${it.device}"
-                    } ?: "读取失败"
-                    if (desc != lastTun) {
-                        WizardLogger.i("VpnService", "内核隧道配置快照：$desc")
-                        lastTun = desc
-                    }
-                }
-                // 连接后每 20 秒校验一次：TUN 是否仍挂在内核上、当前节点是否仍可经内核出站
+                // 连接后每 20 秒经真实 HTTPS 探针校验一次：应用流量能否经虚拟网卡与内核出站
                 if (tick % 10 == 0) {
                     val current = (TunnelStateHolder.status.value as? VpnStatus.Connected)?.node
                         ?: lastConnectedNode.orEmpty()

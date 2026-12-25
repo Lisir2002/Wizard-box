@@ -19,14 +19,6 @@ import java.util.concurrent.TimeUnit
  * 内核的控制接口。内核启动后在本机回环地址提供 RESTful 与 WebSocket 接口，
  * 节点选择、延迟测试和实时速率都从这里取。
  */
-/** 内核实际生效的隧道配置 */
-data class TunState(
-    val enable: Boolean,
-    val stack: String,
-    val device: String,
-    val fileDescriptor: Int?,
-)
-
 class CoreApi(private val secret: String) {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -188,29 +180,6 @@ class CoreApi(private val secret: String) {
                 }
             },
         )
-    }
-
-    /**
-     * 内核当前生效的隧道配置。
-     * enable 表示内核有没有开隧道监听，fileDescriptor 是它实际持有的描述符，
-     * 这两项决定了系统建的虚拟网卡到底有没有人在读。
-     */
-    suspend fun tunState(): TunState? = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(BASE.toHttpUrl().newBuilder().addPathSegment("configs").build())
-            .get()
-            .build()
-        call(request) { response ->
-            if (!response.isSuccessful) return@call null
-            val root = JSONObject(response.body?.string().orEmpty())
-            val tun = root.optJSONObject("tun") ?: return@call null
-            TunState(
-                enable = tun.optBoolean("enable"),
-                stack = tun.optString("stack"),
-                device = tun.optString("device"),
-                fileDescriptor = if (tun.has("file-descriptor")) tun.optInt("file-descriptor") else null,
-            )
-        }
     }
 
     /** 隧道是否有流量经过：返回当前连接数 */

@@ -57,27 +57,25 @@ object AppRouting {
     /**
      * 把名单写进隧道配置。
      *
-     * 自身必须始终排除在隧道之外：本应用自己的流量直接走底层网络，
-     * 内核的出站连接也复用本应用 UID；若把自身放进隧道，内核拨号节点会被
-     * 系统再次送回虚拟网卡，形成回环并表现为「节点延迟正常、连上后拨号超时」。
-     * 因此全局模式不调用 addAllowedApplication，只排除自身；「排除选定」在业务排除
-     * 名单之外始终追加自身。
+     * 本应用自身也必须进入隧道（与 CMFA 一致）：内核出站 socket 会通过
+     * [TunInterface.markSocket] 逐一交给 VpnService.protect，不需要靠排除自身来防回环；
+     * 而只有自身流量走隧道，连接后的 HTTPS 探针才能真正验证「应用 -> 虚拟网卡 -> 内核 -> 节点」
+     * 这条数据面链路。用户名单仍保存在本地设置里，自身不会出现在可选应用清单中。
      */
     fun apply(builder: VpnService.Builder, context: Context) {
         val self = context.packageName
         val current = mode(context)
         when (current) {
-            AppRoutingMode.Global -> {
-                builder.addDisallowedApplication(self)
-            }
+            AppRoutingMode.Global -> Unit
 
             AppRoutingMode.Allow -> {
                 val list = allowed(context) - self
                 if (list.isEmpty()) {
                     // 正常路径已在服务与 UI 入口拦截空名单；走到这里说明拦截被绕过，日志告警后兜底全局
-                    WizardLogger.w(TAG, "仅选定模式名单为空，已由上层拦截；此处兜底为全局并排除自身")
-                    builder.addDisallowedApplication(self)
+                    WizardLogger.w(TAG, "仅选定模式名单为空，已由上层拦截；此处兜底为全局")
                 } else {
+                    runCatching { builder.addAllowedApplication(self) }
+                        .onFailure { WizardLogger.w(TAG, "无法将自身加入隧道：${it.message}") }
                     list.forEach { pkg ->
                         runCatching { builder.addAllowedApplication(pkg) }
                             .onFailure {
@@ -88,7 +86,7 @@ object AppRouting {
             }
 
             AppRoutingMode.Deny -> {
-                (denied(context) + self).forEach { pkg ->
+                (denied(context) - self).forEach { pkg ->
                     runCatching { builder.addDisallowedApplication(pkg) }
                         .onFailure {
                             WizardLogger.w(TAG, "跳过无法排除的应用 ${pkg}：${it.message}")
@@ -97,14 +95,14 @@ object AppRouting {
             }
         }
         when (current) {
-            AppRoutingMode.Global -> WizardLogger.i(TAG, "隧道应用分流：${current.title}（仅排除自身）")
+            AppRoutingMode.Global -> WizardLogger.i(TAG, "隧道应用分流：${current.title}（含本应用探针）")
             AppRoutingMode.Allow -> WizardLogger.i(
                 TAG,
-                "隧道应用分流：${current.title}，名单：${allowed(context).joinToString(",").ifEmpty { "空" }}",
+                "隧道应用分流：${current.title}，名单：${allowed(context).joinToString(",").ifEmpty { "空" }}（含本应用探针）",
             )
             AppRoutingMode.Deny -> WizardLogger.i(
                 TAG,
-                "隧道应用分流：${current.title}，排除：${denied(context).joinToString(",").ifEmpty { "空" }}",
+                "隧道应用分流：${current.title}，排除：${denied(context).joinToString(",").ifEmpty { "空" }}（含本应用探针）",
             )
         }
     }
