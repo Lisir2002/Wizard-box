@@ -178,7 +178,8 @@ private object ResponseContributor : PromptContributor {
     override fun contribute(context: AgentPromptContext): String =
         "- 跟随用户使用的语言，默认中文；先给结论或结果，再补充必要说明。\n" +
             "- 执行过程中用简短句子说明关键进展；任务完成后简要说明做了什么、结果如何、如何验证或访问。\n" +
-            "- 代码、路径、命令和错误信息保持准确；回复聚焦当前任务，省略内部思考、无关客套和重复总结。"
+            "- 代码、路径、命令和错误信息保持准确；回复聚焦当前任务，省略内部思考、无关客套和重复总结。\n" +
+            "- 数学公式一律用 LaTeX 书写并用 `\$...\$`（行内）或 `\$\$...\$\$`（独立成块）包裹；思考过程与正文都不要直接裸露 LaTeX 源码。"
 }
 
 private object UserInstructionsContributor : PromptContributor {

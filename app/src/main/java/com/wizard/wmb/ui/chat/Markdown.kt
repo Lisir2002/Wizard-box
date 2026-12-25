@@ -89,10 +89,14 @@ internal fun MarkdownText(
     color: Color = LocalTokens.current.textPrimary,
     compact: Boolean = false,
 ) {
-    val blocks = remember(markdown) { MarkdownParser.parse(markdown) }
+    // 模型思考/正文偶尔会漏掉 `$...$` 定界符，渲染前把裸 LaTeX 包成公式；复制仍使用原始文本。
+    val prepared = remember(markdown) {
+        LatexSupport.stripProofEndMarkers(LatexSupport.wrapBareLatex(markdown))
+    }
+    val blocks = remember(prepared) { MarkdownParser.parse(prepared) }
     if (blocks.isEmpty()) {
-        if (markdown.isNotBlank()) {
-            Text(text = markdown, style = baseStyle, color = color, modifier = modifier)
+        if (prepared.isNotBlank()) {
+            Text(text = prepared, style = baseStyle, color = color, modifier = modifier)
         }
         return
     }
@@ -222,13 +226,24 @@ internal fun InlineMarkdown(
     val maxWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }.toInt()
     val bitmaps = remember(formulas, textSizePx, color, maxWidthPx) {
         formulas.map { (latex, display) ->
+            // 行内公式限制最大高度：积分上下限、分式等高大结构按比例缩小，避免把整段撑成稀疏行距
+            val maxHeightPx = (textSizePx * if (display) 2.8f else 2.35f).toInt().coerceAtLeast(1)
             renderFormula(
                 latex,
                 textSizePx * if (display) 1.3f else 1.12f,
                 color,
                 maxWidthPx,
+                maxHeightPx,
             )
         }
+    }
+    // 行内公式占位高于默认行高时同步放大行高，否则上下行会与积分/分式位图重叠
+    val tallestFormulaSp = bitmaps.filterNotNull().maxOfOrNull { with(density) { it.height.toSp().value } } ?: 0f
+    val baseLineHeight = style.lineHeight.value.takeIf { it.isFinite() } ?: 0f
+    val adjustedStyle = if (tallestFormulaSp > baseLineHeight) {
+        style.copy(lineHeight = (tallestFormulaSp + 3f).sp)
+    } else {
+        style
     }
     val inlineContent = buildMap {
         var index = 0
@@ -308,13 +323,13 @@ internal fun InlineMarkdown(
             }
         }
     }
-    val annotated = remember(tokens, style, color, t.bgFill, bitmaps) {
-        buildInlineAnnotated(tokens, style, t.bgFill, bitmaps)
+    val annotated = remember(tokens, adjustedStyle, color, t.bgFill, bitmaps) {
+        buildInlineAnnotated(tokens, adjustedStyle, t.bgFill, bitmaps)
     }
     Text(
         text = annotated,
         modifier = modifier,
-        style = style,
+        style = adjustedStyle,
         color = color,
         textAlign = textAlign,
         inlineContent = inlineContent,
@@ -542,10 +557,11 @@ internal fun renderFormula(
     sizePx: Float,
     color: Color,
     maxWidthPx: Int,
+    maxHeightPx: Int = 0,
 ): ImageBitmap? {
     val latex = LatexSupport.normalize(rawLatex)
     if (latex.isEmpty()) return null
-    val key = latex + "|" + sizePx.toInt() + "|" + color.toArgb() + "|" + maxWidthPx
+    val key = latex + "|" + sizePx.toInt() + "|" + color.toArgb() + "|" + maxWidthPx + "|" + maxHeightPx
     formulaCache.get(key)?.let { return it }
     val result = runCatching {
         val drawable = JLatexMathDrawable.builder(latex)
@@ -557,7 +573,10 @@ internal fun renderFormula(
         val intrinsicHeight = drawable.intrinsicHeight
         if (intrinsicWidth <= 0 || intrinsicHeight <= 0) return@runCatching null
         val limit = if (maxWidthPx > 0) maxWidthPx else intrinsicWidth
-        val scale = if (intrinsicWidth > limit) limit.toFloat() / intrinsicWidth else 1f
+        var scale = if (intrinsicWidth > limit) limit.toFloat() / intrinsicWidth else 1f
+        if (maxHeightPx > 0 && intrinsicHeight * scale > maxHeightPx) {
+            scale = minOf(scale, maxHeightPx.toFloat() / intrinsicHeight)
+        }
         val width = (intrinsicWidth * scale).toInt().coerceAtLeast(1)
         val height = (intrinsicHeight * scale).toInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)

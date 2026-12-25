@@ -74,9 +74,49 @@ private fun kindAccent(kind: String): Color = when (kind) {
     else -> MathPalette[5]
 }
 
+private data class MathArtifactEntry(val raw: String, val env: JSONObject)
+
+private sealed interface MathCardItem {
+    data class Single(val entry: MathArtifactEntry) : MathCardItem
+    data class Group(val kind: String, val entries: List<MathArtifactEntry>) : MathCardItem
+}
+
+/** 推导步骤与校验结果通常成组出现：同类型超过一张时合并，避免一屏堆满同款折叠卡。 */
+private fun isGroupableMathKind(kind: String): Boolean = kind == "steps" || kind == "verify"
+
+private fun buildMathCardItems(artifacts: List<String>): List<MathCardItem> {
+    val entries = artifacts.mapNotNull { raw ->
+        runCatching { JSONObject(raw) }.getOrNull()?.let { MathArtifactEntry(raw, it) }
+    }
+    val grouped = LinkedHashMap<String, MutableList<MathArtifactEntry>>()
+    entries.forEach { entry ->
+        val kind = entry.env.optString("kind")
+        if (isGroupableMathKind(kind)) grouped.getOrPut(kind) { mutableListOf() }.add(entry)
+    }
+    val emitted = mutableSetOf<String>()
+    val result = mutableListOf<MathCardItem>()
+    entries.forEach { entry ->
+        val kind = entry.env.optString("kind")
+        if (isGroupableMathKind(kind)) {
+            if (emitted.add(kind)) {
+                val list = grouped[kind].orEmpty()
+                if (list.size > 1) {
+                    result += MathCardItem.Group(kind, list)
+                } else {
+                    list.firstOrNull()?.let { result += MathCardItem.Single(it) }
+                }
+            }
+        } else {
+            result += MathCardItem.Single(entry)
+        }
+    }
+    return result
+}
+
 /**
  * 对话流中的数学产物卡片：默认折叠成一行摘要，展开后才显示图象/公式/表格，
  * 避免多张可视化卡片把整段对话撑得过长。点标题行展开或收起，点右侧全屏按钮直接进入完整画布。
+ * 多条推导步骤 / 校验结果会合并成一张可展开的列表卡，逐项点开完整画布。
  */
 @Composable
 internal fun MathArtifactCards(
@@ -85,9 +125,244 @@ internal fun MathArtifactCards(
     modifier: Modifier = Modifier,
 ) {
     if (artifacts.isEmpty()) return
+    val items = remember(artifacts) { buildMathCardItems(artifacts) }
+    if (items.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        artifacts.forEachIndexed { index, raw ->
-            key(index, raw) { MathArtifactCard(raw = raw, onOpen = onOpen) }
+        items.forEach { item ->
+            when (item) {
+                is MathCardItem.Single -> key("single", item.entry.raw) {
+                    MathArtifactCard(raw = item.entry.raw, parsed = item.entry.env, onOpen = onOpen)
+                }
+                is MathCardItem.Group -> key("group", item.kind, item.entries.first().raw, item.entries.size) {
+                    MathArtifactGroupCard(kind = item.kind, entries = item.entries, onOpen = onOpen)
+                }
+            }
+        }
+    }
+}
+
+private fun summaryFamily(summaries: List<String>): String {
+    if (summaries.isEmpty()) return ""
+    val prefixes = summaries.map { summary ->
+        summary.takeWhile { it != '：' && it != ':' }.trim()
+    }
+    if (prefixes.any { it.isEmpty() || it.length > 8 }) return ""
+    return if (prefixes.toSet().size == 1) prefixes.first() else ""
+}
+
+private fun verifyPassed(env: JSONObject): Boolean? {
+    val passed = env.optJSONObject("data")?.let { if (it.has("passed")) it.optBoolean("passed") else null }
+    if (passed != null) return passed
+    val summary = env.optString("summary").trim()
+    return when {
+        summary.startsWith("✓") -> true
+        summary.startsWith("✗") -> false
+        else -> null
+    }
+}
+
+@Composable
+private fun MathArtifactGroupCard(
+    kind: String,
+    entries: List<MathArtifactEntry>,
+    onOpen: (String) -> Unit,
+) {
+    val t = LocalTokens.current
+    val accent = kindAccent(kind)
+    val shape = RoundedCornerShape(18.dp)
+    var expanded by remember(entries.first().raw, entries.size) { mutableStateOf(false) }
+    val arrow by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(220),
+        label = "mathGroupArrow",
+    )
+    val verifiedCount = entries.count { it.env.optString("verification").trim().isNotEmpty() }
+    val passedCount = entries.count { verifyPassed(it.env) == true }
+    val failedCount = entries.count { verifyPassed(it.env) == false }
+    val meta = if (kind == "verify") {
+        buildString {
+            append("共 ${entries.size} 项")
+            when {
+                failedCount > 0 -> append(" · $failedCount 项未通过")
+                passedCount == entries.size -> append(" · 全部通过")
+                passedCount > 0 -> append(" · $passedCount 项通过")
+            }
+        }
+    } else {
+        buildString {
+            append("共 ${entries.size} 项")
+            when {
+                verifiedCount == entries.size -> append(" · 已校验")
+                verifiedCount > 0 -> append(" · $verifiedCount 项已校验")
+            }
+        }
+    }
+    val family = summaryFamily(entries.map { it.env.optString("summary").trim() })
+    val subtitle = when {
+        kind == "verify" -> "校验结果 · 点按查看各项依据"
+        family.isNotBlank() -> "$family · 展开查看 ${entries.size} 项"
+        else -> "展开查看 ${entries.size} 项结果"
+    }
+    val headerInteraction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .clip(shape)
+            .background(t.bgSurface)
+            .border(1.dp, t.border.copy(alpha = 0.55f), shape),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(interactionSource = headerInteraction, indication = null) { expanded = !expanded }
+                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(accent))
+            }
+            Spacer(Modifier.width(9.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = mathKindLabel(kind),
+                        style = WizardType.captionLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = t.textSecondary,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "· $meta",
+                        style = WizardType.caption,
+                        color = t.textTertiary,
+                        maxLines = 1,
+                    )
+                }
+                if (!expanded) {
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        text = subtitle,
+                        style = WizardType.captionLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                        color = t.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = WizardIcons.chevronDown,
+                    contentDescription = if (expanded) "收起列表" else "展开列表",
+                    tint = t.textTertiary,
+                    modifier = Modifier.size(17.dp).graphicsLayer { rotationZ = arrow },
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(180)),
+            exit = shrinkVertically(animationSpec = tween(190)) + fadeOut(animationSpec = tween(120)),
+        ) {
+            Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
+                entries.forEachIndexed { index, entry ->
+                    val env = entry.env
+                    val summary = env.optString("summary").trim()
+                    val steps = env.optJSONArray("steps")?.length() ?: 0
+                    val verification = env.optString("verification").trim()
+                    val passed = verifyPassed(env)
+                    val rowAccent = when {
+                        kind == "verify" && passed == false -> t.status.danger
+                        kind == "verify" && passed == true -> t.status.success
+                        else -> accent
+                    }
+                    val detail = when {
+                        kind == "verify" -> env.optJSONObject("data")?.optString("method").orEmpty().trim()
+                        else -> buildList {
+                            if (steps > 0) add("共 $steps 步")
+                            if (verification.isNotBlank()) add("已校验")
+                        }.joinToString(" · ")
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onOpen(entry.raw) }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(rowAccent.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = (index + 1).toString(),
+                                style = WizardType.caption.copy(fontWeight = FontWeight.SemiBold),
+                                color = rowAccent,
+                            )
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = summary.ifBlank { mathKindLabel(kind) },
+                                style = WizardType.captionLarge.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = t.textPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (detail.isNotBlank()) {
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = detail,
+                                    style = WizardType.caption.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                                    color = t.textTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = WizardIcons.expand,
+                            contentDescription = "全屏查看第 ${index + 1} 项",
+                            tint = t.textTertiary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (index != entries.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 41.dp, end = 6.dp)
+                                .height(1.dp)
+                                .background(t.border.copy(alpha = 0.28f)),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -96,9 +371,10 @@ internal fun MathArtifactCards(
 private fun MathArtifactCard(
     raw: String,
     onOpen: (String) -> Unit,
+    parsed: JSONObject? = null,
 ) {
     val t = LocalTokens.current
-    val env = remember(raw) { runCatching { JSONObject(raw) }.getOrNull() } ?: return
+    val env = parsed ?: remember(raw) { runCatching { JSONObject(raw) }.getOrNull() } ?: return
     val kind = env.optString("kind")
     val summary = env.optString("summary").trim()
     val latex = env.optString("latex").trim()
