@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,7 +46,10 @@ import androidx.compose.ui.unit.IntSize
 import com.wizard.wmb.ui.theme.LocalTokens
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
@@ -78,10 +82,14 @@ enum class MascotReaction {
     Wave,
 }
 
+/** 当前表情：平静、被摸头的笑眼、被戳星徽的亮眼、挥手时的俏皮眨眼 */
+private enum class MascotExpression { Calm, Pat, Poke, Wave }
+
 private val InkTop = Color(0xFF454773)
 private val InkMid = Color(0xFF2B2C4E)
 private val InkBottom = Color(0xFF1B1C32)
 private val ArmTop = Color(0xFF3E4068)
+private val ArmMid = Color(0xFF33355A)
 private val ArmBottom = Color(0xFF22233D)
 private val EarTop = Color(0xFF4A4C7C)
 private val EarBottom = Color(0xFF262742)
@@ -104,6 +112,7 @@ fun WizardMascot(
     modifier: Modifier = Modifier,
     animated: Boolean = true,
     interactive: Boolean = false,
+    showFloatingGlyphs: Boolean = true,
     onReact: ((MascotReaction) -> Unit)? = null,
 ) {
     val t = LocalTokens.current
@@ -238,16 +247,29 @@ fun WizardMascot(
     val idle = if (animated) idleWave else 0f
     val activeReaction = reaction
     val burstValue = if (activeReaction != null) burst.value else 1f
+    val reacting = activeReaction != null && burstValue < 1f
     val bounce = if (activeReaction != null) sin(burstValue * PI).toFloat().coerceAtLeast(0f) else 0f
-    val happy = activeReaction != null && burstValue < 0.86f
+    // 包络 0→1→0 控制动作的进入与收回；beat 提供连续互动时的细碎摆动
+    val reactionEnv = if (reacting) bounce else 0f
+    val beat = if (reacting) sin(burstValue * PI * 3f).toFloat() else 0f
+    val expression = when {
+        !reacting -> MascotExpression.Calm
+        activeReaction == MascotReaction.HeadPat -> MascotExpression.Pat
+        activeReaction == MascotReaction.BellyPoke -> MascotExpression.Poke
+        else -> MascotExpression.Wave
+    }
     val breath = sin(idle).toFloat()
     // 手指没按着时，目光极轻微地左右游移，像在观察周围
     val gazeX = lookX + if (abs(lookX) < 0.05f) (sin(idle * 0.8) * 0.10).toFloat() else 0f
     val gazeY = lookY + if (abs(lookY) < 0.05f) (cos(idle * 0.65) * 0.06).toFloat() else 0f
-    // 跟着指尖微微歪头；互动时叠一层短促的回弹
-    val tilt = lookX * 2.4f + if (activeReaction != null) (sin(burstValue * PI * 2) * 3.2).toFloat() else 0f
-    val scaleX = 1f + bounce * 0.055f - breath * 0.006f
-    val scaleY = 1f - bounce * 0.065f + breath * 0.012f
+    // 跟着指尖微微歪头；不同互动配合不同的身体重心与挤压方向
+    val tilt = lookX * 2.4f +
+        if (reacting) (sin(burstValue * PI * 2) * 3.2).toFloat() else 0f +
+        if (reacting && activeReaction == MascotReaction.Wave) -(reactionEnv * 3.4f) else 0f
+    val pokeSquash = if (reacting && activeReaction == MascotReaction.BellyPoke) reactionEnv else 0f
+    val patSquash = if (reacting && activeReaction == MascotReaction.HeadPat) reactionEnv else 0f
+    val scaleX = 1f + bounce * 0.050f - breath * 0.006f - pokeSquash * 0.032f + patSquash * 0.022f
+    val scaleY = 1f - bounce * 0.060f + breath * 0.012f - pokeSquash * 0.034f + patSquash * 0.020f
 
     Canvas(
         modifier = modifier
@@ -266,22 +288,33 @@ fun WizardMascot(
                         dark = dark,
                         eyeOpen = eyeOpen,
                         aura = power,
-                        happy = happy,
+                        expression = expression,
                         gazeX = gazeX,
                         gazeY = gazeY,
+                        lookX = lookX,
                         idle = idle,
                         bounce = bounce,
+                        burst = burstValue,
+                        reaction = activeReaction,
+                        reactionEnv = reactionEnv,
+                        beat = beat,
+                        showGlyphs = showFloatingGlyphs,
                     )
 
                     MascotPose.Peek -> drawPeekMascot(
                         dark = dark,
                         eyeOpen = eyeOpen,
                         aura = power,
-                        happy = happy,
+                        expression = expression,
                         gazeX = gazeX,
                         gazeY = gazeY,
+                        lookX = lookX,
                         idle = idle,
                         bounce = bounce,
+                        burst = burstValue,
+                        reaction = activeReaction,
+                        reactionEnv = reactionEnv,
+                        beat = beat,
                     )
                 }
             }
@@ -296,17 +329,26 @@ private fun DrawScope.drawWelcomeMascot(
     dark: Boolean,
     eyeOpen: Float,
     aura: Float,
-    happy: Boolean,
+    expression: MascotExpression,
     gazeX: Float,
     gazeY: Float,
+    lookX: Float,
     idle: Float,
     bounce: Float,
+    burst: Float,
+    reaction: MascotReaction?,
+    reactionEnv: Float,
+    beat: Float,
+    showGlyphs: Boolean,
 ) {
+    val reacting = reaction != null && burst < 1f
+    val breath = sin(idle).toFloat()
+
     // 地面投影与身后的棱彩光晕
     drawOval(
-        color = Color(0xFF12121F).copy(alpha = if (dark) 0.32f else 0.18f),
-        topLeft = Offset(142f, 432f),
-        size = Size(228f, 28f),
+        color = Color(0xFF12121F).copy(alpha = if (dark) 0.30f else 0.16f),
+        topLeft = Offset(138f, 446f),
+        size = Size(236f, 28f),
     )
     drawCircle(
         brush = radialAura(
@@ -325,104 +367,65 @@ private fun DrawScope.drawWelcomeMascot(
         center = Offset(318f, 318f),
     )
 
-    drawFloatingGlyphs()
+    if (showGlyphs) drawFloatingGlyphs()
 
-    // 小短腿
-    drawRoundRect(color = InkDeep, topLeft = Offset(178f, 396f), size = Size(56f, 48f), cornerRadius = CornerRadius(24f, 24f))
-    drawRoundRect(color = InkDeep, topLeft = Offset(278f, 396f), size = Size(56f, 48f), cornerRadius = CornerRadius(24f, 24f))
-    drawOval(color = Color(0xFF3B3C5E).copy(alpha = 0.55f), topLeft = Offset(190f, 427f), size = Size(32f, 10f))
-    drawOval(color = Color(0xFF3B3C5E).copy(alpha = 0.55f), topLeft = Offset(290f, 427f), size = Size(32f, 10f))
+    // ---------- 四肢：短腿带脚掌与轻微重心变化 ----------
+    val waveKick = if (reacting && reaction == MascotReaction.Wave) reactionEnv else 0f
+    val pokeKick = if (reacting && reaction == MascotReaction.BellyPoke) reactionEnv else 0f
+    val patTilt = if (reacting && reaction == MascotReaction.HeadPat) beat * reactionEnv else 0f
+    val legLift = bounce * 3f
+    drawMascotLeg(
+        hip = Offset(204f, 374f),
+        ankle = Offset(194f, 416f - legLift),
+        toe = Offset(156f, 434f - legLift),
+        kickDeg = waveKick * 8f + patTilt * 2.5f,
+        isLeft = true,
+        lift = waveKick * 2f,
+    )
+    drawMascotLeg(
+        hip = Offset(308f, 374f),
+        ankle = Offset(318f, 416f - legLift),
+        toe = Offset(356f, 434f - legLift),
+        kickDeg = -pokeKick * 16f - patTilt * 2.5f,
+        isLeft = false,
+        lift = pokeKick * 6f,
+    )
 
-    // 左手臂自然垂下，右手高举挥手
-    rotate(degrees = -25f, pivot = Offset(156f, 334f)) {
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(ArmTop, ArmBottom), startY = 286f, endY = 384f),
-            topLeft = Offset(132f, 286f),
-            size = Size(48f, 98f),
-            cornerRadius = CornerRadius(24f, 24f),
-        )
-        drawRoundRect(
-            color = PrismViolet.copy(alpha = 0.45f),
-            topLeft = Offset(132f, 350f),
-            size = Size(48f, 12f),
-            cornerRadius = CornerRadius(6f, 6f),
-        )
-        drawOval(color = Color(0xFFD4CCFF).copy(alpha = 0.35f), topLeft = Offset(142f, 359f), size = Size(28f, 14f))
+    // ---------- 盒盖翘角化作的两只耳朵：随呼吸张开，被摸头时轻颤 ----------
+    val earSwing = bounce * 6f + patTilt * 10f + (if (reacting && reaction == MascotReaction.Wave) reactionEnv * 3f else 0f)
+    rotate(degrees = -earSwing + breath * 1.8f, pivot = Offset(196f, 174f)) {
+        drawPath(LeftEarPath, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(140f, 96f), end = Offset(240f, 190f)))
+        drawPath(LeftInnerEarPath, brush = Brush.linearGradient(listOf(InnerVioletDeep, InnerViolet), start = Offset(160f, 160f), end = Offset(228f, 110f)))
     }
-    rotate(degrees = 37f, pivot = Offset(360f, 286f)) {
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(ArmTop, ArmBottom), startY = 228f, endY = 340f),
-            topLeft = Offset(336f, 228f),
-            size = Size(48f, 112f),
-            cornerRadius = CornerRadius(24f, 24f),
-        )
-        drawRoundRect(
-            color = PrismAzure.copy(alpha = 0.50f),
-            topLeft = Offset(336f, 300f),
-            size = Size(48f, 12f),
-            cornerRadius = CornerRadius(6f, 6f),
-        )
-        drawOval(color = Color(0xFFCBE9FF).copy(alpha = 0.45f), topLeft = Offset(343f, 226f), size = Size(34f, 20f))
+    rotate(degrees = earSwing - breath * 1.8f, pivot = Offset(316f, 174f)) {
+        drawPath(RightEarPath, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(372f, 96f), end = Offset(272f, 190f)))
+        drawPath(RightInnerEarPath, brush = Brush.linearGradient(listOf(InnerAzureDeep, InnerAzure), start = Offset(352f, 160f), end = Offset(284f, 110f)))
     }
 
-    // 盒盖翘角化作的两只耳朵：左紫右蓝
-    val earSwing = bounce * 7f
-    rotate(degrees = -earSwing, pivot = Offset(196f, 174f)) {
-        val leftEar = Path().apply {
-            moveTo(180f, 186f)
-            cubicTo(160f, 154f, 136f, 116f, 151f, 100f)
-            cubicTo(170f, 81f, 213f, 105f, 250f, 150f)
-            close()
-        }
-        drawPath(leftEar, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(140f, 96f), end = Offset(240f, 190f)))
-        val leftInner = Path().apply {
-            moveTo(178f, 166f)
-            cubicTo(168f, 144f, 156f, 123f, 162f, 114f)
-            cubicTo(173f, 104f, 199f, 123f, 226f, 153f)
-            close()
-        }
-        drawPath(leftInner, brush = Brush.linearGradient(listOf(InnerVioletDeep, InnerViolet), start = Offset(160f, 160f), end = Offset(228f, 110f)))
-    }
-    rotate(degrees = earSwing, pivot = Offset(316f, 174f)) {
-        val rightEar = Path().apply {
-            moveTo(332f, 186f)
-            cubicTo(352f, 154f, 376f, 116f, 361f, 100f)
-            cubicTo(342f, 81f, 299f, 105f, 262f, 150f)
-            close()
-        }
-        drawPath(rightEar, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(372f, 96f), end = Offset(272f, 190f)))
-        val rightInner = Path().apply {
-            moveTo(334f, 166f)
-            cubicTo(344f, 144f, 356f, 123f, 350f, 114f)
-            cubicTo(339f, 104f, 313f, 123f, 286f, 153f)
-            close()
-        }
-        drawPath(rightInner, brush = Brush.linearGradient(listOf(InnerAzureDeep, InnerAzure), start = Offset(352f, 160f), end = Offset(284f, 110f)))
-    }
-
-    // 四芒星天线：静止时随风轻晃，被戳时弹一下
-    val starSway = sin(idle).toFloat() * 3.5f
-    val starCx = 266f + starSway
-    val starScale = 1f + bounce * 0.18f
+    // ---------- 四芒星天线：跟随视线与互动摆动 ----------
+    val pokeBoost = if (reacting && reaction == MascotReaction.BellyPoke) reactionEnv else 0f
+    val starSway = sin(idle).toFloat() * 3.5f - lookX * 4.5f + beat * 5f * reactionEnv
+    val antennaScale = 1f + bounce * 0.10f + pokeBoost * 0.22f
+    val antennaCenter = Offset(266f + starSway, 101f)
     drawCircle(
-        brush = radialAura(color = PrismWarm, alpha = 0.55f),
-        radius = 48f * starScale,
-        center = Offset(starCx, 100f),
+        brush = radialAura(color = PrismWarm, alpha = 0.50f + pokeBoost * 0.25f),
+        radius = 48f * antennaScale,
+        center = antennaCenter,
     )
     drawPath(
         path = Path().apply {
             moveTo(256f, 164f)
-            cubicTo(256f, 146f, 260f, 128f, 264f + starSway, 112f)
+            cubicTo(256f, 146f, 260f, 128f, 265f + starSway, 114f)
         },
         color = Color(0xFFE4DFFF),
         style = Stroke(width = 6.5f, cap = StrokeCap.Round),
     )
     withTransform({
-        scale(starScale, starScale, pivot = Offset(starCx, 101f))
-        rotate(sin(idle).toFloat() * 4f, pivot = Offset(starCx, 101f))
+        scale(antennaScale, antennaScale, pivot = antennaCenter)
+        rotate(sin(idle).toFloat() * 4f + beat * 4f * reactionEnv, pivot = antennaCenter)
     }) {
         drawPath(
-            path = starPath(starCx, 101f, 33f, 12.2f),
+            path = starPath(antennaCenter.x, antennaCenter.y, 33f, 12.2f),
             brush = Brush.linearGradient(
                 listOf(WarmLight, PrismWarm, StarTip),
                 start = Offset(240f + starSway, 72f),
@@ -430,89 +433,194 @@ private fun DrawScope.drawWelcomeMascot(
             ),
         )
         drawPath(
-            path = starPath(starCx - 3f, 96f, 15f, 5.4f),
+            path = starPath(antennaCenter.x - 3f, antennaCenter.y - 5f, 15f, 5.4f),
             color = Color(0xFFFFF4D6).copy(alpha = 0.85f),
         )
     }
 
-    // 方盒身体与边缘高光
-    drawRoundRect(
-        brush = Brush.verticalGradient(listOf(InkTop, InkMid, InkBottom), startY = 156f, endY = 386f),
-        topLeft = Offset(150f, 156f),
-        size = Size(212f, 230f),
-        cornerRadius = CornerRadius(66f, 66f),
+    // ---------- 躯干：下腹更饱满的圆角盒身，带区隔明暗与腹部软垫 ----------
+    drawPath(
+        path = TorsoPath,
+        brush = Brush.verticalGradient(listOf(InkTop, InkMid, InkBottom), startY = 154f, endY = 390f),
     )
-    drawOval(color = Color.White.copy(alpha = 0.07f), topLeft = Offset(176f, 180f), size = Size(108f, 52f))
-    drawRoundRect(
+    clipPath(TorsoPath) {
+        // 左上受光与右侧冷光，给盒身一点体积
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = 0.09f), Color.Transparent),
+                center = Offset(206f, 204f),
+                radius = 116f,
+            ),
+            radius = 116f,
+            center = Offset(206f, 204f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(PrismAzure.copy(alpha = 0.12f), Color.Transparent),
+                center = Offset(334f, 382f),
+                radius = 128f,
+            ),
+            radius = 128f,
+            center = Offset(334f, 382f),
+        )
+        // 下腹软垫：承托心口星徽，也让躯干不再是一整块平面
+        drawOval(color = Color.White.copy(alpha = 0.045f), topLeft = Offset(184f, 314f), size = Size(144f, 78f))
+        drawOval(
+            color = Color.White.copy(alpha = 0.085f),
+            topLeft = Offset(184f, 314f),
+            size = Size(144f, 78f),
+            style = Stroke(width = 2f),
+        )
+        // 底部环境遮蔽
+        drawOval(color = InkDeep.copy(alpha = 0.26f), topLeft = Offset(164f, 374f), size = Size(184f, 28f))
+    }
+    drawPath(
+        path = TorsoPath,
         brush = Brush.linearGradient(
             colors = listOf(
-                InnerViolet.copy(alpha = 0.62f),
-                Color(0xFF8D8FBE).copy(alpha = 0.16f),
-                PrismAzure.copy(alpha = 0.62f),
+                InnerViolet.copy(alpha = 0.58f),
+                Color(0xFF8D8FBE).copy(alpha = 0.14f),
+                PrismAzure.copy(alpha = 0.58f),
             ),
-            start = Offset(150f, 156f),
-            end = Offset(362f, 386f),
+            start = Offset(152f, 154f),
+            end = Offset(362f, 390f),
         ),
-        topLeft = Offset(155f, 161f),
-        size = Size(202f, 220f),
-        cornerRadius = CornerRadius(61f, 61f),
         style = Stroke(width = 5f),
     )
     drawPath(
         path = Path().apply {
-            moveTo(178f, 186f)
+            moveTo(178f, 188f)
             cubicTo(182f, 222f, 180f, 276f, 186f, 322f)
         },
         color = Color(0xFFD9D1FF).copy(alpha = 0.20f),
         style = Stroke(width = 6f, cap = StrokeCap.Round),
     )
 
-    // 心口星徽
+    // ---------- 心口星徽 ----------
+    val chest = Offset(256f, 346f)
+    val chestScale = 1f + bounce * 0.07f + pokeBoost * 0.24f
     drawCircle(
-        brush = radialAura(color = PrismWarm, alpha = 0.55f),
-        radius = 34f,
-        center = Offset(256f, 346f),
+        brush = radialAura(color = PrismWarm, alpha = 0.50f + pokeBoost * 0.35f),
+        radius = 34f * chestScale,
+        center = chest,
     )
-    drawPath(
-        path = starPath(256f, 346f, 26f, 9f),
-        brush = Brush.linearGradient(
-            listOf(Color(0xFFFFE0A6), Color(0xFFB4A0FF), Color(0xFF7FD2FF)),
-            start = Offset(238f, 326f),
-            end = Offset(274f, 366f),
-        ),
-    )
-    drawPath(path = starPath(256f, 346f, 10f, 3.2f), color = Color.White.copy(alpha = 0.55f))
+    withTransform({ scale(chestScale, chestScale, pivot = chest) }) {
+        drawPath(
+            path = starPath(256f, 346f, 26f, 9f),
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFFFE0A6), Color(0xFFB4A0FF), Color(0xFF7FD2FF)),
+                start = Offset(238f, 326f),
+                end = Offset(274f, 366f),
+            ),
+        )
+        drawPath(path = starPath(256f, 346f, 10f, 3.2f), color = Color.White.copy(alpha = 0.55f))
+    }
 
+    // ---------- 表情 ----------
     drawMascotFace(
         eyeOpen = eyeOpen,
         eyeY = 264f,
         leftEyeX = 207f,
         rightEyeX = 305f,
-        happy = happy,
+        expression = expression,
         gazeX = gazeX,
         gazeY = gazeY,
     )
-
-    // 腮红与小高光
-    drawOval(color = CheekPink.copy(alpha = 0.42f), topLeft = Offset(151f, 293f), size = Size(42f, 22f))
-    drawOval(color = CheekPink.copy(alpha = 0.42f), topLeft = Offset(319f, 293f), size = Size(42f, 22f))
+    val cheekAlpha = when (expression) {
+        MascotExpression.Pat -> 0.58f
+        MascotExpression.Poke -> 0.50f
+        MascotExpression.Wave -> 0.48f
+        MascotExpression.Calm -> 0.42f
+    }
+    drawOval(color = CheekPink.copy(alpha = cheekAlpha), topLeft = Offset(151f, 293f), size = Size(42f, 22f))
+    drawOval(color = CheekPink.copy(alpha = cheekAlpha), topLeft = Offset(319f, 293f), size = Size(42f, 22f))
     drawCircle(color = Color.White.copy(alpha = 0.35f), radius = 3.5f, center = Offset(168f, 300f))
     drawCircle(color = Color.White.copy(alpha = 0.35f), radius = 3.5f, center = Offset(336f, 300f))
+
+    // ---------- 双臂：两段式 IK 关节，随呼吸、视线与互动自然换姿 ----------
+    val shoulderL = Offset(166f, 318f + breath * 1.2f)
+    val shoulderR = Offset(346f, 318f + breath * 1.2f)
+    val restLeft = Offset(142f + sin(idle * 0.9f) * 2.2f, 370f + breath * 2.4f + cos(idle * 0.7f) * 1.5f)
+    val restRight = Offset(410f + sin(idle * 1.12f) * 7f, 250f + sin(idle * 1.12f + 0.7f) * 6f)
+    val w = if (reacting) smoothStep(reactionEnv) else 0f
+    var leftTarget = restLeft
+    var rightTarget = restRight
+    var leftRoll = sin(idle * 1.1f) * 4f
+    var rightRoll = sin(idle * 1.12f - 0.4f) * 12f
+    var leftScale = 0.92f
+    var rightScale = 0.92f
+    when (if (reacting) reaction else null) {
+        MascotReaction.HeadPat -> {
+            leftTarget = mixOffset(restLeft, Offset(180f, 294f + beat * 4f), w)
+            rightTarget = mixOffset(restRight, Offset(332f, 294f - beat * 4f), w)
+            leftRoll = mixFloat(leftRoll, -22f + beat * 8f, w)
+            rightRoll = mixFloat(rightRoll, 22f - beat * 8f, w)
+            leftScale = mixFloat(0.92f, 0.88f, w)
+            rightScale = mixFloat(0.92f, 0.88f, w)
+        }
+        MascotReaction.BellyPoke -> {
+            leftTarget = mixOffset(restLeft, Offset(198f, 360f + beat * 2f), w)
+            rightTarget = mixOffset(restRight, Offset(314f, 358f - beat * 2f), w)
+            leftRoll = mixFloat(leftRoll, -6f, w)
+            rightRoll = mixFloat(rightRoll, 6f, w)
+            leftScale = mixFloat(0.92f, 0.86f, w)
+            rightScale = mixFloat(0.92f, 0.86f, w)
+        }
+        MascotReaction.Wave -> {
+            rightTarget = mixOffset(restRight, Offset(418f + sin(burst * PI * 6f).toFloat() * 16f, 246f + beat * 7f), w)
+            leftTarget = mixOffset(restLeft, Offset(130f, 362f), w)
+            rightRoll = mixFloat(rightRoll, sin(burst * PI * 6f).toFloat() * 20f, w)
+            rightScale = mixFloat(0.92f, 0.98f, w)
+        }
+        null -> Unit
+    }
+    drawMascotArm(
+        shoulder = shoulderL,
+        target = leftTarget,
+        accent = InnerViolet,
+        handRoll = leftRoll,
+        handScale = leftScale,
+        thumbSide = 1f,
+        upper = 46f,
+        fore = 44f,
+        upperWidth = 37f,
+        foreWidth = 30f,
+    )
+    drawMascotArm(
+        shoulder = shoulderR,
+        target = rightTarget,
+        accent = InnerAzure,
+        handRoll = rightRoll,
+        handScale = rightScale,
+        thumbSide = -1f,
+        upper = 46f,
+        fore = 44f,
+        upperWidth = 37f,
+        foreWidth = 30f,
+    )
 }
 
 private fun DrawScope.drawPeekMascot(
     dark: Boolean,
     eyeOpen: Float,
     aura: Float,
-    happy: Boolean,
+    expression: MascotExpression,
     gazeX: Float,
     gazeY: Float,
+    lookX: Float,
     idle: Float,
     bounce: Float,
+    burst: Float,
+    reaction: MascotReaction?,
+    reactionEnv: Float,
+    beat: Float,
 ) {
+    val reacting = reaction != null && burst < 1f
+    val breath = sin(idle).toFloat()
+
     drawOval(
         color = Color(0xFF12121F).copy(alpha = if (dark) 0.34f else 0.18f),
-        topLeft = Offset(106f, 428f),
+        topLeft = Offset(106f, 432f),
         size = Size(300f, 36f),
     )
     drawCircle(
@@ -525,8 +633,9 @@ private fun DrawScope.drawPeekMascot(
     drawSparkle(436f, 382f, 7f, PrismAzure)
     drawSparkle(84f, 370f, 6f, PrismWarm)
 
-    // 向后掀开的盒盖
-    rotate(degrees = -24f, pivot = Offset(150f, 258f)) {
+    // 向后掀开的盒盖，会跟着互动轻轻晃动
+    val lidWobble = sin(idle) * 1.2f + (if (reacting) beat * reactionEnv * 4.5f else 0f)
+    rotate(degrees = -24f + lidWobble, pivot = Offset(150f, 258f)) {
         drawRoundRect(
             brush = Brush.linearGradient(
                 listOf(PrismViolet, Color(0xFFDCD2FF), PrismAzure),
@@ -554,55 +663,46 @@ private fun DrawScope.drawPeekMascot(
     )
 
     // 探出来的墨墨：耳朵、天线、头
-    val leftEar = Path().apply {
-        moveTo(192f, 224f)
-        cubicTo(176f, 196f, 154f, 162f, 168f, 148f)
-        cubicTo(186f, 132f, 224f, 154f, 254f, 192f)
-        close()
+    val earSwing = bounce * 5f + (if (reacting && reaction == MascotReaction.HeadPat) beat * 10f * reactionEnv else 0f)
+    rotate(degrees = -earSwing + breath * 1.4f, pivot = Offset(216f, 206f)) {
+        drawPath(PeekLeftEarPath, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(160f, 144f), end = Offset(250f, 226f)))
+        drawPath(PeekLeftInnerEarPath, brush = Brush.linearGradient(listOf(InnerVioletDeep, InnerViolet), start = Offset(176f, 202f), end = Offset(234f, 156f)))
     }
-    drawPath(leftEar, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(160f, 144f), end = Offset(250f, 226f)))
-    val leftInner = Path().apply {
-        moveTo(190f, 206f)
-        cubicTo(182f, 186f, 172f, 168f, 177f, 160f)
-        cubicTo(186f, 151f, 208f, 168f, 232f, 194f)
-        close()
+    rotate(degrees = earSwing - breath * 1.4f, pivot = Offset(296f, 206f)) {
+        drawPath(PeekRightEarPath, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(352f, 144f), end = Offset(262f, 226f)))
+        drawPath(PeekRightInnerEarPath, brush = Brush.linearGradient(listOf(InnerAzureDeep, InnerAzure), start = Offset(336f, 202f), end = Offset(278f, 156f)))
     }
-    drawPath(leftInner, brush = Brush.linearGradient(listOf(InnerVioletDeep, InnerViolet), start = Offset(176f, 202f), end = Offset(234f, 156f)))
-    val rightEar = Path().apply {
-        moveTo(320f, 224f)
-        cubicTo(336f, 196f, 358f, 162f, 344f, 148f)
-        cubicTo(326f, 132f, 288f, 154f, 258f, 192f)
-        close()
-    }
-    drawPath(rightEar, brush = Brush.linearGradient(listOf(EarTop, EarBottom), start = Offset(352f, 144f), end = Offset(262f, 226f)))
-    val rightInner = Path().apply {
-        moveTo(322f, 206f)
-        cubicTo(330f, 186f, 340f, 168f, 335f, 160f)
-        cubicTo(326f, 151f, 304f, 168f, 280f, 194f)
-        close()
-    }
-    drawPath(rightInner, brush = Brush.linearGradient(listOf(InnerAzureDeep, InnerAzure), start = Offset(336f, 202f), end = Offset(278f, 156f)))
 
-    drawCircle(brush = radialAura(color = PrismWarm, alpha = 0.5f), radius = 38f, center = Offset(258f, 126f))
+    val pokeBoost = if (reacting && reaction == MascotReaction.BellyPoke) reactionEnv else 0f
+    val starSway = sin(idle).toFloat() * 3f - lookX * 4f + beat * 4f * reactionEnv
+    val antennaCenter = Offset(258f + starSway, 122f)
+    drawCircle(brush = radialAura(color = PrismWarm, alpha = 0.50f + pokeBoost * 0.2f), radius = 38f, center = antennaCenter)
     drawPath(
         path = Path().apply {
             moveTo(252f, 190f)
-            cubicTo(252f, 174f, 254f, 160f, 256f, 146f)
+            cubicTo(252f, 174f, 254f, 160f, 257f + starSway, 146f)
         },
         color = Color(0xFFE4DFFF),
         style = Stroke(width = 6f, cap = StrokeCap.Round),
     )
-    drawPath(
-        path = starPath(258f, 122f, 27f, 10f),
-        brush = Brush.linearGradient(listOf(WarmLight, PrismWarm, StarTip), start = Offset(232f, 96f), end = Offset(288f, 150f)),
-    )
+    withTransform({
+        scale(1f + bounce * 0.08f + pokeBoost * 0.15f, 1f + bounce * 0.08f + pokeBoost * 0.15f, pivot = antennaCenter)
+        rotate(sin(idle).toFloat() * 4f + beat * 4f * reactionEnv, pivot = antennaCenter)
+    }) {
+        drawPath(
+            path = starPath(antennaCenter.x, antennaCenter.y, 27f, 10f),
+            brush = Brush.linearGradient(listOf(WarmLight, PrismWarm, StarTip), start = Offset(232f, 96f), end = Offset(288f, 150f)),
+        )
+    }
 
+    // 盒形头部（探出盒口的上半身）
     drawRoundRect(
         brush = Brush.verticalGradient(listOf(InkTop, InkMid, InkBottom), startY = 188f, endY = 364f),
         topLeft = Offset(158f, 188f),
         size = Size(196f, 176f),
         cornerRadius = CornerRadius(60f, 60f),
     )
+    drawOval(color = Color.White.copy(alpha = 0.065f), topLeft = Offset(180f, 204f), size = Size(96f, 38f))
     drawRoundRect(
         brush = Brush.linearGradient(
             colors = listOf(InnerViolet.copy(alpha = 0.55f), Color(0xFF8D8FBE).copy(alpha = 0.14f), PrismAzure.copy(alpha = 0.55f)),
@@ -621,12 +721,18 @@ private fun DrawScope.drawPeekMascot(
         leftEyeX = 207f,
         rightEyeX = 305f,
         irisScale = 0.94f,
-        happy = happy,
+        expression = expression,
         gazeX = gazeX,
         gazeY = gazeY,
     )
-    drawOval(color = CheekPink.copy(alpha = 0.40f), topLeft = Offset(160f, 294f), size = Size(40f, 20f))
-    drawOval(color = CheekPink.copy(alpha = 0.40f), topLeft = Offset(312f, 294f), size = Size(40f, 20f))
+    val cheekAlpha = when (expression) {
+        MascotExpression.Pat -> 0.56f
+        MascotExpression.Poke -> 0.48f
+        MascotExpression.Wave -> 0.46f
+        MascotExpression.Calm -> 0.40f
+    }
+    drawOval(color = CheekPink.copy(alpha = cheekAlpha), topLeft = Offset(160f, 294f), size = Size(40f, 20f))
+    drawOval(color = CheekPink.copy(alpha = cheekAlpha), topLeft = Offset(312f, 294f), size = Size(40f, 20f))
 
     // 盒身前挡板
     drawRoundRect(
@@ -654,45 +760,108 @@ private fun DrawScope.drawPeekMascot(
         ),
         style = Stroke(width = 6f, cap = StrokeCap.Round),
     )
-    // 两只搭在盒沿上的小手
-    listOf(174f, 338f).forEach { cx ->
-        drawOval(color = ArmTop, topLeft = Offset(cx - 19f, 296f), size = Size(38f, 26f))
-        drawOval(
-            color = InnerViolet.copy(alpha = 0.5f),
-            topLeft = Offset(cx - 14f, 299f),
-            size = Size(28f, 8f),
-            style = Stroke(width = 2.4f),
-        )
-    }
-    // 盒身上的星徽
-    drawCircle(brush = radialAura(color = PrismWarm, alpha = 0.45f), radius = 30f, center = Offset(256f, 382f))
-    drawPath(
-        path = starPath(256f, 382f, 22f, 7.6f),
-        brush = Brush.linearGradient(
-            listOf(Color(0xFFFFE0A6), Color(0xFFB4A0FF), Color(0xFF7FD2FF)),
-            start = Offset(238f, 364f),
-            end = Offset(274f, 400f),
-        ),
+    val starCenter = Offset(256f, 386f)
+    val starScale = 1f + pokeBoost * 0.22f + bounce * 0.06f
+    drawCircle(
+        brush = radialAura(color = PrismWarm, alpha = 0.45f + pokeBoost * 0.3f),
+        radius = 30f * starScale,
+        center = starCenter,
     )
-    drawPath(path = starPath(256f, 382f, 8.5f, 2.8f), color = Color.White.copy(alpha = 0.5f))
+    withTransform({ scale(starScale, starScale, pivot = starCenter) }) {
+        drawPath(
+            path = starPath(256f, 386f, 22f, 7.6f),
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFFFE0A6), Color(0xFFB4A0FF), Color(0xFF7FD2FF)),
+                start = Offset(238f, 368f),
+                end = Offset(274f, 404f),
+            ),
+        )
+        drawPath(path = starPath(256f, 386f, 8.5f, 2.8f), color = Color.White.copy(alpha = 0.5f))
+    }
+
+    // 趴在盒沿上的双臂：手肘外撑、手掌搭沿；挥手时右手抬起，戳星徽时双手按到星徽两侧
+    val shoulderL = Offset(160f, 342f + breath * 1.0f)
+    val shoulderR = Offset(352f, 342f + breath * 1.0f)
+    val tapL = maxOf(0f, sin(idle * 1.9f).toFloat()) * 3.5f
+    val tapR = maxOf(0f, sin(idle * 1.9f + PI.toFloat()).toFloat()) * 3.5f
+    val restLeft = Offset(186f, 304f - tapL)
+    val restRight = Offset(326f, 304f - tapR)
+    val w = if (reacting) smoothStep(reactionEnv) else 0f
+    var leftTarget = restLeft
+    var rightTarget = restRight
+    var leftRoll = sin(idle * 1.6f).toFloat() * 5f
+    var rightRoll = sin(idle * 1.6f + 0.6f).toFloat() * 5f
+    var leftScale = 0.82f
+    var rightScale = 0.82f
+    when (if (reacting) reaction else null) {
+        MascotReaction.HeadPat -> {
+            leftTarget = mixOffset(restLeft, Offset(190f, 286f + beat * 4f), w)
+            rightTarget = mixOffset(restRight, Offset(322f, 286f - beat * 4f), w)
+            leftRoll = mixFloat(leftRoll, -18f + beat * 7f, w)
+            rightRoll = mixFloat(rightRoll, 18f - beat * 7f, w)
+            leftScale = mixFloat(0.82f, 0.82f, w)
+            rightScale = mixFloat(0.82f, 0.82f, w)
+        }
+        MascotReaction.BellyPoke -> {
+            leftTarget = mixOffset(restLeft, Offset(228f, 374f + beat * 2f), w)
+            rightTarget = mixOffset(restRight, Offset(284f, 374f - beat * 2f), w)
+            leftRoll = mixFloat(leftRoll, 24f, w)
+            rightRoll = mixFloat(rightRoll, -24f, w)
+            leftScale = mixFloat(0.82f, 0.86f, w)
+            rightScale = mixFloat(0.82f, 0.86f, w)
+        }
+        MascotReaction.Wave -> {
+            rightTarget = mixOffset(restRight, Offset(400f + sin(burst * PI * 6f).toFloat() * 14f, 274f + beat * 6f), w)
+            rightRoll = mixFloat(rightRoll, sin(burst * PI * 6f).toFloat() * 20f, w)
+            rightScale = mixFloat(0.82f, 0.94f, w)
+        }
+        null -> Unit
+    }
+    drawMascotArm(
+        shoulder = shoulderL,
+        target = leftTarget,
+        accent = InnerViolet,
+        handRoll = leftRoll,
+        handScale = leftScale,
+        thumbSide = 1f,
+        upper = 32f,
+        fore = 30f,
+        upperWidth = 28f,
+        foreWidth = 24f,
+        shoulderShadow = true,
+    )
+    drawMascotArm(
+        shoulder = shoulderR,
+        target = rightTarget,
+        accent = InnerAzure,
+        handRoll = rightRoll,
+        handScale = rightScale,
+        thumbSide = -1f,
+        upper = 32f,
+        fore = 30f,
+        upperWidth = 28f,
+        foreWidth = 24f,
+        shoulderShadow = true,
+    )
 }
 
-/** 眼睛与嘴：普通状态是渐变虹膜 + ω 形嘴，被抚摸时切换成 ^ ^ 笑眼与开心张嘴 */
+/** 眼睛与嘴：平静是渐变虹膜 + ω 形嘴；摸头眯眼笑、戳星徽亮星眼、挥手俏皮眨眼 */
 private fun DrawScope.drawMascotFace(
     eyeOpen: Float,
     eyeY: Float,
     leftEyeX: Float,
     rightEyeX: Float,
     irisScale: Float = 1f,
-    happy: Boolean = false,
+    expression: MascotExpression = MascotExpression.Calm,
     gazeX: Float = 0f,
     gazeY: Float = 0f,
 ) {
-    if (happy) {
+    val centerX = (leftEyeX + rightEyeX) / 2f
+    if (expression == MascotExpression.Pat) {
         listOf(leftEyeX, rightEyeX).forEach { cx ->
             val arc = Path().apply {
                 moveTo(cx - 17f, eyeY + 5f)
-                quadraticBezierTo(cx, eyeY - 17f, cx + 17f, eyeY + 5f)
+                quadraticBezierTo(cx, eyeY - 18f, cx + 17f, eyeY + 5f)
             }
             drawPath(
                 path = arc,
@@ -700,47 +869,100 @@ private fun DrawScope.drawMascotFace(
                 style = Stroke(width = 6.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         }
-        val centerX = (leftEyeX + rightEyeX) / 2f
-        val mouthY = eyeY + 34f
-        val mouth = Path().apply {
-            moveTo(centerX - 19f, mouthY)
-            quadraticBezierTo(centerX, mouthY + 27f, centerX + 19f, mouthY)
-            close()
-        }
-        drawPath(mouth, color = EyeWhite.copy(alpha = 0.96f))
-        drawOval(
-            color = CheekPink.copy(alpha = 0.55f),
-            topLeft = Offset(centerX - 8f, mouthY + 9f),
-            size = Size(16f, 10f),
-        )
+        drawHappyMouth(centerX, eyeY + 32f, 20f, 25f)
         return
     }
 
-    val eyeH = 52f * eyeOpen.coerceAtLeast(0.12f)
-    listOf(leftEyeX, rightEyeX).forEach { cx ->
+    if (expression == MascotExpression.Poke) {
+        val scale = irisScale * 1.08f
+        listOf(leftEyeX, rightEyeX).forEach { cx ->
+            drawRoundRect(
+                color = EyeWhite,
+                topLeft = Offset(cx - 20f, eyeY - 27f),
+                size = Size(40f, 54f),
+                cornerRadius = CornerRadius(20f, 20f),
+            )
+            val irisX = cx + gazeX * 6.5f
+            val irisY = eyeY + 2f + gazeY * 4.5f
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF5B67D8), Color(0xFF8D7BF2), Color(0xFF7FD2FF)),
+                    startY = irisY - 14f * scale,
+                    endY = irisY + 14f * scale,
+                ),
+                radius = 14f * scale,
+                center = Offset(irisX, irisY),
+            )
+            drawCircle(color = Color(0xFF191A2E), radius = 6.4f * scale, center = Offset(irisX, irisY + 2f))
+            drawCircle(color = Color.White, radius = 5.4f * scale, center = Offset(irisX - 4.8f, irisY - 5.8f))
+            drawCircle(color = Color.White.copy(alpha = 0.88f), radius = 2.4f * scale, center = Offset(irisX + 4.6f, irisY + 6.4f))
+            drawPath(
+                path = starPath(irisX - 4.6f, irisY - 5.4f, 6.2f, 2.1f),
+                color = Color.White.copy(alpha = 0.95f),
+            )
+        }
+        // 受惊又惊喜的小圆嘴
+        drawOval(color = EyeWhite.copy(alpha = 0.96f), topLeft = Offset(centerX - 9f, eyeY + 32f), size = Size(18f, 22f))
+        drawOval(color = InkMid.copy(alpha = 0.85f), topLeft = Offset(centerX - 4.5f, eyeY + 39f), size = Size(9f, 11f))
+        drawOval(color = CheekPink.copy(alpha = 0.5f), topLeft = Offset(centerX - 4f, eyeY + 45f), size = Size(8f, 5f))
+        return
+    }
+
+    val winkRight = expression == MascotExpression.Wave
+    val blinkClosed = eyeOpen < 0.2f
+    listOf(leftEyeX to false, rightEyeX to true).forEach { (cx, isRight) ->
+        if (winkRight && isRight) {
+            val arc = Path().apply {
+                moveTo(cx - 17f, eyeY + 4f)
+                quadraticBezierTo(cx, eyeY - 16f, cx + 17f, eyeY + 4f)
+            }
+            drawPath(
+                path = arc,
+                color = EyeWhite,
+                style = Stroke(width = 6.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            return@forEach
+        }
+        if (blinkClosed) {
+            val lid = Path().apply {
+                moveTo(cx - 15f, eyeY)
+                quadraticBezierTo(cx, eyeY + 9f, cx + 15f, eyeY)
+            }
+            drawPath(
+                path = lid,
+                color = EyeWhite,
+                style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            return@forEach
+        }
+        val eyeH = 52f * eyeOpen.coerceAtLeast(0.22f)
         drawRoundRect(
             color = EyeWhite,
             topLeft = Offset(cx - 19f, eyeY - eyeH / 2f),
             size = Size(38f, eyeH),
             cornerRadius = CornerRadius(19f, 19f),
         )
-        if (eyeOpen > 0.45f) {
-            val irisX = cx + gazeX * 7.5f
-            val irisY = eyeY + 2f + gazeY * 5f
-            drawCircle(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF5B67D8), Color(0xFF8D7BF2), Color(0xFF7FD2FF)),
-                    startY = irisY - 12.5f * irisScale,
-                    endY = irisY + 12.5f * irisScale,
-                ),
-                radius = 12.5f * irisScale,
-                center = Offset(irisX, irisY),
-            )
-            drawCircle(color = Color(0xFF191A2E), radius = 6f * irisScale, center = Offset(irisX, irisY + 2f))
-            drawCircle(color = Color.White, radius = 5f * irisScale, center = Offset(irisX - 4.5f, irisY - 5.5f))
-            drawCircle(color = Color.White.copy(alpha = 0.85f), radius = 2.2f * irisScale, center = Offset(irisX + 4.5f, irisY + 6f))
-        }
+        val irisX = cx + gazeX * 7.5f
+        val irisY = eyeY + 2f + gazeY * 5f
+        drawCircle(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFF5B67D8), Color(0xFF8D7BF2), Color(0xFF7FD2FF)),
+                startY = irisY - 12.5f * irisScale,
+                endY = irisY + 12.5f * irisScale,
+            ),
+            radius = 12.5f * irisScale,
+            center = Offset(irisX, irisY),
+        )
+        drawCircle(color = Color(0xFF191A2E), radius = 6f * irisScale, center = Offset(irisX, irisY + 2f))
+        drawCircle(color = Color.White, radius = 5f * irisScale, center = Offset(irisX - 4.5f, irisY - 5.5f))
+        drawCircle(color = Color.White.copy(alpha = 0.85f), radius = 2.2f * irisScale, center = Offset(irisX + 4.5f, irisY + 6f))
     }
+
+    if (winkRight) {
+        drawHappyMouth(centerX, eyeY + 32f, 19f, 24f)
+        return
+    }
+
     val mouthY = eyeY + 35f
     val mouth = Path().apply {
         moveTo(leftEyeX + 31f, mouthY)
@@ -752,6 +974,314 @@ private fun DrawScope.drawMascotFace(
         color = EyeWhite.copy(alpha = 0.95f),
         style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
+}
+
+/** 开心张嘴：白色口腔 + 粉色舌头 */
+private fun DrawScope.drawHappyMouth(centerX: Float, topY: Float, halfWidth: Float, depth: Float) {
+    val mouth = Path().apply {
+        moveTo(centerX - halfWidth, topY)
+        quadraticBezierTo(centerX, topY + depth * 1.08f, centerX + halfWidth, topY)
+        close()
+    }
+    drawPath(mouth, color = EyeWhite.copy(alpha = 0.96f))
+    drawOval(
+        color = CheekPink.copy(alpha = 0.55f),
+        topLeft = Offset(centerX - halfWidth * 0.42f, topY + depth * 0.42f),
+        size = Size(halfWidth * 0.84f, depth * 0.42f),
+    )
+}
+
+// ---------- 造型基础：静态路径只构建一次，逐帧复用 ----------
+
+private val LeftEarPath = Path().apply {
+    moveTo(180f, 186f)
+    cubicTo(160f, 154f, 136f, 116f, 151f, 100f)
+    cubicTo(170f, 81f, 213f, 105f, 250f, 150f)
+    close()
+}
+private val LeftInnerEarPath = Path().apply {
+    moveTo(178f, 166f)
+    cubicTo(168f, 144f, 156f, 123f, 162f, 114f)
+    cubicTo(173f, 104f, 199f, 123f, 226f, 153f)
+    close()
+}
+private val RightEarPath = Path().apply {
+    moveTo(332f, 186f)
+    cubicTo(352f, 154f, 376f, 116f, 361f, 100f)
+    cubicTo(342f, 81f, 299f, 105f, 262f, 150f)
+    close()
+}
+private val RightInnerEarPath = Path().apply {
+    moveTo(334f, 166f)
+    cubicTo(344f, 144f, 356f, 123f, 350f, 114f)
+    cubicTo(339f, 104f, 313f, 123f, 286f, 153f)
+    close()
+}
+private val PeekLeftEarPath = Path().apply {
+    moveTo(192f, 224f)
+    cubicTo(176f, 196f, 154f, 162f, 168f, 148f)
+    cubicTo(186f, 132f, 224f, 154f, 254f, 192f)
+    close()
+}
+private val PeekLeftInnerEarPath = Path().apply {
+    moveTo(190f, 206f)
+    cubicTo(182f, 186f, 172f, 168f, 177f, 160f)
+    cubicTo(186f, 151f, 208f, 168f, 232f, 194f)
+    close()
+}
+private val PeekRightEarPath = Path().apply {
+    moveTo(320f, 224f)
+    cubicTo(336f, 196f, 358f, 162f, 344f, 148f)
+    cubicTo(326f, 132f, 288f, 154f, 258f, 192f)
+    close()
+}
+private val PeekRightInnerEarPath = Path().apply {
+    moveTo(322f, 206f)
+    cubicTo(330f, 186f, 340f, 168f, 335f, 160f)
+    cubicTo(326f, 151f, 304f, 168f, 280f, 194f)
+    close()
+}
+
+/** 圆角盒身：上肩略收、下腹更圆，避免上下一样宽的呆板矩形 */
+private val TorsoPath = Path().apply {
+    val topL = 155f
+    val topR = 357f
+    val top = 154f
+    val bottom = 390f
+    val bottomL = 150f
+    val bottomR = 362f
+    val topRr = 62f
+    val bottomRr = 74f
+    moveTo(topL + topRr, top)
+    lineTo(topR - topRr, top)
+    cubicTo(topR - topRr * 0.42f, top, topR, top + topRr * 0.42f, topR, top + topRr)
+    lineTo(bottomR, bottom - bottomRr)
+    cubicTo(bottomR, bottom - bottomRr * 0.42f, bottomR - bottomRr * 0.42f, bottom, bottomR - bottomRr, bottom)
+    lineTo(bottomL + bottomRr, bottom)
+    cubicTo(bottomL + bottomRr * 0.42f, bottom, bottomL, bottom - bottomRr * 0.42f, bottomL, bottom - bottomRr)
+    lineTo(topL, top + topRr)
+    cubicTo(topL, top + topRr * 0.42f, topL + topRr * 0.42f, top, topL + topRr, top)
+    close()
+}
+
+private fun DrawScope.drawMascotLeg(
+    hip: Offset,
+    ankle: Offset,
+    toe: Offset,
+    kickDeg: Float,
+    isLeft: Boolean,
+    lift: Float,
+) {
+    val rotatedAnkle = if (kickDeg != 0f) rotatePoint(ankle, hip, kickDeg) else ankle
+    val rotatedToe = if (kickDeg != 0f) rotatePoint(toe, hip, kickDeg) else toe
+    val a = Offset(rotatedAnkle.x, rotatedAnkle.y - lift)
+    val t = Offset(rotatedToe.x, rotatedToe.y - lift)
+
+    // 短腿：从胯部自然落下的圆润胶囊，与脚掌共用同一墨色渐变
+    drawCapsule(hip, a, 54f, Color(0xFF3A3C64), Color(0xFF23243C))
+    // 脚掌：向前伸出的圆头短靴
+    drawCapsule(a, t, 36f, Color(0xFF3B3D66), Color(0xFF1D1E33))
+    // 脚面柔和高光与贴地阴影
+    val shine = mixOffset(a, t, 0.58f)
+    drawOval(
+        color = Color(0xFF5A5D86).copy(alpha = 0.38f),
+        topLeft = Offset(shine.x - 11f, shine.y - 6f),
+        size = Size(22f, 11f),
+    )
+    val toeX = if (isLeft) minOf(a.x, t.x) + 6f else maxOf(a.x, t.x) - 38f
+    drawOval(
+        color = InkDeep.copy(alpha = 0.24f),
+        topLeft = Offset(toeX, t.y + 14f),
+        size = Size(34f, 8f),
+    )
+}
+
+private data class ArmSolution(val elbow: Offset, val wrist: Offset)
+
+/** 两段式手臂解析 IK：在可达范围内把手腕送到目标点，肘部始终朝身体外侧弯曲 */
+private fun solveArm(shoulder: Offset, target: Offset, upper: Float, fore: Float): ArmSolution {
+    val dx = target.x - shoulder.x
+    val dy = target.y - shoulder.y
+    val raw = hypot(dx, dy).coerceAtLeast(0.001f)
+    val dist = raw.coerceIn(abs(upper - fore) + 6f, upper + fore - 1.5f)
+    val base = atan2(dy, dx)
+    val cosAngle = ((upper * upper + dist * dist - fore * fore) / (2f * upper * dist)).coerceIn(-1f, 1f)
+    val alpha = acos(cosAngle)
+    fun elbowAt(a: Float) = Offset(
+        shoulder.x + cos(a) * upper,
+        shoulder.y + sin(a) * upper,
+    )
+    val e1 = elbowAt(base + alpha)
+    val e2 = elbowAt(base - alpha)
+    // 肘尖偏向身体外侧，避免手臂折进躯干或挡住脸
+    val elbow = if (abs(e1.x - 256f) >= abs(e2.x - 256f)) e1 else e2
+    val wrist = Offset(
+        shoulder.x + dx / raw * dist,
+        shoulder.y + dy / raw * dist,
+    )
+    return ArmSolution(elbow, wrist)
+}
+
+private fun DrawScope.drawMascotArm(
+    shoulder: Offset,
+    target: Offset,
+    accent: Color,
+    handRoll: Float,
+    handScale: Float,
+    thumbSide: Float,
+    upper: Float = 46f,
+    fore: Float = 44f,
+    upperWidth: Float = 44f,
+    foreWidth: Float = 37f,
+    shoulderShadow: Boolean = true,
+) {
+    val arm = solveArm(shoulder, target, upper, fore)
+    val dirDeg = atan2(arm.wrist.y - arm.elbow.y, arm.wrist.x - arm.elbow.x) * 180f / PI.toFloat()
+
+    // 肩窝轻阴影：让手臂看起来是从躯干侧边自然长出，而不是贴片
+    if (shoulderShadow) {
+        drawCircle(
+            color = InkDeep.copy(alpha = 0.14f),
+            radius = upperWidth * 0.52f,
+            center = Offset(shoulder.x + thumbSide * -3f, shoulder.y + 3.5f),
+        )
+    }
+    // 上臂与肘部
+    drawCapsule(shoulder, arm.elbow, upperWidth, ArmTop, ArmMid)
+    // 前臂
+    drawCapsule(arm.elbow, arm.wrist, foreWidth, ArmMid, ArmBottom)
+    // 腕部袖环：区分手掌与前臂，也让动作方向更清晰
+    val cuff = mixOffset(arm.elbow, arm.wrist, 0.80f)
+    withTransform({
+        translate(cuff.x, cuff.y)
+        rotate(dirDeg - 90f, pivot = Offset.Zero)
+    }) {
+        drawRoundRect(
+            color = accent.copy(alpha = 0.42f),
+            topLeft = Offset(-foreWidth * 0.5f, -4.5f),
+            size = Size(foreWidth, 9f),
+            cornerRadius = CornerRadius(4.5f, 4.5f),
+        )
+    }
+    // 手套形手掌
+    drawMascotHand(arm.wrist, dirDeg, handScale, handRoll, thumbSide, accent)
+}
+
+private fun DrawScope.drawMascotHand(
+    wrist: Offset,
+    directionDeg: Float,
+    scale: Float,
+    rollDeg: Float,
+    thumbSide: Float,
+    accent: Color,
+) {
+    val s = scale
+    withTransform({
+        translate(wrist.x, wrist.y)
+        rotate(directionDeg - 90f + rollDeg, pivot = Offset.Zero)
+    }) {
+        // 拇指先画在掌根侧后方，再从掌侧探出，形成连指手套的剪影
+        val thumbCenter = Offset(thumbSide * 14f * s, 14f * s)
+        withTransform({ rotate(degrees = thumbSide * -34f, pivot = thumbCenter) }) {
+            drawOval(
+                color = Color(0xFF33355A),
+                topLeft = Offset(thumbCenter.x - 7.5f * s, thumbCenter.y - 12f * s),
+                size = Size(15f * s, 25f * s),
+            )
+        }
+        // 手掌：腕部收窄、指尖圆润的连指手套
+        val palm = Path().apply {
+            moveTo(-12f * s, -9f * s)
+            cubicTo(-19f * s, -2f * s, -20f * s, 15f * s, -16.5f * s, 27f * s)
+            cubicTo(-13f * s, 38f * s, 13f * s, 38f * s, 16.5f * s, 27f * s)
+            cubicTo(20f * s, 15f * s, 19f * s, -2f * s, 12f * s, -9f * s)
+            close()
+        }
+        drawPath(
+            path = palm,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF3F416A), ArmBottom),
+                start = Offset(-14f * s, -6f * s),
+                end = Offset(14f * s, 34f * s),
+            ),
+        )
+        // 掌面受光与指尖柔光
+        drawOval(
+            color = Color.White.copy(alpha = 0.10f),
+            topLeft = Offset(-10f * s, -2f * s),
+            size = Size(12f * s, 22f * s),
+        )
+        drawOval(
+            color = accent.copy(alpha = 0.38f),
+            topLeft = Offset(-9f * s, 22f * s),
+            size = Size(18f * s, 8f * s),
+        )
+        // 一条很浅的掌心弧线，让手套有正反面
+        drawPath(
+            path = Path().apply {
+                moveTo(-7f * s, 14f * s)
+                quadraticBezierTo(0f, 18f * s, 7f * s, 14f * s)
+            },
+            color = Color.White.copy(alpha = 0.14f),
+            style = Stroke(width = 2.2f * s, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** 圆头胶囊：局部坐标 +Y 从 from 指向 to，笔刷沿肢体方向自然过渡 */
+private fun DrawScope.drawCapsule(
+    from: Offset,
+    to: Offset,
+    width: Float,
+    startColor: Color,
+    endColor: Color,
+) {
+    val dx = to.x - from.x
+    val dy = to.y - from.y
+    val len = hypot(dx, dy)
+    if (len < 0.5f) {
+        drawCircle(color = startColor, radius = width * 0.5f, center = from)
+        return
+    }
+    val angle = atan2(dy, dx) * 180f / PI.toFloat()
+    withTransform({
+        translate(from.x, from.y)
+        rotate(angle - 90f, pivot = Offset.Zero)
+    }) {
+        val r = width * 0.5f
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(startColor, endColor),
+                startY = -r,
+                endY = len + r,
+            ),
+            topLeft = Offset(-r, -r),
+            size = Size(width, len + width),
+            cornerRadius = CornerRadius(r, r),
+        )
+    }
+}
+
+private fun rotatePoint(point: Offset, pivot: Offset, degrees: Float): Offset {
+    val rad = degrees * PI.toFloat() / 180f
+    val dx = point.x - pivot.x
+    val dy = point.y - pivot.y
+    return Offset(
+        pivot.x + dx * cos(rad) - dy * sin(rad),
+        pivot.y + dx * sin(rad) + dy * cos(rad),
+    )
+}
+
+private fun mixOffset(a: Offset, b: Offset, t: Float): Offset {
+    val f = t.coerceIn(0f, 1f)
+    return Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
+}
+
+private fun mixFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)
+
+private fun smoothStep(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
 }
 
 /** 互动粒子：摸头冒爱心、戳星徽炸出星屑、碰手划出弧光 */
