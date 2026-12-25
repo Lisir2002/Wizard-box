@@ -151,7 +151,12 @@ fun ConversationsScreen(repo: Repository, onOpenSettings: () -> Unit = {}) {
     HideBottomBar(chatTarget != null)
 
     if (chatTarget != null) {
-        ChatScreen(conversation = chatTarget, repo = repo, onBack = { chatId = null })
+        ChatScreen(
+            conversation = chatTarget,
+            repo = repo,
+            onBack = { chatId = null },
+            onOpenDemo = { conversations.firstOrNull { it.builtIn }?.let { chatId = it.id } },
+        )
         return
     }
 

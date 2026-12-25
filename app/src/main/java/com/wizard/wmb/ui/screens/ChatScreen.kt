@@ -6,10 +6,12 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,7 +30,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,6 +58,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -84,9 +91,11 @@ import com.wizard.wmb.ui.chat.TodoDock
 import com.wizard.wmb.ui.chat.ToolDetailSheet
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
+import com.wizard.wmb.ui.components.MascotPose
 import com.wizard.wmb.ui.components.WizardCard
 import com.wizard.wmb.ui.components.WizardErrorBanner
 import com.wizard.wmb.ui.components.WizardIconButton
+import com.wizard.wmb.ui.components.WizardMascot
 import com.wizard.wmb.ui.components.WizardTopBar
 import com.wizard.wmb.ui.components.ScreenPadding
 import com.wizard.wmb.ui.icons.WizardIcons
@@ -114,6 +123,7 @@ fun ChatScreen(
     conversation: AgentConversation,
     repo: Repository,
     onBack: () -> Unit,
+    onOpenDemo: (() -> Unit)? = null,
 ) {
     val t = LocalTokens.current
     val vm: ChatViewModel = viewModel(
@@ -143,6 +153,7 @@ fun ChatScreen(
     val messages = state.messages
     val listState = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf("") }
+    val inputFocus = remember { FocusRequester() }
     var detailOpId by rememberSaveable { mutableStateOf<String?>(null) }
     val toggles: SnapshotStateMap<String, Boolean> = remember(conversation.id) {
         mutableStateMapOf<String, Boolean>()
@@ -167,12 +178,11 @@ fun ChatScreen(
     val modelName = active?.model
         ?: messages.lastOrNull { it.model.isNotBlank() }?.model
         ?: ""
-    val subtitle = when {
+    val subtitle: String? = when {
         isDemo -> "内置演示 · 只读"
-        state.generating -> modelName.ifBlank { "未配置模型" } + " · 处理中"
         state.error != null -> modelName.ifBlank { "未配置模型" } + " · 出错"
         modelName.isBlank() -> "未配置模型"
-        else -> modelName + " · 已完成"
+        else -> null
     }
     val streamingId = if (state.generating) lastMessage?.id else null
     // 详情弹层按 id 从最新消息里取操作项，流式执行中的状态变化也能实时反映到弹层里
@@ -286,7 +296,15 @@ fun ChatScreen(
                 .weight(1f),
         ) {
             if (messages.isEmpty()) {
-                ChatEmptyState()
+                ChatEmptyState(
+                    canOpenDemo = onOpenDemo != null,
+                    onSuggestion = { starter ->
+                        input = starter
+                        followTail = true
+                        runCatching { inputFocus.requestFocus() }
+                    },
+                    onOpenDemo = { onOpenDemo?.invoke() },
+                )
             } else {
                 LazyColumn(
                     state = listState,
@@ -379,6 +397,7 @@ fun ChatScreen(
                 generating = state.generating,
                 canSend = active != null,
                 hasAttachment = incoming != null,
+                focusRequester = inputFocus,
                 onFocus = { followTail = true },
             )
         }
@@ -438,16 +457,17 @@ fun ChatScreen(
     }
 }
 
-/** 用户消息：右对齐的浅底胶囊；附件在正文下方列出，便于回看本轮带了哪些文件 */
+/** 用户消息：右对齐的实心气泡，宽度约为内容区的 78%；附件在正文下方以小胶囊列出 */
 @Composable
 private fun UserMessage(message: ChatMessage) {
     val t = LocalTokens.current
-    Box(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.CenterEnd,
     ) {
+        val bubbleMaxWidth = maxWidth * 0.78f
         Column(
-            modifier = Modifier.widthIn(max = 300.dp),
+            modifier = Modifier.widthIn(max = bubbleMaxWidth),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (message.text.isNotBlank()) {
@@ -459,7 +479,7 @@ private fun UserMessage(message: ChatMessage) {
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .background(t.bgFill)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
                     )
                 }
             }
@@ -467,7 +487,7 @@ private fun UserMessage(message: ChatMessage) {
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(t.bgFill)
+                        .background(t.bgFill.copy(alpha = 0.76f))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -492,46 +512,148 @@ private fun UserMessage(message: ChatMessage) {
     }
 }
 
-/** 空对话：提示从下方输入 */
+/** 空对话：墨墨迎宾 + 三条快捷开场，点击后把开场句带进输入框 */
 @Composable
-private fun ChatEmptyState() {
+private fun ChatEmptyState(
+    canOpenDemo: Boolean,
+    onSuggestion: (String) -> Unit,
+    onOpenDemo: () -> Unit,
+) {
     val t = LocalTokens.current
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = WizardSpace.lg),
-        contentAlignment = Alignment.Center,
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = ScreenPadding, vertical = WizardSpace.sm),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(t.bgFill),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = WizardIcons.chat,
-                    contentDescription = null,
-                    tint = t.textTertiary,
-                    modifier = Modifier.size(32.dp),
+        WizardMascot(
+            pose = MascotPose.Welcome,
+            modifier = Modifier.size(152.dp),
+            animated = true,
+            interactive = true,
+        )
+        Spacer(modifier = Modifier.height(WizardSpace.xs))
+        Text(
+            text = "魔盒待命",
+            style = WizardType.title,
+            color = t.textPrimary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "把问题交给魔盒，思考、工具与答案会在这里依次展开。",
+            style = WizardType.captionLarge,
+            color = t.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 260.dp),
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            EmptySuggestion(
+                icon = WizardIcons.spark,
+                title = "拆解一个复杂问题",
+                subtitle = "分步骤梳理思路，给出可执行方案",
+                onClick = { onSuggestion("帮我把这个复杂问题拆解成清晰的步骤：") },
+            )
+            EmptySuggestion(
+                icon = WizardIcons.layers,
+                title = "总结一份长文档",
+                subtitle = "提取关键结论、数据与行动项",
+                onClick = { onSuggestion("帮我总结下面这份文档的关键结论与行动项：") },
+            )
+            if (canOpenDemo) {
+                EmptySuggestion(
+                    icon = WizardIcons.chat,
+                    title = "打开对话流演示",
+                    subtitle = "查看思考、工具与正文的完整形态",
+                    badge = "只读",
+                    onClick = onOpenDemo,
                 )
             }
-            Spacer(modifier = Modifier.height(WizardSpace.sm))
-            Text(
-                text = "开始新的对话",
-                style = WizardType.headline,
-                color = t.textPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
-            Text(
-                text = "在下方输入问题，思考过程与正式回复会按时间线流式显示在这里。",
-                style = WizardType.captionLarge,
-                color = t.textSecondary,
-                textAlign = TextAlign.Center,
+        }
+    }
+}
+
+/** 空态快捷开场卡 */
+@Composable
+private fun EmptySuggestion(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    badge: String? = null,
+) {
+    val t = LocalTokens.current
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(t.bgSurface)
+            .border(1.dp, t.border.copy(alpha = 0.5f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(t.bgFill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = t.textSecondary,
+                modifier = Modifier.size(18.dp),
             )
         }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = WizardType.bodyStrong,
+                    color = t.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (badge != null) {
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = badge,
+                        style = WizardType.caption,
+                        color = t.textSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(t.bgFill)
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(1.dp))
+            Text(
+                text = subtitle,
+                style = WizardType.caption,
+                color = t.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = WizardIcons.chevronRight,
+            contentDescription = null,
+            tint = t.textDisabled,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
@@ -572,7 +694,7 @@ private fun DemoReadOnlyBar() {
     }
 }
 
-/** 发送栏：圆角输入框与发送 / 停止按钮，生成中按钮切换成停止 */
+/** 输入舱：一体式圆角容器，上方多行输入，下方工具行（附件 / 发送或停止） */
 @Composable
 private fun ChatComposer(
     value: String,
@@ -583,92 +705,116 @@ private fun ChatComposer(
     generating: Boolean,
     canSend: Boolean,
     hasAttachment: Boolean = false,
+    focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
     onFocus: () -> Unit = {},
 ) {
     val t = LocalTokens.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val sendEnabled = generating || (canSend && (value.isNotBlank() || hasAttachment))
-    val containerColor: Color = if (sendEnabled) t.textPrimary else t.bgFill
-    val iconTint: Color = if (sendEnabled) t.textInverse else t.textDisabled
+    var focused by remember { mutableStateOf(false) }
+    val canTrigger = generating || (canSend && (value.isNotBlank() || hasAttachment))
+    val sendBackground: Color = if (canTrigger) t.textPrimary else t.bgFill
+    val sendTint: Color = if (canTrigger) t.textInverse else t.textDisabled
+    val dockShape = RoundedCornerShape(28.dp)
+    val dockBorder: Color = if (focused) {
+        t.borderStrong.copy(alpha = 0.45f)
+    } else {
+        t.border.copy(alpha = 0.65f)
+    }
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = ScreenPadding, vertical = 10.dp),
-        verticalAlignment = Alignment.Bottom,
+            .padding(start = ScreenPadding, end = ScreenPadding, top = 8.dp, bottom = 12.dp),
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(48.dp)
-                .clip(WizardShape.pill)
-                .background(t.bgFill)
-                .clickable { onAttach() },
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .clip(dockShape)
+                .background(t.bgSurface)
+                .border(1.dp, dockBorder, dockShape)
+                .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
         ) {
-            Icon(
-                imageVector = WizardIcons.upload,
-                contentDescription = "添加附件",
-                tint = t.textSecondary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp, max = 128.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(t.bgFill)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = "发消息…",
-                    style = WizardType.body,
-                    color = t.textTertiary,
-                    maxLines = 1,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                textStyle = WizardType.body.copy(color = t.textPrimary),
-                cursorBrush = SolidColor(t.textPrimary),
-                maxLines = 4,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(
-                    onSend = {
-                        if (canSend && !generating && (value.isNotBlank() || hasAttachment)) {
-                            onSend()
-                            keyboard?.hide()
-                        }
-                    },
-                ),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { state -> if (state.isFocused) onFocus() },
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(WizardShape.pill)
-                .background(containerColor)
-                .clickable(enabled = sendEnabled) {
-                    if (generating) onStop() else onSend()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (generating) WizardIcons.stop else WizardIcons.send,
-                contentDescription = if (generating) "停止生成" else "发送",
-                tint = iconTint,
-                modifier = Modifier.size(20.dp),
-            )
+                    .heightIn(min = 34.dp, max = 128.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = "发消息…",
+                        style = WizardType.body,
+                        color = t.textTertiary,
+                        maxLines = 1,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    textStyle = WizardType.body.copy(color = t.textPrimary),
+                    cursorBrush = SolidColor(t.textPrimary),
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (canSend && !generating && (value.isNotBlank() || hasAttachment)) {
+                                onSend()
+                                keyboard?.hide()
+                            }
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { state ->
+                            focused = state.isFocused
+                            if (state.isFocused) onFocus()
+                        },
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(t.bgFill)
+                        .clickable { onAttach() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = WizardIcons.upload,
+                        contentDescription = "添加附件",
+                        tint = t.textSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(sendBackground)
+                        .clickable(enabled = canTrigger) {
+                            if (generating) onStop() else onSend()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (generating) WizardIcons.stop else WizardIcons.send,
+                        contentDescription = if (generating) "停止生成" else "发送",
+                        tint = sendTint,
+                        modifier = Modifier.size(if (generating) 13.dp else 17.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -785,12 +931,16 @@ private val ChatHelp = HelpContent(
     title = "聊天",
     sections = listOf(
         HelpSection(
-            heading = "时间线怎么读",
-            body = "同一轮的思考与它对应的回复绑在一起，不拆开也不和别的折叠混在一起；两段中间回复之间的工具、技能、插件操作单独做子折叠。正式回复开始输出时，前面的过程会收成一行「执行过程」，点开后仍是原来的顺序。",
+            heading = "对话流怎么读",
+            body = "最终回复直接铺在页面上，不加卡片；思考、中间回复和工具调用收成上方一行「执行过程」注脚。收起时只显示已完成步数与用时，点开后是一条轻量轨迹，按原来的顺序排列思考、中间回复与操作行。",
         ),
         HelpSection(
             heading = "展开与收起",
-            body = "折叠标题整行都可以点：收起时是箭头朝右的摘要行，展开后右侧变成「收起」，底部还有一行「收起执行过程」。每个思考块与操作子组也能各自来回开合；手动展开过的组不会被之后的自动折叠收掉。",
+            body = "折叠标题整行都可以点：收起时箭头朝右，展开后箭头朝下，底部还有一行「收起执行过程」。轨迹里的思考块与操作子组也能各自来回开合；手动展开过的组不会被之后的自动折叠收掉。",
+        ),
+        HelpSection(
+            heading = "操作与确认",
+            body = "工具、技能、插件调用按组显示：完成项标「完成」，执行中的项会高亮并给出具体动作与进度，失败项留在原位并标「失败」。点任意一行可以查看完整参数与输出；需要你确认的调用会强制展开，允许后才会执行。",
         ),
         HelpSection(
             heading = "任务清单",

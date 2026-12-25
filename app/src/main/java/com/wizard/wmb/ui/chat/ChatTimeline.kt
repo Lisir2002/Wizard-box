@@ -1,6 +1,18 @@
 package com.wizard.wmb.ui.chat
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -50,39 +64,37 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wizard.wmb.core.agent.TodoList
+import com.wizard.wmb.core.agent.TodoResolver
+import com.wizard.wmb.core.agent.TodoState
+import com.wizard.wmb.core.model.ChatApproval
 import com.wizard.wmb.core.model.ChatBlock
 import com.wizard.wmb.core.model.ChatMessage
-import com.wizard.wmb.core.model.ChatApproval
 import com.wizard.wmb.core.model.ChatOp
 import com.wizard.wmb.core.model.ChatOpKind
 import com.wizard.wmb.core.model.ChatOpState
 import com.wizard.wmb.core.model.ChatReplyKind
+import com.wizard.wmb.core.model.ChatThinking
 import com.wizard.wmb.core.model.ReplyActionsPolicy
 import com.wizard.wmb.core.model.ReplyPlainText
-import com.wizard.wmb.core.model.ChatThinking
-import com.wizard.wmb.core.agent.TodoList
-import com.wizard.wmb.core.agent.TodoResolver
-import com.wizard.wmb.core.agent.TodoState
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
-import com.wizard.wmb.ui.components.cardFill
 import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.theme.dangerColor
 import com.wizard.wmb.ui.theme.progressColor
-import com.wizard.wmb.ui.theme.successColor
+import com.wizard.wmb.ui.theme.warningColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToInt
 
 /**
- * 助手一轮回答的时间线（风格 D）。
+ * 助手一轮回答的「静默画布」时间线。
  *
- * 左侧竖轨串起节点：成对单元（思考 + 对应回复）与操作子组。
- * 正式回复存在时，前面的过程收进一行「执行过程」外层折叠；点开后仍是原来的顺序，
- * 每个思考与操作子组可以单独来回开合。手动开合状态记在 [toggles] 里，
- * 默认状态由节点自身推导，因此新阶段开始时的自动折叠不会覆盖用户手动展开的组。
+ * 最终回复直接铺在页面上，不加卡片、不占轨道；执行过程收成一行注脚，
+ * 展开后是一条轻量轨迹：细竖线串起思考、中间回复与操作行。
+ * 手动开合状态记在 [toggles] 里，手动展开过的组不会被自动折叠收掉。
  */
 @Composable
 internal fun AssistantTimeline(
@@ -111,114 +123,84 @@ internal fun AssistantTimeline(
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (processBlocks.isNotEmpty()) {
+            val waiting = remember(processBlocks) {
+                processBlocks.any { block ->
+                    block is ChatBlock.Operations && block.items.any { it.approval == ChatApproval.Pending }
+                }
+            }
+            ProcessStrip(
+                blocks = processBlocks,
+                processMs = message.processMs,
+                numbering = numbering,
+                defaultExpanded = finalSegment?.reply == null,
+                toggles = toggles,
+                onDecision = onDecision,
+                onOpenOp = onOpenOp,
+            )
             if (finalSegment != null) {
-                TimelineRow(icon = WizardIcons.layers, isLast = false) {
-                    ProcessGroup(
-                        blocks = processBlocks,
-                        processMs = message.processMs,
-                        numbering = numbering,
-                        defaultExpanded = finalSegment.reply == null,
-                        toggles = toggles,
-                        onDecision = onDecision,
-                        onOpenOp = onOpenOp,
-                    )
-                }
-            } else {
-                processBlocks.forEachIndexed { index, block ->
-                    val isLast = index == processBlocks.lastIndex && !message.stopped
-                    when (block) {
-                        is ChatBlock.Segment -> TimelineRow(icon = WizardIcons.bulb, isLast = isLast) {
-                            SegmentCard(
-                                segment = block,
-                                label = numbering[block.id]?.let { number -> "中间回复 " + number },
-                                toggles = toggles,
-                                nested = false,
-                            )
-                        }
-
-                        is ChatBlock.Operations -> TimelineRow(icon = WizardIcons.layers, isLast = isLast) {
-                            OpsCard(ops = block, toggles = toggles, nested = false, onDecision = onDecision, onOpenOp = onOpenOp)
-                        }
-                    }
-                }
-                if (message.stopped) {
-                    Text(
-                        text = "已停止生成",
-                        style = WizardType.caption,
-                        color = LocalTokens.current.textTertiary,
-                        modifier = Modifier.padding(start = 36.dp, top = 2.dp, bottom = 12.dp),
-                    )
-                }
+                Spacer(modifier = Modifier.height(16.dp))
+            } else if (message.stopped && !waiting) {
+                Text(
+                    text = "已停止生成",
+                    style = WizardType.caption,
+                    color = LocalTokens.current.textTertiary,
+                    modifier = Modifier.padding(start = 2.dp, top = 8.dp),
+                )
             }
         }
         if (finalSegment != null) {
-            TimelineRow(icon = WizardIcons.cube, isLast = true) {
-                FinalSegment(
-                    segment = finalSegment,
-                    streaming = streaming,
-                    stopped = message.stopped,
-                    toggles = toggles,
-                )
-            }
+            FinalSegment(
+                segment = finalSegment,
+                streaming = streaming,
+                stopped = message.stopped,
+                toggles = toggles,
+            )
         }
     }
 }
 
-/** 时间线的一行：左侧圆形节点，右侧内容；非最后一行在竖轨上继续向下连 */
-@Composable
-private fun TimelineRow(
-    icon: ImageVector,
-    isLast: Boolean,
-    content: @Composable () -> Unit,
-) {
-    val t = LocalTokens.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val x = 18.dp.toPx()
-                val endY = if (isLast) 30.dp.toPx() else size.height
-                drawLine(
-                    color = t.bgFill,
-                    start = Offset(x, 0f),
-                    end = Offset(x, endY),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-            },
-    ) {
-        Box(modifier = Modifier.width(36.dp)) {
-            Box(
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(t.bgSurface),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = t.textSecondary,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(bottom = if (isLast) 0.dp else 12.dp),
-        ) {
-            content()
+/** 过程概况：步数、失败数、正在执行的操作与位置，用于一行摘要和活动态标题 */
+private data class ProcessDigest(
+    val stepCount: Int,
+    val doneCount: Int,
+    val failedCount: Int,
+    val activeOp: ChatOp?,
+    val activeIndex: Int,
+    val waiting: Boolean,
+)
+
+private fun processDigest(blocks: List<ChatBlock>): ProcessDigest {
+    val ops = blocks.filterIsInstance<ChatBlock.Operations>().flatMap { it.items }
+    val waiting = ops.any { it.approval == ChatApproval.Pending }
+    val activeOp = ops.firstOrNull { it.approval == ChatApproval.Pending }
+        ?: ops.firstOrNull { it.state == ChatOpState.Running }
+        ?: ops.firstOrNull { it.state == ChatOpState.Generating }
+    val activeIndex = if (activeOp == null) 0 else ops.indexOf(activeOp) + 1
+    val doneCount = ops.count { it.state == ChatOpState.Done }
+    val failedCount = ops.count { it.state == ChatOpState.Failed }
+    val fallbackSteps = blocks.sumOf { block ->
+        if (block is ChatBlock.Segment) {
+            (if (block.thinking != null) 1 else 0) + (if (block.reply != null) 1 else 0)
+        } else {
+            0
         }
     }
+    return ProcessDigest(
+        stepCount = if (ops.isNotEmpty()) ops.size else fallbackSteps,
+        doneCount = if (ops.isNotEmpty()) doneCount else fallbackSteps,
+        failedCount = failedCount,
+        activeOp = activeOp,
+        activeIndex = activeIndex,
+        waiting = waiting,
+    )
 }
 
 /**
- * 外层「执行过程」折叠：收起时是一行摘要；展开后标题行仍可点收起，
- * 底部再加一行「收起执行过程」，过程很长时不用滚回顶部。
+ * 外层「执行过程」：收起时是一行注脚，展开后是轻量轨迹。
+ * 等待用户确认时强制展开，不把确认入口折叠隐藏。
  */
 @Composable
-private fun ProcessGroup(
+private fun ProcessStrip(
     blocks: List<ChatBlock>,
     processMs: Long,
     numbering: Map<String, Int>,
@@ -229,174 +211,317 @@ private fun ProcessGroup(
 ) {
     val t = LocalTokens.current
     val key = "process_" + blockId(blocks.first())
-    val expanded = toggles[key] ?: defaultExpanded
-    val summary = remember(blocks, processMs) { summarizeProcess(blocks, processMs) }
+    val digest = remember(blocks) { processDigest(blocks) }
+    val expanded = digest.waiting || (toggles[key] ?: defaultExpanded)
+    val activeLabel = digest.activeOp?.let { op ->
+        when {
+            op.approval == ChatApproval.Pending -> "等待确认"
+            op.state == ChatOpState.Generating -> opGeneratingLabel(op)
+            else -> opRunningLabel(op)
+        }
+    }
+    val active = activeLabel != null
+    val title: String
+    val meta: String
+    if (active) {
+        title = if (digest.stepCount > 0 && digest.activeIndex > 0) {
+            activeLabel + " · 第 " + digest.activeIndex + " / " + digest.stepCount + " 步"
+        } else {
+            activeLabel.orEmpty()
+        }
+        meta = if (processMs > 0L) formatDuration(processMs) else ""
+    } else if (expanded) {
+        title = "执行过程"
+        meta = if (processMs > 0L) formatDuration(processMs) else ""
+    } else {
+        title = if (digest.failedCount > 0) {
+            "已完成 " + digest.doneCount + " 步 · " + digest.failedCount + " 项失败"
+        } else {
+            "已完成 " + digest.stepCount + " 步"
+        }
+        meta = if (processMs > 0L) "· " + formatDuration(processMs) else ""
+    }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "processChevron",
+    )
+    val shape = RoundedCornerShape(20.dp)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(t.bgSurface),
+            .clip(shape)
+            .background(t.bgSurface)
+            .border(1.dp, t.border.copy(alpha = 0.42f), shape),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 44.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    enabled = !digest.waiting,
                 ) { toggles[key] = !expanded }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (expanded) "执行过程 · 已展开" else "执行过程",
-                    style = WizardType.captionLarge.copy(fontWeight = FontWeight.Medium),
-                    color = t.textPrimary,
+            when {
+                digest.waiting -> Icon(
+                    imageVector = WizardIcons.warning,
+                    contentDescription = null,
+                    tint = t.warningColor,
+                    modifier = Modifier.size(16.dp),
                 )
-                if (summary.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = summary,
-                        style = WizardType.caption,
-                        color = t.textTertiary,
-                    )
-                }
-            }
-            if (expanded) {
-                Row(
+
+                active -> LiveDot(color = t.progressColor)
+
+                else -> Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(t.bgFill)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(t.bgFill),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = "收起", style = WizardType.caption, color = t.textSecondary)
-                    Spacer(modifier = Modifier.width(3.dp))
                     Icon(
-                        imageVector = WizardIcons.chevronDown,
+                        imageVector = WizardIcons.spark,
                         contentDescription = null,
                         tint = t.textSecondary,
                         modifier = Modifier.size(13.dp),
                     )
                 }
-            } else {
-                Icon(
-                    imageVector = WizardIcons.chevronRight,
-                    contentDescription = null,
-                    tint = t.textTertiary,
-                    modifier = Modifier.size(16.dp),
+            }
+            Spacer(modifier = Modifier.width(9.dp))
+            Text(
+                text = title,
+                style = WizardType.captionLarge.copy(fontWeight = FontWeight.Medium),
+                color = t.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (meta.isNotBlank()) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = meta,
+                    style = WizardType.captionLarge,
+                    color = t.textSecondary,
+                    maxLines = 1,
                 )
             }
+            Spacer(modifier = Modifier.weight(1f))
+            Icon(
+                imageVector = WizardIcons.chevronRight,
+                contentDescription = if (expanded) "收起执行过程" else "展开执行过程",
+                tint = t.textTertiary,
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
+            )
         }
-        if (expanded) {
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
             ) {
-                blocks.forEach { block ->
-                    when (block) {
-                        is ChatBlock.Segment -> SegmentCard(
-                            segment = block,
-                            label = numbering[block.id]?.let { number -> "中间回复 " + number },
-                            toggles = toggles,
-                            nested = true,
-                        )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            val x = 7.5.dp.toPx()
+                            drawLine(
+                                color = t.border.copy(alpha = 0.7f),
+                                start = Offset(x, 13.dp.toPx()),
+                                end = Offset(x, (size.height - 12.dp.toPx()).coerceAtLeast(13.dp.toPx())),
+                                strokeWidth = 1.5.dp.toPx(),
+                            )
+                        },
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        blocks.forEachIndexed { index, block ->
+                            val isLastBlock = index == blocks.lastIndex
+                            when (block) {
+                                is ChatBlock.Segment -> {
+                                    val thinking = block.thinking
+                                    val hasThinking = thinking != null && thinking.text.isNotBlank()
+                                    val reply = block.reply
+                                    val hasReply = reply != null && reply.text.isNotEmpty()
+                                    if (hasThinking) {
+                                        TraceRow(
+                                            icon = WizardIcons.bulb,
+                                            showDivider = hasReply || !isLastBlock,
+                                        ) {
+                                            ThinkingBlock(
+                                                stateKey = "think_" + block.id,
+                                                thinking = thinking,
+                                                streaming = false,
+                                                defaultExpanded = true,
+                                                toggles = toggles,
+                                            )
+                                        }
+                                    }
+                                    if (hasReply) {
+                                        TraceRow(
+                                            icon = WizardIcons.chat,
+                                            showDivider = !isLastBlock,
+                                        ) {
+                                            val label = numbering[block.id]?.let { number -> "中间回复 " + number }
+                                            if (label != null) {
+                                                Text(
+                                                    text = label,
+                                                    style = WizardType.caption,
+                                                    color = t.textTertiary,
+                                                    modifier = Modifier.padding(bottom = 3.dp),
+                                                )
+                                            }
+                                            SelectionContainer {
+                                                MarkdownText(
+                                                    markdown = reply.text,
+                                                    baseStyle = intermediateStyle(),
+                                                    color = t.textPrimary.copy(alpha = 0.92f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
 
-                        is ChatBlock.Operations -> OpsCard(ops = block, toggles = toggles, nested = true, onDecision = onDecision, onOpenOp = onOpenOp)
+                                is ChatBlock.Operations -> {
+                                    TraceRow(
+                                        icon = WizardIcons.layers,
+                                        showDivider = !isLastBlock,
+                                    ) {
+                                        OpsBlock(
+                                            ops = block,
+                                            toggles = toggles,
+                                            defaultExpanded = true,
+                                            onDecision = onDecision,
+                                            onOpenOp = onOpenOp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(t.divider),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { toggles[key] = false }
-                    .padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = WizardIcons.chevronDown,
-                    contentDescription = null,
-                    tint = t.textTertiary,
+                Row(
                     modifier = Modifier
-                        .size(14.dp)
-                        .graphicsLayer { rotationZ = 180f },
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = "收起执行过程", style = WizardType.caption, color = t.textSecondary)
+                        .fillMaxWidth()
+                        .heightIn(min = 32.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = !digest.waiting,
+                        ) { toggles[key] = false },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = WizardIcons.chevronDown,
+                        contentDescription = null,
+                        tint = t.textTertiary,
+                        modifier = Modifier
+                            .size(13.dp)
+                            .graphicsLayer { rotationZ = 180f },
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "收起执行过程",
+                        style = WizardType.caption,
+                        color = t.textTertiary,
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * 成对单元卡：同一轮的思考与它对应的中间回复绑在一起，思考可以单独开合。
- */
+/** 活动态的小圆点：外圈轻微泛光，内圈缓慢呼吸，提示过程仍在推进 */
 @Composable
-private fun SegmentCard(
-    segment: ChatBlock.Segment,
-    label: String?,
-    toggles: SnapshotStateMap<String, Boolean>,
-    nested: Boolean,
+private fun LiveDot(color: Color) {
+    val transition = rememberInfiniteTransition(label = "liveDot")
+    val alpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(950, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "liveDotAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.13f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color.copy(alpha = alpha)),
+        )
+    }
+}
+
+/** 轨迹里的一行：左侧 16dp 状态图标，右侧内容；每行底部一条极细分隔线 */
+@Composable
+private fun TraceRow(
+    icon: ImageVector,
+    showDivider: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = LocalTokens.current
-    val background = if (nested) t.bgBase else t.bgSurface
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(background)
-            .padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
-    ) {
-        segment.thinking?.let { thinking ->
-            if (thinking.text.isNotBlank()) {
-                ThinkingBlock(
-                    stateKey = "think_" + segment.id,
-                    thinking = thinking,
-                    streaming = false,
-                    defaultExpanded = false,
-                    toggles = toggles,
-                )
-            }
-        }
-        val reply = segment.reply
-        if (reply != null && reply.text.isNotEmpty()) {
-            if (label != null) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(t.textTertiary),
+            .drawBehind {
+                if (showDivider) {
+                    val startX = 24.dp.toPx()
+                    drawLine(
+                        color = t.border.copy(alpha = 0.42f),
+                        start = Offset(startX, size.height - 0.5.dp.toPx()),
+                        end = Offset(size.width, size.height - 0.5.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = label, style = WizardType.caption, color = t.textTertiary)
                 }
-                Spacer(modifier = Modifier.height(3.dp))
-            }
-            SelectionContainer {
-                MarkdownText(
-                    markdown = reply.text,
-                    baseStyle = WizardType.body,
-                    color = t.textPrimary,
-                )
-            }
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .width(16.dp)
+                .padding(top = 9.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = t.textTertiary,
+                modifier = Modifier.size(15.dp),
+            )
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 6.5.dp),
+            content = content,
+        )
     }
+}
+
+/** 中间回复的正文：比最终回答略小一号，颜色稍收，和正式答案拉开主次 */
+@Composable
+private fun intermediateStyle(): TextStyle {
+    val base = WizardType.body
+    return base.copy(fontSize = base.fontSize * 0.94f, lineHeight = base.lineHeight * 0.93f)
 }
 
 /**
@@ -414,17 +539,21 @@ private fun ThinkingBlock(
 ) {
     val t = LocalTokens.current
     val expanded = toggles[stateKey] ?: defaultExpanded
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        label = "thinkingChevron",
+    )
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // 标题行只留够点按的高度，展开后的气泡才能紧贴标题，不留一大段空白
-                .heightIn(min = 36.dp)
+                .heightIn(min = 30.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { toggles[stateKey] = !expanded }
-                .padding(vertical = 2.dp),
+                .padding(vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -433,12 +562,16 @@ private fun ThinkingBlock(
                 tint = t.textTertiary,
                 modifier = Modifier.size(15.dp),
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(text = "思考过程", style = WizardType.captionLarge, color = t.textSecondary)
+            Spacer(modifier = Modifier.width(7.dp))
+            Text(
+                text = "思考过程",
+                style = WizardType.captionLarge,
+                color = t.textSecondary,
+            )
             if (streaming) {
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(7.dp))
                 CircularProgressIndicator(
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(11.dp),
                     strokeWidth = 1.5.dp,
                     color = t.textTertiary,
                 )
@@ -456,25 +589,21 @@ private fun ThinkingBlock(
                 contentDescription = if (expanded) "收起思考" else "展开思考",
                 tint = t.textTertiary,
                 modifier = Modifier
-                    .size(15.dp)
-                    .graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+                    .size(14.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
             )
         }
         if (expanded) {
             if (thinking.text.isNotBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 ThinkingContent(text = thinking.text, streaming = streaming)
             } else if (streaming) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "正在思考…",
                     style = thinkingTextStyle(),
                     color = thinkingTextColor(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(t.bgFill.copy(alpha = 0.6f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(start = 11.dp),
                 )
             }
         }
@@ -485,15 +614,15 @@ private fun ThinkingBlock(
 @Composable
 private fun thinkingTextStyle(): TextStyle {
     val base = WizardType.body
-    return base.copy(fontSize = base.fontSize * 0.80f, lineHeight = base.lineHeight * 0.80f)
+    return base.copy(fontSize = base.fontSize * 0.84f, lineHeight = base.lineHeight * 0.86f)
 }
 
 /** 思考文字的颜色：介于次要文字与辅助文字之间，读起来不抢正文 */
 @Composable
 private fun thinkingTextColor(): Color =
-    lerp(LocalTokens.current.textSecondary, LocalTokens.current.textTertiary, 0.7f)
+    lerp(LocalTokens.current.textSecondary, LocalTokens.current.textTertiary, 0.62f)
 
-/** 思考正文：高度最多 7 行，可滚动；流式时自动跟随底部，上滑后 5 秒无操作恢复跟随 */
+/** 思考正文：左侧一条细引用线，高度最多 7 行，可滚动；流式时自动跟随底部 */
 @Composable
 private fun ThinkingContent(text: String, streaming: Boolean) {
     val t = LocalTokens.current
@@ -536,13 +665,17 @@ private fun ThinkingContent(text: String, streaming: Boolean) {
         }
     }
 
-    // 思考正文单独一层很淡的底，和正式回复在视觉上分开又不抢版面
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(t.bgFill.copy(alpha = 0.6f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .drawBehind {
+                drawRect(
+                    color = t.border,
+                    topLeft = Offset.Zero,
+                    size = Size(2.dp.toPx(), size.height),
+                )
+            }
+            .padding(start = 11.dp),
     ) {
         Box(
             modifier = Modifier
@@ -552,7 +685,7 @@ private fun ThinkingContent(text: String, streaming: Boolean) {
                 .verticalScroll(scroll),
         ) {
             MarkdownText(
-                markdown = if (streaming) text + "▍" else text,
+                markdown = if (streaming) text + "▎" else text,
                 baseStyle = style,
                 color = thinkingTextColor(),
                 compact = true,
@@ -562,105 +695,76 @@ private fun ThinkingContent(text: String, streaming: Boolean) {
     }
 }
 
-/** 操作子组：中间回复之间的工具 / 技能 / 插件调用，执行中展开，结束后收成一行摘要 */
+/** 操作子组：中间回复之间的工具 / 技能 / 插件调用，展开成轻量列表，点某一行看详情 */
 @Composable
-private fun OpsCard(
+private fun OpsBlock(
     ops: ChatBlock.Operations,
     toggles: SnapshotStateMap<String, Boolean>,
-    nested: Boolean,
+    defaultExpanded: Boolean,
     onDecision: (Boolean, Boolean) -> Unit,
     onOpenOp: (ChatOp) -> Unit,
 ) {
     val t = LocalTokens.current
-    val cardBackground = if (nested) t.bgBase else t.bgSurface
-    val rowBackground = if (nested) t.bgSurface else t.bgFill
     val waiting = ops.items.any { it.approval == ChatApproval.Pending }
     val running = ops.items.any { it.state == ChatOpState.Running }
     val generating = ops.items.any { it.state == ChatOpState.Generating }
-    val runningItem = ops.items.firstOrNull { it.state == ChatOpState.Running }
     val active = running || generating
     val key = "ops_" + ops.id
-    // 等待用户确认时强制展开，避免把确认入口折叠隐藏
-    val expanded = if (waiting) true else toggles[key] ?: active
-    val meta = remember(ops) { opsMeta(ops) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(cardBackground),
-    ) {
+    val expanded = if (waiting) true else toggles[key] ?: (active || defaultExpanded)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        label = "opsChevron",
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 28.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     enabled = !waiting,
                 ) { toggles[key] = !expanded }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            when {
-                waiting -> Icon(
-                    imageVector = WizardIcons.warning,
-                    contentDescription = null,
-                    tint = t.textSecondary,
-                    modifier = Modifier.size(15.dp),
-                )
-
-                running || generating -> CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 1.5.dp,
-                    color = t.textSecondary,
-                )
-
-                else -> Icon(
-                    imageVector = WizardIcons.layers,
-                    contentDescription = null,
-                    tint = t.textTertiary,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = when {
+                    waiting -> "操作 · 等待确认"
+                    running || generating -> "操作 · 执行中"
+                    else -> "操作 · " + ops.items.size + " 项"
+                },
+                style = WizardType.caption,
+                color = t.textTertiary,
+            )
+            if (ops.durationMs > 0L) {
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = when {
-                        waiting -> "操作 · 等待确认"
-                        running && runningItem?.progressPercent != null -> {
-                            "操作 · " + opRunningLabel(runningItem) + " " + runningItem.progressPercent + "%"
-                        }
-                        running -> "操作 · 执行中"
-                        generating -> "操作 · 正在生成"
-                        else -> "操作 · " + ops.items.size + " 项"
-                    },
-                    style = WizardType.captionLarge.copy(fontWeight = FontWeight.Medium),
-                    color = t.textPrimary,
+                    text = "· 用时 " + formatDuration(ops.durationMs),
+                    style = WizardType.caption,
+                    color = t.textTertiary,
                 )
-                if (meta.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(text = meta, style = WizardType.caption, color = t.textTertiary)
-                }
             }
+            Spacer(modifier = Modifier.weight(1f))
             Icon(
                 imageVector = WizardIcons.chevronRight,
                 contentDescription = if (expanded) "收起操作" else "展开操作",
                 tint = t.textTertiary,
                 modifier = Modifier
-                    .size(16.dp)
-                    .graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+                    .size(13.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
             )
         }
-        if (expanded) {
+        if (expanded && ops.items.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 ops.items.forEach { item ->
-                    OpRow(item = item, background = rowBackground, onDecision = onDecision, onOpenOp = onOpenOp)
+                    OpRow(item = item, onDecision = onDecision, onOpenOp = onOpenOp)
                 }
             }
         }
@@ -670,7 +774,6 @@ private fun OpsCard(
 @Composable
 private fun OpRow(
     item: ChatOp,
-    background: Color,
     onDecision: (Boolean, Boolean) -> Unit,
     onOpenOp: (ChatOp) -> Unit,
 ) {
@@ -679,91 +782,89 @@ private fun OpRow(
         if (item.name == TodoResolver.TODO_TOOL_NAME) TodoResolver.stateForOp(item) else null
     }
     val todoProgress = remember(todoState) { todoState?.let { TodoList.progress(it.items) } }
+    val active = item.state == ChatOpState.Running || item.state == ChatOpState.Generating
+    val waiting = item.approval == ChatApproval.Pending
+    val failed = item.state == ChatOpState.Failed
+    val shape = RoundedCornerShape(12.dp)
+    val background = when {
+        active -> t.status.progressFill
+        waiting -> t.status.warningFill
+        else -> Color.Transparent
+    }
+    val displayName = if (todoState != null) "任务清单" else item.name.ifBlank { item.kind.label }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { onOpenOp(item) }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = iconFor(item.kind),
                 contentDescription = null,
-                tint = t.textSecondary,
+                tint = when {
+                    active -> t.progressColor
+                    failed -> t.dangerColor
+                    waiting -> t.warningColor
+                    else -> t.textTertiary
+                },
                 modifier = Modifier.size(15.dp),
             )
-            Spacer(modifier = Modifier.width(7.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = item.kind.label,
-                style = WizardType.caption,
-                color = t.textTertiary,
-                maxLines = 1,
-                modifier = Modifier.width(28.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = if (todoState != null) "任务清单" else item.name,
+                text = displayName,
                 style = WizardType.captionLarge,
-                color = t.textPrimary,
+                color = when {
+                    failed -> t.dangerColor
+                    active || waiting -> t.textPrimary
+                    else -> t.textPrimary.copy(alpha = 0.88f)
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            val meta = buildString {
+                append(item.kind.label)
+                if (item.durationMs > 0L) {
+                    append(" · ")
+                    append(formatDuration(item.durationMs))
+                }
+            }
+            if (!active && !waiting) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = meta,
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                    maxLines = 1,
+                )
+            }
             Spacer(modifier = Modifier.width(8.dp))
-            if (item.approval == ChatApproval.Pending) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            when {
+                waiting -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = WizardIcons.warning,
                         contentDescription = null,
-                        tint = t.textSecondary,
+                        tint = t.warningColor,
                         modifier = Modifier.size(12.dp),
                     )
                     Spacer(modifier = Modifier.width(3.dp))
-                    Text(text = "等待确认", style = WizardType.caption, color = t.textSecondary)
-                }
-            } else when (item.state) {
-                ChatOpState.Done -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    val todoSettled = todoProgress == null || todoProgress.allDone || todoProgress.allCancelled
-                    Icon(
-                        imageVector = if (todoProgress != null && !todoSettled) WizardIcons.layers else WizardIcons.check,
-                        contentDescription = null,
-                        tint = if (todoProgress == null || todoProgress.allDone) t.successColor else t.textSecondary,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = if (todoProgress != null) {
-                            todoProgress.completed.toString() + "/" + todoProgress.total
-                        } else {
-                            "已完成"
-                        },
-                        style = WizardType.caption,
-                        color = if (todoProgress == null || todoProgress.allDone) t.successColor else t.textSecondary,
-                    )
+                    Text("等待确认", style = WizardType.caption, color = t.warningColor)
                 }
 
-                ChatOpState.Running, ChatOpState.Generating -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(10.dp),
-                        strokeWidth = 1.5.dp,
-                        color = t.textTertiary,
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = opStatusText(item),
-                        style = WizardType.caption,
-                        color = t.textSecondary,
-                    )
-                }
+                active -> Text(
+                    text = if (item.state == ChatOpState.Generating) "准备中" else "执行中",
+                    style = WizardType.caption,
+                    color = t.progressColor,
+                    maxLines = 1,
+                )
 
-                ChatOpState.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                failed -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = WizardIcons.warning,
                         contentDescription = null,
@@ -771,79 +872,109 @@ private fun OpRow(
                         modifier = Modifier.size(12.dp),
                     )
                     Spacer(modifier = Modifier.width(3.dp))
-                    Text(text = "失败", style = WizardType.caption, color = t.dangerColor)
+                    Text("失败", style = WizardType.caption, color = t.dangerColor)
+                }
+
+                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    val todoSettled = todoProgress == null || todoProgress.allDone || todoProgress.allCancelled
+                    Icon(
+                        imageVector = if (todoProgress != null && !todoSettled) WizardIcons.layers else WizardIcons.check,
+                        contentDescription = null,
+                        tint = t.textTertiary,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = if (todoProgress != null) {
+                            todoProgress.completed.toString() + "/" + todoProgress.total
+                        } else {
+                            "完成"
+                        },
+                        style = WizardType.caption,
+                        color = t.textTertiary,
+                    )
                 }
             }
-            Spacer(modifier = Modifier.width(2.dp))
-            Icon(
-                imageVector = WizardIcons.chevronRight,
-                contentDescription = "查看详情",
-                tint = t.textTertiary,
-                modifier = Modifier.size(14.dp),
-            )
         }
-        val detailText = if (todoState != null) todoInlineSummary(todoState) else item.detail
-        if (detailText.isNotBlank()) {
+
+        if (active) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = detailText,
+                text = opStatusText(item),
                 style = WizardType.caption,
                 color = t.textSecondary,
-                maxLines = 3,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 23.dp),
             )
-        }
-        if (todoState != null && todoProgress != null && todoState.items.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { todoProgress.fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(999.dp)),
-                color = if (todoProgress.allDone) t.successColor else t.progressColor,
-                trackColor = t.divider,
-            )
-        }
-        val percent = item.progressPercent
-        val inProgress = item.state == ChatOpState.Running || item.state == ChatOpState.Generating
-        if (inProgress && (percent != null || item.progress.isNotBlank())) {
-            Spacer(modifier = Modifier.height(6.dp))
+            val percent = item.progressPercent
             if (percent != null) {
+                Spacer(modifier = Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { (percent.coerceIn(0, 100)) / 100f },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
+                        .padding(start = 23.dp)
+                        .height(3.dp)
                         .clip(RoundedCornerShape(999.dp)),
-                    color = t.textPrimary,
+                    color = t.progressColor,
                     trackColor = t.divider,
                 )
-                Spacer(modifier = Modifier.height(5.dp))
             }
             if (item.progress.isNotBlank()) {
+                Spacer(modifier = Modifier.height(5.dp))
                 Text(
                     text = item.progress,
                     style = WizardType.caption,
                     color = t.textTertiary,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 23.dp),
                 )
             }
+        } else {
+            val detailText = if (todoState != null) todoInlineSummary(todoState) else item.detail
+            if (detailText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = detailText,
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 23.dp),
+                )
+            }
+            if (todoState != null && todoProgress != null && todoState.items.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { todoProgress.fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 23.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = t.progressColor,
+                    trackColor = t.divider,
+                )
+            }
+            if (failed) {
+                val output = cleanTerminalText(item.output)
+                if (output.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = output,
+                        style = WizardType.caption,
+                        color = t.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 23.dp),
+                    )
+                }
+            }
         }
-        val shownOutput = cleanTerminalText(item.output)
-        if (shownOutput.isNotBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = shownOutput,
-                style = WizardType.caption,
-                color = t.textTertiary,
-                maxLines = 6,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (item.approval == ChatApproval.Pending) {
-            Spacer(modifier = Modifier.height(10.dp))
+        if (waiting) {
+            Spacer(modifier = Modifier.height(8.dp))
             ApprovalPanel(item = item, onDecision = onDecision)
         }
     }
@@ -867,8 +998,8 @@ private fun ApprovalPanel(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(cardFill(t))
-            .border(1.dp, t.border, shape)
+            .background(t.bgRaised)
+            .border(1.dp, t.warningColor.copy(alpha = 0.38f), shape)
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -882,7 +1013,7 @@ private fun ApprovalPanel(
                 Icon(
                     imageVector = WizardIcons.warning,
                     contentDescription = null,
-                    tint = t.textPrimary,
+                    tint = t.warningColor,
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -973,7 +1104,7 @@ private fun ApprovalPanel(
     }
 }
 
-/** 最终成对单元：思考折叠成一行紧贴在正式回复上方，正文流式输出时只补一个光标块 */
+/** 最终成对单元：思考折叠成一行紧贴在正式回复上方，正文直接铺在画布上 */
 @Composable
 private fun FinalSegment(
     segment: ChatBlock.Segment,
@@ -1015,7 +1146,7 @@ private fun FinalSegment(
             Spacer(modifier = Modifier.height(4.dp))
             SelectionContainer {
                 MarkdownText(
-                    markdown = if (streaming) replyText + "▍" else replyText,
+                    markdown = if (streaming) replyText + "▎" else replyText,
                     modifier = Modifier.fillMaxWidth(),
                     baseStyle = WizardType.body,
                     color = t.textPrimary,
@@ -1025,7 +1156,7 @@ private fun FinalSegment(
         val hasFinal = segment.reply?.kind == ChatReplyKind.Final
         val showActions = ReplyActionsPolicy.shouldShow(replyText, streaming, stopped, hasFinal)
         if (showActions) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             ReplyActionBar(plainText = remember(replyText) { ReplyPlainText.extract(replyText) })
         }
         if (stopped) {
@@ -1131,16 +1262,6 @@ internal fun opStatusText(op: ChatOp): String {
     } else {
         base
     }
-}
-
-private fun opsMeta(ops: ChatBlock.Operations): String {
-    val parts = mutableListOf<String>()
-    ChatOpKind.entries.forEach { kind ->
-        val count = ops.items.count { it.kind == kind }
-        if (count > 0) parts += kind.label + " " + count
-    }
-    if (ops.durationMs > 0L) parts += "用时 " + formatDuration(ops.durationMs)
-    return parts.joinToString(" · ")
 }
 
 /** 外层折叠摘要：思考段数、中间回复段数、操作组数（工具 / 技能 / 插件次数）与总用时 */
