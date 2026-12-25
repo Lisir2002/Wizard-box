@@ -79,4 +79,46 @@ class LatexSupportTest {
         assertTrue(blocks.any { it is MarkdownBlock.Formula && it.latex.contains("aligned") })
     }
 
+    @Test
+    fun 被换行拆开的裸公式合并为同一个行内公式() {
+        val source = "Classic: \\int_0^\\infty\n e^{-x^2}\\cos(ax)dx = \\frac{\\sqrt\\pi}{2}e^{-a^2/4}, via parameter"
+        val wrapped = LatexSupport.wrapBareLatex(source)
+        assertEquals(
+            "Classic: \$\\int_0^\\infty e^{-x^2}\\cos(ax)dx = \\frac{\\sqrt\\pi}{2}e^{-a^2/4}\$, via parameter",
+            wrapped,
+        )
+        val formula = MarkdownParser.parseInline(wrapped).filterIsInstance<MarkdownInline.Formula>().single()
+        assertTrue(formula.latex.contains("\\int_0^\\infty"))
+        assertTrue(formula.latex.contains("\\frac{\\sqrt\\pi}{2}"))
+
+        val second = LatexSupport.wrapBareLatex("I = \\int_0^\\infty\n e^{-x^2}\\cos(2bx)dx type (Gaussian).")
+        val formulas = MarkdownParser.parseInline(second).filterIsInstance<MarkdownInline.Formula>()
+        assertEquals(1, formulas.size)
+        assertTrue(formulas.single().latex.endsWith("dx"))
+
+        val separate = LatexSupport.wrapBareLatex("\\Delta = 25 - 24 = 1 > 0\nx^2 + 1 > 0")
+        assertEquals(2, MarkdownParser.parseInline(separate).filterIsInstance<MarkdownInline.Formula>().size)
+    }
+
+    @Test
+    fun `跨行裸公式支持行尾空格与续行运算符`() {
+        val trailingSpace = LatexSupport.wrapBareLatex("Classic: \\int_0^\\infty  \n e^{-x^2}\\cos(ax)dx = 1")
+        assertEquals(
+            "Classic: \$\\int_0^\\infty e^{-x^2}\\cos(ax)dx = 1\$",
+            trailingSpace,
+        )
+
+        val operatorNextLine = LatexSupport.wrapBareLatex("计算 \\frac{1}{2}\n= 0.5，结束")
+        assertEquals("计算 \$\\frac{1}{2} = 0.5\$，结束", operatorNextLine)
+
+        val functionNextLine = LatexSupport.wrapBareLatex("\\cos\n(ax) + 1")
+        assertEquals("\$\\cos (ax) + 1\$", functionNextLine)
+    }
+
+    @Test
+    fun `两行独立裸公式不会误合并`() {
+        val wrapped = LatexSupport.wrapBareLatex("x^2 + 1\n\\sqrt{2}")
+        assertEquals("\$x^2 + 1\$\n\$\\sqrt{2}\$", wrapped)
+    }
+
 }

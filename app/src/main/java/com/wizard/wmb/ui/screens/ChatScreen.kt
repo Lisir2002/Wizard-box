@@ -81,6 +81,7 @@ import com.wizard.wmb.core.agent.AttachmentStatus
 import com.wizard.wmb.core.model.AgentConversation
 import com.wizard.wmb.core.model.ChatBlock
 import com.wizard.wmb.core.model.ChatMessage
+import com.wizard.wmb.core.model.ChatThinking
 import com.wizard.wmb.core.model.ChatOp
 import com.wizard.wmb.core.model.ChatRole
 import com.wizard.wmb.core.model.activeAiChat
@@ -94,6 +95,7 @@ import com.wizard.wmb.ui.chat.LocalFormulaPreview
 import com.wizard.wmb.ui.chat.AssistantTimeline
 import com.wizard.wmb.ui.chat.SuspendTaskDialog
 import com.wizard.wmb.ui.chat.TodoDock
+import com.wizard.wmb.ui.chat.ThinkingPreviewScreen
 import com.wizard.wmb.ui.chat.ToolDetailSheet
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
@@ -163,6 +165,7 @@ fun ChatScreen(
     var detailOpId by rememberSaveable { mutableStateOf<String?>(null) }
     var formulaPreview by remember(conversation.id) { mutableStateOf<FormulaPreviewRequest?>(null) }
     var mathArtifact by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var thinkingPreview by remember(conversation.id) { mutableStateOf<ChatThinking?>(null) }
     val toggles: SnapshotStateMap<String, Boolean> = remember(conversation.id) {
         mutableStateMapOf<String, Boolean>()
     }
@@ -356,6 +359,7 @@ fun ChatScreen(
                                         onDecision = { allow, trust -> vm.respondApproval(allow, trust) },
                                         onOpenOp = { op -> detailOpId = op.id },
                                         onOpenArtifact = { raw -> mathArtifact = raw },
+                                        onOpenThinking = { thinking -> thinkingPreview = thinking },
                                     )
                                 }
                             }
@@ -466,13 +470,13 @@ fun ChatScreen(
                     )
                 }
             }
-            formulaPreview?.let { request ->
-                FormulaPreviewScreen(
-                    request = request,
-                    onDismiss = { formulaPreview = null },
+            thinkingPreview?.let { thinking ->
+                ThinkingPreviewScreen(
+                    thinking = thinking,
+                    onDismiss = { thinkingPreview = null },
                     modifier = Modifier
                         .fillMaxSize()
-                        .zIndex(2f),
+                        .zIndex(4f),
                 )
             }
             mathArtifact?.let { raw ->
@@ -482,6 +486,15 @@ fun ChatScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(3f),
+                )
+            }
+            formulaPreview?.let { request ->
+                FormulaPreviewScreen(
+                    request = request,
+                    onDismiss = { formulaPreview = null },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(5f),
                 )
             }
         }

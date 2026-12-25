@@ -81,8 +81,9 @@ private sealed interface MathCardItem {
     data class Group(val kind: String, val entries: List<MathArtifactEntry>) : MathCardItem
 }
 
-/** 推导步骤与校验结果通常成组出现：同类型超过一张时合并，避免一屏堆满同款折叠卡。 */
-private fun isGroupableMathKind(kind: String): Boolean = kind == "steps" || kind == "verify"
+/** 图形类卡片保留独立视觉；其余文本型结果（计算结果 / 推导步骤 / 校验结果 / 数据表 / 未来新类型）同类型多张即合并。 */
+internal fun isGroupableMathKind(kind: String): Boolean =
+    kind !in setOf("plot", "geometry2d", "solid", "chart")
 
 private fun buildMathCardItems(artifacts: List<String>): List<MathCardItem> {
     val entries = artifacts.mapNotNull { raw ->
@@ -116,7 +117,7 @@ private fun buildMathCardItems(artifacts: List<String>): List<MathCardItem> {
 /**
  * 对话流中的数学产物卡片：默认折叠成一行摘要，展开后才显示图象/公式/表格，
  * 避免多张可视化卡片把整段对话撑得过长。点标题行展开或收起，点右侧全屏按钮直接进入完整画布。
- * 多条推导步骤 / 校验结果会合并成一张可展开的列表卡，逐项点开完整画布。
+ * 所有文本型结果同类型超过一张时自动合并为一张可展开的列表卡，折叠时也保留前两项关键摘要。
  */
 @Composable
 internal fun MathArtifactCards(
@@ -138,6 +139,41 @@ internal fun MathArtifactCards(
                 }
             }
         }
+    }
+}
+
+private fun entrySummary(kind: String, env: JSONObject): String {
+    val summary = env.optString("summary").trim()
+    if (summary.isNotBlank()) return summary
+    val latex = env.optString("latex").trim()
+    if (latex.isNotBlank()) return latex
+    return mathKindLabel(kind)
+}
+
+/** 每类结果给出一行有信息量的补充说明：数值给近似值，步骤给步数/校验，验证给方法，表格给行数。 */
+private fun entryDetail(kind: String, env: JSONObject): String {
+    val data = env.optJSONObject("data")
+    val verification = env.optString("verification").trim()
+    val steps = env.optJSONArray("steps")?.length() ?: 0
+    return when (kind) {
+        "verify" -> data?.optString("method").orEmpty().trim().ifBlank { verification }
+        "value" -> {
+            val valueText = data?.optString("value_text").orEmpty().trim()
+            val expression = data?.optString("expression").orEmpty().trim()
+            val approx = valueText.substringAfter("≈", "").trim()
+            when {
+                approx.isNotBlank() -> "≈ $approx"
+                valueText.isNotBlank() -> "结果：$valueText"
+                expression.isNotBlank() -> "表达式：$expression"
+                verification.isNotBlank() -> verification
+                else -> ""
+            }
+        }
+        "table" -> data?.optJSONArray("rows")?.length()?.let { "$it 行数据" }.orEmpty()
+        else -> buildList {
+            if (steps > 0) add("共 $steps 步")
+            if (verification.isNotBlank()) add("已校验")
+        }.joinToString(" · ")
     }
 }
 
@@ -197,12 +233,24 @@ private fun MathArtifactGroupCard(
             }
         }
     }
-    val family = summaryFamily(entries.map { it.env.optString("summary").trim() })
+    val family = summaryFamily(entries.map { entrySummary(kind, it.env) })
     val subtitle = when {
-        kind == "verify" -> "校验结果 · 点按查看各项依据"
-        family.isNotBlank() -> "$family · 展开查看 ${entries.size} 项"
-        else -> "展开查看 ${entries.size} 项结果"
+        kind == "verify" -> buildString {
+            append("${passedCount}/${entries.size} 项校验通过")
+            if (failedCount > 0) append(" · ${failedCount} 项未通过")
+        }
+        family.isNotBlank() && family != mathKindLabel(kind) -> "$family · ${entries.size} 项"
+        kind == "value" -> "表达式与数值结果"
+        kind == "table" -> "数据表结果"
+        else -> "轻量结果预览"
     }
+    val expandHint = when (kind) {
+        "verify" -> "展开全部 ${entries.size} 项 · 点按结果全屏查看依据"
+        "value" -> "展开全部 ${entries.size} 项 · 点按结果全屏查看"
+        "table" -> "展开全部 ${entries.size} 项 · 点按结果全屏查看表格"
+        else -> "展开全部 ${entries.size} 项 · 点按结果全屏查看推导"
+    }
+    val previewCount = if (entries.size >= 3) 2 else 1
     val headerInteraction = remember { MutableInteractionSource() }
 
     Column(
@@ -217,7 +265,7 @@ private fun MathArtifactGroupCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(interactionSource = headerInteraction, indication = null) { expanded = !expanded }
-                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -230,36 +278,24 @@ private fun MathArtifactGroupCard(
                 Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(accent))
             }
             Spacer(Modifier.width(9.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = mathKindLabel(kind),
-                        style = WizardType.captionLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = t.textSecondary,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "· $meta",
-                        style = WizardType.caption,
-                        color = t.textTertiary,
-                        maxLines = 1,
-                    )
-                }
-                if (!expanded) {
-                    Spacer(Modifier.height(1.dp))
-                    Text(
-                        text = subtitle,
-                        style = WizardType.captionLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                        color = t.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = mathKindLabel(kind),
+                    style = WizardType.captionLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = t.textSecondary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "· $meta",
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                    maxLines = 1,
+                )
             }
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(30.dp)
                     .clip(CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -267,8 +303,114 @@ private fun MathArtifactGroupCard(
                     imageVector = WizardIcons.chevronDown,
                     contentDescription = if (expanded) "收起列表" else "展开列表",
                     tint = t.textTertiary,
-                    modifier = Modifier.size(17.dp).graphicsLayer { rotationZ = arrow },
+                    modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = arrow },
                 )
+            }
+        }
+
+        if (!expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = subtitle,
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                entries.take(previewCount).forEachIndexed { index, entry ->
+                    val summary = entrySummary(kind, entry.env)
+                    val detail = entryDetail(kind, entry.env)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onOpen(entry.raw) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.11f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = (index + 1).toString(),
+                                style = WizardType.caption.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = accent,
+                            )
+                        }
+                        Spacer(Modifier.width(7.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = summary,
+                                style = WizardType.captionLarge.copy(
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = t.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (detail.isNotBlank()) {
+                                Text(
+                                    text = detail,
+                                    style = WizardType.caption.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                                    color = t.textTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = WizardIcons.expand,
+                            contentDescription = "全屏查看第 ${index + 1} 项",
+                            tint = t.textTertiary.copy(alpha = 0.75f),
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { expanded = true }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = expandHint,
+                        style = WizardType.caption.copy(fontSize = 11.5.sp),
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = WizardIcons.chevronDown,
+                        contentDescription = null,
+                        tint = accent.copy(alpha = 0.8f),
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
             }
         }
 
@@ -280,21 +422,13 @@ private fun MathArtifactGroupCard(
             Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
                 entries.forEachIndexed { index, entry ->
                     val env = entry.env
-                    val summary = env.optString("summary").trim()
-                    val steps = env.optJSONArray("steps")?.length() ?: 0
-                    val verification = env.optString("verification").trim()
+                    val summary = entrySummary(kind, env)
+                    val detail = entryDetail(kind, env)
                     val passed = verifyPassed(env)
                     val rowAccent = when {
                         kind == "verify" && passed == false -> t.status.danger
                         kind == "verify" && passed == true -> t.status.success
                         else -> accent
-                    }
-                    val detail = when {
-                        kind == "verify" -> env.optJSONObject("data")?.optString("method").orEmpty().trim()
-                        else -> buildList {
-                            if (steps > 0) add("共 $steps 步")
-                            if (verification.isNotBlank()) add("已校验")
-                        }.joinToString(" · ")
                     }
                     Row(
                         modifier = Modifier
@@ -323,7 +457,7 @@ private fun MathArtifactGroupCard(
                         Spacer(Modifier.width(9.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = summary.ifBlank { mathKindLabel(kind) },
+                                text = summary,
                                 style = WizardType.captionLarge.copy(
                                     fontSize = 13.sp,
                                     lineHeight = 18.sp,

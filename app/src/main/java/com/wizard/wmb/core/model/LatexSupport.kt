@@ -175,7 +175,7 @@ object LatexSupport {
                 val end = scanBareMathEnd(source, i)
                 if (end > i) {
                     val candidate = source.substring(i, end)
-                    if (candidate.contains('\n')) {
+                    if (candidate.contains('\n') && candidate.contains("\\begin")) {
                         // 裸的多行环境（aligned / cases）包成块级公式，而不是行内 $...$
                         if (out.isNotEmpty() && out[out.length - 1] != '\n') out.append('\n')
                         out.append("$$\n").append(candidate).append("\n$$")
@@ -188,7 +188,9 @@ object LatexSupport {
                             atLineStart = false
                         }
                     } else {
-                        out.append('$').append(candidate).append('$')
+                        // 积分/长公式被模型换行拆开时合并成同一个行内公式，虚线才能完整覆盖整条公式
+                        val inline = candidate.replace(Regex("""\s*\n\s*"""), " ").trim()
+                        out.append('$').append(inline).append('$')
                         i = end
                         atLineStart = false
                     }
@@ -250,6 +252,56 @@ object LatexSupport {
         return true
     }
 
+
+    private val operatorEnd = Regex(
+        """\\(?:cdot|times|div|pm|mp|to|rightarrow|Rightarrow|leftarrow|Leftrightarrow|approx|sim|simeq|equiv|le|leq|ge|geq|ne|neq|implies|iff)$""",
+    )
+    private val differential = Regex("""(?:d|\\mathrm\s*\{\s*d\s*\}|[,;]\s*d)\s*[A-Za-z]""")
+    private val bigOpEnd = Regex(
+        """\\(?:sum|prod|lim)(?:_(?:\{[^{}]*\}|[^\s{}]+))?(?:\^(?:\{[^{}]*\}|[^\s{}]+))?$""",
+    )
+    private val trailingFunction = Regex(
+        """\\(?:sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|ln|log|lg|exp|sqrt|frac|binom|left|right)$""",
+    )
+    private val lineStartOperator = Regex("""^[=+\-−*/·×÷<>≤≥≈^_]""")
+    private val lineStartOperatorCommand = Regex(
+        """^\\(?:cdot|times|div|pm|mp|to|rightarrow|leftarrow|leftrightarrow|Rightarrow|Leftrightarrow|approx|sim|simeq|equiv|le|leq|ge|geq|ne|neq|implies|iff|quad|qquad|right)(?:[^a-zA-Z]|$)""",
+    )
+
+    private fun nextNonEmptyLineStart(source: String, from: Int): Int {
+        var j = from
+        while (j < source.length && (source[j] == ' ' || source[j] == '\t')) j++
+        if (j >= source.length || source[j] == '\n' || source[j] == '\r') return -1
+        return j
+    }
+
+    /** 判断换行后是否仍是同一个裸公式：仅当前一行明显未写完、下一行又以数学内容开头时才合并。 */
+    private fun shouldContinueAfterNewline(source: String, start: Int, lastNonSpace: Int, nextStart: Int): Boolean {
+        val candidate = source.substring(start, lastNonSpace).trimEnd()
+        if (candidate.isEmpty()) return false
+        val nextChar = source[nextStart]
+        if (isCjk(nextChar) || isCjkPunctuation(nextChar) || nextChar == '$' || nextChar == '`') return false
+        val nextLineEnd = source.indexOf('\n', nextStart).let { if (it < 0) source.length else it }
+        val nextLine = source.substring(nextStart, nextLineEnd).trim()
+        if (nextLine.isEmpty() || nextLine.startsWith("```") || nextLine.startsWith("#") ||
+            nextLine.startsWith("> ") || nextLine.startsWith("- ") || nextLine.startsWith("* ")
+        ) return false
+
+        val last = candidate.last()
+        val endsOperator = last in "=+-−*/·×÷<>^_([{," || operatorEnd.containsMatchIn(candidate)
+        val unfinishedIntegral = candidate.contains("\\int") && !differential.containsMatchIn(candidate)
+        val unfinishedBigOp = bigOpEnd.containsMatchIn(candidate)
+        val unfinishedFunction = trailingFunction.containsMatchIn(candidate)
+        // 下一行以运算符开头（例如上一行是 \frac{1}{2}，下一行是 = 0.5）时视为同一公式续行
+        if (lineStartOperator.containsMatchIn(nextLine) || lineStartOperatorCommand.containsMatchIn(nextLine)) {
+            return true
+        }
+        val unfinished = endsOperator || unfinishedIntegral || unfinishedBigOp || unfinishedFunction
+        if (!unfinished) return false
+        return nextChar == '\\' || nextChar.isLetterOrDigit() ||
+            nextChar == '(' || nextChar == '[' || nextChar == '{'
+    }
+
     private fun scanBareMathEnd(source: String, start: Int): Int {
         var i = start
         var depth = 0
@@ -259,10 +311,18 @@ object LatexSupport {
             val c = source[i]
             if (c == '\r') break
             if (c == '\n') {
-                if (envDepth == 0) break
-                i++
-                lastNonSpace = i
-                continue
+                if (envDepth > 0) {
+                    i++
+                    lastNonSpace = i
+                    continue
+                }
+                if (depth != 0) break
+                val nextStart = nextNonEmptyLineStart(source, i + 1)
+                if (nextStart >= 0 && shouldContinueAfterNewline(source, start, lastNonSpace, nextStart)) {
+                    i = nextStart
+                    continue
+                }
+                break
             }
             if (c == '\\') {
                 if (i + 1 >= source.length) break
@@ -312,7 +372,12 @@ object LatexSupport {
                 if (c.isWhitespace()) {
                     var j = i
                     while (j < source.length && (source[j] == ' ' || source[j] == '\t')) j++
-                    if (j >= source.length || source[j] == '\n' || source[j] == '\r') break
+                    if (j >= source.length) break
+                    // 行尾带空格时不要提前截断，交给换行分支判断是否仍是同一公式
+                    if (source[j] == '\n' || source[j] == '\r') {
+                        i = j
+                        continue
+                    }
                     val next = source[j]
                     if (isMathBoundary(next)) break
                     if (next.isLetter()) {

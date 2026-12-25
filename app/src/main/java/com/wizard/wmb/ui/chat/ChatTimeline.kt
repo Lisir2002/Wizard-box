@@ -105,6 +105,7 @@ internal fun AssistantTimeline(
     onDecision: (Boolean, Boolean) -> Unit = { _, _ -> },
     onOpenOp: (ChatOp) -> Unit = {},
     onOpenArtifact: (String) -> Unit = {},
+    onOpenThinking: (ChatThinking) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val blocks = message.blocks
@@ -145,6 +146,7 @@ internal fun AssistantTimeline(
                 toggles = toggles,
                 onDecision = onDecision,
                 onOpenOp = onOpenOp,
+                onOpenThinking = onOpenThinking,
             )
             if (finalSegment != null) {
                 Spacer(modifier = Modifier.height(16.dp))
@@ -163,6 +165,7 @@ internal fun AssistantTimeline(
                 streaming = streaming,
                 stopped = message.stopped,
                 toggles = toggles,
+                onOpenThinking = onOpenThinking,
             )
         }
         if (artifacts.isNotEmpty()) {
@@ -226,6 +229,7 @@ private fun ProcessStrip(
     toggles: SnapshotStateMap<String, Boolean>,
     onDecision: (Boolean, Boolean) -> Unit,
     onOpenOp: (ChatOp) -> Unit,
+    onOpenThinking: (ChatThinking) -> Unit,
 ) {
     val t = LocalTokens.current
     val key = "process_" + blockId(blocks.first())
@@ -382,6 +386,7 @@ private fun ProcessStrip(
                                                 streaming = false,
                                                 defaultExpanded = true,
                                                 toggles = toggles,
+                                                onOpenPreview = { onOpenThinking(thinking) },
                                             )
                                         }
                                     }
@@ -554,6 +559,7 @@ private fun ThinkingBlock(
     streaming: Boolean,
     defaultExpanded: Boolean,
     toggles: SnapshotStateMap<String, Boolean>,
+    onOpenPreview: (() -> Unit)? = null,
 ) {
     val t = LocalTokens.current
     val expanded = toggles[stateKey] ?: defaultExpanded
@@ -602,6 +608,26 @@ private fun ThinkingBlock(
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
+            if (onOpenPreview != null && thinking.text.isNotBlank() && !streaming) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onOpenPreview,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = WizardIcons.expand,
+                        contentDescription = "放大查看思考过程",
+                        tint = t.textTertiary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
             Icon(
                 imageVector = WizardIcons.chevronRight,
                 contentDescription = if (expanded) "收起思考" else "展开思考",
@@ -1129,6 +1155,7 @@ private fun FinalSegment(
     streaming: Boolean,
     stopped: Boolean,
     toggles: SnapshotStateMap<String, Boolean>,
+    onOpenThinking: (ChatThinking) -> Unit,
 ) {
     val t = LocalTokens.current
     val thinking = segment.thinking
@@ -1158,6 +1185,7 @@ private fun FinalSegment(
                 streaming = thinkStreaming,
                 defaultExpanded = thinkStreaming || (stopped && segment.reply == null),
                 toggles = toggles,
+                onOpenPreview = { onOpenThinking(thinking) },
             )
         }
         if (replyText.isNotEmpty()) {
