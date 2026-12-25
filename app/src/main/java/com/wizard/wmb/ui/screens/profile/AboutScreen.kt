@@ -1,6 +1,13 @@
 package com.wizard.wmb.ui.screens.profile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,17 +18,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -32,6 +46,7 @@ import com.wizard.wmb.BuildConfig
 import com.wizard.wmb.R
 import com.wizard.wmb.data.Repository
 import com.wizard.wmb.ui.components.MascotPose
+import com.wizard.wmb.ui.components.MascotReaction
 import com.wizard.wmb.ui.components.SectionTitle
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
@@ -45,6 +60,7 @@ import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardSpace
 import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.vm.ProfileViewModel
+import kotlinx.coroutines.delay
 
 /**
  * 关于页：品牌身份、吉祥物「盒灵 · 墨墨」、运行档案、组件致谢与合规说明。
@@ -85,7 +101,7 @@ internal fun AboutScreen(
                     WizardMascot(
                         pose = MascotPose.Peek,
                         modifier = Modifier.size(112.dp),
-                        animated = false,
+                        animated = true,
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -96,7 +112,7 @@ internal fun AboutScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "住在魔盒里的小盒灵。盒盖是它的帽子，四芒星是它的天线；每次你要找点什么，它都会从盒口探出头来。",
+                            text = "住在魔盒里的小盒灵。盒盖翘角是它的耳朵，四芒星是它的天线；试着点一点它，会有回应。",
                             style = WizardType.captionLarge,
                             color = t.textSecondary,
                         )
@@ -295,7 +311,7 @@ internal fun AboutScreen(
     }
 }
 
-/** 顶部品牌主视觉：墨墨 + 名称 + 版本 + 定位 + 检查更新 */
+/** 顶部品牌主视觉：可互动的墨墨 + 名称 + 版本 + 定位 + 检查更新 */
 @Composable
 private fun BrandHeroCard(
     appName: String,
@@ -303,8 +319,39 @@ private fun BrandHeroCard(
 ) {
     val t = LocalTokens.current
     val shape = RoundedCornerShape(28.dp)
-    val violet = if (t.isDark) Color(0xFF9B87F5) else Color(0xFF9B87F5)
+    val violet = Color(0xFF9B87F5)
     val azure = Color(0xFF72C7FF)
+    val phrases = remember {
+        mapOf(
+            MascotReaction.HeadPat to listOf(
+                "嘿嘿，好舒服～",
+                "耳朵会自己动哦",
+                "再摸一下也不是不行",
+                "墨墨今天也元气满满",
+            ),
+            MascotReaction.BellyPoke to listOf(
+                "想要什么？我翻翻盒子！",
+                "星徽亮了一下，灵感来了",
+                "盒子已经打开啦",
+                "交给我吧，马上找到",
+            ),
+            MascotReaction.Wave to listOf(
+                "你好呀，我是墨墨！",
+                "嗨，今天也一起打开魔盒吧",
+                "有事尽管叫我～",
+            ),
+        )
+    }
+    var bubbleText by remember { mutableStateOf("") }
+    var bubbleVisible by remember { mutableStateOf(false) }
+    var bubbleCount by remember { mutableIntStateOf(0) }
+    var reactionIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(bubbleCount) {
+        if (bubbleCount == 0) return@LaunchedEffect
+        delay(1900)
+        bubbleVisible = false
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -326,11 +373,57 @@ private fun BrandHeroCard(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            WizardMascot(
-                pose = MascotPose.Welcome,
-                modifier = Modifier.size(176.dp),
-                animated = true,
-            )
+            Box(
+                modifier = Modifier.size(188.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                WizardMascot(
+                    pose = MascotPose.Welcome,
+                    modifier = Modifier.size(188.dp),
+                    animated = true,
+                    interactive = true,
+                    onReact = { reaction ->
+                        val pool = phrases[reaction].orEmpty()
+                        if (pool.isNotEmpty()) {
+                            bubbleText = pool[reactionIndex % pool.size]
+                            reactionIndex++
+                            bubbleVisible = true
+                            bubbleCount++
+                        }
+                    },
+                )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = bubbleVisible,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 2.dp),
+                    enter = fadeIn(tween(140)) + scaleIn(
+                        initialScale = 0.80f,
+                        transformOrigin = TransformOrigin(0.15f, 1f),
+                        animationSpec = tween(190),
+                    ),
+                    exit = fadeOut(tween(180)) + scaleOut(
+                        targetScale = 0.90f,
+                        transformOrigin = TransformOrigin(0.15f, 1f),
+                        animationSpec = tween(180),
+                    ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 156.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(t.bgRaised)
+                            .border(1.dp, t.border, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = bubbleText,
+                            style = WizardType.captionLarge,
+                            color = t.textPrimary,
+                        )
+                    }
+                }
+            }
             Text(
                 text = appName,
                 style = WizardType.title,
@@ -354,6 +447,21 @@ private fun BrandHeroCard(
                 color = t.textSecondary,
                 textAlign = TextAlign.Center,
             )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(violet),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "试着摸摸头、戳戳星徽或碰碰小手",
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                )
+            }
             Spacer(modifier = Modifier.height(14.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 WizardButton(
