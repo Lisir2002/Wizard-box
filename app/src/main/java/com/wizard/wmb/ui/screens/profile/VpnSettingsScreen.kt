@@ -89,10 +89,13 @@ internal fun VpnSettingsScreen(
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     var lineSheetOpen by remember { mutableStateOf(false) }
     var subscriptionOpen by remember { mutableStateOf(false) }
-    var needsPermission by remember { mutableStateOf(AppPermissions.missing(context) != null) }
+    var needsPermission by remember { mutableStateOf(AppPermissions.hasPending(context)) }
     val current = page?.let { name -> VpnSettingPage.entries.firstOrNull { it.name == name } }
 
-    BackHandler(enabled = current != null) { page = null }
+    BackHandler(enabled = current != null) {
+        page = null
+        needsPermission = AppPermissions.hasPending(context)
+    }
 
     if (current != null) {
         when (current) {
@@ -108,7 +111,7 @@ internal fun VpnSettingsScreen(
             VpnSettingPage.Permissions -> PermissionsScreen(
                 onBack = {
                     page = null
-                    needsPermission = AppPermissions.missing(context) != null
+                    needsPermission = AppPermissions.hasPending(context)
                 },
             )
         }

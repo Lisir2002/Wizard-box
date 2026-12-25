@@ -5,33 +5,33 @@
     "alpine": "3.25.1",
     "postgres": "19.0",
     "pgvector": "0.8.7",
-    "url": "https://github.com/Lisir2002/VPN/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz",
+    "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz",
     "sha256": "2da2d7a5236bb947bad03392c053e82b6e28ff46c814ed1f5ff1bfe0611cdd87",
     "size": 23180500,
     "mirrors": [
       {
         "name": "gh-proxy 代理",
-        "url": "https://gh-proxy.com/https://github.com/Lisir2002/VPN/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
+        "url": "https://gh-proxy.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
       },
       {
         "name": "ghfast 代理",
-        "url": "https://ghfast.top/https://github.com/Lisir2002/VPN/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
+        "url": "https://ghfast.top/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
       },
       {
         "name": "fastgit 代理",
-        "url": "https://fastgit.cc/https://github.com/Lisir2002/VPN/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
+        "url": "https://fastgit.cc/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
       },
       {
         "name": "ghproxy.imciel 代理",
-        "url": "https://ghproxy.imciel.com/https://github.com/Lisir2002/VPN/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
+        "url": "https://ghproxy.imciel.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
       },
       {
         "name": "tvv.tw 代理",
-        "url": "https://tvv.tw/https://github.com/Lisir2002/VPN/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
+        "url": "https://tvv.tw/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
       },
       {
         "name": "gh-proxy.net 代理",
-        "url": "https://gh-proxy.net/https://github.com/Lisir2002/VPN/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
+        "url": "https://gh-proxy.net/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.0.0/riolu-rootfs-1.0.0-aarch64.tar.gz"
       }
     ]
   },

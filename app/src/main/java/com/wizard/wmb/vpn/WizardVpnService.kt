@@ -508,6 +508,10 @@ class WizardVpnService : VpnService() {
     }
 
     private fun publish(notification: Notification) {
+        // 通知权限是可选权限：未授予时只跳过状态栏更新，不影响隧道本身；前台服务仍持有通知对象
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
         }.onFailure { WizardLogger.w("VpnService", "通知更新失败：${it.message}") }

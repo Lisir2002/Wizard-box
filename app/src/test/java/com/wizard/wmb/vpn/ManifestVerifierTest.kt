@@ -71,5 +71,6 @@ class ManifestVerifierTest {
     @Test
     fun 内置生产公钥长度为32字节() {
         assertEquals(32, Base64.getDecoder().decode(ManifestVerifier.MANIFEST_PUBLIC_KEY_BASE64).size)
+        assertEquals(32, Base64.getDecoder().decode(ManifestVerifier.MANIFEST_PUBLIC_KEY_BASE64_2026_12_25).size)
     }
 }

@@ -29,6 +29,17 @@ object ManifestVerifier {
      */
     const val MANIFEST_PUBLIC_KEY_BASE64: String = "gb1U2I4ZFqW5CAeHEofsbMrOi/0jo0xW/CCP+Vw2pYY="
 
+    /**
+     * 仓库迁移到 Wizard-box 后的新发布公钥（2026-12-25 生成，私钥只在发布机 keys/ 下）。
+     * 旧公钥继续保留用于验证尚未重签的 fonts/fonts.json 等既有清单。
+     */
+    const val MANIFEST_PUBLIC_KEY_BASE64_2026_12_25: String = "DxaGt51oAwGeAPjOYFEbZRlnYE/U9exLLbi0jBowkvk="
+
+    private val TRUSTED_PUBLIC_KEYS: List<String> = listOf(
+        MANIFEST_PUBLIC_KEY_BASE64_2026_12_25,
+        MANIFEST_PUBLIC_KEY_BASE64,
+    )
+
     /** Ed25519 裸公钥长度（字节） */
     private const val PUBLIC_KEY_BYTES = 32
 
@@ -43,7 +54,7 @@ object ManifestVerifier {
      * @return 验签通过返回 true；签名缺失、格式不对、长度不对或验签失败一律 false
      */
     fun verify(originalBytes: ByteArray, sigText: String): Boolean =
-        verifyWithKey(originalBytes, sigText, MANIFEST_PUBLIC_KEY_BASE64)
+        TRUSTED_PUBLIC_KEYS.any { verifyWithKey(originalBytes, sigText, it) }
 
     /** 使用指定 base64 裸公钥验签，供密钥轮换与单元测试使用 */
     internal fun verifyWithKey(

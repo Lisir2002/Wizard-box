@@ -1,8 +1,5 @@
 package com.wizard.wmb.ui.screens.profile
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,6 +40,10 @@ import com.wizard.wmb.ui.components.WizardInfoRow
 import com.wizard.wmb.ui.components.WizardTag
 import com.wizard.wmb.ui.components.SectionTitle
 import com.wizard.wmb.ui.icons.WizardIcons
+import com.wizard.wmb.log.WizardLogger
+import com.wizard.wmb.system.AppPermissions
+import com.wizard.wmb.system.PermissionAction
+import com.wizard.wmb.system.PermissionId
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardSpace
 import com.wizard.wmb.ui.theme.WizardType
@@ -119,16 +120,10 @@ internal fun UpdateScreen(repo: Repository, onBack: () -> Unit) {
                 onResume = { vm.resumeAppDownload() },
                 onCancel = { vm.cancelAppDownload() },
                 onInstall = {
-                    val allowed = context.packageManager.canRequestPackageInstalls()
-                    if (!allowed) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:${context.packageName}"),
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
+                    val action = AppPermissions.actionFor(context, PermissionId.InstallPackages)
+                    if (action is PermissionAction.Activity) {
+                        runCatching { context.startActivity(action.intent) }
+                            .onFailure { WizardLogger.e("Update", "无法打开安装未知应用设置页", it) }
                         vm.postNotice("请在系统设置里允许「安装未知应用」")
                     } else {
                         vm.installAppUpdate()

@@ -1,113 +1,209 @@
 package com.wizard.wmb.ui.screens.profile
 
-import android.net.VpnService
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.system.AppPermissions
-import com.wizard.wmb.system.PermissionKind
+import com.wizard.wmb.system.PermissionId
+import com.wizard.wmb.system.PermissionItem
+import com.wizard.wmb.system.PermissionState
+import com.wizard.wmb.system.PermissionTier
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
+import com.wizard.wmb.ui.components.SectionTitle
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
-import com.wizard.wmb.ui.components.WizardInfoRow
-import com.wizard.wmb.ui.components.SectionTitle
+import com.wizard.wmb.ui.components.rememberPermissionRequester
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardSpace
-import com.wizard.wmb.ui.theme.dangerColor
+import com.wizard.wmb.ui.theme.WizardType
 
 /**
- * 权限管理：日志存储无需权限，通知与 VPN 各成一段，缺失时只在这一项下面给按钮，不整页堆按钮。
+ * 权限管理：统一读取 [AppPermissions.snapshot]，按「必须 / 可选 / 其他」三档展示与申请。
+ * 通知与安装更新走真实系统申请入口；从系统设置返回时通过生命周期自动刷新状态。
  */
 @Composable
 internal fun PermissionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var needsNotification by remember { mutableStateOf(AppPermissions.needsNotification(context)) }
-    var vpnGranted by remember { mutableStateOf(VpnService.prepare(context) == null) }
-
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) {
-        // 从系统设置回来后重新解析权限与日志目录，新授权立即生效
-        needsNotification = AppPermissions.needsNotification(context)
-        vpnGranted = VpnService.prepare(context) == null
+    var items by remember { mutableStateOf(AppPermissions.snapshot(context)) }
+    val refresh = {
+        items = AppPermissions.snapshot(context)
         WizardLogger.currentStore()?.refreshDir()
     }
-    val openSettings: (PermissionKind) -> Unit = { kind ->
+    val requester = rememberPermissionRequester { refresh() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val openSettings: (PermissionId) -> Unit = { id ->
         runCatching {
-            launcher.launch(AppPermissions.settingsIntent(context, kind))
+            context.startActivity(
+                AppPermissions.settingsIntent(context, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         }.onFailure { WizardLogger.e("Permission", "无法打开系统设置页", it) }
     }
 
     ProfileSubPage(title = ProfilePage.Permissions.title, onBack = onBack, help = PermissionsHelp) {
-        SectionTitle(text = "日志存储")
+        SectionTitle(text = "权限原则")
         Spacer(modifier = Modifier.height(WizardSpace.xs))
         WizardCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.xs)) {
-                WizardInfoRow(label = "保存位置", value = "应用专属目录")
-            }
-        }
-        Spacer(modifier = Modifier.height(WizardSpace.lg))
-
-        PermissionBlock(
-            title = "通知",
-            granted = !needsNotification,
-            actionText = "去开启",
-            onAction = { openSettings(PermissionKind.Notification) },
-        )
-        Spacer(modifier = Modifier.height(WizardSpace.lg))
-
-        SectionTitle(text = "VPN 隧道")
-        Spacer(modifier = Modifier.height(WizardSpace.xs))
-        WizardCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.xs)) {
-                WizardInfoRow(
-                    label = "授权状态",
-                    value = if (vpnGranted) "已授权" else "首次连接时申请",
+            Column(
+                modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.sm),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "只申请实际用到的最少权限：不申请存储、定位、相机、通讯录等敏感权限；日志写入应用专属目录，选择附件由系统选择器临时授权。",
+                    style = WizardType.captionLarge,
+                    color = LocalTokens.current.textSecondary,
+                )
+                Text(
+                    text = "必须权限 3 项 · 可选权限 2 项 · 其他系统权限 2 项",
+                    style = WizardType.caption,
+                    color = LocalTokens.current.textTertiary,
                 )
             }
         }
+
+        PermissionTier.entries.forEach { tier ->
+            val group = items.filter { it.tier == tier }
+            if (group.isEmpty()) return@forEach
+            Spacer(modifier = Modifier.height(WizardSpace.lg))
+            SectionTitle(text = tier.label)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = tier.summary,
+                style = WizardType.caption,
+                color = LocalTokens.current.textTertiary,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+            Spacer(modifier = Modifier.height(WizardSpace.xs + 2.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                group.forEach { item ->
+                    PermissionItemCard(
+                        item = item,
+                        onRequest = { requester.request(item) },
+                        onSettings = { openSettings(item.id) },
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(WizardSpace.lg))
     }
 }
 
 @Composable
-private fun PermissionBlock(
-    title: String,
-    granted: Boolean,
-    actionText: String,
-    onAction: () -> Unit,
+private fun PermissionItemCard(
+    item: PermissionItem,
+    onRequest: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val t = LocalTokens.current
-    SectionTitle(text = title)
-    Spacer(modifier = Modifier.height(WizardSpace.xs))
     WizardCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.sm)) {
-            WizardInfoRow(
-                label = "当前状态",
-                value = if (granted) "已开启" else "未开启",
-                valueColor = if (granted) t.textPrimary else t.dangerColor,
-            )
-            if (!granted) {
-                Spacer(modifier = Modifier.height(WizardSpace.sm))
-                WizardButton(
-                    text = actionText,
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = WizardButtonStyle.Secondary,
+        Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = item.title,
+                    style = WizardType.bodyStrong.copy(fontSize = 15.sp, lineHeight = 21.sp),
+                    color = t.textPrimary,
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(Modifier.width(8.dp))
+                val granted = item.state == PermissionState.Granted
+                val chipColor = when {
+                    !granted -> t.status.danger
+                    item.tier == PermissionTier.Other -> t.textSecondary
+                    else -> t.status.success
+                }
+                val chipText = when {
+                    !granted -> "未开启"
+                    item.tier == PermissionTier.Other -> "已声明"
+                    else -> "已开启"
+                }
+                Text(
+                    text = chipText,
+                    style = WizardType.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = chipColor,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(chipColor.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = item.description,
+                style = WizardType.captionLarge.copy(lineHeight = 19.sp),
+                color = t.textSecondary,
+            )
+            if (item.manifestPermissions.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = item.manifestPermissions.joinToString("  ·  ") { it.removePrefix("android.permission.") },
+                    style = WizardType.caption.copy(fontFamily = FontFamily.Monospace, fontSize = 10.5.sp),
+                    color = t.textTertiary,
+                )
+            }
+            if (!item.granted) {
+                Spacer(Modifier.height(10.dp))
+                if (item.action != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WizardButton(
+                            text = item.actionLabel,
+                            onClick = onRequest,
+                            modifier = Modifier.weight(1f),
+                            style = WizardButtonStyle.Primary,
+                        )
+                        if (item.settingsFallback) {
+                            WizardButton(
+                                text = "系统设置",
+                                onClick = onSettings,
+                                modifier = Modifier.weight(0.56f),
+                                style = WizardButtonStyle.Outline,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "该权限随安装由系统授予；若长期未生效，请重新安装应用。",
+                        style = WizardType.caption,
+                        color = t.status.danger,
+                    )
+                }
             }
         }
     }
@@ -117,16 +213,20 @@ private val PermissionsHelp = HelpContent(
     title = "权限管理",
     sections = listOf(
         HelpSection(
-            heading = "日志存储",
-            body = "运行日志保存在应用专属目录，无需存储权限，可在日志页通过分享导出。",
+            heading = "必须权限",
+            body = "VPN 隧道授权由系统弹窗确认；网络访问、网络状态与前台服务在安装时由系统自动授予，用于建立隧道和保持连接。",
         ),
         HelpSection(
-            heading = "通知",
-            body = "连接状态与内核更新提示走系统通知；首次连接时系统会申请通知权限。",
+            heading = "可选权限",
+            body = "通知用于在通知栏显示连接状态；安装应用更新仅在应用内下载更新后交给系统安装器时使用。两项都可以拒绝，不影响核心功能。",
         ),
         HelpSection(
-            heading = "VPN 隧道",
-            body = "由系统弹窗确认，无需手动设置。授权后返回本页即刷新状态，无需重启应用。",
+            heading = "其他权限",
+            body = "应用列表可见性用于分应用代理勾选应用；VPN 服务绑定防止其他应用控制隧道。两者是系统级声明，不弹窗也不收集信息。",
+        ),
+        HelpSection(
+            heading = "隐私保护",
+            body = "运行日志保存在应用专属目录，无需存储权限；附件选择走系统选择器临时授权；应用不会申请定位、相机、通讯录等权限。",
         ),
     ),
 )

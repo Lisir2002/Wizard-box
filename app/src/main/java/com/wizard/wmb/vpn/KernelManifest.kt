@@ -11,7 +11,7 @@ object KernelManifest {
     /** 内置版本：清单拉不到时按这份下载 */
     val builtin = KernelPackage(
         tag = "v0.0.1-rc1-kernel",
-        url = "https://github.com/Lisir2002/VPN/releases/download/v0.0.1-rc1-kernel/libgojni-arm64-v8a.so.gz",
+        url = "https://github.com/Lisir2002/Wizard-box/releases/download/v0.0.1-rc1-kernel/libgojni-arm64-v8a.so.gz",
         gzipSize = 32_055_394L,
         gzipSha256 = "7beccb93da1fd96fc7a53ba22ca2f790fbf53eb7917860c5f912fa44c0014e32",
         soSize = 70_575_984L,

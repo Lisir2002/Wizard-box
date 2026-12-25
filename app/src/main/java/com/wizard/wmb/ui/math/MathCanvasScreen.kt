@@ -351,7 +351,7 @@ internal fun MathCanvasScreen(
                 verticalArrangement = Arrangement.spacedBy(13.dp),
             ) {
                 SummarySection(summary = summary, latex = latex, env = env, kind = kind, data = data)
-                if (kind == "table") TruthTableFull(data)
+                if (kind == "table") MathTruthTableView(data = data)
                 if (kind == "verify") VerifyHero(data)
                 StepsSection(steps)
                 if (assumptions.isNotBlank()) {
@@ -466,42 +466,6 @@ private fun VerifyHero(data: JSONObject) {
         }
         if (counter != null) {
             Text("反例/差异：${counter.toString()}", style = WizardType.captionLarge.copy(fontFamily = FontFamily.Monospace), color = t.textPrimary)
-        }
-    }
-}
-
-@Composable
-private fun TruthTableFull(data: JSONObject) {
-    val t = LocalTokens.current
-    val vars = data.optJSONArray("variables") ?: return
-    val rows = data.optJSONArray("rows") ?: return
-    val shown = minOf(rows.length(), 64)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(t.bgSurface)
-            .border(1.dp, t.border.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        val header = (0 until vars.length()).joinToString("   ") { vars.optString(it) } + "  │  结果"
-        Text(header, style = WizardType.captionLarge.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold), color = t.textSecondary)
-        for (i in 0 until shown) {
-            val row = rows.optJSONObject(i) ?: continue
-            val assign = row.optJSONObject("assignment") ?: continue
-            val line = (0 until vars.length()).joinToString("   ") { k ->
-                val name = vars.optString(k)
-                if (assign.optBoolean(name)) "T" else " F"
-            } + "  │  " + if (row.optBoolean("value")) "T  ✓" else "F  ✗"
-            Text(
-                line,
-                style = WizardType.captionLarge.copy(fontFamily = FontFamily.Monospace),
-                color = if (row.optBoolean("value")) t.textPrimary else t.textSecondary,
-            )
-        }
-        if (rows.length() > shown) {
-            Text("其余 ${rows.length() - shown} 行请在对话中查看。", style = WizardType.caption, color = t.textTertiary)
         }
     }
 }

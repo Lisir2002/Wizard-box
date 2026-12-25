@@ -89,10 +89,10 @@ keyPassword=...
 
 内核、字体与 Linux 用户态都不进安装包，按清单在运行时下载。
 
-- **应用更新（新仓库）**：更新检查读取新仓库 `Lisir2002/Wizard-box` 的订阅流与对应版本 `version.json`；清单原文与旁路签名同线路下载，内置公钥验签通过才解析。新仓库目前暂无 Release 时，订阅流为空，界面显示无可更新版本或引导手动检查，不会报错崩溃。
+- **应用更新**：更新检查读取 `Lisir2002/Wizard-box` 的订阅流与对应版本 `version.json`，安装包、版本清单与签名都挂在新仓库 Release；清单原文与旁路签名同线路下载，内置公钥验签通过才解析。
 - **字体（新仓库）**：字体清单 `fonts/fonts.json` 与字体包均从新仓库 `main` 分支 raw 地址下载；新增字体只需把压缩包放进 `fonts/`、跑一次 `python3 scripts/fonts-manifest.py`、补上中文名与说明后提交，无需改代码或发版。
-- **内核清单（新仓库清单 + 旧 Release 资产）**：`kernel.json` 清单 raw 地址在新仓库 `main`；当前内核 `.so` 二进制资产仍挂在旧 Release 位置 `Lisir2002/VPN`，在新仓库重新发布内核前，其下载地址保持不变。下载把直连与公共代理线路放在一起抢答式探测，哪条先应答先用哪条并缓存几分钟，支持分段线路分块并行取回再拼装，断线换线续传，落盘前核对 SHA-256。
-- **Linux 用户态（旧 Release 资产）**：rootfs 不随包分发，首次使用时从既有 Release 下载项目自建的 Alpine 3.25.1 arm64 环境包（`rootfs-v*`，内置 PostgreSQL 19、pgvector、curl 与 busybox）；清单 `app/src/main/assets/linux-env.json` 配置版本、地址、SHA-256、体积与代理线路，支持断点续传，校验通过后解包到暂存目录再替换正式目录。旧 Release 资产在新仓库重新发布前，下载地址保持不变。
+- **内核**：`kernel.json` 清单与 `.so` 资产都位于 `Lisir2002/Wizard-box`（清单在 `main`，资产在 Release）；下载把直连与公共代理线路放在一起抢答式探测，哪条先应答先用哪条并缓存几分钟，支持分段线路分块并行取回再拼装，断线换线续传，落盘前核对 SHA-256。
+- **Linux 用户态**：rootfs 不随包分发，首次使用时从 `Lisir2002/Wizard-box` Release 下载项目自建的 Alpine 3.25.1 arm64 环境包（`rootfs-v*`，内置 PostgreSQL 19、pgvector、curl 与 busybox）；清单 `app/src/main/assets/linux-env.json` 配置版本、地址、SHA-256、体积与代理线路，支持断点续传，校验通过后解包到暂存目录再替换正式目录。
 - **公共下载镜像**：内核、应用更新与 Linux 用户态默认会尝试第三方公共代理下载，代理站可以看到请求地址与访问来源；可在「设置 → 组件管理 → 公共下载镜像」关闭，关闭后只直连 GitHub 与 Alpine 官方源。
 - **环境包预置**：rootfs 已带齐数据库组件时先补齐运行时用户条目与记忆库目录权限，再做本机 initdb、配置、启动、建库建表与 schema 迁移，不再默认执行 `apk add`；旧环境包缺少组件时保留镜像与官方源兜底安装，并把退出码、当前 uid、用户条目状态、缺失组件与日志尾部写入错误详情。
 - **数据保护**：升级环境包时先校验 PGDATA 主版本，把记忆库数据复制到新环境包目录并逐文件核对路径、体积与 SHA-256，再切换目录；初始化或迁移失败会自动回滚旧环境与原数据。
@@ -101,7 +101,7 @@ keyPassword=...
 
 ## 发版
 
-> 本版本仅在本机完成改名、文档整理与编译校验；当前不在本仓库打 tag、创建 Release 或上传 APK。
+> 应用版本、内核（`v*-kernel`）与 rootfs（`rootfs-v*`）的 Release 资产统一发布到 `Lisir2002/Wizard-box`。
 
 1. 修改 `app/build.gradle.kts` 的 `versionCode` 与 `versionName`
 2. 在 `CHANGELOG.md` 中把「未发布」一节的改动整理到新的 `## vX.Y.Z` 段落；版本标题行保持纯版本号，否则版本清单解析会多出异常条目
@@ -128,14 +128,26 @@ keyPassword=...
 
 ## 权限说明
 
-| 权限 | 用途 |
-| --- | --- |
-| `INTERNET` / `ACCESS_NETWORK_STATE` | 访问门户、订阅与发布页，读取网络状态 |
-| `BIND_VPN_SERVICE` | 系统绑定隧道服务 |
-| `FOREGROUND_SERVICE` / `_SPECIAL_USE` | 隧道期间前台驻留 |
-| `POST_NOTIFICATIONS` | 显示隧道状态通知 |
-| `REQUEST_INSTALL_PACKAGES` | 应用内更新下载完成后交给系统安装器 |
-| `QUERY_ALL_PACKAGES` | 分应用代理列出可代理的应用，不做其它用途 |
+权限统一经 `system/AppPermissions.kt` 分级并暴露申请接口（`snapshot` / `state` / `actionFor` / `settingsIntent`），界面与业务入口不各自散落申请逻辑：
+
+- **必须权限**：VPN 隧道授权（系统弹窗）、网络访问与网络状态、前台服务；
+- **可选权限**：状态通知（首次启动提示一次，之后可在权限管理开启）、安装应用更新（仅在应用内更新安装时申请）；
+- **其他权限**：应用列表可见性（分应用代理）、VPN 服务绑定（服务级保护）。
+
+| 权限 | 分级 | 用途 |
+| --- | --- | --- |
+| `INTERNET` / `ACCESS_NETWORK_STATE` | 必须 | 访问门户、订阅与发布页，读取网络状态 |
+| `BIND_VPN_SERVICE` | 其他（服务绑定） | 系统绑定隧道服务 |
+| `FOREGROUND_SERVICE` / `_SPECIAL_USE` | 必须 | 隧道期间前台驻留 |
+| `POST_NOTIFICATIONS` | 可选 | 显示隧道状态通知；未授予时不更新状态通知 |
+| `REQUEST_INSTALL_PACKAGES` | 可选 | 应用内更新下载完成后交给系统安装器 |
+| `QUERY_ALL_PACKAGES` | 其他 | 分应用代理列出可代理的应用，不做其它用途 |
+
+不申请存储、定位、相机、通讯录等敏感权限：日志写入应用专属目录，附件由系统选择器临时授权。
+
+## 清单签名密钥
+
+`ManifestVerifier` 内置两把 Ed25519 公钥：`2026-12-15` 旧发布公钥（继续验证尚未重签的字体清单）与 `2026-12-25` 新发布公钥（用于 `Lisir2002/Wizard-box` 的 `kernel.json` 与 `version.json`）。新私钥只保存在发布机 `keys/manifest_ed25519.pem`（不入库、不随构建分发）；CI 发布前需把对应私钥写入 `release` 环境的 `MANIFEST_SIGNING_KEY` secret。
 
 ## 设计约定
 

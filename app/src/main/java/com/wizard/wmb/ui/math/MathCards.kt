@@ -1,5 +1,13 @@
 package com.wizard.wmb.ui.math
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,10 +29,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -62,8 +75,8 @@ private fun kindAccent(kind: String): Color = when (kind) {
 }
 
 /**
- * 对话流中的数学产物卡片：低干扰的一行摘要 + 可选缩略图/公式，
- * 点击后进入全屏交互画布或完整推导页。
+ * 对话流中的数学产物卡片：默认折叠成一行摘要，展开后才显示图象/公式/表格，
+ * 避免多张可视化卡片把整段对话撑得过长。点标题行展开或收起，点右侧全屏按钮直接进入完整画布。
  */
 @Composable
 internal fun MathArtifactCards(
@@ -72,101 +85,199 @@ internal fun MathArtifactCards(
     modifier: Modifier = Modifier,
 ) {
     if (artifacts.isEmpty()) return
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        artifacts.forEach { raw ->
-            val env = remember(raw) { runCatching { JSONObject(raw) }.getOrNull() } ?: return@forEach
-            val kind = env.optString("kind")
-            val summary = env.optString("summary").trim()
-            val latex = env.optString("latex").trim()
-            val steps = env.optJSONArray("steps")
-            val verification = env.optString("verification").trim()
-            val spec = env.optJSONObject("spec")
-            val accent = kindAccent(kind)
-            val shape = RoundedCornerShape(18.dp)
-            val interaction = remember { MutableInteractionSource() }
-            Column(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(LocalTokens.current.bgSurface)
-                    .border(1.dp, LocalTokens.current.border.copy(alpha = 0.55f), shape)
-                    .clickable(interactionSource = interaction, indication = null) { onOpen(raw) }
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        artifacts.forEachIndexed { index, raw ->
+            key(index, raw) { MathArtifactCard(raw = raw, onOpen = onOpen) }
+        }
+    }
+}
+
+@Composable
+private fun MathArtifactCard(
+    raw: String,
+    onOpen: (String) -> Unit,
+) {
+    val t = LocalTokens.current
+    val env = remember(raw) { runCatching { JSONObject(raw) }.getOrNull() } ?: return
+    val kind = env.optString("kind")
+    val summary = env.optString("summary").trim()
+    val latex = env.optString("latex").trim()
+    val steps = env.optJSONArray("steps")
+    val verification = env.optString("verification").trim()
+    val spec = env.optJSONObject("spec")
+    val data = env.optJSONObject("data")
+    val visualSpec = spec.takeIf { kind in setOf("plot", "geometry2d", "solid", "chart") }
+    val visual = visualSpec != null
+    val accent = kindAccent(kind)
+    val shape = RoundedCornerShape(18.dp)
+    var expanded by remember(raw) { mutableStateOf(false) }
+    val arrow by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(220),
+        label = "mathCardArrow",
+    )
+    val meta = when {
+        visual -> "交互视图"
+        kind == "table" -> data?.optJSONArray("rows")?.length()?.let { "$it 行" }.orEmpty()
+        steps != null && steps.length() > 0 -> "共 ${steps.length()} 步" + if (verification.isNotBlank()) " · 已校验" else ""
+        verification.isNotBlank() -> "已附校验"
+        else -> ""
+    }
+    val headerInteraction = remember { MutableInteractionSource() }
+    val openInteraction = remember { MutableInteractionSource() }
+    val openLabel = if (visual) "全屏交互" else "全屏查看"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .clip(shape)
+            .background(t.bgSurface)
+            .border(1.dp, t.border.copy(alpha = 0.55f), shape),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(interactionSource = headerInteraction, indication = null) { expanded = !expanded }
+                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
             ) {
-                val t = LocalTokens.current
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(accent))
+            }
+            Spacer(Modifier.width(9.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(accent))
-                    }
-                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = mathKindLabel(kind),
                         style = WizardType.captionLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = t.textSecondary,
-                        modifier = Modifier.weight(1f),
                         maxLines = 1,
                     )
+                    if (meta.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "· $meta",
+                            style = WizardType.caption,
+                            color = t.textTertiary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (!expanded && summary.isNotBlank()) {
+                    Spacer(Modifier.height(1.dp))
                     Text(
-                        text = if (kind in setOf("plot", "geometry2d", "solid", "chart")) "全屏交互" else "完整查看",
-                        style = WizardType.caption,
-                        color = t.textTertiary,
+                        text = summary,
+                        style = WizardType.captionLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                        color = t.textPrimary,
                         maxLines = 1,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        imageVector = WizardIcons.expand,
-                        contentDescription = "打开全屏查看",
-                        tint = t.textTertiary,
-                        modifier = Modifier.size(14.dp),
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = WizardIcons.chevronDown,
+                    contentDescription = if (expanded) "收起卡片" else "展开卡片",
+                    tint = t.textTertiary,
+                    modifier = Modifier.size(17.dp).graphicsLayer { rotationZ = arrow },
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(interactionSource = openInteraction, indication = null) { onOpen(raw) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = WizardIcons.expand,
+                    contentDescription = openLabel,
+                    tint = t.textSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(180)),
+            exit = shrinkVertically(animationSpec = tween(190)) + fadeOut(animationSpec = tween(120)),
+        ) {
+            Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                 if (summary.isNotBlank()) {
-                    Spacer(Modifier.height(7.dp))
                     Text(
                         text = summary,
                         style = WizardType.bodyStrong.copy(fontSize = 14.sp, lineHeight = 20.sp),
                         color = t.textPrimary,
-                        maxLines = 3,
+                        maxLines = 5,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (kind in setOf("plot", "geometry2d", "solid", "chart") && spec != null) {
+                if (visualSpec != null) {
                     Spacer(Modifier.height(9.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(168.dp)
+                            .height(180.dp)
                             .clip(RoundedCornerShape(13.dp))
                             .background(t.bgBase.copy(alpha = 0.52f))
                             .border(1.dp, t.border.copy(alpha = 0.35f), RoundedCornerShape(13.dp)),
                     ) {
                         when (kind) {
-                            "plot" -> PlotView(spec = spec, modifier = Modifier.fillMaxWidth().height(168.dp).padding(4.dp))
-                            "geometry2d" -> Geometry2DView(spec = spec, modifier = Modifier.fillMaxWidth().height(168.dp).padding(2.dp))
-                            "solid" -> SolidView(spec = spec, modifier = Modifier.fillMaxWidth().height(168.dp).padding(2.dp))
-                            "chart" -> ChartView(spec = spec, modifier = Modifier.fillMaxWidth().height(168.dp).padding(4.dp))
+                            "plot" -> PlotView(spec = visualSpec, modifier = Modifier.fillMaxWidth().height(180.dp).padding(4.dp))
+                            "geometry2d" -> Geometry2DView(spec = visualSpec, modifier = Modifier.fillMaxWidth().height(180.dp).padding(2.dp))
+                            "solid" -> SolidView(spec = visualSpec, modifier = Modifier.fillMaxWidth().height(180.dp).padding(2.dp))
+                            "chart" -> ChartView(spec = visualSpec, modifier = Modifier.fillMaxWidth().height(180.dp).padding(4.dp))
                         }
                     }
                 } else if (latex.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     MathFormulaBlock(latex = latex, maxLinesHint = 2)
-                } else if (kind == "table") {
-                    MathTruthTablePreview(env)
+                } else if (kind == "table" && data != null) {
+                    Spacer(Modifier.height(9.dp))
+                    MathTruthTableView(data = data, dense = true, maxRows = 6)
                 }
-                if (steps != null && steps.length() > 0 && kind !in setOf("plot", "geometry2d", "solid", "chart")) {
-                    Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "共 ${steps.length()} 步推导" + if (verification.isNotBlank()) " · 已附校验" else "",
+                        text = if (meta.isNotBlank()) meta else "展开查看完整内容",
                         style = WizardType.caption,
                         color = t.textTertiary,
                         maxLines = 1,
+                        modifier = Modifier.weight(1f),
                     )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen(raw) }
+                            .padding(start = 8.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(text = openLabel, style = WizardType.caption, color = accent)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = WizardIcons.expand,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
                 }
             }
         }
@@ -213,42 +324,6 @@ internal fun MathFormulaBlock(
                 maxLines = max(2, maxLinesHint),
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-@Composable
-private fun MathTruthTablePreview(env: JSONObject) {
-    val t = LocalTokens.current
-    val data = env.optJSONObject("data") ?: return
-    val vars = data.optJSONArray("variables") ?: return
-    val rows = data.optJSONArray("rows") ?: return
-    val shown = minOf(rows.length(), 6)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(t.bgBase.copy(alpha = 0.42f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        val header = (0 until vars.length()).joinToString("    ") { vars.optString(it) } + "  │  结果"
-        Text(text = header, style = WizardType.captionLarge.copy(fontFamily = FontFamily.Monospace), color = t.textSecondary)
-        for (i in 0 until shown) {
-            val row = rows.optJSONObject(i) ?: continue
-            val assign = row.optJSONObject("assignment") ?: continue
-            val line = (0 until vars.length()).joinToString("    ") { k ->
-                val name = vars.optString(k)
-                if (assign.optBoolean(name)) "T" else "F"
-            } + "  │  " + if (row.optBoolean("value")) "T ✓" else "F ✗"
-            Text(
-                text = line,
-                style = WizardType.captionLarge.copy(fontFamily = FontFamily.Monospace),
-                color = if (row.optBoolean("value")) t.textPrimary else t.textSecondary,
-            )
-        }
-        if (rows.length() > shown) {
-            Text(text = "… 其余 ${rows.length() - shown} 行", style = WizardType.caption, color = t.textTertiary)
         }
     }
 }

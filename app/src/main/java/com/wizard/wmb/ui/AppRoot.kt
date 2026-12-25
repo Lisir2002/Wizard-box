@@ -3,8 +3,6 @@ package com.wizard.wmb.ui
 import android.annotation.SuppressLint
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +47,7 @@ import com.wizard.wmb.core.model.AuthState
 import com.wizard.wmb.data.Repository
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.system.AppPermissions
-import com.wizard.wmb.system.PermissionKind
+import com.wizard.wmb.system.PermissionItem
 import com.wizard.wmb.ui.components.BarChrome
 import com.wizard.wmb.ui.components.GlassBarCanvas
 import com.wizard.wmb.ui.components.GlassBarScrim
@@ -60,6 +58,7 @@ import com.wizard.wmb.ui.components.LocalBarChrome
 import com.wizard.wmb.ui.components.LocalBarReserve
 import com.wizard.wmb.ui.components.PermissionDialog
 import com.wizard.wmb.ui.components.WizardNotice
+import com.wizard.wmb.ui.components.rememberPermissionRequester
 import com.wizard.wmb.ui.components.rememberGlassBarTokens
 import com.wizard.wmb.ui.fonts.FontCatalog
 import com.wizard.wmb.ui.icons.WizardIcons
@@ -196,16 +195,19 @@ private fun MainScaffold(
     val hazeState = rememberHazeState()
     val tabs = MainTab.entries
     val barItems = remember(tabs) { tabs.map { GlassBarItem(title = it.label, icon = it.icon) } }
-    var pendingPermission by remember { mutableStateOf<PermissionKind?>(null) }
-    val settingsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) {
-        // 从系统设置回来后刷新日志目录缓存
+    var pendingPermission by remember { mutableStateOf<PermissionItem?>(null) }
+    val permissionRequester = rememberPermissionRequester {
+        // 从系统权限页回来后刷新日志目录缓存与界面状态
         WizardLogger.currentStore()?.refreshDir()
     }
 
     LaunchedEffect(ready) {
-        if (ready) pendingPermission = AppPermissions.missing(context)
+        if (!ready) return@LaunchedEffect
+        // 通知权限只在首次启动提示一次，之后可在权限管理里主动开启，不反复打扰
+        AppPermissions.launchPrompt(context)?.let { item ->
+            pendingPermission = item
+            AppPermissions.markPrompted(context, item.id)
+        }
     }
 
     LaunchedEffect(notice) {
@@ -346,14 +348,12 @@ private fun MainScaffold(
             )
         }
 
-        pendingPermission?.let { kind ->
+        pendingPermission?.let { item ->
             PermissionDialog(
-                kind = kind,
+                item = item,
                 onConfirm = {
                     pendingPermission = null
-                    runCatching {
-                        settingsLauncher.launch(AppPermissions.settingsIntent(context, kind))
-                    }.onFailure { WizardLogger.e("Permission", "无法打开系统设置页", it) }
+                    permissionRequester.request(item)
                 },
                 onDismiss = { pendingPermission = null },
             )
