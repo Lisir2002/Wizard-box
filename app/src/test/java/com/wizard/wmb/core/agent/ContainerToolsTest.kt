@@ -135,9 +135,6 @@ class ContainerToolsTest {
         val host = object : ToolHost {
             override suspend fun documentExtract(path: String, id: String, file: String, format: String, offset: Int, limit: Int) = ToolOutcome("")
             override suspend fun apkTool(action: String, packages: String) = ToolOutcome("")
-            override suspend fun memoryTool(action: String, content: String, query: String, id: Long, limit: Int, kind: String, minScore: Double, scope: String) = ToolOutcome("")
-            override suspend fun memoryStoreBatch(drafts: List<MemoryDraft>) = ToolOutcome("")
-            override suspend fun memorySchemaTool() = ToolOutcome("")
             override suspend fun attachmentList() = ToolOutcome("")
             override suspend fun attachmentInspect(id: String) = ToolOutcome("")
             override suspend fun attachmentExtract(id: String) = ToolOutcome("")
@@ -157,6 +154,7 @@ class ContainerToolsTest {
             "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
             "find_files", "stat_path", "chmod_path", "diff_file",
             "todo", "scratch", "task_memory",
+            "memory_search", "memory_save", "memory_review", "memory_schema",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val job = tools["job"]!!
         val jobProps = job.spec.parameters.getJSONObject("properties")
@@ -175,22 +173,6 @@ class ContainerToolsTest {
         val workspace = tools["workspace_status"]!!
         assertEquals(setOf("type", "properties"), workspace.spec.parameters.keyNames())
         assertFalse("workspace_status 不应需要审批", workspace.requiresApproval(JSONObject()))
-        // 记忆工具拆成检索、保存、整理三件，各自只带相关参数
-        val memorySearch = tools["memory_search"]!!
-        val memorySearchProps = memorySearch.spec.parameters.getJSONObject("properties")
-        assertEquals(setOf("action", "query", "limit", "kind", "min_score"), memorySearchProps.keyNames())
-        assertFalse("memory_search 不应需要审批", memorySearch.requiresApproval(JSONObject("{\"action\":\"search\"}")))
-        val memorySave = tools["memory_save"]!!
-        val memorySaveProps = memorySave.spec.parameters.getJSONObject("properties")
-        assertEquals(setOf("content", "kind", "scope"), memorySaveProps.keyNames())
-        assertFalse("工作区记忆保存免审批", memorySave.requiresApproval(JSONObject("{\"content\":\"x\",\"scope\":\"workspace\"}")))
-        assertTrue("全局记忆保存需审批", memorySave.requiresApproval(JSONObject("{\"content\":\"x\",\"scope\":\"global\"}")))
-        val memoryReview = tools["memory_review"]!!
-        val memoryReviewProps = memoryReview.spec.parameters.getJSONObject("properties")
-        assertEquals(setOf("action", "id", "limit"), memoryReviewProps.keyNames())
-        assertTrue("批准全局记忆需审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"approve\",\"id\":1}")))
-        assertTrue("删除记忆需审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"delete\",\"id\":1}")))
-        assertFalse("查看待审批免审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"pending\"}")))
         val askUser = tools["ask_user"]!!
         val askProps = askUser.spec.parameters.getJSONObject("properties")
         assertTrue("ask_user 缺少 questions", askProps.has("questions"))

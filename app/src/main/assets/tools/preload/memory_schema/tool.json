@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "name": "memory_schema",
+  "version": "1.0.0",
+  "title": "查看记忆库表结构",
+  "description": "只读查看记忆库 PostgreSQL 的系统目录：wizard_memories、wizard_memory_promotions 两张表的字段名、类型、可空性、默认值、索引定义、向量列维度与已安装扩展版本。只查询固定的系统目录视图，不执行任意 SQL，也不提供 psql 或 shell 入口；需要回忆具体记忆内容用 memory_search。",
+  "group": "记忆与任务",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["表结构", "数据库结构", "字段", "列", "索引", "向量维度", "向量", "pgvector", "扩展", "schema", "index", "memory"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 300,
+  "output": "text",
+  "runAs": "unprivileged",
+  "parameters": {
+    "type": "object",
+    "properties": {}
+  },
+  "examples": []
+}

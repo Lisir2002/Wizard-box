@@ -28,16 +28,16 @@ class ContainerTaskToolsTest {
     private val taskTools = setOf("todo", "scratch", "task_memory")
 
     @Test
-    fun 任务上下文工具移出静态注册表与元信息表并进入二十四个容器工具() {
+    fun 任务上下文工具移出静态注册表与元信息表并进入二十八个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(taskTools))
-        assertEquals(24, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(28, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         taskTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
         }
         assertTrue("未迁移的 Kotlin 任务工具仍按静态表判定", CodeModePolicy.isStateChange("checkpoint"))
         assertTrue(CodeModePolicy.isStateChange("job"))
-        assertTrue(CodeModePolicy.isStateChange("memory_save"))
+        assertFalse("已迁移的 memory_save 不再留在静态状态变化表", CodeModePolicy.isStateChange("memory_save"))
     }
 
     @Test

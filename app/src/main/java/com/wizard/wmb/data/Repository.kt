@@ -679,7 +679,7 @@ class Repository(
     private suspend fun recallMemoriesForPrompt(query: String): List<String> {
         // 只在记忆库已经初始化时做预检索，不在发消息路径里触发耗时的首次安装
         if (!linuxEnv.isReady() || !linuxEnv.isProvisioned()) return emptyList()
-        val outcome = toolHost.memoryTool("search", "", query.take(500), -1L, 8, "", 0.0)
+        val outcome = toolHost.searchMemoriesForPrompt(query.take(500))
         if (outcome.isError) return emptyList()
         return outcome.output.lines().mapNotNull { line ->
             val text = line.trim()

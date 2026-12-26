@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "name": "memory_search",
+  "version": "1.0.0",
+  "title": "检索记忆",
+  "description": "检索容器内的 PostgreSQL 向量记忆库，按 global（全局）/ workspace（工作区）/ conversation（对话）三级作用域返回结果。action=search 做语义 + 关键词混合检索，返回带作用域标签与得分的记忆，适合回忆用户偏好、历史项目或既往结论；action=recent 查看当前上下文最近的记忆；action=status 查看各级记忆数量与待审批全局提升数。只读，不修改记忆。",
+  "group": "记忆与任务",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["长期记忆", "记忆", "回忆", "检索记忆", "查询记忆", "搜索记忆", "向量", "pgvector", "数据库", "状态", "memory", "search", "recent", "status"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 120,
+  "output": "text",
+  "runAs": "unprivileged",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["search", "recent", "status"],
+        "description": "search 语义检索（默认）、recent 最近记忆、status 记忆库状态"
+      },
+      "query": {
+        "type": "string",
+        "description": "action=search 时的检索问题或关键词，保持原查询不做宽泛改写"
+      },
+      "limit": {
+        "type": "integer",
+        "description": "可选，返回条数，默认 5，范围 1-20"
+      },
+      "kind": {
+        "type": "string",
+        "description": "可选，action=search 时按记忆类型过滤：preference、fact、task、conclusion、general"
+      },
+      "min_score": {
+        "type": "number",
+        "description": "可选，action=search 时的最低综合得分，默认 0，范围 0-1"
+      }
+    },
+    "required": ["action"]
+  },
+  "examples": []
+}

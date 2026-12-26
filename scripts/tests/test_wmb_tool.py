@@ -29,6 +29,7 @@ PRELOAD_TOOLS = [
     "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
     "find_files", "stat_path", "chmod_path", "diff_file",
     "todo", "scratch", "task_memory",
+    "memory_search", "memory_save", "memory_review", "memory_schema",
 ]
 
 
@@ -594,6 +595,16 @@ class PreloadSmokeTests(unittest.TestCase):
                             group="记忆与任务", timeoutSec=60),
             "task_memory": dict(readOnly=False, stateChange=True, approval="never",
                                 group="记忆与任务", timeoutSec=60),
+            "memory_search": dict(readOnly=True, stateChange=False, approval="never",
+                                  group="记忆与任务", timeoutSec=120),
+            "memory_save": dict(readOnly=False, stateChange=True,
+                                approval={"mode": "action", "param": "scope", "values": ["global"]},
+                                group="记忆与任务", timeoutSec=90),
+            "memory_review": dict(readOnly=False, stateChange=True,
+                                  approval={"mode": "action", "param": "action", "values": ["delete", "approve"]},
+                                  group="记忆与任务", timeoutSec=90),
+            "memory_schema": dict(readOnly=True, stateChange=False, approval="never",
+                                  group="记忆与任务", timeoutSec=300),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:

@@ -22,9 +22,18 @@ import java.util.UUID
  */
 class ContainerToolRunner internal constructor(
     private val runCommand: suspend (command: String, timeoutMs: Long) -> RunResult,
+    /** 以容器普通用户身份执行工具（不启用 fake root），供 PostgreSQL 等拒绝 root 的工具使用 */
+    private val runUnprivilegedCommand: suspend (command: String, timeoutMs: Long) -> RunResult,
 ) : ContainerToolExecutor {
 
-    constructor(linux: LinuxEnv) : this({ command, timeoutMs -> linux.run(command, timeoutMs) })
+    /** 测试替身便捷构造：普通身份与普通用户身份共用同一执行器 */
+    internal constructor(runCommand: suspend (command: String, timeoutMs: Long) -> RunResult) :
+        this(runCommand, runCommand)
+
+    constructor(linux: LinuxEnv) : this(
+        runCommand = { command, timeoutMs -> linux.run(command, timeoutMs) },
+        runUnprivilegedCommand = { command, timeoutMs -> linux.runUnprivileged(command, timeoutMs) },
+    )
 
     /** 读取容器工具目录：`wmb-tool list --json` 输出生效工具数组（工作区覆盖全局） */
     suspend fun list(): ContainerToolListResult {
@@ -71,7 +80,11 @@ class ContainerToolRunner internal constructor(
                 append("printf '\\n__WMB_ERR__\\n'; ")
                 append("cat ").append(ContainerFiles.quote("$dir/err")).append(" 2>/dev/null")
             }
-            val result = runCommand(script, timeoutMs)
+            val result = if (tool.runAs == "unprivileged") {
+                runUnprivilegedCommand(script, timeoutMs)
+            } else {
+                runCommand(script, timeoutMs)
+            }
             val parsed = parseEnvelopeOutput(result.output, result.exitCode)
             val outcome = buildOutcome(tool, parsed, result.exitCode)
             return outcome

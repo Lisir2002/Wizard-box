@@ -248,16 +248,13 @@ class CodeModeRegistry(
             "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
             "find_files", "stat_path", "chmod_path", "diff_file",
             "todo", "scratch", "task_memory",
+            "memory_search", "memory_save", "memory_review", "memory_schema",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
         val METADATA: Map<String, CodeToolMeta> = listOf(
             CodeToolMeta("apk_tool", "环境与命令", "查询或安装 Alpine apk 软件包，例如 python3、node。", listOf("安装", "安装软件", "软件包", "apk", "package", "python", "依赖", "环境"), false),
             CodeToolMeta("job", "环境与命令", "管理后台任务：启动、查看状态与日志、停止、列出。", listOf("后台任务", "后台", "任务", "服务", "日志", "常驻", "job", "background", "server"), false),
-            CodeToolMeta("memory_search", "记忆与任务", "只读检索三级作用域记忆向量库（对话 / 工作区 / 全局），支持语义检索、最近记忆与记忆库状态。", listOf("长期记忆", "记忆", "回忆", "检索记忆", "查询记忆", "搜索记忆", "向量", "pgvector", "数据库", "状态", "memory", "search", "recent", "status"), true),
-            CodeToolMeta("memory_save", "记忆与任务", "保存一条记忆到指定作用域，默认工作区级；写入全局级需用户审批，相似内容自动去重合并。", listOf("保存记忆", "记住", "写入记忆", "长期记忆", "保存偏好", "记忆类型", "作用域", "memory", "save", "store", "remember"), false),
-            CodeToolMeta("memory_review", "记忆与任务", "整理记忆：查看待审批的全局记忆提升，批准、留在工作区或丢弃，以及按编号删除记忆。", listOf("待审批", "全局记忆", "记忆审批", "删除记忆", "清理记忆", "审批", "memory", "review", "pending", "approve", "delete"), false),
-            CodeToolMeta("memory_schema", "记忆与任务", "只读查看两张记忆表的列、类型、可空性、默认值、索引、向量维度与已安装扩展版本，不执行任意 SQL。", listOf("表结构", "数据库结构", "字段", "列", "索引", "向量维度", "向量", "pgvector", "扩展", "schema", "index", "memory"), true),
             CodeToolMeta("attachment_list", "附件与文件", "列出当前会话收件箱内的附件：原始名、类型、标签、大小、处理状态与已生成产物，只读不写工作区。", listOf("附件", "发送文件", "文件清单", "图片", "文档", "收件箱", "attachment", "list", "file", "upload"), true),
             CodeToolMeta("attachment_inspect", "附件与文件", "查看单个附件的 MIME、判定类型、标签、大小、SHA-256、基础元信息、产物路径与当前能力说明。", listOf("附件详情", "文件信息", "类型", "大小", "哈希", "元信息", "附件查看", "attachment", "inspect", "detail", "meta"), true),
             CodeToolMeta("attachment_extract", "附件与文件", "为附件生成模型友好产物：文本副本与语言标注、文档正文首页与完整性标记、图像尺寸、压缩包安全条目清单；旧格式暂不支持时只说明原因。", listOf("提取附件", "文本副本", "图像尺寸", "压缩包清单", "解析文件", "可读副本", "document", "attachment", "extract", "parse", "text"), true),

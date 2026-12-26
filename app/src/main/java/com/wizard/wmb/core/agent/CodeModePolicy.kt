@@ -11,13 +11,13 @@ import org.json.JSONObject
 object CodeModePolicy {
 
     /**
-     * 仍在 Kotlin 侧实现、会改变容器/记忆/任务/检查点状态的工具静态表。
+     * 仍在 Kotlin 侧实现、会改变容器/任务/检查点状态的工具静态表。
      * 容器原生工具（wmb-tool）的状态变更标记写入 tool.json 的 stateChange，
      * 通过 [isStateChange] 的带工具重载优先读取，不在这里硬编码。
      */
     private val STATE_CHANGE_TOOLS = setOf(
         "apk_tool", "job",
-        "memory_save", "memory_review", "checkpoint",
+        "checkpoint",
         "attachment_import",
     )
 

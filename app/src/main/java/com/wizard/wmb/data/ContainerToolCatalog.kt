@@ -46,6 +46,8 @@ data class ContainerToolDescriptor(
     val timeoutSec: Int,
     val parameters: JSONObject,
     val output: String,
+    /** 执行身份：root（默认，proot fake root）或 unprivileged（普通用户，供 PostgreSQL 等拒绝 root 的程序使用） */
+    val runAs: String = "root",
 ) {
     /**
      * 包装成宿主统一的 [AgentTool]。
@@ -227,6 +229,9 @@ class ContainerToolCatalog(
             }
             val timeoutSec = manifest.optInt("timeoutSec", 60).let { if (it in 1..3600) it else 60 }
             val output = manifest.optString("output", "text").let { if (it == "json") "json" else "text" }
+            val runAs = manifest.optString("runAs", "root").trim().lowercase().let {
+                if (it == "unprivileged") "unprivileged" else "root"
+            }
             ContainerToolDescriptor(
                 name = name,
                 version = obj.optString("version").trim(),
@@ -249,6 +254,7 @@ class ContainerToolCatalog(
                 timeoutSec = timeoutSec,
                 parameters = parameters,
                 output = output,
+                runAs = runAs,
             )
         }.getOrNull()
 

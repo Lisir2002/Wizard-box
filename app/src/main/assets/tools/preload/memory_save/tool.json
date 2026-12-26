@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "name": "memory_save",
+  "version": "1.0.0",
+  "title": "保存记忆",
+  "description": "把一条内容保存到容器内的 PostgreSQL 向量记忆库，同一作用域内相似内容会自动去重合并。scope 默认 workspace（当前工作区，适合项目事实、决定与可复用结论），conversation 只在当前对话有效，global 是跨项目长期记忆且必须经用户审批。每轮对话结束后系统会自动审计并写入；只在用户明确要求立刻记住或需要主动记录时调用。",
+  "group": "记忆与任务",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["保存记忆", "记住", "写入记忆", "长期记忆", "保存偏好", "记忆类型", "作用域", "memory", "save", "store", "remember"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": {
+    "mode": "action",
+    "param": "scope",
+    "values": ["global"]
+  },
+  "timeoutSec": 90,
+  "output": "text",
+  "runAs": "unprivileged",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "content": {
+        "type": "string",
+        "description": "要保存的记忆内容，一句完整的话，4000 字以内"
+      },
+      "kind": {
+        "type": "string",
+        "description": "可选，记忆类型：preference 偏好、fact 事实、task 任务、conclusion 结论、general 其他，默认自动判断"
+      },
+      "scope": {
+        "type": "string",
+        "description": "可选，目标作用域：workspace（默认，当前工作区）、conversation（仅本次对话）、global（跨项目长期记忆，需用户审批）"
+      }
+    },
+    "required": ["content"]
+  },
+  "examples": []
+}

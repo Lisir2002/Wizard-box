@@ -359,10 +359,14 @@ class CodeModeTest {
         assertTrue(CodeModePolicy.needsApproval(registry.tool("memory_review")!!, JSONObject().put("action", "approve").put("id", 1), emptySet()))
         assertFalse(CodeModePolicy.needsApproval(registry.tool("memory_review")!!, JSONObject().put("action", "pending"), emptySet()))
         assertFalse(CodeModePolicy.needsApproval(registry.tool("memory_review")!!, JSONObject().put("action", "keep_local").put("id", 1), emptySet()))
-        // 副作用分类按新工具粒度判定，只读检索不再算改状态
+        // 已迁移记忆工具的状态变化由 tool.json 声明，静态表不再硬编码
         assertFalse(CodeModePolicy.isStateChange("memory_search"))
-        assertTrue(CodeModePolicy.isStateChange("memory_save"))
-        assertTrue(CodeModePolicy.isStateChange("memory_review"))
+        assertFalse("静态表不再硬编码 memory_save", CodeModePolicy.isStateChange("memory_save"))
+        assertFalse("静态表不再硬编码 memory_review", CodeModePolicy.isStateChange("memory_review"))
+        assertTrue("memory_save 状态变化由 tool.json 声明", CodeModePolicy.isStateChange("memory_save", registry.tool("memory_save")))
+        assertTrue("memory_review 状态变化由 tool.json 声明", CodeModePolicy.isStateChange("memory_review", registry.tool("memory_review")))
+        assertFalse(CodeModePolicy.isStateChange("memory_search", registry.tool("memory_search")))
+        assertFalse(CodeModePolicy.isStateChange("memory_schema", registry.tool("memory_schema")))
         assertFalse(CodeModePolicy.isStateChange("workspace_status"))
         assertFalse("静态表不再硬编码已迁移的 task_memory", CodeModePolicy.isStateChange("task_memory"))
         assertTrue("task_memory 状态变更由 tool.json 声明", CodeModePolicy.isStateChange("task_memory", registry.tool("task_memory")))
@@ -434,14 +438,11 @@ class CodeModeTest {
             }
         } as ToolHost
         val tools = CodeModeRegistry(AgentTools.registry(host))
-        tools.tool("memory_search")!!.run(JSONObject().put("action", "search").put("query", "偏好"))
-        tools.tool("memory_save")!!.run(JSONObject().put("content", "记住偏好").put("scope", "workspace"))
-        tools.tool("memory_review")!!.run(JSONObject().put("action", "pending"))
         tools.tool("workspace_status")!!.run(JSONObject())
-        assertTrue(tools.tool("todo") == null && tools.tool("scratch") == null && tools.tool("task_memory") == null)
-        assertTrue(calls.contains("memoryTool:search"))
-        assertTrue(calls.contains("memoryTool:store"))
-        assertTrue(calls.contains("memoryTool:pending"))
+        assertTrue(
+            listOf("memory_search", "memory_save", "memory_review", "memory_schema", "todo", "scratch", "task_memory")
+                .all { tools.tool(it) == null },
+        )
         assertTrue(calls.any { it.startsWith("workspaceStatus:") })
     }
 
