@@ -1,12 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<g transform="translate(512,516) scale(1.56) translate(-272,-256)" fill="#FFFFFF">
-  <rect x="178" y="396" width="56" height="48" rx="24"/><rect x="278" y="396" width="56" height="48" rx="24"/>
-  <g transform="rotate(-25 156 334)"><rect x="132" y="286" width="48" height="98" rx="24"/></g>
-  <g transform="rotate(37 360 286)"><rect x="336" y="228" width="48" height="112" rx="24"/></g>
-  <path d="M180 186 C160 154 136 116 151 100 C170 81 213 105 250 150 Z"/>
-  <path d="M332 186 C352 154 376 116 361 100 C342 81 299 105 262 150 Z"/>
-  <path d="M256 164 C256 146 260 128 264 112" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
-  <path d="M266 60l11 28.5L305 100l-28 11.5L266 140l-11-28.5L227 100l28-11.5z"/>
-  <rect x="150" y="156" width="212" height="230" rx="66"/>
-</g>
+  <defs>
+    <mask id="monoCut" maskUnits="userSpaceOnUse" x="-200" y="-200" width="1600" height="1600">
+      <rect x="-200" y="-200" width="1600" height="1600" fill="#FFFFFF"/>
+      <!-- eye cutouts -->
+      <circle cx="368" cy="566" r="92" fill="#000000"/>
+      <circle cx="732" cy="566" r="92" fill="#000000"/>
+      <!-- nose cutout -->
+      <path d="M 550 640 C 520 616 502 594 507 574 C 512 554 544 552 550 572 C 556 552 588 554 593 574 C 598 594 580 616 550 640 Z" fill="#000000"/>
+      <!-- star halo cutout -->
+      <path d="M 550 678 C 566.2 765.0 589.4 779.3 666 828 C 589.4 876.7 566.2 891.0 550 978 C 533.8 891.0 510.6 876.7 434 828 C 510.6 779.3 533.8 765.0 550 678 Z" fill="#000000"/>
+      <!-- lip separation line -->
+      <path d="M 14 806 A 508 84 0 0 0 1086 806" fill="none" stroke="#000000" stroke-width="20"/>
+    </mask>
+  </defs>
+  <g transform="translate(512,512) scale(0.625) translate(-550,-550)">
+    <g mask="url(#monoCut)" fill="#FFFFFF">
+      <path d="M 232 410 C 196 344 150 220 172 126 C 180 92 224 86 262 108 C 344 154 424 236 472 306 Z"/>
+      <path d="M 868 410 C 904 344 950 220 928 126 C 920 92 876 86 838 108 C 756 154 676 236 628 306 Z"/>
+      <ellipse cx="550" cy="570" rx="372" ry="310"/>
+      <ellipse cx="550" cy="806" rx="512" ry="86"/>
+      <ellipse cx="258" cy="800" rx="78" ry="56"/>
+      <ellipse cx="842" cy="800" rx="78" ry="56"/>
+    </g>
+    <!-- eye sparkles -->
+    <circle cx="342" cy="540" r="20" fill="#FFFFFF"/>
+    <circle cx="706" cy="540" r="20" fill="#FFFFFF"/>
+    <!-- star -->
+    <path d="M 550 712 C 562.3 779.3 579.9 791.0 638 828 C 579.9 865.0 562.3 876.7 550 944 C 537.7 876.7 520.1 865.0 462 828 C 520.1 791.0 537.7 779.3 550 712 Z" fill="#FFFFFF"/>
+  </g>
 </svg>
