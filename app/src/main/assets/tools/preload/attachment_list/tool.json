@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "name": "attachment_list",
+  "version": "1.0.0",
+  "title": "列出会话附件",
+  "description": "列出当前会话收件箱内的附件：原始名、主类型、标签、大小、处理状态与已生成产物。只读查看，不把附件写入工作区；具体内容查看用 attachment_inspect，提取产物用 attachment_extract。",
+  "group": "附件与文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "附件",
+    "发送文件",
+    "文件清单",
+    "图片",
+    "文档",
+    "收件箱",
+    "attachment",
+    "list",
+    "file",
+    "upload"
+  ],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 60,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {}
+  },
+  "examples": []
+}

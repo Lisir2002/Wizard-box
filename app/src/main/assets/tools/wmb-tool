@@ -19,6 +19,7 @@ Wizard MagicBox 容器侧工具包管理工具（Python 3 标准库实现）。
   run <name>
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -68,6 +69,73 @@ def die(message, code=1):
 def err(message):
     sys.stderr.write("wmb-tool: %s\n" % message)
 
+
+
+_MEDIA_KINDS = {"IMAGE", "TEXT_CODE", "DOCUMENT", "AUDIO_VIDEO", "OTHER"}
+_MEDIA_TIERS = {"OVERVIEW", "ORIGINAL", "SLICE", "COVER"}
+_MEDIA_INT_FIELDS = (
+    "width", "height", "sliceIndex", "totalBlocks", "frameIndex", "totalFrames", "videoTimestampMs",
+)
+_MEDIA_STR_FIELDS = ("id", "originalName", "mimeType", "base64", "kind", "tier")
+_MEDIA_MAPPING_INT_FIELDS = (
+    "sourceWidth", "sourceHeight", "sourceX", "sourceY", "sourceRegionWidth", "sourceRegionHeight",
+)
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _validate_envelope_media(envelope):
+    """校验 output=json 信封的 media / visionRefused 字段；返回错误文本，合法返回 None。
+
+    媒体字段必须与 EncodedMedia 的宿主桥 JSON 编码严格一致；base64 必须可解码。
+    损坏的媒体字段失败关闭，避免把坏数据送进多模态请求链路。
+    """
+    vision = envelope.get("visionRefused", False)
+    if not isinstance(vision, bool):
+        return "visionRefused 必须是布尔值"
+    envelope["visionRefused"] = vision
+    media = envelope.get("media", [])
+    if not isinstance(media, list):
+        return "media 必须是数组"
+    for index, item in enumerate(media):
+        prefix = "media[%d]" % index
+        if not isinstance(item, dict):
+            return "%s 必须是对象" % prefix
+        for key in _MEDIA_STR_FIELDS:
+            value = item.get(key)
+            if not isinstance(value, str):
+                return "%s.%s 必须是字符串" % (prefix, key)
+            if key in ("id", "originalName", "mimeType") and not value:
+                return "%s.%s 不能为空" % (prefix, key)
+        if item["kind"] not in _MEDIA_KINDS:
+            return "%s.kind 不受支持" % prefix
+        if item["tier"] not in _MEDIA_TIERS:
+            return "%s.tier 不受支持" % prefix
+        try:
+            base64.b64decode(item["base64"].encode("ascii"), validate=True)
+        except Exception:
+            return "%s.base64 不是合法 Base64" % prefix
+        for key in _MEDIA_INT_FIELDS:
+            if not _is_int(item.get(key)):
+                return "%s.%s 必须是整数" % (prefix, key)
+        for key in ("sourceAttachmentId", "planTag"):
+            if not isinstance(item.get(key), str):
+                return "%s.%s 必须是字符串" % (prefix, key)
+        mapping = item.get("mapping")
+        if mapping is not None:
+            if not isinstance(mapping, dict):
+                return "%s.mapping 必须是对象或 null" % prefix
+            for key in _MEDIA_MAPPING_INT_FIELDS:
+                if not _is_int(mapping.get(key)):
+                    return "%s.mapping.%s 必须是整数" % (prefix, key)
+            scale = mapping.get("scale")
+            if isinstance(scale, bool) or not isinstance(scale, (int, float)):
+                return "%s.mapping.scale 必须是数字" % prefix
+            if not isinstance(mapping.get("partial"), bool):
+                return "%s.mapping.partial 必须是布尔值" % prefix
+    return None
 
 def utf8(data):
     return data.decode("utf-8", errors="replace")
@@ -1089,10 +1157,11 @@ def cmd_run(args):
         envelope.setdefault("artifact", "")
         if not isinstance(envelope["output"], str):
             envelope["output"] = str(envelope["output"])
-        if not isinstance(envelope["media"], list):
-            envelope["media"] = []
         if not isinstance(envelope["artifact"], str):
             envelope["artifact"] = str(envelope["artifact"])
+        media_error = _validate_envelope_media(envelope)
+        if media_error:
+            child_failure("工具信封 media/visionRefused 字段非法：%s" % media_error)
         if envelope["ok"] and not envelope["isError"]:
             sys.stdout.write(json.dumps(envelope, ensure_ascii=False) + "\n")
             sys.exit(0)

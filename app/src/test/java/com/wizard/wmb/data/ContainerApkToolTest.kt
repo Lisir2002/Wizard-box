@@ -47,7 +47,7 @@ class ContainerApkToolTest {
         JSONObject().put("percent", percent ?: JSONObject.NULL).put("text", text).toString() + "\n"
 
     @Test
-    fun apk_tool移出Kotlin注册表并进入四十五个容器工具且审批来自tool_json() {
+    fun apk_tool移出Kotlin注册表并进入五十六个容器工具且审批来自tool_json() {
         val descriptor = TestToolFixtures.descriptor("apk_tool")
         assertEquals("安装容器软件包", descriptor.title)
         assertEquals("环境与命令", descriptor.group)
@@ -81,7 +81,7 @@ class ContainerApkToolTest {
         assertTrue(tool.approvalSummary!!.contains("install"))
 
         assertTrue("apk_tool" in CodeModeRegistry.CONTAINER_TOOL_NAMES)
-        assertEquals(45, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(56, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         assertFalse(CodeModeRegistry.METADATA.containsKey("apk_tool"))
         val staticNames = AgentTools.registry(fakeHost()).map { it.spec.name }
         assertFalse("apk_tool 应已移出 Kotlin 注册表", "apk_tool" in staticNames)

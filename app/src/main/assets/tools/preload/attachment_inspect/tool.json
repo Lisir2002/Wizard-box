@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "name": "attachment_inspect",
+  "version": "1.0.0",
+  "title": "查看附件详情",
+  "description": "按编号（参数名必须是 id）查看单个附件的元信息：MIME、判定类型、标签、大小、SHA-256、尺寸/时长等基础信息、产物路径、能力说明；图像附件还会给出原图尺寸与推荐切分参数，以及切片台账（各切分计划已返回/尚未返回的块区间）；压缩包会给出逐文件清单（路径、大小、目录/文本/二进制、文本行数）与条目完整性，便于决定用 document_extract(file=...) 取哪些文件。",
+  "group": "附件与文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "附件详情",
+    "文件信息",
+    "类型",
+    "大小",
+    "哈希",
+    "元信息",
+    "附件查看",
+    "attachment",
+    "inspect",
+    "detail",
+    "meta"
+  ],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 60,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "收件箱附件编号，来自 attachment_list 返回结果"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "examples": []
+}

@@ -62,7 +62,7 @@ class ContainerToolSystemTest {
     // ---------- 目录解析 ----------
 
     @Test
-    fun 预置目录解析出四十五个容器工具且元信息来自tool_json() = runBlocking {
+    fun 预置目录解析出四十七个容器工具且元信息来自tool_json() = runBlocking {
         val loaded = catalog({ ContainerToolListResult(TestToolFixtures.preloadListJson(), 0) }).load()
         assertNull(loaded.error)
         assertEquals(TestToolFixtures.preloadNames.toSet(), loaded.tools.map { it.spec.name }.toSet())
@@ -419,7 +419,7 @@ class ContainerToolSystemTest {
         assertFalse("已迁移的 memory_save 不再留在静态表", CodeModePolicy.isStateChange("memory_save"))
         assertFalse(CodeModePolicy.isStateChange("memory_save", null))
         assertTrue("memory_save 状态变更由 tool.json 声明", CodeModePolicy.isStateChange("memory_save", registry.tool("memory_save")))
-        assertTrue("未迁移的 Kotlin 工具仍按静态表判定", CodeModePolicy.isStateChange("job"))
+        assertFalse("job 也已迁出静态状态变更表", CodeModePolicy.isStateChange("job"))
     }
 
     @Test

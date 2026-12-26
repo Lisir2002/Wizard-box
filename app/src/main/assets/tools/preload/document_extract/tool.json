@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "group": "附件与文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "aliases": [],
+  "notFor": [],
+  "output": "json",
+  "examples": [],
+  "name": "document_extract",
+  "title": "读取文档正文",
+  "description": "一条调用直达归一化正文：提取 docx/xlsx/pptx/odt/ods/odp/pdf 正文并按行分页返回；对 zip 等压缩包先返回逐文件清单，再用 file 按单文件分页取件。path 为工作区内路径（相对 /root 或 /root/...），id 为附件编号，二者必须二选一；format 默认 auto（按扩展名与文件头判定，冲突时报 ERR_TYPE_MISMATCH），也可显式指定 docx/xlsx/pptx/odt/ods/odp/pdf。压缩包不传 file 时返回清单（目录/文本/二进制/未判定、大小、行数、编码；footer 按条目数计并注明不是文本行数，可用 offset/limit 按条目分页）；传 file=\"相对路径\" 时只取该条目：文本按 offset/limit 行分页（行号从 1 起，footer 明确口径），二进制只返回魔数与尺寸元信息不输出正文；若识别到压缩包实际是改名 Office 包，会自动转交 Office 文档解析。offset/limit 与 read_file 同语义：offset 从 1 开始（默认 1），limit 为行数（默认 200，范围 1-2000），单次另受约 12000 字符上限。成功输出三段式：[正文] + --- + 行段：X–Y / 总行数 · truncated（行号从 1 起）+ 源 + 正文副本，并给出下一段 offset；正文副本已写入本对话文件目录，可用 read_file 按相同行号续读。失败显式返回错误码：ERR_ENCRYPTED（加密文档）、ERR_TYPE_MISMATCH（文件头与扩展名不符）、ERR_UNSUPPORTED（旧版 .doc/.xls/.ppt 与 RTF、超大条目）、ERR_CORRUPT（损坏或越界压缩包）、ERR_INVALID_PATH（条目路径越界或为目录）、ERR_NOT_FOUND（条目不存在）；绝不返回压缩包条目清单冒充正文，空文本部件会明确说明已扫描的部件。",
+  "keywords": [
+    "读取文档",
+    "文档正文",
+    "Word",
+    "Excel",
+    "PPT",
+    "PDF",
+    "正文提取",
+    "分页",
+    "document",
+    "extract",
+    "docx",
+    "xlsx",
+    "pptx",
+    "pdf"
+  ],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 120,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "工作区内文档路径（相对 /root 或 /root/...），与 id 二选一"
+      },
+      "id": {
+        "type": "string",
+        "description": "收件箱附件编号（来自 attachment_list），与 path 二选一"
+      },
+      "file": {
+        "type": "string",
+        "description": "可选，仅压缩包：压缩包内条目的相对路径（来自清单）；传了只取该条目，文本按 offset/limit 分页，二进制只回元信息"
+      },
+      "format": {
+        "type": "string",
+        "description": "可选，auto（默认）| docx | xlsx | pptx | odt | ods | odp | pdf；与文件头冲突时报 ERR_TYPE_MISMATCH"
+      },
+      "offset": {
+        "type": "integer",
+        "description": "可选，从第几行开始读取（从 1 开始计数），默认 1，与 read_file 同语义"
+      },
+      "limit": {
+        "type": "integer",
+        "description": "可选，本次最多返回多少行，默认 200，范围 1-2000；另受约 12000 字符上限"
+      }
+    }
+  }
+}

@@ -36,6 +36,7 @@ class CodeModeTest {
                     "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
                     "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
                     "math_plot", "data_chart", "math_geometry2d", "math_solid", "apk_tool",
+                    "attachment_list", "attachment_inspect",
                 ),
             ),
         )
@@ -426,32 +427,27 @@ class CodeModeTest {
     @Test
     fun 拆分后的工具按职责转发到对应宿主操作() = runBlocking {
         val calls = mutableListOf<String>()
-        val host = Proxy.newProxyInstance(
-            ToolHost::class.java.classLoader,
-            arrayOf(ToolHost::class.java),
-        ) { proxy, method, args ->
-            when (method.name) {
-                "toString" -> "RecordingHost"
-                "hashCode" -> System.identityHashCode(proxy)
-                "equals" -> false
-                else -> {
-                    calls += method.name + ":" + (args?.firstOrNull()?.toString() ?: "")
+        val dynamic = CodeModeRegistry(
+            AgentTools.registry(fakeHost()),
+            dynamicLoader = {
+                TestToolFixtures.dynamicToolSet(executor = { descriptor, args ->
+                    calls += descriptor.name + ":" + args.optString("action")
                     ToolOutcome("ok")
-                }
-            }
-        } as ToolHost
-        val tools = CodeModeRegistry(AgentTools.registry(host))
-        tools.tool("job")!!.run(JSONObject().put("action", "status"))
-        assertTrue(
-            listOf(
-                "memory_search", "memory_save", "memory_review", "memory_schema",
-                "todo", "scratch", "task_memory", "checkpoint", "workspace_status",
-                "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
-                "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
-                    "math_plot", "data_chart", "math_geometry2d", "math_solid", "apk_tool",
-            ).all { tools.tool(it) == null },
+                })
+            },
         )
-        assertTrue(calls.any { it.startsWith("jobTool:") })
+        dynamic.refresh()
+        val migrated = listOf(
+            "attachment_list", "attachment_inspect", "attachment_extract", "attachment_read",
+            "attachment_import", "document_extract", "image_slice", "video_frames",
+            "job", "ask_user", "context_compress",
+        )
+        migrated.forEach { assertNotNull("$it 应可由动态目录检索", dynamic.tool(it)) }
+        assertTrue(AgentTools.registry(fakeHost()).isEmpty())
+        dynamic.tool("job")!!.run(JSONObject().put("action", "status"))
+        assertTrue(calls.any { it == "job:status" })
+        dynamic.tool("attachment_list")!!.run(JSONObject())
+        assertTrue(calls.any { it == "attachment_list:" })
     }
 
     private fun fakeHost(): ToolHost = Proxy.newProxyInstance(

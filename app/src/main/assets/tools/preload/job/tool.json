@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "name": "job",
+  "version": "1.0.0",
+  "title": "后台任务",
+  "description": "管理容器内长时间运行的命令，不阻塞当前对话。action=start 传 command 启动后台任务并立即返回任务编号；action=status 查看某个任务状态与最近输出；action=list 列出全部任务；action=logs 读取任务输出，传 offset（上次返回的 next_offset）只取新增内容，不传 offset 返回最近若干行；action=stop 结束任务。构建、下载、长测试、启动服务等耗时命令优先用这个工具，短命令仍用 shell。任务在容器内运行，完整输出保存在容器 /root/.wizard/jobs/<任务编号>.log；任务只随当前应用进程存活，应用被杀后任务会停止。",
+  "group": "环境与命令",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "后台任务",
+    "后台",
+    "任务",
+    "服务",
+    "日志",
+    "常驻",
+    "job",
+    "background",
+    "server"
+  ],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": {
+    "mode": "action",
+    "param": "action",
+    "values": [
+      "start"
+    ]
+  },
+  "timeoutSec": 60,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "start",
+          "status",
+          "logs",
+          "stop",
+          "list"
+        ],
+        "description": "要执行的操作：start、status、logs、stop、list"
+      },
+      "command": {
+        "type": "string",
+        "description": "action=start 时要执行的 shell 命令"
+      },
+      "id": {
+        "type": "string",
+        "description": "任务编号，status、logs、stop 时必填，例如 job-1"
+      },
+      "offset": {
+        "type": "integer",
+        "description": "可选，action=logs 时上次返回的 next_offset；传了只返回之后的新增输出"
+      },
+      "lines": {
+        "type": "integer",
+        "description": "可选，action=logs 未传 offset 时返回最近多少行，默认 120，范围 1-500"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "examples": []
+}

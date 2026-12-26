@@ -35,6 +35,9 @@ PRELOAD_TOOLS = [
     "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
     "math_plot", "data_chart", "math_geometry2d", "math_solid",
     "apk_tool",
+    "attachment_list", "attachment_inspect", "attachment_extract", "attachment_read",
+    "attachment_import", "document_extract", "image_slice", "video_frames",
+    "job", "ask_user", "context_compress",
 ]
 
 
@@ -521,6 +524,67 @@ class RunTests(unittest.TestCase):
         self.assertEqual("login_required", envelope["output"])
         self.assertEqual(artifact, envelope["artifact"])
 
+    def test_run_json_envelope_media_and_vision_refused_preserved(self):
+        manifest = make_manifest("demo", output="json")
+        media = [{
+            "id": "m1", "originalName": "a.png", "mimeType": "image/png",
+            "base64": "aGVsbG8=", "kind": "IMAGE", "width": 10, "height": 20,
+            "tier": "SLICE",
+            "mapping": {"sourceWidth": 10, "sourceHeight": 40, "sourceX": 0, "sourceY": 0,
+                        "sourceRegionWidth": 10, "sourceRegionHeight": 20, "scale": 0.5,
+                        "partial": True},
+            "sourceAttachmentId": "att-1", "sliceIndex": 1, "totalBlocks": 2,
+            "planTag": "p", "frameIndex": 0, "totalFrames": 0, "videoTimestampMs": 0,
+        }]
+        entry = (
+            "import sys, json\n"
+            "print(json.dumps({'ok': True, 'output': 'slice', 'isError': False,\n"
+            "                   'media': " + repr(media) + ", 'artifact': 'art', 'visionRefused': False,\n"
+            "                   'extra': 'kept'}))\n"
+        )
+        self._install("demo", manifest, {"main.py": entry})
+        code, out, err = self.env.run("run", "demo", stdin="{}")
+        self.assertEqual(code, 0, err)
+        envelope = json.loads(out)
+        self.assertEqual(envelope["media"], media)
+        self.assertFalse(envelope["visionRefused"])
+        self.assertEqual(envelope["extra"], "kept")
+
+    def test_run_json_envelope_bad_media_fails_closed(self):
+        manifest = make_manifest("demo", output="json")
+        cases = [
+            ("invalid base64", {'id': 'm', 'originalName': 'a', 'mimeType': 'image/png', 'base64': '!!!',
+                                'kind': 'IMAGE', 'width': 1, 'height': 1, 'tier': 'ORIGINAL'}),
+            ("bad kind", {'id': 'm', 'originalName': 'a', 'mimeType': 'image/png', 'base64': 'aGVsbG8=',
+                          'kind': 'UNKNOWN', 'width': 1, 'height': 1, 'tier': 'ORIGINAL'}),
+            ("missing id", {'originalName': 'a', 'mimeType': 'image/png', 'base64': 'aGVsbG8=',
+                            'kind': 'IMAGE', 'width': 1, 'height': 1, 'tier': 'ORIGINAL'}),
+            ("bad mapping", {'id': 'm', 'originalName': 'a', 'mimeType': 'image/png', 'base64': 'aGVsbG8=',
+                             'kind': 'IMAGE', 'width': 1, 'height': 1, 'tier': 'SLICE',
+                             'mapping': {'sourceWidth': 1}}),
+        ]
+        for i, (label, bad) in enumerate(cases):
+            name = "demo-bad-media-%d" % i
+            entry = "import json; print(json.dumps({'ok': True, 'output': '', 'media': [" + repr(bad) + "]}))\n"
+            self._install(name, make_manifest(name, output="json"), {"main.py": entry})
+            code, out, err = self.env.run("run", name, stdin="{}")
+            self.assertEqual(code, 1, label)
+            self.assertEqual(out, "", label)
+            self.assertIn("media", err, label)
+
+    def test_run_json_envelope_invalid_vision_refused_or_media_type_fails(self):
+        manifest = make_manifest("demo", output="json")
+        for i, entry in enumerate((
+            "print('{\"ok\": true, \"visionRefused\": \"yes\"}')\n",
+            "print('{\"ok\": true, \"visionRefused\": 1}')\n",
+            "print('{\"ok\": true, \"media\": \"oops\"}')\n",
+        )):
+            name = "demo-bad-type-%d" % i
+            self._install(name, make_manifest(name, output="json"), {"main.py": entry})
+            code, out, err = self.env.run("run", name, stdin="{}")
+            self.assertEqual(code, 1, entry)
+            self.assertEqual(out, "", entry)
+
     def test_run_timeout_exit124(self):
         manifest = make_manifest("demo", timeoutSec=1)
         entry = "import time; time.sleep(2)\n"
@@ -684,7 +748,7 @@ class PreloadSmokeTests(unittest.TestCase):
         self.env.cleanup()
 
     def test_preload_validate_all(self):
-        self.assertEqual(45, len(PRELOAD_TOOLS))
+        self.assertEqual(56, len(PRELOAD_TOOLS))
         for name in PRELOAD_TOOLS:
             pkg = os.path.join(PRELOAD, name)
             code, out, err = self.env.run("validate", pkg)
@@ -796,6 +860,29 @@ class PreloadSmokeTests(unittest.TestCase):
                                        "values": ["install", "update"]},
                              group="环境与命令", timeoutSec=250,
                              output="text", progress=True),
+            "attachment_list": dict(readOnly=True, stateChange=False, approval="never",
+                                   group="附件与文件", timeoutSec=60, output="json"),
+            "attachment_inspect": dict(readOnly=True, stateChange=False, approval="never",
+                                      group="附件与文件", timeoutSec=60, output="json"),
+            "attachment_extract": dict(readOnly=True, stateChange=False, approval="never",
+                                       group="附件与文件", timeoutSec=120, output="json"),
+            "attachment_read": dict(readOnly=True, stateChange=False, approval="never",
+                                    group="附件与文件", timeoutSec=60, output="json"),
+            "attachment_import": dict(readOnly=False, stateChange=True, approval="always",
+                                      group="附件与文件", timeoutSec=60, output="json"),
+            "document_extract": dict(readOnly=True, stateChange=False, approval="never",
+                                     group="附件与文件", timeoutSec=120, output="json"),
+            "image_slice": dict(readOnly=True, stateChange=False, approval="never",
+                                group="附件与文件", timeoutSec=120, output="json"),
+            "video_frames": dict(readOnly=True, stateChange=False, approval="never",
+                                 group="附件与文件", timeoutSec=180, output="json"),
+            "job": dict(readOnly=False, stateChange=True,
+                        approval={"mode": "action", "param": "action", "values": ["start"]},
+                        group="环境与命令", timeoutSec=60, output="json"),
+            "ask_user": dict(readOnly=False, stateChange=False, approval="never",
+                             group="会话控制", timeoutSec=60, output="json"),
+            "context_compress": dict(readOnly=False, stateChange=False, approval="never",
+                                     group="会话控制", timeoutSec=60, output="json"),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
@@ -804,7 +891,7 @@ class PreloadSmokeTests(unittest.TestCase):
                 self.assertEqual(manifest[key], value, "%s.%s" % (name, key))
             self.assertEqual(manifest["runtime"], "python3")
             self.assertEqual(manifest["entry"], "main.py")
-        for json_tool in ("web_search", "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats", "math_plot", "data_chart", "math_geometry2d", "math_solid"):
+        for json_tool in ("web_search", "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats", "math_plot", "data_chart", "math_geometry2d", "math_solid", "attachment_list", "attachment_inspect", "attachment_extract", "attachment_read", "attachment_import", "document_extract", "image_slice", "video_frames", "job", "ask_user", "context_compress"):
             with open(os.path.join(PRELOAD, json_tool, "tool.json"), encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["output"], "json", json_tool)
 

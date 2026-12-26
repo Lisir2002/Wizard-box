@@ -26,12 +26,12 @@ class ContainerFileToolsTest {
     @Test
     fun 文件与命令工具全部移出静态注册表与元信息表() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(migrated))
-        assertEquals(45, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(56, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         migrated.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
         }
-        assertTrue("未迁移的 Kotlin 工具仍按静态表判定", CodeModePolicy.isStateChange("job"))
+        assertFalse("job 也已迁出静态状态变更表", CodeModePolicy.isStateChange("job"))
         assertFalse("已迁移的 apk_tool 不再留在静态状态变更表", CodeModePolicy.isStateChange("apk_tool"))
         assertTrue(CodeModePolicy.isStateChange("checkpoint"))
     }

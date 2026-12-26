@@ -609,7 +609,7 @@ class AgentToolHost(
     private fun visionRefusal(): ToolOutcome? =
         VisionSupport.currentToolRefusal()?.let { ToolOutcome(it, true, visionRefused = true) }
 
-    override suspend fun imageSlice(
+     suspend fun imageSlice(
         id: String,
         region: PixelRect?,
         blockHeight: Int,
@@ -908,7 +908,7 @@ class AgentToolHost(
         )
     }
 
-    override suspend fun videoFrames(
+     suspend fun videoFrames(
         id: String,
         intervalSeconds: Int,
         startSeconds: Int,
@@ -1139,7 +1139,7 @@ class AgentToolHost(
         "可操作步骤：①回到输入栏重新选择该文件发送；②若附件卡片仍提供重试入口，先点重试；" +
             "③用 attachment_list 查看本会话已落盘附件及已生成的切片产物。"
 
-    override suspend fun attachmentList(): ToolOutcome {
+    suspend fun attachmentList(): ToolOutcome {
         val records = listResolved()
         val conv = currentTaskId()
         if (records.isEmpty()) return ToolOutcome("当前会话（…${sessionTag(conv)}）收件箱还没有附件。")
@@ -1159,7 +1159,7 @@ class AgentToolHost(
         return ToolOutcome("当前会话（…${sessionTag(conv)}）附件共 ${records.size} 个：\n" + lines.joinToString("\n") + hint)
     }
 
-    override suspend fun attachmentInspect(id: String): ToolOutcome {
+    suspend fun attachmentInspect(id: String): ToolOutcome {
         val item = resolveResolved(id)
             ?: return ToolOutcome("未找到附件编号 $id；请先用 attachment_list 查看当前会话的附件。", true)
         val record = item.record
@@ -1389,7 +1389,7 @@ class AgentToolHost(
         return ToolOutcome(full.joinToString("\n"))
     }
 
-    override suspend fun attachmentExtract(id: String): ToolOutcome {
+     suspend fun attachmentExtract(id: String): ToolOutcome {
         val conv = currentTaskId()
         val box = inbox()
         val record = resolveRecord(id)
@@ -1680,7 +1680,7 @@ class AgentToolHost(
         return ToolOutcome(output)
     }
 
-    override suspend fun attachmentRead(id: String, startLine: Int, endLine: Int): ToolOutcome {
+     suspend fun attachmentRead(id: String, startLine: Int, endLine: Int): ToolOutcome {
         val conv = currentTaskId()
         val record = resolveRecord(id)
             ?: return ToolOutcome("未找到附件编号 $id；请先用 attachment_list 查看当前会话的附件。", true)
@@ -1707,7 +1707,7 @@ class AgentToolHost(
         return ToolOutcome(header + "\n" + segment)
     }
 
-    override suspend fun documentExtract(
+     suspend fun documentExtract(
         path: String,
         id: String,
         file: String,
@@ -2082,7 +2082,7 @@ class AgentToolHost(
         return ToolOutcome(rendered)
     }
 
-    override suspend fun attachmentImport(id: String, targetPath: String): ToolOutcome {
+     suspend fun attachmentImport(id: String, targetPath: String): ToolOutcome {
         val conv = currentTaskId()
         val box = inbox()
         val record = resolveRecord(id)
@@ -2416,7 +2416,7 @@ class AgentToolHost(
         }
     }
 
-    override suspend fun jobTool(
+     suspend fun jobTool(
         action: String,
         command: String,
         id: String,

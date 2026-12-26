@@ -16,9 +16,7 @@ object CodeModePolicy {
      * 通过 [isStateChange] 的带工具重载优先读取，不在这里硬编码。
      */
     private val STATE_CHANGE_TOOLS = setOf(
-        "job",
         "checkpoint",
-        "attachment_import",
     )
 
     fun needsApproval(tool: AgentTool, args: JSONObject, trustedTools: Set<String>): Boolean =

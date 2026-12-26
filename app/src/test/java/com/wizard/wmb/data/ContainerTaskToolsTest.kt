@@ -30,13 +30,13 @@ class ContainerTaskToolsTest {
     @Test
     fun 任务上下文工具移出静态注册表与元信息表并进入三十个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(taskTools))
-        assertEquals(45, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(56, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         taskTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
         }
         assertTrue("checkpoint 保留在静态状态变更表供兼容判定", CodeModePolicy.isStateChange("checkpoint"))
-        assertTrue(CodeModePolicy.isStateChange("job"))
+        assertFalse("job 已迁出静态状态变更表", CodeModePolicy.isStateChange("job"))
         assertFalse("已迁移的 memory_save 不再留在静态状态变化表", CodeModePolicy.isStateChange("memory_save"))
     }
 

@@ -28,6 +28,9 @@ object TestToolFixtures {
         "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
         "math_plot", "data_chart", "math_geometry2d", "math_solid",
         "apk_tool",
+        "attachment_list", "attachment_inspect",
+        "attachment_extract", "attachment_read", "attachment_import", "document_extract",
+        "image_slice", "video_frames", "job", "ask_user", "context_compress",
     )
 
     fun preloadDir(): File = listOf(

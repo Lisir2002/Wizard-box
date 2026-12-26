@@ -2,6 +2,8 @@ package com.wizard.wmb.data
 
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.ToolOutcome
+import com.wizard.wmb.hostbridge.HostBridgeMediaCodec
+import org.json.JSONArray
 import com.wizard.wmb.core.agent.ToolProgressReporter
 import com.wizard.wmb.core.agent.ToolProgressUpdate
 import com.wizard.wmb.core.model.WorkspaceDefaults
@@ -33,21 +35,25 @@ class ContainerToolRunner internal constructor(
      * 为空时声明进度模式的工具退回普通执行路径，仅不产生实时进度。
      */
     private val runApkStream: (suspend (command: String, timeoutMs: Long, onOutput: suspend (String) -> Unit) -> RunResult)? = null,
+    /** 工具执行前回调（如启动宿主桥）；由调用方自行容错，失败不应阻断其他工具 */
+    private val beforeExecute: suspend (ContainerToolDescriptor) -> Unit = {},
 ) : ContainerToolExecutor {
 
     /** 测试替身便捷构造：普通身份与普通用户身份共用同一执行器 */
     internal constructor(runCommand: suspend (command: String, timeoutMs: Long) -> RunResult) :
-        this(runCommand, runCommand, { 0 }, null)
+        this(runCommand, runCommand, { 0 }, null, {})
 
     constructor(
         linux: LinuxEnv,
         activeJobCount: () -> Int = { 0 },
         runApkStream: (suspend (command: String, timeoutMs: Long, onOutput: suspend (String) -> Unit) -> RunResult)? = null,
+        beforeExecute: suspend (ContainerToolDescriptor) -> Unit = {},
     ) : this(
         runCommand = { command, timeoutMs -> linux.run(command, timeoutMs) },
         runUnprivilegedCommand = { command, timeoutMs -> linux.runUnprivileged(command, timeoutMs) },
         activeJobCount = activeJobCount,
         runApkStream = runApkStream,
+        beforeExecute = beforeExecute,
     )
 
     /** 读取容器工具目录：`wmb-tool list --json` 输出生效工具数组（工作区覆盖全局） */
@@ -59,6 +65,13 @@ class ContainerToolRunner internal constructor(
     override suspend fun execute(tool: ContainerToolDescriptor, args: JSONObject): ToolOutcome {
         if (!NAME_RE.matches(tool.name)) {
             return ToolOutcome("容器工具名不合法：" + tool.name, true)
+        }
+        try {
+            beforeExecute(tool)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // 执行前回调失败（例如宿主桥首次绑定失败）不影响当前工具及其他容器工具继续运行
         }
         val token = UUID.randomUUID().toString().replace("-", "").take(16)
         val dir = WORK_DIR + "/invoke-" + token
@@ -204,8 +217,34 @@ class ContainerToolRunner internal constructor(
                         if (isError) stderr.ifBlank { "容器工具 " + tool.name + " 执行失败（退出码 " + exit + "）" }
                         else "（没有输出）"
                     }
-                    // 信封里的 media 字段为后续多模态容器工具预留，当前批次工具不产生媒体
-                    return ToolOutcome(output = message, isError = isError, artifact = artifact)
+                    // media / visionRefused：严格校验，损坏的媒体字段失败关闭，不把坏数据送进多模态链路
+                    val rawMedia = envelope.opt("media")
+                    val media = if (rawMedia == null || rawMedia == JSONObject.NULL) {
+                        emptyList()
+                    } else {
+                        val array = rawMedia as? JSONArray
+                            ?: return ToolOutcome("容器工具 " + tool.name + " 返回的 media 字段无效：必须是数组。", true)
+                        runCatching { HostBridgeMediaCodec.decodeArray(array) }.getOrElse { error ->
+                            return ToolOutcome(
+                                "容器工具 " + tool.name + " 返回的 media 字段无效：" + (error.message ?: "解析失败"),
+                                true,
+                            )
+                        }
+                    }
+                    val rawVision = envelope.opt("visionRefused")
+                    val visionRefused = if (rawVision == null || rawVision == JSONObject.NULL) {
+                        false
+                    } else {
+                        rawVision as? Boolean
+                            ?: return ToolOutcome("容器工具 " + tool.name + " 返回的 visionRefused 字段无效：必须是布尔值。", true)
+                    }
+                    return ToolOutcome(
+                        output = message,
+                        isError = isError,
+                        media = media,
+                        visionRefused = visionRefused,
+                        artifact = artifact,
+                    )
                 }
                 val fallback = listOf(stdout.trim(), stderr).filter { it.isNotEmpty() }.joinToString("\n")
                 return ToolOutcome(

@@ -9,6 +9,7 @@ import java.net.InetAddress
 import org.junit.Test
 import org.json.JSONObject
 import com.wizard.wmb.core.agent.multimodal.PixelRect
+import com.wizard.wmb.TestToolFixtures
 
 class ContainerToolsTest {
 
@@ -132,17 +133,7 @@ class ContainerToolsTest {
 
     @Test
     fun 工具清单包含容器内文件管理工具与审批标记() {
-        val host = object : ToolHost {
-            override suspend fun documentExtract(path: String, id: String, file: String, format: String, offset: Int, limit: Int) = ToolOutcome("")
-            override suspend fun attachmentList() = ToolOutcome("")
-            override suspend fun attachmentInspect(id: String) = ToolOutcome("")
-            override suspend fun attachmentExtract(id: String) = ToolOutcome("")
-            override suspend fun attachmentImport(id: String, targetPath: String) = ToolOutcome("")
-            override suspend fun attachmentRead(id: String, startLine: Int, endLine: Int) = ToolOutcome("")
-            override suspend fun imageSlice(id: String, region: PixelRect?, blockHeight: Int, overlapY: Int, cursor: Int, limit: Int) = ToolOutcome("")
-            override suspend fun videoFrames(id: String, intervalSeconds: Int, startSeconds: Int, endSeconds: Int, cursor: Int, limit: Int) = ToolOutcome("")
-            override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int) = ToolOutcome("")
-        }
+        val host = object : ToolHost {}
         val tools = AgentTools.registry(host).associateBy { it.spec.name }
         // 已迁出的容器原生工具由 wmb-tool 预置包提供（见 ContainerToolSystemTest）
         listOf(
@@ -156,18 +147,24 @@ class ContainerToolsTest {
             "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
             "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
             "math_plot", "data_chart", "math_geometry2d", "math_solid", "apk_tool",
+            "attachment_list", "attachment_inspect", "attachment_extract", "attachment_read",
+            "attachment_import", "document_extract", "image_slice", "video_frames",
+            "job", "ask_user", "context_compress",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
-        val job = tools["job"]!!
-        val jobProps = job.spec.parameters.getJSONObject("properties")
+        assertTrue("静态注册表最终为空", tools.isEmpty())
+        val jobDesc = TestToolFixtures.descriptor("job")
+        val jobProps = jobDesc.parameters.getJSONObject("properties")
         listOf("action", "command", "id", "offset", "lines").forEach { key ->
             assertTrue("job 缺少参数 $key", jobProps.has(key))
         }
-        assertTrue("job start 需要审批", job.requiresApproval(JSONObject("{\"action\":\"start\"}")))
-        assertFalse("job logs 不应需要审批", job.requiresApproval(JSONObject("{\"action\":\"logs\"}")))
-        val askUser = tools["ask_user"]!!
-        val askProps = askUser.spec.parameters.getJSONObject("properties")
+        val jobTool = jobDesc.toAgentTool(com.wizard.wmb.data.ContainerToolExecutor { _, _ -> ToolOutcome("ok") }, trusted = true)
+        assertTrue("job start 需要审批", jobTool.requiresApproval(JSONObject("{\"action\":\"start\"}")))
+        assertFalse("job logs 不应需要审批", jobTool.requiresApproval(JSONObject("{\"action\":\"logs\"}")))
+        val askDesc = TestToolFixtures.descriptor("ask_user")
+        val askProps = askDesc.parameters.getJSONObject("properties")
         assertTrue("ask_user 缺少 questions", askProps.has("questions"))
-        assertFalse("ask_user 不应走审批", askUser.requiresApproval(JSONObject("{\"questions\":[]}")))
+        val askTool = askDesc.toAgentTool(com.wizard.wmb.data.ContainerToolExecutor { _, _ -> ToolOutcome("ok") }, trusted = true)
+        assertFalse("ask_user 不应走审批", askTool.requiresApproval(JSONObject("{\"questions\":[]}")))
         listOf("search_and_fetch", "memory", "workspace").forEach { removed ->
             assertFalse("工具 $removed 应已移除或拆分", tools.containsKey(removed))
         }

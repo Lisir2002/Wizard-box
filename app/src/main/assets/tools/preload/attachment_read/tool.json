@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "group": "附件与文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "aliases": [],
+  "notFor": [],
+  "output": "json",
+  "examples": [],
+  "name": "attachment_read",
+  "title": "分段读取文本附件",
+  "description": "按行段读取单个文本/代码附件的归一化副本；start_line 从 0 开始、end_line 不含，返回头部标明行段 X–Y / 总行数；超出副本范围的行被裁剪，二进制附件不提供正文。文档正文请用 document_extract。",
+  "keywords": [
+    "读取附件",
+    "分段读取",
+    "代码片段",
+    "行段",
+    "文本副本",
+    "attachment",
+    "read",
+    "segment",
+    "lines",
+    "text"
+  ],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 60,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "收件箱附件编号，来自 attachment_list 返回结果"
+      },
+      "start_line": {
+        "type": "integer",
+        "description": "可选，起始行号，从 0 开始；留空从第一行读取"
+      },
+      "end_line": {
+        "type": "integer",
+        "description": "可选，结束行号（不含）；留空读到副本末尾"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 package com.wizard.wmb.core.agent
 
+import com.wizard.wmb.TestToolFixtures
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -153,20 +154,23 @@ class AttachmentBridgeTest {
     }
 
     @Test
-    fun `查看与提取缺少附件编号返回错误`() {
-        val host = okHost()
-        val inspectErr = runTool(host, "attachment_inspect", JSONObject())
-        assertTrue(inspectErr.isError)
-        assertTrue(inspectErr.output.contains("参数名必须是 id"))
-        val extractErr = runTool(host, "attachment_extract", JSONObject())
-        assertTrue(extractErr.isError)
-        assertTrue(extractErr.output.contains("参数名必须是 id"))
-        assertTrue(runTool(host, "attachment_import", JSONObject()).isError)
+    fun `查看与提取工具已迁移为容器预置包且参数要求保留`() {
+        listOf("attachment_extract", "attachment_import", "attachment_read").forEach { name ->
+            val descriptor = TestToolFixtures.descriptor(name)
+            val required = descriptor.parameters.getJSONArray("required")
+            assertEquals("$name 需要 id", "id", required.getString(0))
+            assertEquals("附件与文件", descriptor.group)
+        }
+        assertEquals("never", TestToolFixtures.descriptor("attachment_extract").approvalMode)
+        assertEquals("always", TestToolFixtures.descriptor("attachment_import").approvalMode)
+        assertTrue(TestToolFixtures.descriptor("attachment_import").stateChange)
+        assertTrue(AgentTools.registry(okHost()).isEmpty())
     }
 
     @Test
     fun `导入工作区需要审批`() {
-        val tool = registry(okHost()).tool("attachment_import")!!
+        val descriptor = TestToolFixtures.descriptor("attachment_import")
+        val tool = descriptor.toAgentTool(com.wizard.wmb.data.ContainerToolExecutor { _, _ -> ToolOutcome("ok") }, trusted = true)
         assertNotNull(tool.approvalCheck)
         assertTrue(tool.approvalCheck!!.invoke(JSONObject()))
     }
@@ -174,25 +178,28 @@ class AttachmentBridgeTest {
     @Test
     fun `注册表工具与元信息条目一一对应`() {
         val registry = registry(okHost())
-        val names = registry.tools.map { it.spec.name }.toSet()
-        val metadata = registry.metadataNames()
-        assertEquals(names, metadata)
-        assertTrue(names.contains("attachment_list"))
-        assertTrue(names.contains("attachment_inspect"))
-        assertTrue(names.contains("attachment_extract"))
-        assertTrue(names.contains("attachment_import"))
+        assertTrue(registry.tools.isEmpty())
+        assertTrue(registry.metadataNames().isEmpty())
+        val dynamic = TestToolFixtures.dynamicToolSet()
+        val names = dynamic.tools.map { it.spec.name }.toSet()
+        listOf(
+            "attachment_list", "attachment_inspect", "attachment_extract", "attachment_read",
+            "attachment_import", "document_extract", "image_slice", "video_frames",
+            "job", "ask_user", "context_compress",
+        ).forEach { assertTrue("$it 应在动态目录中", it in names) }
     }
 
     @Test
-    fun `image_slice 已登记为只读附件工具并带切片参数`() {        val registry = registry(okHost())
-        val tool = registry.tool("image_slice")
-        assertNotNull(tool)
-        val meta = registry.meta("image_slice")
-        assertNotNull(meta)
-        assertEquals("附件与文件", meta!!.group)
+    fun `image_slice 已登记为只读附件工具并带切片参数`() {
+        val descriptor = TestToolFixtures.descriptor("image_slice")
+        assertEquals("附件与文件", descriptor.group)
+        assertTrue(descriptor.readOnly)
+        val meta = descriptor.toMeta()
+        assertEquals("附件与文件", meta.group)
         assertTrue(meta.readOnly)
-        assertFalse(tool!!.requiresApproval(JSONObject()))
-        val props = tool.spec.parameters.getJSONObject("properties")
+        val tool = descriptor.toAgentTool(com.wizard.wmb.data.ContainerToolExecutor { _, _ -> ToolOutcome("ok") }, trusted = true)
+        assertFalse(tool.requiresApproval(JSONObject()))
+        val props = descriptor.parameters.getJSONObject("properties")
         assertTrue(props.has("id"))
         assertTrue(props.has("region"))
         assertTrue(props.has("block_height"))
@@ -235,7 +242,7 @@ class AttachmentBridgeTest {
 
     @Test
     fun `切片计划参数包含分页游标与返回上限`() {
-        val props = registry(okHost()).tool("image_slice")!!.spec.parameters.getJSONObject("properties")
+        val props = TestToolFixtures.descriptor("image_slice").parameters.getJSONObject("properties")
         assertTrue(props.has("cursor"))
         assertTrue(props.has("limit"))
         assertTrue(props.has("block_height"))

@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "group": "附件与文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "aliases": [],
+  "notFor": [],
+  "output": "json",
+  "examples": [],
+  "name": "attachment_import",
+  "title": "导入附件到工作区",
+  "description": "把收件箱里的附件复制到工作区；不传 target 时默认放进本对话文件目录 /root/.wizard/chats/<会话id>/<原始名>，不污染项目根目录 /root；显式传 /root/... 或相对路径才按项目工作区路径落盘。同名覆盖、解压可执行内容与安装应用都需要用户确认。普通读取与提取产物不写入长期记忆。",
+  "keywords": [
+    "导入工作区",
+    "保存附件",
+    "复制到工作区",
+    "覆盖文件",
+    "attachment",
+    "import",
+    "workspace",
+    "copy",
+    "save"
+  ],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": "always",
+  "timeoutSec": 60,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "收件箱附件编号，来自 attachment_list 返回结果"
+      },
+      "target": {
+        "type": "string",
+        "description": "可选，工作区内目标相对路径或 /root/...；留空时默认放到本对话文件目录（不写入项目根目录）"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  }
+}

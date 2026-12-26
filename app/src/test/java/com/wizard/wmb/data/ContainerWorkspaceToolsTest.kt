@@ -31,7 +31,7 @@ class ContainerWorkspaceToolsTest {
     @Test
     fun 检查点与工作区状态移出静态注册表与宿主接口并进入三十个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(workspaceTools))
-        assertEquals(45, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(56, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         workspaceTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
         }
@@ -39,7 +39,7 @@ class ContainerWorkspaceToolsTest {
         workspaceTools.forEach { name ->
             assertFalse("$name 应已移出 Kotlin 注册表", name in staticTools)
         }
-        assertTrue("job 仍保留在 Kotlin 注册表", "job" in staticTools)
+        assertFalse("job 已迁出 Kotlin 注册表", "job" in staticTools)
         assertTrue("checkpoint 保留在静态状态变更表供兼容判定", CodeModePolicy.isStateChange("checkpoint"))
         assertFalse("workspace_status 不进入静态状态变更表", CodeModePolicy.isStateChange("workspace_status"))
 

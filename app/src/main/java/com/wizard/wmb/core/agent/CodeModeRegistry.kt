@@ -255,21 +255,13 @@ class CodeModeRegistry(
             "math_linalg", "math_stats",
             "math_plot", "data_chart", "math_geometry2d", "math_solid",
             "apk_tool",
+            "attachment_list", "attachment_inspect",
+            "attachment_extract", "attachment_read", "attachment_import", "document_extract",
+            "image_slice", "video_frames",
+            "job", "ask_user", "context_compress",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
-        val METADATA: Map<String, CodeToolMeta> = listOf(
-            CodeToolMeta("job", "环境与命令", "管理后台任务：启动、查看状态与日志、停止、列出。", listOf("后台任务", "后台", "任务", "服务", "日志", "常驻", "job", "background", "server"), false),
-            CodeToolMeta("attachment_list", "附件与文件", "列出当前会话收件箱内的附件：原始名、类型、标签、大小、处理状态与已生成产物，只读不写工作区。", listOf("附件", "发送文件", "文件清单", "图片", "文档", "收件箱", "attachment", "list", "file", "upload"), true),
-            CodeToolMeta("attachment_inspect", "附件与文件", "查看单个附件的 MIME、判定类型、标签、大小、SHA-256、基础元信息、产物路径与当前能力说明。", listOf("附件详情", "文件信息", "类型", "大小", "哈希", "元信息", "附件查看", "attachment", "inspect", "detail", "meta"), true),
-            CodeToolMeta("attachment_extract", "附件与文件", "为附件生成模型友好产物：文本副本与语言标注、文档正文首页与完整性标记、图像尺寸、压缩包安全条目清单；旧格式暂不支持时只说明原因。", listOf("提取附件", "文本副本", "图像尺寸", "压缩包清单", "解析文件", "可读副本", "document", "attachment", "extract", "parse", "text"), true),
-            CodeToolMeta("document_extract", "附件与文件", "按工作区路径或附件编号提取 docx/xlsx/pptx/odt/ods/odp/pdf 归一化正文并按行分页，输出 [正文] + 行段 footer + 源 + 正文副本；加密/类型不符/旧格式/损坏显式返回错误码。", listOf("读取文档", "文档正文", "Word", "Excel", "PPT", "PDF", "正文提取", "分页", "document", "extract", "docx", "xlsx", "pptx", "pdf"), true),
-            CodeToolMeta("attachment_read", "附件与文件", "按行段读取单个文本/代码附件的归一化副本，超出范围的行被裁剪，二进制附件不提供正文。", listOf("读取附件", "分段读取", "代码片段", "行段", "文本副本", "attachment", "read", "segment", "lines", "text"), true),
-            CodeToolMeta("attachment_import", "附件与文件", "把收件箱附件复制到当前工作区，可指定相对路径；覆盖、可执行内容与安装应用需用户确认。", listOf("导入工作区", "保存附件", "复制到工作区", "覆盖文件", "attachment", "import", "workspace", "copy", "save"), false),
-            CodeToolMeta("image_slice", "附件与文件", "长图按块高切分或按 ROI 裁剪局部，返回切片 id、坐标、宽高与重叠信息，并把切片图像直接随工具结果送给多模态模型查看；当前模型不支持多模态看图时直接返回失败并提示用户换模型，不改用 OCR。", listOf("切片", "裁剪", "长图", "截图", "局部", "ROI", "image", "slice", "crop", "tile", "读图", "多模态"), true),
-            CodeToolMeta("video_frames", "附件与文件", "按时间间隔从视频均匀抽帧，返回帧 id、时间戳与尺寸，并把帧图像直接随工具结果送给多模态模型查看；附帧台账与内容通道状态。当前模型不支持多模态看图时直接返回失败并提示用户换模型。", listOf("视频", "抽帧", "帧", "画面", "时间戳", "视频帧", "video", "frame", "frames", "thumbnail", "多模态"), true),
-            CodeToolMeta("ask_user", "会话控制", "向用户展示结构化选择题并等待回答，一次最多 4 题。", listOf("询问用户", "向用户提问", "提问", "询问", "用户", "选择", "澄清", "ask", "question"), false),
-            CodeToolMeta("context_compress", "会话控制", "主动把更早的对话上下文压缩成摘要，释放上下文空间。", listOf("压缩上下文", "压缩", "上下文", "摘要", "context", "compress", "token"), false),
-        ).associateBy { it.name }
+        val METADATA: Map<String, CodeToolMeta> = emptyMap()
     }
 }
