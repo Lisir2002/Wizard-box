@@ -10,7 +10,6 @@ import com.wizard.wmb.core.web.WebAccountManager
 import com.wizard.wmb.core.web.WebCookieJar
 import com.wizard.wmb.core.web.WebLoginOutcome
 import com.wizard.wmb.core.web.WebLoginReason
-import com.wizard.wmb.core.agent.Checkpoints
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.GitHubSearchPage
 import com.wizard.wmb.core.agent.JobLogBuffer
@@ -468,19 +467,6 @@ class AgentToolHost(
     private fun memoryFailure(prefix: String, code: Int, lines: List<String>): ToolOutcome {
         val detail = lines.firstOrNull()?.takeIf { it.isNotBlank() } ?: "退出码 $code"
         return ToolOutcome(prefix + detail.take(1200), true)
-    }
-
-    /** 工作区状态里的记忆库摘要查询（保留原内存工具 status 输出格式） */
-    private suspend fun readMemoryStatusOutcome(): ToolOutcome {
-        memoryUnavailableOutcome()?.let { return it }
-        val workspaceId = currentWorkspaceId()
-        val taskId = currentTaskId()
-        val conversationId = if (taskId == "default") "" else taskId
-        val sqlText = MemorySql.status(workspaceId, conversationId)
-        val (code, rows) = execMemorySql(sqlText)
-        if (code != 0) return memoryFailure("读取记忆状态失败：", code, rows)
-        val parts = rows.lastOrNull()?.split('\t') ?: emptyList()
-        return ToolOutcome(formatMemoryStatusReport(parts))
     }
 
     private fun inbox() = AttachmentInbox(File(appContext.filesDir, "attachments"))
@@ -2757,197 +2743,8 @@ class AgentToolHost(
         return ToolOutcome(builder.toString())
     }
 
-    override suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome {
-        return when (action.trim().lowercase(Locale.ROOT)) {
-            "create" -> {
-                val (created, error) = createCheckpointSnapshot(note)
-                if (created == null) {
-                    ToolOutcome(error ?: "创建检查点失败", true)
-                } else {
-                    val active = jobs.values.count { it.status == BackgroundJob.STATUS_RUNNING }
-                    val warning = if (active > 0) "\n提示：当前还有 $active 个后台任务在运行，快照可能只捕捉到中间状态。" else ""
-                    ToolOutcome(
-                        "已创建检查点：${created.id}\n大小：${formatByteSize(created.sizeBytes)}\n" +
-                            "说明：${Checkpoints.sanitizeNote(note).ifBlank { "（无）" }}$warning\n" +
-                            "需要对比差异用 diff_file，回滚用 checkpoint(action=restore, id=${created.id})。",
-                    )
-                }
-            }
-
-            "list" -> listCheckpoints()
-
-            "restore" -> restoreCheckpoint(id)
-
-            else -> ToolOutcome("action 只能是 create、list、restore；对比差异请用 diff_file。", true)
-        }
-    }
-
-    private suspend fun createCheckpointSnapshot(note: String): Pair<CreatedCheckpoint?, String?> {
-        val created = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
-        for (attempt in 1..20) {
-            val id = if (attempt == 1) "cp-$stamp" else "cp-$stamp-$attempt"
-            val result = linux.run(Checkpoints.createCommand(id, note, created), 180_000L)
-            val output = result.output.trim()
-            if (output.contains(Checkpoints.EXISTS_MARKER)) continue
-            if (result.exitCode != 0) {
-                val reason = output.lineSequence()
-                    .filterNot { it.contains(Checkpoints.OK_MARKER) || it == Checkpoints.EXISTS_MARKER }
-                    .joinToString("\n").trim()
-                    .ifEmpty { "退出码 " + result.exitCode }
-                return null to "创建检查点失败：$reason"
-            }
-            val markerLine = output.lineSequence().firstOrNull { it.startsWith(Checkpoints.OK_MARKER) }
-            if (markerLine == null) {
-                return null to "创建检查点失败：容器没有返回成功标记\n" + output.take(500)
-            }
-            val size = markerLine.removePrefix(Checkpoints.OK_MARKER).trim().split(' ').lastOrNull()?.toLongOrNull() ?: 0L
-            return CreatedCheckpoint(id, size) to null
-        }
-        return null to "创建检查点失败：短时间内同名快照过多，请稍后再试"
-    }
-
-    private suspend fun listCheckpoints(): ToolOutcome {
-        val result = linux.run(Checkpoints.listCommand(), 30_000L)
-        val output = result.output.trim()
-        if (result.exitCode != 0) {
-            return ToolOutcome("读取检查点列表失败：" + output.ifEmpty { "退出码 " + result.exitCode }.take(600), true)
-        }
-        val items = Checkpoints.parseList(output)
-        if (items.isEmpty()) return ToolOutcome("还没有检查点。需要回滚保护时先调用 checkpoint(action=create)。")
-        val builder = StringBuilder("检查点列表（共 ").append(items.size).append(" 个，最多保留 ")
-            .append(Checkpoints.MAX_KEEP).append(" 个）：\n")
-        items.forEach { item ->
-            builder.append("- ").append(item.id)
-                .append(" · ").append(item.created.ifBlank { "时间未知" })
-                .append(" · ").append(formatByteSize(item.sizeBytes))
-            if (item.note.isNotBlank()) builder.append(" · ").append(item.note)
-            builder.append('\n')
-        }
-        builder.append("对比用 checkpoint(action=diff, id=...)；恢复用 checkpoint(action=restore, id=...)。")
-        return ToolOutcome(builder.toString())
-    }
-
-    private suspend fun restoreCheckpoint(id: String): ToolOutcome {
-        val key = id.trim()
-        if (!Checkpoints.validId(key)) return ToolOutcome("检查点编号不合法：$key", true)
-        val active = jobs.values.count { it.status == BackgroundJob.STATUS_RUNNING }
-        if (active > 0) {
-            return ToolOutcome("还有 $active 个后台任务在运行，先停止它们再恢复检查点，避免文件被同时改写。", true)
-        }
-        val archive = Checkpoints.ROOT + "/" + key + "/workspace.tar.gz"
-        val check = linux.run("if [ -f " + ContainerFiles.quote(archive) + " ]; then echo '__WIZARD_FOUND__'; else echo '__WIZARD_MISSING__'; fi", 10_000L)
-        if (!check.output.contains("__WIZARD_FOUND__")) {
-            return ToolOutcome("检查点不存在或已损坏：$key（用 action=list 查看可用检查点）。", true)
-        }
-        val (safety, safetyError) = createCheckpointSnapshot("恢复 $key 前自动备份")
-        if (safety == null) {
-            return ToolOutcome("恢复已取消：无法先备份当前工作目录。\n" + (safetyError ?: ""), true)
-        }
-        val result = linux.run(Checkpoints.restoreCommand(key), 180_000L)
-        val output = result.output.trim()
-        if (result.exitCode != 0 || !output.contains(Checkpoints.RESTORE_OK_MARKER)) {
-            val reason = output.lineSequence()
-                .filterNot { it == Checkpoints.RESTORE_OK_MARKER || it == Checkpoints.MISSING_MARKER || it == Checkpoints.BROKEN_MARKER }
-                .joinToString("\n").trim()
-                .ifEmpty { "退出码 " + result.exitCode }
-            return ToolOutcome(
-                "恢复检查点 $key 失败：$reason\n当前状态已提前备份到：${safety.id}（可用它再次恢复）",
-                true,
-            )
-        }
-        return ToolOutcome(
-            "已把工作目录 /root 恢复到检查点 $key。\n" +
-                "恢复前的状态自动备份为：${safety.id}\n" +
-                "运行数据目录（.wizard、.wizard-checkpoints、.cache）保持不变。",
-        )
-    }
-
-    /** workspace_status 等只读场景直接读取容器任务清单，不再经过已迁出到容器工具包的 ToolHost 业务入口 */
-    private suspend fun readTodoSummary(): ToolOutcome {
-        val path = ContainerFiles.quote(TODO_FILE)
-        val result = linux.run(
-            "if [ -f $path ]; then cat -- $path; else echo '__WIZARD_TODO_EMPTY__'; fi",
-            30_000L,
-        )
-        if (result.exitCode != 0) {
-            return ToolOutcome("读取任务清单失败：" + result.output.trim().take(600), true)
-        }
-        val raw = result.output.trim()
-        if (raw.isEmpty() || raw == "__WIZARD_TODO_EMPTY__") {
-            return ToolOutcome("当前没有任务清单。可以用 action=write 写入清单。")
-        }
-        val (state, error) = TodoList.decode(raw)
-        if (state == null) return ToolOutcome(error ?: "读取任务清单失败", true)
-        return ToolOutcome(TodoList.render(state.items, state.explanation))
-    }
-
-    override suspend fun workspaceStatus(): ToolOutcome {
-        val statCmd = "cd /root || exit 2; " +
-            "files=\$(find . -type f ! -path './.wizard-checkpoints/*' ! -path './.wizard/*' ! -path './.cache/*' 2>/dev/null | wc -l | tr -d ' '); " +
-            "size=\$(du -sk . 2>/dev/null | cut -f1 | tr -d ' '); " +
-            "echo '__WIZARD_WS_STAT__|'\$files'|'\$size; " +
-            "ls -1A . 2>/dev/null | grep -v -E '^\\.(wizard|wizard-checkpoints|cache)\$' | head -20"
-        val stat = linux.run(statCmd, 30_000L)
-        if (stat.exitCode != 0) {
-            return ToolOutcome("读取工作区状态失败：" + stat.output.trim().ifEmpty { "退出码 " + stat.exitCode }.take(600), true)
-        }
-        val statLines = stat.output.lines().map { it.trimEnd('\r') }
-        val markerIndex = statLines.indexOfFirst { it.startsWith("__WIZARD_WS_STAT__|") }
-        if (markerIndex < 0) {
-            return ToolOutcome("读取工作区状态失败：容器没有返回统计信息。", true)
-        }
-        val statParts = statLines[markerIndex].removePrefix("__WIZARD_WS_STAT__|").split('|')
-        val files = statParts.getOrNull(0)?.trim()?.toLongOrNull() ?: 0L
-        val sizeKb = statParts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L
-        val entries = statLines.drop(markerIndex + 1).map { it.trim() }.filter { it.isNotEmpty() }.take(20)
-
-        val builder = StringBuilder()
-        builder.append("工作区 /root：").append(files).append(" 个文件，占用约 ")
-            .append(formatByteSize(sizeKb * 1024L)).append("（含运行数据目录）\n")
-        builder.append("顶层条目（最多 20 个）：\n")
-        if (entries.isEmpty()) builder.append("（空）\n") else {
-            entries.forEach { builder.append("- ").append(it).append('\n') }
-        }
-
-        val todo = readTodoSummary()
-        builder.append("任务清单：\n")
-        if (todo.isError) {
-            builder.append(todo.output.take(600)).append('\n')
-        } else if (todo.output.startsWith("当前没有任务清单")) {
-            builder.append("暂无任务清单（可用 todo 工具写入）\n")
-        } else {
-            builder.append(todo.output.take(1500)).append('\n')
-        }
-
-        val list = linux.run(Checkpoints.listCommand(), 30_000L)
-        val checkpoints = if (list.exitCode == 0) Checkpoints.parseList(list.output) else emptyList()
-        if (checkpoints.isEmpty()) {
-            builder.append("检查点：暂无（修改文件前可用 checkpoint(action=create) 创建）\n")
-        } else {
-            builder.append("检查点：共 ").append(checkpoints.size).append(" 个，最近 ")
-                .append(minOf(3, checkpoints.size)).append(" 个：\n")
-            checkpoints.take(3).forEach { item ->
-                builder.append("- ").append(item.id)
-                    .append(" · ").append(item.created.ifBlank { "时间未知" })
-                    .append(" · ").append(formatByteSize(item.sizeBytes))
-                if (item.note.isNotBlank()) builder.append(" · ").append(item.note)
-                builder.append('\n')
-            }
-        }
-
-        val scratchWorkDir = linux.workDir(currentWorkspaceId())
-        val scratchTaskId = currentTaskId()
-        val scratchStats = ScratchWorkspace.stats(ScratchWorkspace.taskDir(scratchWorkDir, scratchTaskId))
-        builder.append("当前任务临时目录：").append(ScratchWorkspace.containerPath(scratchTaskId))
-            .append("（").append(scratchStats.files).append(" 个文件，")
-            .append(formatByteSize(scratchStats.bytes)).append("）\n")
-
-        val memory = readMemoryStatusOutcome()
-        builder.append("长期记忆：").append(memory.output.trim().take(400)).append('\n')
-        builder.append("查看具体记忆用 memory_search(action=search, query=...)；对比差异用 diff_file，回滚用 checkpoint(action=restore)。")
-        return ToolOutcome(builder.toString().take(outputLimit))
-    }
+    /** 当前仍在运行的后台任务数（由 ContainerToolRunner 注入 WMB_ACTIVE_JOBS 供 checkpoint restore 使用） */
+    override fun activeJobCount(): Int = jobs.values.count { it.status == BackgroundJob.STATUS_RUNNING }
 
     private suspend fun fetchPublicTextRetry(
         url: String,
@@ -3099,11 +2896,6 @@ class AgentToolHost(
         }
     }
 
-    private fun formatByteSize(bytes: Long): String = when {
-        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-        bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-        else -> "$bytes B"
-    }
 
     private data class CreatedCheckpoint(val id: String, val sizeBytes: Long)
 
@@ -3182,7 +2974,6 @@ class AgentToolHost(
 
     private companion object {
         const val JOB_DIR = "/root/.wizard/jobs"
-        const val TODO_FILE = "/root/.wizard/todo.json"
         const val MAX_ACTIVE_JOBS = 6
         const val MAX_RETAINED_JOBS = 30
         const val JOB_BUFFER_CHARS = 128 * 1024

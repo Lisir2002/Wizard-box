@@ -28,14 +28,14 @@ class ContainerTaskToolsTest {
     private val taskTools = setOf("todo", "scratch", "task_memory")
 
     @Test
-    fun 任务上下文工具移出静态注册表与元信息表并进入二十八个容器工具() {
+    fun 任务上下文工具移出静态注册表与元信息表并进入三十个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(taskTools))
-        assertEquals(28, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(30, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         taskTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
         }
-        assertTrue("未迁移的 Kotlin 任务工具仍按静态表判定", CodeModePolicy.isStateChange("checkpoint"))
+        assertTrue("checkpoint 保留在静态状态变更表供兼容判定", CodeModePolicy.isStateChange("checkpoint"))
         assertTrue(CodeModePolicy.isStateChange("job"))
         assertFalse("已迁移的 memory_save 不再留在静态状态变化表", CodeModePolicy.isStateChange("memory_save"))
     }
@@ -166,28 +166,28 @@ class ContainerTaskToolsTest {
             runnerWith(withContextCommands).execute(descriptor, JSONObject().put("action", "read"))
         }
         val withContextScript = runScript(withContextCommands)
-        assertTrue(withContextScript.startsWith("export WMB_TASK_ID='task-beta'; export WMB_WORKSPACE_ID='ws-alpha'; d="))
+        assertTrue(withContextScript.startsWith("export WMB_TASK_ID='task-beta'; export WMB_WORKSPACE_ID='ws-alpha'; export WMB_ACTIVE_JOBS='0'; d="))
         assertTrue(withContextScript.contains("/usr/local/bin/wmb-tool run 'todo'"))
 
         // 无上下文：回退 default/default
         val noContextCommands = mutableListOf<String>()
         runnerWith(noContextCommands).execute(descriptor, JSONObject().put("action", "read"))
         val noContextScript = runScript(noContextCommands)
-        assertTrue(noContextScript.startsWith("export WMB_TASK_ID='default'; export WMB_WORKSPACE_ID='default'; d="))
+        assertTrue(noContextScript.startsWith("export WMB_TASK_ID='default'; export WMB_WORKSPACE_ID='default'; export WMB_ACTIVE_JOBS='0'; d="))
 
         // 空白字段同样回退 default，不产生空环境变量
         val blankCommands = mutableListOf<String>()
         withContext(WorkspaceContext("   ", "")) {
             runnerWith(blankCommands).execute(descriptor, JSONObject().put("action", "read"))
         }
-        assertTrue(runScript(blankCommands).startsWith("export WMB_TASK_ID='default'; export WMB_WORKSPACE_ID='default'; d="))
+        assertTrue(runScript(blankCommands).startsWith("export WMB_TASK_ID='default'; export WMB_WORKSPACE_ID='default'; export WMB_ACTIVE_JOBS='0'; d="))
 
         // 仅任务为空时工作区仍保留
         val partialCommands = mutableListOf<String>()
         withContext(WorkspaceContext("ws-only", "")) {
             runnerWith(partialCommands).execute(descriptor, JSONObject().put("action", "read"))
         }
-        assertTrue(runScript(partialCommands).startsWith("export WMB_TASK_ID='default'; export WMB_WORKSPACE_ID='ws-only'; d="))
+        assertTrue(runScript(partialCommands).startsWith("export WMB_TASK_ID='default'; export WMB_WORKSPACE_ID='ws-only'; export WMB_ACTIVE_JOBS='0'; d="))
     }
 
     @Test
@@ -204,9 +204,10 @@ class ContainerTaskToolsTest {
         val script = runScript(commands)
         val expectedTask = "export WMB_TASK_ID=" + ContainerFiles.quote(taskId) + "; "
         val expectedWorkspace = "export WMB_WORKSPACE_ID=" + ContainerFiles.quote(workspaceId) + "; "
+        val expectedJobs = "export WMB_ACTIVE_JOBS='0'; "
         assertTrue("任务标识必须使用单引号安全引用", script.contains(expectedTask))
         assertTrue("工作区标识必须使用单引号安全引用", script.contains(expectedWorkspace))
-        assertTrue(script.startsWith(expectedTask + expectedWorkspace + "d="))
+        assertTrue(script.startsWith(expectedTask + expectedWorkspace + expectedJobs + "d="))
 
         // 用真实 /bin/sh 执行导出的前缀，验证特殊字符不会注入命令且环境值逐字节一致
         val prefix = script.substring(0, script.indexOf("; d=") )

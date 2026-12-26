@@ -143,8 +143,6 @@ class ContainerToolsTest {
             override suspend fun imageSlice(id: String, region: PixelRect?, blockHeight: Int, overlapY: Int, cursor: Int, limit: Int) = ToolOutcome("")
             override suspend fun videoFrames(id: String, intervalSeconds: Int, startSeconds: Int, endSeconds: Int, cursor: Int, limit: Int) = ToolOutcome("")
             override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int) = ToolOutcome("")
-            override suspend fun checkpointTool(action: String, id: String, note: String) = ToolOutcome("")
-            override suspend fun workspaceStatus() = ToolOutcome("")
         }
         val tools = AgentTools.registry(host).associateBy { it.spec.name }
         // 已迁出的容器原生工具由 wmb-tool 预置包提供（见 ContainerToolSystemTest）
@@ -155,6 +153,7 @@ class ContainerToolsTest {
             "find_files", "stat_path", "chmod_path", "diff_file",
             "todo", "scratch", "task_memory",
             "memory_search", "memory_save", "memory_review", "memory_schema",
+            "checkpoint", "workspace_status",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val job = tools["job"]!!
         val jobProps = job.spec.parameters.getJSONObject("properties")
@@ -163,16 +162,6 @@ class ContainerToolsTest {
         }
         assertTrue("job start 需要审批", job.requiresApproval(JSONObject("{\"action\":\"start\"}")))
         assertFalse("job logs 不应需要审批", job.requiresApproval(JSONObject("{\"action\":\"logs\"}")))
-        val checkpoint = tools["checkpoint"]!!
-        val checkpointProps = checkpoint.spec.parameters.getJSONObject("properties")
-        listOf("action", "id", "note").forEach { key ->
-            assertTrue("checkpoint 缺少参数 $key", checkpointProps.has(key))
-        }
-        assertTrue("checkpoint restore 需要审批", checkpoint.requiresApproval(JSONObject("{\"action\":\"restore\"}")))
-        assertFalse("checkpoint create 不应需要审批", checkpoint.requiresApproval(JSONObject("{\"action\":\"create\"}")))
-        val workspace = tools["workspace_status"]!!
-        assertEquals(setOf("type", "properties"), workspace.spec.parameters.keyNames())
-        assertFalse("workspace_status 不应需要审批", workspace.requiresApproval(JSONObject()))
         val askUser = tools["ask_user"]!!
         val askProps = askUser.spec.parameters.getJSONObject("properties")
         assertTrue("ask_user 缺少 questions", askProps.has("questions"))

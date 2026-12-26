@@ -22,7 +22,7 @@ import java.lang.reflect.Proxy
 
 /**
  * 第七阶段：memory_search / memory_save / memory_review / memory_schema 迁到容器预置包，
- * 验证静态注册表清理、动态审批/stateChange、unprivileged 执行身份、提示词能力与 workspace_status 回归。
+ * 验证静态注册表清理、动态审批/stateChange、unprivileged 执行身份、提示词能力与记忆状态格式回归。
  */
 class ContainerMemoryToolsTest {
 
@@ -42,30 +42,36 @@ class ContainerMemoryToolsTest {
     } as ToolHost
 
     @Test
-    fun 记忆工具移出静态注册表并进入二十八个容器工具() {
+    fun 记忆工具移出静态注册表并进入三十个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(memoryTools))
-        assertEquals(28, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(30, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         memoryTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
         }
         val staticTools = AgentTools.registry(fakeHost()).map { it.spec.name }.toSet()
         memoryTools.forEach { name -> assertFalse("$name 应已移出 Kotlin 注册表", name in staticTools) }
-        assertTrue("workspace_status 仍保留在 Kotlin 注册表", "workspace_status" in staticTools)
-        assertTrue("未迁移的 Kotlin 工具仍按静态表判定", CodeModePolicy.isStateChange("checkpoint"))
+        listOf("checkpoint", "workspace_status").forEach { name ->
+            assertTrue("$name 应进入容器工具目录", name in CodeModeRegistry.CONTAINER_TOOL_NAMES)
+            assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
+            assertFalse("$name 应已移出 Kotlin 注册表", name in staticTools)
+        }
+        assertTrue("checkpoint 保留在静态状态变更表供兼容判定", CodeModePolicy.isStateChange("checkpoint"))
+        assertFalse("workspace_status 不进入静态状态变更表", CodeModePolicy.isStateChange("workspace_status"))
         assertTrue(CodeModePolicy.isStateChange("job"))
         assertTrue(CodeModePolicy.isStateChange("apk_tool"))
 
         // 宿主接口与实现不再保留 4 个工具入口；共享内部能力仍保留供自动记忆与工作区状态使用
         val hostMethods = ToolHost::class.java.declaredMethods.map { it.name }.toSet()
-        listOf("memoryTool", "memoryStoreBatch", "memorySchemaTool").forEach {
+        listOf("memoryTool", "memoryStoreBatch", "memorySchemaTool", "checkpointTool", "workspaceStatus").forEach {
             assertFalse("ToolHost 不应再声明 $it", it in hostMethods)
         }
         val hostImplMethods = AgentToolHost::class.java.declaredMethods.map { it.name }.toSet()
-        assertFalse("AgentToolHost 不应再实现 memoryTool", "memoryTool" in hostImplMethods)
-        assertFalse("AgentToolHost 不应再实现 memorySchemaTool", "memorySchemaTool" in hostImplMethods)
+        listOf("memoryTool", "memorySchemaTool", "checkpointTool", "workspaceStatus", "readMemoryStatusOutcome").forEach {
+            assertFalse("AgentToolHost 不应再实现 $it", it in hostImplMethods)
+        }
         listOf(
-            "searchMemoriesForPrompt", "memoryStoreBatch", "readMemoryStatusOutcome",
+            "searchMemoriesForPrompt", "memoryStoreBatch",
             "purgeWorkspaceMemories", "purgeConversationMemories", "conversationMemoriesForRefinement",
         ).forEach { assertTrue("AgentToolHost 应保留 $it", it in hostImplMethods) }
     }
@@ -226,7 +232,7 @@ class ContainerMemoryToolsTest {
     }
 
     @Test
-    fun 工作区状态与记忆状态输出保持回归格式() {
+    fun 记忆状态输出保持回归格式() {
         val five = formatMemoryStatusReport(listOf("2", "3", "4", "1", "9"))
         assertEquals(
             "容器记忆库已连接：PostgreSQL + pgvector。对话级 2 条，工作区级 3 条，全局级 4 条；" +
@@ -240,29 +246,6 @@ class ContainerMemoryToolsTest {
         assertTrue(fallback.contains("当前上下文可用 9 条，待审批全局提升 1 条"))
         val empty = formatMemoryStatusReport(emptyList())
         assertTrue(empty.contains("对话级 0 条，工作区级 0 条，全局级 0 条；当前上下文可用 0 条，待审批全局提升 0 条"))
-
-        // workspace_status 仍在静态注册表，只读免审批，并能转发到宿主 workspaceStatus
-        val calls = mutableListOf<String>()
-        val host = Proxy.newProxyInstance(
-            ToolHost::class.java.classLoader,
-            arrayOf(ToolHost::class.java),
-        ) { proxy, method, args ->
-            when (method.name) {
-                "toString" -> "RecordingHost"
-                "hashCode" -> System.identityHashCode(proxy)
-                "equals" -> false
-                else -> {
-                    calls += method.name + ":" + (args?.firstOrNull()?.toString() ?: "")
-                    ToolOutcome("status-ok")
-                }
-            }
-        } as ToolHost
-        val workspace = AgentTools.registry(host).first { it.spec.name == "workspace_status" }
-        assertFalse(workspace.requiresApproval(JSONObject()))
-        assertEquals(emptySet<String>(), workspace.spec.parameters.getJSONObject("properties").keys().asSequence().toSet())
-        val outcome = runBlocking { workspace.run(JSONObject()) }
-        assertEquals("status-ok", outcome.output)
-        assertTrue(calls.any { it.startsWith("workspaceStatus:") })
     }
 
     @Test
@@ -287,7 +270,7 @@ class ContainerMemoryToolsTest {
         assertTrue("普通执行器不应执行 wmb-tool run", normal.none { it.contains("/usr/local/bin/wmb-tool run ") })
         assertEquals(1, unprivileged.size)
         assertTrue(unprivileged.single().contains("/usr/local/bin/wmb-tool run 'memory_save'"))
-        assertTrue(unprivileged.single().startsWith("export WMB_TASK_ID='default'; export WMB_WORKSPACE_ID='default'; d="))
+        assertTrue(unprivileged.single().startsWith("export WMB_TASK_ID='default'; export WMB_WORKSPACE_ID='default'; export WMB_ACTIVE_JOBS='0'; d="))
 
         // root 工具（todo）仍走普通执行器
         val normalBefore = normal.size

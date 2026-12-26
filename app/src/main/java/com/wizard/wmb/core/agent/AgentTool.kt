@@ -108,11 +108,8 @@ interface ToolHost {
         lines: Int,
     ): ToolOutcome
 
-    /** 工作目录检查点：创建快照、列出、对比与恢复 */
-    suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome
-
-    /** 工作区：查看工作区文件概况、任务清单、最近检查点与记忆库状态 */
-    suspend fun workspaceStatus(): ToolOutcome
+    /** 当前正在运行的后台任务数；由宿主注入容器工具（checkpoint restore 据此拒绝恢复），默认 0 */
+    fun activeJobCount(): Int = 0
 
 }
 
@@ -137,8 +134,6 @@ object AgentTools {
         imageSliceTool(host),
         videoFramesTool(host),
         job(host),
-        checkpoint(host),
-        workspaceStatus(host),
         askUser(host),
         contextCompress(),
     ) + MathTools.tools()
@@ -608,65 +603,6 @@ object AgentTools {
                 lines = args.optInt("lines", 120),
             )
         },
-    )
-
-    private fun checkpoint(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "checkpoint",
-            title = "工作区快照",
-            description = "给容器工作目录 /root 做检查点和恢复。" +
-                "action=create 创建快照，可传 note 写说明；action=list 列出已有快照；" +
-                "action=restore 传 id 把整个工作目录恢复到该快照，恢复前会自动把当前状态另存为一份安全检查点，" +
-                "后台任务正在运行时拒绝恢复。批量修改或运行有风险的命令前建议先 create，改坏了用 restore。" +
-                "查看与检查点的差异请用 diff_file；" +
-                "快照覆盖文件增删改和目录变化，不包含 .wizard、.wizard-checkpoints、.cache 运行数据，" +
-                "也不包含容器外或远程系统的状态；最多保留最近 20 个。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "action",
-                            JSONObject().put("type", "string")
-                                .put("enum", JSONArray().put("create").put("list").put("restore"))
-                                .put("description", "要执行的操作：create、list、restore"),
-                        )
-                        .put(
-                            "id",
-                            JSONObject().put("type", "string")
-                                .put("description", "检查点编号，restore 时必填，例如 cp-20261217-034501"),
-                        )
-                        .put(
-                            "note",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，action=create 时的说明，最多 120 字"),
-                        ),
-                )
-                .put("required", JSONArray().put("action")),
-        ),
-        approvalCheck = { args -> args.optString("action").trim().lowercase() == "restore" },
-        run = { args ->
-            host.checkpointTool(
-                action = args.optString("action").trim().lowercase(),
-                id = args.optString("id").trim(),
-                note = args.optString("note"),
-            )
-        },
-    )
-
-    private fun workspaceStatus(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "workspace_status",
-            title = "工作区状态",
-            description = "查看当前工作区的整体概况：文件数量与占用、顶层条目、任务清单、最近检查点、任务临时目录和长期记忆库状态。" +
-                "只读操作，开始任务前可用它了解现状；查具体记忆用 memory_search，任务记忆用 task_memory，" +
-                "对比检查点差异用 diff_file，回滚恢复用 checkpoint(action=restore)。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put("properties", JSONObject()),
-        ),
-        run = { host.workspaceStatus() },
     )
 
     private fun askUser(host: ToolHost) = AgentTool(

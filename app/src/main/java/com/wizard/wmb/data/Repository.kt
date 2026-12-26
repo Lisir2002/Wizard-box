@@ -323,8 +323,8 @@ class Repository(
         lastIncomingAttachment.value = null
     }
 
-    /** 容器原生工具执行器：通过 wmb-tool run 执行 tool.json 工具包 */
-    private val containerToolRunner = ContainerToolRunner(linuxEnv)
+    /** 容器原生工具执行器：通过 wmb-tool run 执行 tool.json 工具包；宿主向工具注入当前运行中后台任务数 */
+    private val containerToolRunner = ContainerToolRunner(linuxEnv) { toolHost.activeJobCount() }
 
     /** 容器工具目录：wmb-tool list --json → AgentTool；App 预置且未被改动的全局工具按受信任处理 */
     private val containerToolCatalog = ContainerToolCatalog(

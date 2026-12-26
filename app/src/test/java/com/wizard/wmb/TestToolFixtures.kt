@@ -23,6 +23,7 @@ object TestToolFixtures {
         "find_files", "stat_path", "chmod_path", "diff_file",
         "todo", "scratch", "task_memory",
         "memory_search", "memory_save", "memory_review", "memory_schema",
+        "checkpoint", "workspace_status",
     )
 
     fun preloadDir(): File = listOf(

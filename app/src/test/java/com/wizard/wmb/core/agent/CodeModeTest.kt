@@ -438,12 +438,14 @@ class CodeModeTest {
             }
         } as ToolHost
         val tools = CodeModeRegistry(AgentTools.registry(host))
-        tools.tool("workspace_status")!!.run(JSONObject())
+        tools.tool("job")!!.run(JSONObject().put("action", "status"))
         assertTrue(
-            listOf("memory_search", "memory_save", "memory_review", "memory_schema", "todo", "scratch", "task_memory")
-                .all { tools.tool(it) == null },
+            listOf(
+                "memory_search", "memory_save", "memory_review", "memory_schema",
+                "todo", "scratch", "task_memory", "checkpoint", "workspace_status",
+            ).all { tools.tool(it) == null },
         )
-        assertTrue(calls.any { it.startsWith("workspaceStatus:") })
+        assertTrue(calls.any { it.startsWith("jobTool:") })
     }
 
     private fun fakeHost(): ToolHost = Proxy.newProxyInstance(

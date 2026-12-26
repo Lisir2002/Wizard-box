@@ -24,15 +24,18 @@ class ContainerToolRunner internal constructor(
     private val runCommand: suspend (command: String, timeoutMs: Long) -> RunResult,
     /** 以容器普通用户身份执行工具（不启用 fake root），供 PostgreSQL 等拒绝 root 的工具使用 */
     private val runUnprivilegedCommand: suspend (command: String, timeoutMs: Long) -> RunResult,
+    /** 当前运行中的后台任务数，供 checkpoint restore 判断是否允许恢复；默认 0 */
+    private val activeJobCount: () -> Int = { 0 },
 ) : ContainerToolExecutor {
 
     /** 测试替身便捷构造：普通身份与普通用户身份共用同一执行器 */
     internal constructor(runCommand: suspend (command: String, timeoutMs: Long) -> RunResult) :
-        this(runCommand, runCommand)
+        this(runCommand, runCommand, { 0 })
 
-    constructor(linux: LinuxEnv) : this(
+    constructor(linux: LinuxEnv, activeJobCount: () -> Int = { 0 }) : this(
         runCommand = { command, timeoutMs -> linux.run(command, timeoutMs) },
         runUnprivilegedCommand = { command, timeoutMs -> linux.runUnprivileged(command, timeoutMs) },
+        activeJobCount = activeJobCount,
     )
 
     /** 读取容器工具目录：`wmb-tool list --json` 输出生效工具数组（工作区覆盖全局） */
@@ -68,6 +71,8 @@ class ContainerToolRunner internal constructor(
             val script = buildString {
                 append("export WMB_TASK_ID=").append(ContainerFiles.quote(taskId)).append("; ")
                 append("export WMB_WORKSPACE_ID=").append(ContainerFiles.quote(workspaceId)).append("; ")
+                val activeJobs = activeJobCount().coerceAtLeast(0)
+                append("export WMB_ACTIVE_JOBS=").append(ContainerFiles.quote(activeJobs.toString())).append("; ")
                 append("d=").append(ContainerFiles.quote(dir)).append("; ")
                 append("/usr/local/bin/wmb-tool run ").append(ContainerFiles.quote(tool.name))
                 append(" < ").append(ContainerFiles.quote(argsPath))

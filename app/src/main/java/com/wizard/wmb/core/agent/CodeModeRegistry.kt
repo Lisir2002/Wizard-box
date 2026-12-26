@@ -249,6 +249,7 @@ class CodeModeRegistry(
             "find_files", "stat_path", "chmod_path", "diff_file",
             "todo", "scratch", "task_memory",
             "memory_search", "memory_save", "memory_review", "memory_schema",
+            "checkpoint", "workspace_status",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
@@ -263,8 +264,6 @@ class CodeModeRegistry(
             CodeToolMeta("attachment_import", "附件与文件", "把收件箱附件复制到当前工作区，可指定相对路径；覆盖、可执行内容与安装应用需用户确认。", listOf("导入工作区", "保存附件", "复制到工作区", "覆盖文件", "attachment", "import", "workspace", "copy", "save"), false),
             CodeToolMeta("image_slice", "附件与文件", "长图按块高切分或按 ROI 裁剪局部，返回切片 id、坐标、宽高与重叠信息，并把切片图像直接随工具结果送给多模态模型查看；当前模型不支持多模态看图时直接返回失败并提示用户换模型，不改用 OCR。", listOf("切片", "裁剪", "长图", "截图", "局部", "ROI", "image", "slice", "crop", "tile", "读图", "多模态"), true),
             CodeToolMeta("video_frames", "附件与文件", "按时间间隔从视频均匀抽帧，返回帧 id、时间戳与尺寸，并把帧图像直接随工具结果送给多模态模型查看；附帧台账与内容通道状态。当前模型不支持多模态看图时直接返回失败并提示用户换模型。", listOf("视频", "抽帧", "帧", "画面", "时间戳", "视频帧", "video", "frame", "frames", "thumbnail", "多模态"), true),
-            CodeToolMeta("checkpoint", "记忆与任务", "创建、列出或恢复工作区检查点；对比差异请用 diff_file。", listOf("检查点", "快照", "回滚", "恢复", "checkpoint", "backup", "restore"), false),
-            CodeToolMeta("workspace_status", "记忆与任务", "查看工作区整体概况：文件统计、任务清单、最近检查点、临时目录与记忆库状态。", listOf("工作区状态", "工作区", "概况", "状态", "workspace", "status"), true),
             CodeToolMeta("ask_user", "会话控制", "向用户展示结构化选择题并等待回答，一次最多 4 题。", listOf("询问用户", "向用户提问", "提问", "询问", "用户", "选择", "澄清", "ask", "question"), false),
             CodeToolMeta("context_compress", "会话控制", "主动把更早的对话上下文压缩成摘要，释放上下文空间。", listOf("压缩上下文", "压缩", "上下文", "摘要", "context", "compress", "token"), false),
             CodeToolMeta(
