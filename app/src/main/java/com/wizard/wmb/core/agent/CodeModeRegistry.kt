@@ -251,6 +251,7 @@ class CodeModeRegistry(
             "memory_search", "memory_save", "memory_review", "memory_schema",
             "checkpoint", "workspace_status",
             "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
+            "math_calculus", "math_discrete", "math_optimize",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
@@ -268,13 +269,6 @@ class CodeModeRegistry(
             CodeToolMeta("ask_user", "会话控制", "向用户展示结构化选择题并等待回答，一次最多 4 题。", listOf("询问用户", "向用户提问", "提问", "询问", "用户", "选择", "澄清", "ask", "question"), false),
             CodeToolMeta("context_compress", "会话控制", "主动把更早的对话上下文压缩成摘要，释放上下文空间。", listOf("压缩上下文", "压缩", "上下文", "摘要", "context", "compress", "token"), false),
             CodeToolMeta(
-                "math_calculus", MathTools.GROUP, "微积分与函数分析：求导、积分（符号优先、定积分数值兜底）、极限、泰勒展开、单调性/极值/拐点分析。",
-                listOf("求导", "导数", "微分", "积分", "定积分", "不定积分", "极限", "泰勒展开", "曲线分析", "单调区间", "极值", "拐点", "calculus", "derivative", "integral", "limit", "taylor"),
-                true,
-                notFor = listOf("解方程", "画图", "画函数", "矩阵", "化简"),
-                aliases = listOf("求导", "积分", "求极限", "泰勒展开", "导数", "微积分", "求极值"),
-            ),
-            CodeToolMeta(
                 "math_linalg", MathTools.GROUP, "线性代数：行列式、逆矩阵、RREF、秩、线性方程组、特征值/特征向量、最小二乘、矩阵乘法、点积/叉积/范数。",
                 listOf("矩阵", "行列式", "逆矩阵", "秩", "特征值", "特征向量", "线性方程组", "最小二乘", "转置", "点积", "叉积", "向量范数", "linear algebra", "matrix", "determinant", "inverse", "eigen", "rank"),
                 true,
@@ -287,20 +281,6 @@ class CodeModeRegistry(
                 true,
                 notFor = listOf("画图", "画图表", "矩阵", "解方程", "单位换算"),
                 aliases = listOf("统计", "算均值", "算方差", "标准差", "正态分布", "概率计算", "置信区间", "回归分析"),
-            ),
-            CodeToolMeta(
-                "math_discrete", MathTools.GROUP, "离散数学与数论：gcd/lcm、质因数分解、素性、模逆/快速幂/CRT、阶乘与组合/排列、二项式系数、数列、命题逻辑真值表、集合、图论最短路与最小生成树。",
-                listOf("数论", "质因数", "素数", "最大公约数", "最小公倍数", "同余", "阶乘", "组合数", "排列数", "二项式", "数列", "斐波那契", "真值表", "逻辑", "集合", "图论", "最短路", "最小生成树", "discrete", "number theory", "prime", "gcd", "combinatorics", "truth table", "graph"),
-                true,
-                notFor = listOf("解方程", "矩阵", "统计", "画函数", "作图"),
-                aliases = listOf("数论", "最大公约数", "最小公倍数", "质因数分解", "组合数", "排列数", "真值表", "最短路", "最小生成树", "数列"),
-            ),
-            CodeToolMeta(
-                "math_optimize", MathTools.GROUP, "数学优化：至多 4 变量的线性规划（顶点枚举，可最大化/最小化）与至多 6 变量的 Nelder–Mead 数值优化。",
-                listOf("优化", "线性规划", "最大值", "最小值", "约束", "目标函数", "最优解", "数值优化", "optimize", "linear programming", "maximize", "minimize", "nelder mead"),
-                true,
-                notFor = listOf("解方程", "求导", "画图", "统计"),
-                aliases = listOf("线性规划", "求最大值", "求最小值", "最优化", "约束优化"),
             ),
             CodeToolMeta(
                 "math_plot", MathTools.GROUP, "生成可交互二维函数图象：显式/分段/参数/极坐标/隐函数/不等式区域，特征点、切线、积分阴影与参数滑杆。",

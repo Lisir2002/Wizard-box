@@ -4,7 +4,8 @@
 
 运行：python3 -B scripts/tests/test_container_math_tools.py
 覆盖三工具正常/边界/错误、artifact 结构、output=json 信封、标准库依赖，
-并将 Python 输出与真实 Kotlin 生成的 212 条 golden 逐项比对。
+阶段十一：扩展 math_calculus / math_discrete / math_optimize；
+并将 Python 输出与真实 Kotlin 生成的 490 条 golden 逐项比对。
 """
 import ast
 import json
@@ -21,7 +22,10 @@ PRELOAD = os.path.join(REPO, "app", "src", "main", "assets", "tools", "preload")
 TOOL = os.path.join(REPO, "app", "src", "main", "assets", "tools", "wmb-tool")
 GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "math_golden_kotlin.json")
 PY = sys.executable
-TOOLS = ["math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve"]
+TOOLS = [
+    "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
+    "math_calculus", "math_discrete", "math_optimize",
+]
 
 
 class ToolEnv:
@@ -100,7 +104,10 @@ def assert_json_equal(test, left, right, path="$"):
 
 class ManifestAndProtocolTests(unittest.TestCase):
     def test_manifest_contract(self):
-        expected_timeout = {"math_calc": 60, "math_verify": 90, "unit_convert": 30, "math_algebra": 60, "math_solve": 90}
+        expected_timeout = {
+            "math_calc": 60, "math_verify": 90, "unit_convert": 30, "math_algebra": 60, "math_solve": 90,
+            "math_calculus": 90, "math_discrete": 60, "math_optimize": 60,
+        }
         for name in TOOLS:
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
                 m = json.load(f)
@@ -196,13 +203,36 @@ class ManifestAndProtocolTests(unittest.TestCase):
             self.assertTrue(sol_bad_payload["isError"])
             self.assertEqual(sol_bad_payload["artifact"], "")
             self.assertIn("解方程与不等式 失败：缺少关系运算符", sol_bad_payload["output"])
+
+            calc = env.run_wmb("run", "math_calculus", stdin=json.dumps({"action": "derivative", "expression": "x^2*sin(x)"}))
+            self.assertEqual(calc.returncode, 0, calc.stderr)
+            calc_payload = json.loads(calc.stdout)
+            self.assertTrue(calc_payload["ok"])
+            self.assertEqual(json.loads(calc_payload["artifact"])["kind"], "steps")
+
+            disc = env.run_wmb("run", "math_discrete", stdin=json.dumps({"action": "gcd_lcm", "numbers": [12, 18]}))
+            self.assertEqual(disc.returncode, 0, disc.stderr)
+            disc_payload = json.loads(disc.stdout)
+            self.assertEqual(json.loads(disc_payload["artifact"])["data"]["gcd"], "6")
+
+            opt = env.run_wmb("run", "math_optimize", stdin=json.dumps({"action": "linear_program", "objective": [3, 2], "constraints": [{"coeffs": [1, 1], "sense": "<=", "rhs": 4}, {"coeffs": [2, 1], "sense": "<=", "rhs": 5}]}))
+            self.assertEqual(opt.returncode, 0, opt.stderr)
+            opt_payload = json.loads(opt.stdout)
+            self.assertEqual(json.loads(opt_payload["artifact"])["data"]["value"], 9)
+
+            opt_bad = env.run_wmb("run", "math_optimize", stdin=json.dumps({"action": "numeric"}))
+            self.assertNotEqual(opt_bad.returncode, 0)
+            opt_bad_payload = json.loads(opt_bad.stdout)
+            self.assertTrue(opt_bad_payload["isError"])
+            self.assertEqual(opt_bad_payload["artifact"], "")
+            self.assertIn("数学优化 失败：numeric 需要 expression", opt_bad_payload["output"])
         finally:
             env.cleanup()
 
-    def test_golden_matches_kotlin_212_cases(self):
+    def test_golden_matches_kotlin_490_cases(self):
         with open(GOLDEN, encoding="utf-8") as f:
             cases = json.load(f)
-        self.assertEqual(len(cases), 212)
+        self.assertEqual(len(cases), 490)
         for case in cases:
             env = run_tool(case["tool"], case["args"])
             msg = case["name"] + " (" + case["tool"] + ")"
@@ -705,6 +735,213 @@ class MathSolveTests(unittest.TestCase):
             self.assertEqual(env["artifact"], "")
             self.assertIn(needle, env["output"])
 
+
+
+
+
+class MathCalculusTests(unittest.TestCase):
+    def test_all_actions_and_artifact_shape(self):
+        derivative = run_tool("math_calculus", {"action": "derivative", "expression": "x^2*sin(x)"})
+        self.assertFalse(derivative["isError"])
+        self.assertIn("导数：d/dx (x^2*sin(x))", derivative["output"])
+        self.assertIn("\n校验：", derivative["output"])
+        art = artifact(derivative)
+        self.assertEqual(art["kind"], "steps")
+        self.assertEqual(list(art["data"].keys()), ["derivative", "derivative_latex"])
+        self.assertEqual(len(art["steps"]), 2)
+        self.assertEqual(art["assumptions"], "对 x 求导，其余字母视为常数参数")
+
+        definite = run_tool("math_calculus", {"action": "integrate", "expression": "x^2", "lower": "0", "upper": "1"})
+        self.assertFalse(definite["isError"])
+        self.assertIn("\n原函数：", definite["output"])
+        self.assertIn("\n数值：0.33333333", definite["output"])
+        self.assertIn("\n方法：牛顿-莱布尼茨公式（符号原函数）", definite["output"])
+        d_art = artifact(definite)
+        self.assertEqual(d_art["data"]["value"], 1 / 3)
+        self.assertTrue(d_art["data"]["definite"])
+
+        numeric = run_tool("math_calculus", {"action": "integrate", "expression": "exp(-x^2)", "lower": "0", "upper": "1"})
+        self.assertFalse(numeric["isError"])
+        self.assertEqual(artifact(numeric)["data"]["method"], "自适应辛普森数值积分")
+        self.assertTrue(artifact(numeric)["warnings"])
+
+        indefinite = run_tool("math_calculus", {"action": "integrate", "expression": "sin(2*x+1)"})
+        self.assertFalse(indefinite["isError"])
+        self.assertEqual(list(artifact(indefinite)["data"].keys()), ["antiderivative", "antiderivative_latex"])
+        self.assertIn("\n方法：符号积分", indefinite["output"])
+
+        lim = run_tool("math_calculus", {"action": "limit", "expression": "1/x", "point": "0", "direction": "left"})
+        self.assertFalse(lim["isError"])
+        self.assertFalse(artifact(lim)["data"]["value_text"] in ("∞", "-∞") or False)
+        both = run_tool("math_calculus", {"action": "limit", "expression": "sin(x)/x", "point": "0"})
+        self.assertEqual(artifact(both)["data"]["value_text"], "1")
+        inf = run_tool("math_calculus", {"action": "limit", "expression": "1/x", "point": "inf"})
+        self.assertLess(abs(float(artifact(inf)["data"]["value_text"])), 1e-5)
+
+        taylor = run_tool("math_calculus", {"action": "taylor", "expression": "sin(x)", "order": 5})
+        self.assertFalse(taylor["isError"])
+        self.assertEqual(len(artifact(taylor)["data"]["coefficients"]), 6)
+        self.assertIn("\n多项式：", taylor["output"])
+
+        analyze = run_tool("math_calculus", {"action": "analyze", "expression": "1/(x-1)", "x_min": -2, "x_max": 3})
+        self.assertFalse(analyze["isError"])
+        self.assertIn("垂直渐近线 x=1", artifact(analyze)["data"]["asymptotes"])
+        self.assertIn("\n渐近线：垂直渐近线 x=1", analyze["output"])
+
+    def test_boundaries_and_errors(self):
+        cases = [
+            ({"action": "bogus", "expression": "x"}, "微积分与函数分析 失败：不支持的 action：bogus。"),
+            ({"action": "derivative", "expression": "erf(x)"}, "不支持的函数「erf」"),
+            ({"action": "integrate", "expression": "sin(x^2)"}, "该被积函数超出了当前符号积分规则"),
+            ({"action": "integrate", "expression": "x^2", "lower": "0"}, "计算定积分需要同时提供 lower 和 upper"),
+            ({"action": "integrate", "expression": "x^2", "lower": "0", "upper": "inf"}, "上下限必须是常数表达式"),
+            ({"action": "integrate", "expression": "1/(x-2)", "lower": "1", "upper": "2"}, "数值积分在 x=2 处无定义"),
+            ({"action": "limit", "expression": "x"}, "limit 需要 point。"),
+            ({"action": "taylor", "expression": "sin(x)", "order": 13}, "泰勒展开阶数必须在 0 到 12 之间。"),
+            ({"action": "taylor", "expression": "sqrt(x)", "center": "0", "order": 1}, "第 1 阶导数无法求值"),
+            ({"action": "analyze", "expression": "x^2", "x_min": 2, "x_max": 2}, "分析区间必须满足 x_min < x_max。"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_calculus", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "")
+            self.assertIn(needle, env["output"])
+
+
+class MathDiscreteTests(unittest.TestCase):
+    def test_actions_and_artifact_shape(self):
+        gcd = run_tool("math_discrete", {"action": "gcd_lcm", "numbers": [12, 18, 24]})
+        self.assertEqual(artifact(gcd)["data"], {"gcd": "6", "lcm": "72"})
+        factor = run_tool("math_discrete", {"action": "factorize", "n": 360})
+        self.assertIn("360 = 2^3 × 3^2 × 5", factor["output"])
+        self.assertEqual(artifact(factor)["data"]["factors"], [["2", 3], ["3", 2], ["5", 1]])
+        prime = run_tool("math_discrete", {"action": "is_prime", "n": 97})
+        self.assertTrue(artifact(prime)["data"]["prime"])
+        inv = run_tool("math_discrete", {"action": "mod_inverse", "a": 3, "modulus": 11})
+        self.assertEqual(artifact(inv)["data"]["inverse"], "4")
+        pw = run_tool("math_discrete", {"action": "mod_pow", "a": 2, "exponent": 10, "modulus": 1000})
+        self.assertEqual(artifact(pw)["data"]["value"], "24")
+        crt = run_tool("math_discrete", {"action": "crt", "congruences": [[2, 3], [3, 5]]})
+        self.assertEqual(artifact(crt)["data"]["x"], "8")
+        fact = run_tool("math_discrete", {"action": "factorial", "n": 20})
+        self.assertEqual(artifact(fact)["data"]["digits"], 19)
+        comb = run_tool("math_discrete", {"action": "combinations", "n": 5, "k": 2, "kind": "nPr"})
+        self.assertEqual(artifact(comb)["data"]["value"], "20")
+        self.assertEqual(artifact(comb)["latex"], "P(5,2) = 20")
+        row = run_tool("math_discrete", {"action": "binomial_row", "n": 5})
+        self.assertEqual(artifact(row)["data"]["row"], ["1", "5", "10", "10", "5", "1"])
+        fib = run_tool("math_discrete", {"action": "sequence", "sequence": "fibonacci", "n": 100})
+        self.assertEqual(artifact(fib)["data"]["term"], "354224848179261915075")
+        arith = run_tool("math_discrete", {"action": "sequence", "sequence": "arithmetic", "n": 5, "first": 2, "diff": 3})
+        self.assertEqual(artifact(arith)["data"]["term"], 14)
+        table = run_tool("math_discrete", {"action": "truth_table", "expression": "(p and q) -> p"})
+        self.assertEqual(artifact(table)["kind"], "table")
+        self.assertTrue(artifact(table)["data"]["tautology"])
+        self.assertIn("p | q | 结果\nF | F | T", table["output"])
+        self.assertIn("T | T | T", table["output"])
+        sets = run_tool("math_discrete", {"action": "sets", "set_a": "1,2,3", "set_b": "2,3,4", "set_op": "union"})
+        self.assertEqual(artifact(sets)["data"]["result"], ["1", "2", "3", "4"])
+        graph = run_tool("math_discrete", {"action": "graph", "graph_op": "shortest_path", "edges": ["A-B:1", "B-C:2"], "start": "A", "end": "C"})
+        self.assertEqual(artifact(graph)["data"]["path"], ["A", "B", "C"])
+        self.assertEqual(artifact(graph)["data"]["distance"], 3)
+        mst = run_tool("math_discrete", {"action": "graph", "graph_op": "mst", "vertices": ["A", "B", "C"], "edges": [["A", "B", 1], ["B", "C", 2], ["A", "C", 3]]})
+        self.assertEqual(artifact(mst)["data"]["total_weight"], 3)
+        summary = run_tool("math_discrete", {"action": "graph", "graph_op": "summary", "vertices": ["A", "B", "C"], "edges": [["A", "B", 1]]})
+        self.assertIn("不连通（2 个连通分量）", summary["output"])
+        self.assertIn("\n连通分量：{A,B}；{C}", summary["output"])
+
+    def test_big_integer_and_boundaries(self):
+        gcd = run_tool("math_discrete", {"action": "gcd_lcm", "numbers": ["123456789012345678901234567890", "9876543210"]})
+        self.assertFalse(gcd["isError"])
+        self.assertEqual(artifact(gcd)["data"]["gcd"], "90")
+        factor = run_tool("math_discrete", {"action": "factorize", "n": "600851475143"})
+        self.assertIn("600851475143 = 71 × 839 × 1471 × 6857", factor["output"])
+        prime = run_tool("math_discrete", {"action": "is_prime", "n": "9999999967"})
+        self.assertTrue(artifact(prime)["data"]["prime"])
+        conflict = run_tool("math_discrete", {"action": "crt", "congruences": [[0, 2], [1, 4]]})
+        self.assertTrue(conflict["isError"])
+        self.assertIn("该同余方程组无解", conflict["output"])
+        unreachable = run_tool("math_discrete", {"action": "graph", "graph_op": "shortest_path", "vertices": ["A", "B", "C"], "edges": [["A", "B", 1]], "start": "A", "end": "C"})
+        self.assertFalse(unreachable["isError"])
+        self.assertIsNone(artifact(unreachable)["data"]["distance"])
+        self.assertIn("不可达", unreachable["output"])
+
+    def test_errors(self):
+        cases = [
+            ({"action": "integral"}, "离散数学与数论 失败：不支持的 action：integral。"),
+            ({}, "离散数学与数论 失败：不支持的 action：。"),
+            ({"action": "factorial", "n": 100001}, "阶乘参数需在 0 到 100000 之间。"),
+            ({"action": "binomial_row", "n": 201}, "binomial_row 的 n 需在 0 到 200 之间。"),
+            ({"action": "sequence", "sequence": "fibonacci", "n": 0}, "sequence 的 n 必须为正整数"),
+            ({"action": "truth_table", "expression": "p @ q"}, "无法识别的字符：@"),
+            ({"action": "graph", "graph_op": "shortest_path", "vertices": ["A", "B"], "edges": [["A", "B", -1]], "start": "A", "end": "B"}, "Dijkstra 算法不支持负权边"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_discrete", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "")
+            self.assertIn(needle, env["output"])
+
+
+class MathOptimizeTests(unittest.TestCase):
+    def test_linear_program_and_numeric(self):
+        lp = run_tool("math_optimize", {
+            "action": "linear_program", "objective": [3, 2],
+            "constraints": [{"coeffs": [1, 1], "sense": "<=", "rhs": 4}, {"coeffs": [2, 1], "sense": "<=", "rhs": 5}],
+        })
+        self.assertFalse(lp["isError"])
+        art = artifact(lp)
+        self.assertEqual(art["kind"], "steps")
+        self.assertEqual(art["data"]["value"], 9)
+        self.assertEqual(art["data"]["solution"], [1, 3])
+        self.assertEqual(art["data"]["status"], "optimal")
+        self.assertEqual(art["data"]["objective"], "3·x1 + 2·x2")
+        self.assertIn("约束最大违反量 = 0", lp["output"])
+        self.assertIn("枚举候选顶点 4 个", lp["output"])
+
+        infeasible = run_tool("math_optimize", {
+            "action": "linear_program", "objective": [1, 1],
+            "constraints": [{"coeffs": [1, 1], "sense": "<=", "rhs": -1}],
+        })
+        self.assertFalse(infeasible["isError"])
+        self.assertEqual(artifact(infeasible)["data"]["status"], "infeasible")
+        self.assertIn("线性规划无可行解", infeasible["output"])
+
+        numeric = run_tool("math_optimize", {
+            "action": "numeric", "expression": "(x-1)^2 + (y+2)^2",
+            "variables": ["x", "y"], "initial": [0, 0],
+        })
+        self.assertFalse(numeric["isError"])
+        n_art = artifact(numeric)
+        self.assertTrue(n_art["data"]["converged"])
+        self.assertAlmostEqual(n_art["data"]["point"][0], 1.0, places=3)
+        self.assertAlmostEqual(n_art["data"]["point"][1], -2.0, places=3)
+        self.assertIn("收敛", numeric["output"])
+        self.assertIn("回代目标函数 f(point) = 0", numeric["output"])
+
+        bounded = run_tool("math_optimize", {
+            "action": "numeric", "expression": "-(x-2)^2", "variables": ["x"], "initial": [0], "maximize": True, "bounds": [[-5, 5]],
+        })
+        self.assertFalse(bounded["isError"])
+        self.assertIn("数值最大化", bounded["output"])
+        self.assertIn("点位于给定边界内。", bounded["output"])
+
+    def test_errors(self):
+        cases = [
+            ({"action": "bogus"}, "数学优化 失败：不支持的 action：bogus。"),
+            ({}, "数学优化 失败：不支持的 action：。"),
+            ({"action": "linear_program", "objective": [1, 2, 3, 4, 5], "constraints": []}, "最多支持 4 个决策变量"),
+            ({"action": "linear_program", "objective": [1], "constraints": [{"coeffs": [1], "sense": "<", "rhs": 2}]}, "不支持的约束关系：<"),
+            ({"action": "linear_program", "objective": [1], "constraints": [{"coeffs": [1], "sense": "<=", "rhs": "abc"}]}, "rhs 非法"),
+            ({"action": "numeric"}, "numeric 需要 expression。"),
+            ({"action": "numeric", "expression": "x+y", "variables": ["x"], "initial": [0]}, "表达式包含未声明变量：y"),
+            ({"action": "numeric", "expression": "x^2", "variables": ["x"], "initial": [0], "bounds": [[1, -1]]}, "边界下界不能大于上界"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_optimize", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "")
+            self.assertIn(needle, env["output"])
 
 
 if __name__ == "__main__":

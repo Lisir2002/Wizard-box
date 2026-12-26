@@ -2518,5 +2518,4108 @@
     "isError": false,
     "name": "solve_default_action",
     "tool": "math_solve"
+  },
+  {
+    "args": {
+      "expression": "x^2*sin(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (x^2*sin(x)) = cos(x)*x^2 + 2*sin(x)*x\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (x^2*sin(x)) = cos(x)*x^2 + 2*sin(x)*x\",\"data\":{\"derivative_latex\":\"\\\\cos\\\\left(x\\\\right) \\\\cdot x^{2} + 2 \\\\cdot \\\\sin\\\\left(x\\\\right) \\\\cdot x\",\"derivative\":\"cos(x)*x^2 + 2*sin(x)*x\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"x^{2} \\\\cdot \\\\sin\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\cos\\\\left(x\\\\right) \\\\cdot x^{2} + 2 \\\\cdot \\\\sin\\\\left(x\\\\right) \\\\cdot x\"}],\"latex\":\"\\\\cos\\\\left(x\\\\right) \\\\cdot x^{2} + 2 \\\\cdot \\\\sin\\\\left(x\\\\right) \\\\cdot x\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_product",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(2*x+1)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (sin(2*x+1)) = 2*cos(2*x + 1)\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (sin(2*x+1)) = 2*cos(2*x + 1)\",\"data\":{\"derivative_latex\":\"2 \\\\cdot \\\\cos\\\\left(2 \\\\cdot x + 1\\\\right)\",\"derivative\":\"2*cos(2*x + 1)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\sin\\\\left(2 \\\\cdot x + 1\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"2 \\\\cdot \\\\cos\\\\left(2 \\\\cdot x + 1\\\\right)\"}],\"latex\":\"2 \\\\cdot \\\\cos\\\\left(2 \\\\cdot x + 1\\\\right)\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_chain",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "exp(x^2)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (exp(x^2)) = 2*exp(x^2)*x\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (exp(x^2)) = 2*exp(x^2)*x\",\"data\":{\"derivative_latex\":\"2 \\\\cdot \\\\operatorname{exp}\\\\left(x^{2}\\\\right) \\\\cdot x\",\"derivative\":\"2*exp(x^2)*x\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\operatorname{exp}\\\\left(x^{2}\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"2 \\\\cdot \\\\operatorname{exp}\\\\left(x^{2}\\\\right) \\\\cdot x\"}],\"latex\":\"2 \\\\cdot \\\\operatorname{exp}\\\\left(x^{2}\\\\right) \\\\cdot x\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_exp_chain",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "ln(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (ln(x)) = x^-1\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (ln(x)) = x^-1\",\"data\":{\"derivative_latex\":\"\\\\frac{1}{x}\",\"derivative\":\"x^-1\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\ln\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\frac{1}{x}\"}],\"latex\":\"\\\\frac{1}{x}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_ln",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "log(x,2)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (log(x,2)) = ln(2)^-1*x^-1\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (log(x,2)) = ln(2)^-1*x^-1\",\"data\":{\"derivative_latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(2\\\\right)}\",\"derivative\":\"ln(2)^-1*x^-1\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\ln\\\\left(x, 2\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(2\\\\right)}\"}],\"latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(2\\\\right)}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_log_base",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "log10(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (log10(x)) = ln(10)^-1*x^-1\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (log10(x)) = ln(10)^-1*x^-1\",\"data\":{\"derivative_latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(10\\\\right)}\",\"derivative\":\"ln(10)^-1*x^-1\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\log_{10}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(10\\\\right)}\"}],\"latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(10\\\\right)}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_log10",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "log2(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (log2(x)) = ln(2)^-1*x^-1\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (log2(x)) = ln(2)^-1*x^-1\",\"data\":{\"derivative_latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(2\\\\right)}\",\"derivative\":\"ln(2)^-1*x^-1\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\log_{2}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(2\\\\right)}\"}],\"latex\":\"\\\\frac{\\\\frac{1}{x}}{\\\\ln\\\\left(2\\\\right)}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_log2",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sqrt(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (sqrt(x)) = 0.5*x^-0.5\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (sqrt(x)) = 0.5*x^-0.5\",\"data\":{\"derivative_latex\":\"0.5 \\\\cdot x^{-0.5}\",\"derivative\":\"0.5*x^-0.5\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\operatorname{sqrt}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"0.5 \\\\cdot x^{-0.5}\"}],\"latex\":\"0.5 \\\\cdot x^{-0.5}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_sqrt",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "cbrt(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (cbrt(x)) = 0.33333333*x^-0.66666667\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (cbrt(x)) = 0.33333333*x^-0.66666667\",\"data\":{\"derivative_latex\":\"0.33333333 \\\\cdot x^{-0.66666667}\",\"derivative\":\"0.33333333*x^-0.66666667\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\operatorname{cbrt}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"0.33333333 \\\\cdot x^{-0.66666667}\"}],\"latex\":\"0.33333333 \\\\cdot x^{-0.66666667}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_cbrt",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "tan(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (tan(x)) = cos(x)^-2\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (tan(x)) = cos(x)^-2\",\"data\":{\"derivative_latex\":\"\\\\cos\\\\left(x\\\\right)^{-2}\",\"derivative\":\"cos(x)^-2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\tan\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\cos\\\\left(x\\\\right)^{-2}\"}],\"latex\":\"\\\\cos\\\\left(x\\\\right)^{-2}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_tan",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "cot(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (cot(x)) = -1*sin(x)^-2\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (cot(x)) = -1*sin(x)^-2\",\"data\":{\"derivative_latex\":\"-\\\\sin\\\\left(x\\\\right)^{-2}\",\"derivative\":\"-1*sin(x)^-2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\cot\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"-\\\\sin\\\\left(x\\\\right)^{-2}\"}],\"latex\":\"-\\\\sin\\\\left(x\\\\right)^{-2}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_cot",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sec(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (sec(x)) = sec(x)*tan(x)\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (sec(x)) = sec(x)*tan(x)\",\"data\":{\"derivative_latex\":\"\\\\sec\\\\left(x\\\\right) \\\\cdot \\\\tan\\\\left(x\\\\right)\",\"derivative\":\"sec(x)*tan(x)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\sec\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\sec\\\\left(x\\\\right) \\\\cdot \\\\tan\\\\left(x\\\\right)\"}],\"latex\":\"\\\\sec\\\\left(x\\\\right) \\\\cdot \\\\tan\\\\left(x\\\\right)\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_sec",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "csc(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (csc(x)) = -1*cot(x)*csc(x)\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (csc(x)) = -1*cot(x)*csc(x)\",\"data\":{\"derivative_latex\":\"-\\\\cot\\\\left(x\\\\right) \\\\cdot \\\\csc\\\\left(x\\\\right)\",\"derivative\":\"-1*cot(x)*csc(x)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\csc\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"-\\\\cot\\\\left(x\\\\right) \\\\cdot \\\\csc\\\\left(x\\\\right)\"}],\"latex\":\"-\\\\cot\\\\left(x\\\\right) \\\\cdot \\\\csc\\\\left(x\\\\right)\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_csc",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "asin(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (asin(x)) = (-x^2 + 1)^-0.5\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (asin(x)) = (-x^2 + 1)^-0.5\",\"data\":{\"derivative_latex\":\"\\\\left(-x^{2} + 1\\\\right)^{-0.5}\",\"derivative\":\"(-x^2 + 1)^-0.5\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\arcsin\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\left(-x^{2} + 1\\\\right)^{-0.5}\"}],\"latex\":\"\\\\left(-x^{2} + 1\\\\right)^{-0.5}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_asin",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "acos(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (acos(x)) = -1*(-x^2 + 1)^-0.5\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (acos(x)) = -1*(-x^2 + 1)^-0.5\",\"data\":{\"derivative_latex\":\"-\\\\left(-x^{2} + 1\\\\right)^{-0.5}\",\"derivative\":\"-1*(-x^2 + 1)^-0.5\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\arccos\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"-\\\\left(-x^{2} + 1\\\\right)^{-0.5}\"}],\"latex\":\"-\\\\left(-x^{2} + 1\\\\right)^{-0.5}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_acos",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "atan(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (atan(x)) = (x^2 + 1)^-1\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (atan(x)) = (x^2 + 1)^-1\",\"data\":{\"derivative_latex\":\"\\\\frac{1}{x^{2} + 1}\",\"derivative\":\"(x^2 + 1)^-1\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\arctan\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\frac{1}{x^{2} + 1}\"}],\"latex\":\"\\\\frac{1}{x^{2} + 1}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_atan",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sinh(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (sinh(x)) = cosh(x)\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (sinh(x)) = cosh(x)\",\"data\":{\"derivative_latex\":\"\\\\cosh\\\\left(x\\\\right)\",\"derivative\":\"cosh(x)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\sinh\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\cosh\\\\left(x\\\\right)\"}],\"latex\":\"\\\\cosh\\\\left(x\\\\right)\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_sinh",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "cosh(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (cosh(x)) = sinh(x)\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (cosh(x)) = sinh(x)\",\"data\":{\"derivative_latex\":\"\\\\sinh\\\\left(x\\\\right)\",\"derivative\":\"sinh(x)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\cosh\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\sinh\\\\left(x\\\\right)\"}],\"latex\":\"\\\\sinh\\\\left(x\\\\right)\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_cosh",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "tanh(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (tanh(x)) = -tanh(x)^2 + 1\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (tanh(x)) = -tanh(x)^2 + 1\",\"data\":{\"derivative_latex\":\"-\\\\tanh\\\\left(x\\\\right)^{2} + 1\",\"derivative\":\"-tanh(x)^2 + 1\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\tanh\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"-\\\\tanh\\\\left(x\\\\right)^{2} + 1\"}],\"latex\":\"-\\\\tanh\\\\left(x\\\\right)^{2} + 1\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_tanh",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "abs(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (abs(x)) = sign(x)\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (abs(x)) = sign(x)\",\"data\":{\"derivative_latex\":\"\\\\operatorname{sign}\\\\left(x\\\\right)\",\"derivative\":\"sign(x)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\operatorname{abs}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\operatorname{sign}\\\\left(x\\\\right)\"}],\"latex\":\"\\\\operatorname{sign}\\\\left(x\\\\right)\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_abs",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "percent(x)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (percent(x)) = 0.01\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (percent(x)) = 0.01\",\"data\":{\"derivative_latex\":\"0.01\",\"derivative\":\"0.01\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\operatorname{percent}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"0.01\"}],\"latex\":\"0.01\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_percent",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "pow(x,3)",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (pow(x,3)) = 3*x^2\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (pow(x,3)) = 3*x^2\",\"data\":{\"derivative_latex\":\"3 \\\\cdot x^{2}\",\"derivative\":\"3*x^2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\operatorname{pow}\\\\left(x, 3\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"3 \\\\cdot x^{2}\"}],\"latex\":\"3 \\\\cdot x^{2}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_pow_call",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^x",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (x^x) = (ln(x) + 1)*x^x\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (x^x) = (ln(x) + 1)*x^x\",\"data\":{\"derivative_latex\":\"\\\\left(\\\\ln\\\\left(x\\\\right) + 1\\\\right) \\\\cdot x^{x}\",\"derivative\":\"(ln(x) + 1)*x^x\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"x^{x}\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"\\\\left(\\\\ln\\\\left(x\\\\right) + 1\\\\right) \\\\cdot x^{x}\"}],\"latex\":\"\\\\left(\\\\ln\\\\left(x\\\\right) + 1\\\\right) \\\\cdot x^{x}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_var_pow",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "action": "derivative"
+    },
+    "output": "导数：d/dx (1/x) = -x^-2\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (1/x) = -x^-2\",\"data\":{\"derivative_latex\":\"-x^{-2}\",\"derivative\":\"-x^-2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\frac{1}{x}\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"-x^{-2}\"}],\"latex\":\"-x^{-2}\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_recip",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "t^2+3*t",
+      "variable": "t",
+      "action": "derivative"
+    },
+    "output": "导数：d/dt (t^2+3*t) = 2*t + 3\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dt (t^2+3*t) = 2*t + 3\",\"data\":{\"derivative_latex\":\"2 \\\\cdot t + 3\",\"derivative\":\"2*t + 3\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"t^{2} + 3 \\\\cdot t\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"2 \\\\cdot t + 3\"}],\"latex\":\"2 \\\\cdot t + 3\",\"assumptions\":\"对 t 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_var_t",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "cos(3*x)"
+    },
+    "output": "导数：d/dx (cos(3*x)) = -3*sin(3*x)\n校验：求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"导数：d/dx (cos(3*x)) = -3*sin(3*x)\",\"data\":{\"derivative_latex\":\"-3 \\\\cdot \\\\sin\\\\left(3 \\\\cdot x\\\\right)\",\"derivative\":\"-3*sin(3*x)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原函数\",\"latex\":\"\\\\cos\\\\left(3 \\\\cdot x\\\\right)\"},{\"verified\":true,\"rule\":\"和差、乘积、链式法则与基本导数表\",\"detail\":\"\",\"title\":\"求导结果\",\"latex\":\"-3 \\\\cdot \\\\sin\\\\left(3 \\\\cdot x\\\\right)\"}],\"latex\":\"-3 \\\\cdot \\\\sin\\\\left(3 \\\\cdot x\\\\right)\",\"assumptions\":\"对 x 求导，其余字母视为常数参数\",\"verification\":\"求导结果通过符号/数值抽查校验：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_deriv_default",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "  ",
+      "action": "derivative"
+    },
+    "output": "微积分与函数分析 失败：expression 不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_deriv_empty",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "erf(x)",
+      "action": "derivative"
+    },
+    "output": "微积分与函数分析 失败：不支持的函数「erf」。可用函数：abs、acos、acosh、asin、asinh、atan、atan2、atanh、cbrt、ceil、cos、cosh、cot、csc、exp、factorial、floor、gcd、hypot、lcm、lg、ln、log、log10、log2、max、min、mod、percent、pow、root、round、sec、sign、sin、sinh、sqrt、tan、tanh",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_deriv_unsupported",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x",
+      "action": "laplace"
+    },
+    "output": "微积分与函数分析 失败：不支持的 action：laplace。可用 derivative、integrate、limit、taylor、analyze。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_unknown_action",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2+2*x+1",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (x^2+2*x+1) dx = x + x^2 + 0.33333333*x^3 + C\n原函数：x + x^{2} + 0.33333333 \\cdot x^{3}\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (x^2+2*x+1) dx = x + x^2 + 0.33333333*x^3 + C\",\"data\":{\"antiderivative\":\"x + x^2 + 0.33333333*x^3\",\"antiderivative_latex\":\"x + x^{2} + 0.33333333 \\\\cdot x^{3}\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"x^{2} + 2 \\\\cdot x + 1\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"x + x^{2} + 0.33333333 \\\\cdot x^{3}\"}],\"latex\":\"x + x^{2} + 0.33333333 \\\\cdot x^{3} + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_poly",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(2*x+1)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (sin(2*x+1)) dx = -0.5*cos(2*x + 1) + C\n原函数：-0.5 \\cdot \\cos\\left(2 \\cdot x + 1\\right)\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (sin(2*x+1)) dx = -0.5*cos(2*x + 1) + C\",\"data\":{\"antiderivative\":\"-0.5*cos(2*x + 1)\",\"antiderivative_latex\":\"-0.5 \\\\cdot \\\\cos\\\\left(2 \\\\cdot x + 1\\\\right)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\sin\\\\left(2 \\\\cdot x + 1\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"-0.5 \\\\cdot \\\\cos\\\\left(2 \\\\cdot x + 1\\\\right)\"}],\"latex\":\"-0.5 \\\\cdot \\\\cos\\\\left(2 \\\\cdot x + 1\\\\right) + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_sin",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "cos(3*x)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (cos(3*x)) dx = 0.33333333*sin(3*x) + C\n原函数：0.33333333 \\cdot \\sin\\left(3 \\cdot x\\right)\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (cos(3*x)) dx = 0.33333333*sin(3*x) + C\",\"data\":{\"antiderivative\":\"0.33333333*sin(3*x)\",\"antiderivative_latex\":\"0.33333333 \\\\cdot \\\\sin\\\\left(3 \\\\cdot x\\\\right)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\cos\\\\left(3 \\\\cdot x\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.33333333 \\\\cdot \\\\sin\\\\left(3 \\\\cdot x\\\\right)\"}],\"latex\":\"0.33333333 \\\\cdot \\\\sin\\\\left(3 \\\\cdot x\\\\right) + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_cos",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "exp(2*x)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (exp(2*x)) dx = 0.5*exp(2*x) + C\n原函数：0.5 \\cdot \\operatorname{exp}\\left(2 \\cdot x\\right)\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (exp(2*x)) dx = 0.5*exp(2*x) + C\",\"data\":{\"antiderivative\":\"0.5*exp(2*x)\",\"antiderivative_latex\":\"0.5 \\\\cdot \\\\operatorname{exp}\\\\left(2 \\\\cdot x\\\\right)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\operatorname{exp}\\\\left(2 \\\\cdot x\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.5 \\\\cdot \\\\operatorname{exp}\\\\left(2 \\\\cdot x\\\\right)\"}],\"latex\":\"0.5 \\\\cdot \\\\operatorname{exp}\\\\left(2 \\\\cdot x\\\\right) + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_exp",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (1/x) dx = ln(abs(x)) + C\n原函数：\\ln\\left(\\operatorname{abs}\\left(x\\right)\\right)\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (1/x) dx = ln(abs(x)) + C\",\"data\":{\"antiderivative\":\"ln(abs(x))\",\"antiderivative_latex\":\"\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(x\\\\right)\\\\right)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\frac{1}{x}\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(x\\\\right)\\\\right)\"}],\"latex\":\"\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(x\\\\right)\\\\right) + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_recip",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x^2",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (1/x^2) dx = -1*x^-1 + C\n原函数：\\frac{-1}{x}\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (1/x^2) dx = -1*x^-1 + C\",\"data\":{\"antiderivative\":\"-1*x^-1\",\"antiderivative_latex\":\"\\\\frac{-1}{x}\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\frac{1}{x^{2}}\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"\\\\frac{-1}{x}\"}],\"latex\":\"\\\\frac{-1}{x} + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_negpow",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sqrt(x)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (sqrt(x)) dx = 0.66666667*x^1.5 + C\n原函数：0.66666667 \\cdot x^{1.5}\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (sqrt(x)) dx = 0.66666667*x^1.5 + C\",\"data\":{\"antiderivative\":\"0.66666667*x^1.5\",\"antiderivative_latex\":\"0.66666667 \\\\cdot x^{1.5}\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\operatorname{sqrt}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.66666667 \\\\cdot x^{1.5}\"}],\"latex\":\"0.66666667 \\\\cdot x^{1.5} + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_sqrt",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "cbrt(x)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (cbrt(x)) dx = 0.75*x^1.3333333 + C\n原函数：0.75 \\cdot x^{1.3333333}\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (cbrt(x)) dx = 0.75*x^1.3333333 + C\",\"data\":{\"antiderivative\":\"0.75*x^1.3333333\",\"antiderivative_latex\":\"0.75 \\\\cdot x^{1.3333333}\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\operatorname{cbrt}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.75 \\\\cdot x^{1.3333333}\"}],\"latex\":\"0.75 \\\\cdot x^{1.3333333} + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_cbrt",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "tan(x)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (tan(x)) dx = -1*ln(abs(cos(x))) + C\n原函数：-\\ln\\left(\\operatorname{abs}\\left(\\cos\\left(x\\right)\\right)\\right)\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (tan(x)) dx = -1*ln(abs(cos(x))) + C\",\"data\":{\"antiderivative\":\"-1*ln(abs(cos(x)))\",\"antiderivative_latex\":\"-\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(\\\\cos\\\\left(x\\\\right)\\\\right)\\\\right)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\tan\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"-\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(\\\\cos\\\\left(x\\\\right)\\\\right)\\\\right)\"}],\"latex\":\"-\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(\\\\cos\\\\left(x\\\\right)\\\\right)\\\\right) + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_tan",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "ln(x)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (ln(x)) dx = ln(x)*x - x + C\n原函数：\\ln\\left(x\\right) \\cdot x - x\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (ln(x)) dx = ln(x)*x - x + C\",\"data\":{\"antiderivative\":\"ln(x)*x - x\",\"antiderivative_latex\":\"\\\\ln\\\\left(x\\\\right) \\\\cdot x - x\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\ln\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"\\\\ln\\\\left(x\\\\right) \\\\cdot x - x\"}],\"latex\":\"\\\\ln\\\\left(x\\\\right) \\\\cdot x - x + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_ln",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "5",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (5) dx = 5*x + C\n原函数：5 \\cdot x\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (5) dx = 5*x + C\",\"data\":{\"antiderivative\":\"5*x\",\"antiderivative_latex\":\"5 \\\\cdot x\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"5\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"5 \\\\cdot x\"}],\"latex\":\"5 \\\\cdot x + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_const",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "a*x+1",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (a*x+1) dx = 0.5*a*x^2 + x + C\n原函数：0.5 \\cdot a \\cdot x^{2} + x\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (a*x+1) dx = 0.5*a*x^2 + x + C\",\"data\":{\"antiderivative\":\"0.5*a*x^2 + x\",\"antiderivative_latex\":\"0.5 \\\\cdot a \\\\cdot x^{2} + x\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"a \\\\cdot x + 1\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.5 \\\\cdot a \\\\cdot x^{2} + x\"}],\"latex\":\"0.5 \\\\cdot a \\\\cdot x^{2} + x + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_param",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "2*sin(x)+3*exp(x)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (2*sin(x)+3*exp(x)) dx = -2*cos(x) + 3*exp(x) + C\n原函数：-2 \\cdot \\cos\\left(x\\right) + 3 \\cdot \\operatorname{exp}\\left(x\\right)\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (2*sin(x)+3*exp(x)) dx = -2*cos(x) + 3*exp(x) + C\",\"data\":{\"antiderivative\":\"-2*cos(x) + 3*exp(x)\",\"antiderivative_latex\":\"-2 \\\\cdot \\\\cos\\\\left(x\\\\right) + 3 \\\\cdot \\\\operatorname{exp}\\\\left(x\\\\right)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"2 \\\\cdot \\\\sin\\\\left(x\\\\right) + 3 \\\\cdot \\\\operatorname{exp}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"-2 \\\\cdot \\\\cos\\\\left(x\\\\right) + 3 \\\\cdot \\\\operatorname{exp}\\\\left(x\\\\right)\"}],\"latex\":\"-2 \\\\cdot \\\\cos\\\\left(x\\\\right) + 3 \\\\cdot \\\\operatorname{exp}\\\\left(x\\\\right) + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_summ",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x*(x+1)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (x*(x+1)) dx = 0.5*x^2 + 0.33333333*x^3 + C\n原函数：0.5 \\cdot x^{2} + 0.33333333 \\cdot x^{3}\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (x*(x+1)) dx = 0.5*x^2 + 0.33333333*x^3 + C\",\"data\":{\"antiderivative\":\"0.5*x^2 + 0.33333333*x^3\",\"antiderivative_latex\":\"0.5 \\\\cdot x^{2} + 0.33333333 \\\\cdot x^{3}\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"x \\\\cdot \\\\left(x + 1\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.5 \\\\cdot x^{2} + 0.33333333 \\\\cdot x^{3}\"}],\"latex\":\"0.5 \\\\cdot x^{2} + 0.33333333 \\\\cdot x^{3} + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_mulpoly",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x^2)",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：该被积函数超出了当前符号积分规则（支持多项式、线性换元的基本初等函数与部分有理式）；定积分可改用数值积分。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_indef_fail",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/(x+1)",
+      "action": "integrate"
+    },
+    "output": "不定积分：∫ (1/(x+1)) dx = ln(abs(x + 1)) + C\n原函数：\\ln\\left(\\operatorname{abs}\\left(x + 1\\right)\\right)\n方法：符号积分\n校验：对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。",
+    "artifact": "{\"summary\":\"不定积分：∫ (1/(x+1)) dx = ln(abs(x + 1)) + C\",\"data\":{\"antiderivative\":\"ln(abs(x + 1))\",\"antiderivative_latex\":\"\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(x + 1\\\\right)\\\\right)\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\frac{1}{x + 1}\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(x + 1\\\\right)\\\\right)\"}],\"latex\":\"\\\\ln\\\\left(\\\\operatorname{abs}\\\\left(x + 1\\\\right)\\\\right) + C\",\"assumptions\":\"\",\"verification\":\"对原函数求导并与被积函数比较：求导结果校验通过（符号一致或数值差分全部吻合）。\"}",
+    "isError": false,
+    "name": "calc_integ_indef_fail2",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "lower": "0",
+      "upper": "1",
+      "action": "integrate"
+    },
+    "output": "定积分：∫_0^1 (x^2) dx = 0.33333333\n原函数：0.33333333 \\cdot x^{3}\n数值：0.33333333\n方法：牛顿-莱布尼茨公式（符号原函数）\n校验：定积分值由牛顿-莱布尼茨公式（符号原函数）给出；已与自适应辛普森数值交叉核对。",
+    "artifact": "{\"summary\":\"定积分：∫_0^1 (x^2) dx = 0.33333333\",\"data\":{\"method\":\"牛顿-莱布尼茨公式（符号原函数）\",\"definite\":true,\"antiderivative_latex\":\"0.33333333 \\\\cdot x^{3}\",\"value\":0.3333333333333333},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"x^{2}\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.33333333 \\\\cdot x^{3}\"},{\"verified\":true,\"rule\":\"牛顿-莱布尼茨公式\",\"detail\":\"\",\"title\":\"代入上下限\",\"latex\":\"\\\\left[0.33333333 \\\\cdot x^{3}\\\\right]_{0}^{1} = 0.33333333\"},{\"verified\":true,\"rule\":\"牛顿-莱布尼茨公式（符号原函数）\",\"detail\":\"\",\"title\":\"定积分结果\",\"latex\":\"\\\\int_{0}^{1} x^{2}\\\\,dx = 0.33333333\"}],\"latex\":\"\\\\int_{0}^{1} x^{2}\\\\,dx = 0.33333333\",\"assumptions\":\"\",\"verification\":\"定积分值由牛顿-莱布尼茨公式（符号原函数）给出；已与自适应辛普森数值交叉核对。\"}",
+    "isError": false,
+    "name": "calc_integ_def_x2",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "lower": "0",
+      "upper": "pi",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：pi。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_sin",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "exp(-x^2)",
+      "lower": "-1",
+      "upper": "1",
+      "action": "integrate"
+    },
+    "output": "定积分：∫_-1^1 (exp(-x^2)) dx = 1.4936483\n数值：1.4936483\n方法：自适应辛普森数值积分\n校验：定积分值由自适应辛普森数值积分给出；已与自适应辛普森数值交叉核对。\n注意：该定积分由数值方法计算（误差约 1e-8 量级）。",
+    "artifact": "{\"summary\":\"定积分：∫_-1^1 (exp(-x^2)) dx = 1.4936483\",\"data\":{\"method\":\"自适应辛普森数值积分\",\"definite\":true,\"value\":1.4936482656249894},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"该定积分由数值方法计算（误差约 1e-8 量级）。\"],\"steps\":[{\"verified\":true,\"rule\":\"自适应辛普森法\",\"detail\":\"无法给出简洁原函数时，用高精度数值积分计算定积分。\",\"title\":\"数值积分\",\"latex\":\"-1 \\\\le x \\\\le 1 上自适应辛普森积分\"},{\"verified\":true,\"rule\":\"自适应辛普森数值积分\",\"detail\":\"\",\"title\":\"定积分结果\",\"latex\":\"\\\\int_{-1}^{1} \\\\operatorname{exp}\\\\left(-x^{2}\\\\right)\\\\,dx = 1.4936483\"}],\"latex\":\"\\\\int_{-1}^{1} \\\\operatorname{exp}\\\\left(-x^{2}\\\\right)\\\\,dx = 1.4936483\",\"assumptions\":\"\",\"verification\":\"定积分值由自适应辛普森数值积分给出；已与自适应辛普森数值交叉核对。\"}",
+    "isError": false,
+    "name": "calc_integ_def_numeric",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/(1+x^2)",
+      "lower": "0",
+      "upper": "1",
+      "action": "integrate"
+    },
+    "output": "定积分：∫_0^1 (1/(1+x^2)) dx = 0.78539816\n数值：0.78539816\n方法：自适应辛普森数值积分\n校验：定积分值由自适应辛普森数值积分给出；已与自适应辛普森数值交叉核对。\n注意：该定积分由数值方法计算（误差约 1e-8 量级）。",
+    "artifact": "{\"summary\":\"定积分：∫_0^1 (1/(1+x^2)) dx = 0.78539816\",\"data\":{\"method\":\"自适应辛普森数值积分\",\"definite\":true,\"value\":0.7853981633980809},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"该定积分由数值方法计算（误差约 1e-8 量级）。\"],\"steps\":[{\"verified\":true,\"rule\":\"自适应辛普森法\",\"detail\":\"无法给出简洁原函数时，用高精度数值积分计算定积分。\",\"title\":\"数值积分\",\"latex\":\"0 \\\\le x \\\\le 1 上自适应辛普森积分\"},{\"verified\":true,\"rule\":\"自适应辛普森数值积分\",\"detail\":\"\",\"title\":\"定积分结果\",\"latex\":\"\\\\int_{0}^{1} \\\\frac{1}{1 + x^{2}}\\\\,dx = 0.78539816\"}],\"latex\":\"\\\\int_{0}^{1} \\\\frac{1}{1 + x^{2}}\\\\,dx = 0.78539816\",\"assumptions\":\"\",\"verification\":\"定积分值由自适应辛普森数值积分给出；已与自适应辛普森数值交叉核对。\"}",
+    "isError": false,
+    "name": "calc_integ_def_numeric2",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "lower": "1",
+      "upper": "e",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：e。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_ln",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sqrt(x)",
+      "lower": "0",
+      "upper": "4",
+      "action": "integrate"
+    },
+    "output": "定积分：∫_0^4 (sqrt(x)) dx = 5.3333333\n原函数：0.66666667 \\cdot x^{1.5}\n数值：5.3333333\n方法：牛顿-莱布尼茨公式（符号原函数）\n校验：定积分值由牛顿-莱布尼茨公式（符号原函数）给出；已与自适应辛普森数值交叉核对。",
+    "artifact": "{\"summary\":\"定积分：∫_0^4 (sqrt(x)) dx = 5.3333333\",\"data\":{\"method\":\"牛顿-莱布尼茨公式（符号原函数）\",\"definite\":true,\"antiderivative_latex\":\"0.66666667 \\\\cdot x^{1.5}\",\"value\":5.333333333333333},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"\\\\operatorname{sqrt}\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.66666667 \\\\cdot x^{1.5}\"},{\"verified\":true,\"rule\":\"牛顿-莱布尼茨公式\",\"detail\":\"\",\"title\":\"代入上下限\",\"latex\":\"\\\\left[0.66666667 \\\\cdot x^{1.5}\\\\right]_{0}^{4} = 5.3333333\"},{\"verified\":true,\"rule\":\"牛顿-莱布尼茨公式（符号原函数）\",\"detail\":\"\",\"title\":\"定积分结果\",\"latex\":\"\\\\int_{0}^{4} \\\\operatorname{sqrt}\\\\left(x\\\\right)\\\\,dx = 5.3333333\"}],\"latex\":\"\\\\int_{0}^{4} \\\\operatorname{sqrt}\\\\left(x\\\\right)\\\\,dx = 5.3333333\",\"assumptions\":\"\",\"verification\":\"定积分值由牛顿-莱布尼茨公式（符号原函数）给出；已与自适应辛普森数值交叉核对。\"}",
+    "isError": false,
+    "name": "calc_integ_def_sqrt",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/sqrt(x)",
+      "lower": "0",
+      "upper": "1",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：数值积分在 x=0 处无定义，无法继续。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_power",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "t^2",
+      "lower": "0",
+      "upper": "2",
+      "variable": "t",
+      "action": "integrate"
+    },
+    "output": "定积分：∫_0^2 (t^2) dt = 2.6666667\n原函数：0.33333333 \\cdot t^{3}\n数值：2.6666667\n方法：牛顿-莱布尼茨公式（符号原函数）\n校验：定积分值由牛顿-莱布尼茨公式（符号原函数）给出；已与自适应辛普森数值交叉核对。",
+    "artifact": "{\"summary\":\"定积分：∫_0^2 (t^2) dt = 2.6666667\",\"data\":{\"method\":\"牛顿-莱布尼茨公式（符号原函数）\",\"definite\":true,\"antiderivative_latex\":\"0.33333333 \\\\cdot t^{3}\",\"value\":2.6666666666666665},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"被积函数\",\"latex\":\"t^{2}\"},{\"verified\":true,\"rule\":\"基本积分公式与线性换元\",\"detail\":\"\",\"title\":\"求原函数\",\"latex\":\"0.33333333 \\\\cdot t^{3}\"},{\"verified\":true,\"rule\":\"牛顿-莱布尼茨公式\",\"detail\":\"\",\"title\":\"代入上下限\",\"latex\":\"\\\\left[0.33333333 \\\\cdot t^{3}\\\\right]_{0}^{2} = 2.6666667\"},{\"verified\":true,\"rule\":\"牛顿-莱布尼茨公式（符号原函数）\",\"detail\":\"\",\"title\":\"定积分结果\",\"latex\":\"\\\\int_{0}^{2} t^{2}\\\\,dt = 2.6666667\"}],\"latex\":\"\\\\int_{0}^{2} t^{2}\\\\,dt = 2.6666667\",\"assumptions\":\"\",\"verification\":\"定积分值由牛顿-莱布尼茨公式（符号原函数）给出；已与自适应辛普森数值交叉核对。\"}",
+    "isError": false,
+    "name": "calc_integ_def_var_t",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "lower": "0",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：计算定积分需要同时提供 lower 和 upper；求不定积分请两个都省略。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_only_lower",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "upper": "1",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：计算定积分需要同时提供 lower 和 upper；求不定积分请两个都省略。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_only_upper",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "lower": "x",
+      "upper": "1",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：x。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_var_limit",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "lower": "abc",
+      "upper": "1",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：abc。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_bad_limit",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "lower": "0",
+      "upper": "inf",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：inf。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_inf",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/(x-2)",
+      "lower": "1",
+      "upper": "2",
+      "action": "integrate"
+    },
+    "output": "微积分与函数分析 失败：数值积分在 x=2 处无定义，无法继续。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_integ_def_undef",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)/x",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "极限：lim_{x→0} (sin(x)/x) = 1\n校验：方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\n注意：数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (sin(x)/x) = 1\",\"data\":{\"value_text\":\"1\",\"method\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"value\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\"],\"steps\":[{\"verified\":true,\"rule\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{\\\\sin\\\\left(x\\\\right)}{x} = 1\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{\\\\sin\\\\left(x\\\\right)}{x} = 1\",\"assumptions\":\"\",\"verification\":\"方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_sin_over_x",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "(x^2-1)/(x-1)",
+      "action": "limit",
+      "point": "1"
+    },
+    "output": "极限：lim_{x→1} ((x^2-1)/(x-1)) = 2\n校验：方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\n注意：数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。",
+    "artifact": "{\"summary\":\"极限：lim_{x→1} ((x^2-1)/(x-1)) = 2\",\"data\":{\"value_text\":\"2\",\"method\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"value\":2},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\"],\"steps\":[{\"verified\":true,\"rule\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 1} \\\\frac{x^{2} - 1}{x - 1} = 2\"}],\"latex\":\"\\\\lim_{x \\\\to 1} \\\\frac{x^{2} - 1}{x - 1} = 2\",\"assumptions\":\"\",\"verification\":\"方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_removable",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "(1-cos(x))/x^2",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "极限：lim_{x→0} ((1-cos(x))/x^2) = 0.50004445\n校验：方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\n注意：数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} ((1-cos(x))/x^2) = 0.50004445\",\"data\":{\"value_text\":\"0.50004445\",\"method\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"value\":0.50004445},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\"],\"steps\":[{\"verified\":true,\"rule\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1 - \\\\cos\\\\left(x\\\\right)}{x^{2}} = 0.50004445\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1 - \\\\cos\\\\left(x\\\\right)}{x^{2}} = 0.50004445\",\"assumptions\":\"\",\"verification\":\"方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_cos",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "action": "limit",
+      "point": "0",
+      "direction": "left"
+    },
+    "output": "极限：lim_{x→0} (1/x) = -1000000\n校验：方法：左侧数值极限（epsilon=1e-6）；数值结果不等同于严格证明。\n注意：数值极限与精确值可能存在微小误差。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (1/x) = -1000000\",\"data\":{\"value_text\":\"-1000000\",\"method\":\"左侧数值极限（epsilon=1e-6）\",\"value\":-1000000},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"数值极限与精确值可能存在微小误差。\"],\"steps\":[{\"verified\":true,\"rule\":\"左侧数值极限（epsilon=1e-6）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1}{x} = -1000000\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1}{x} = -1000000\",\"assumptions\":\"\",\"verification\":\"方法：左侧数值极限（epsilon=1e-6）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_left",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "action": "limit",
+      "point": "0",
+      "direction": "right"
+    },
+    "output": "极限：lim_{x→0} (1/x) = 1000000\n校验：方法：右侧数值极限（epsilon=1e-6）；数值结果不等同于严格证明。\n注意：数值极限与精确值可能存在微小误差。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (1/x) = 1000000\",\"data\":{\"value_text\":\"1000000\",\"method\":\"右侧数值极限（epsilon=1e-6）\",\"value\":1000000},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"数值极限与精确值可能存在微小误差。\"],\"steps\":[{\"verified\":true,\"rule\":\"右侧数值极限（epsilon=1e-6）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1}{x} = 1000000\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1}{x} = 1000000\",\"assumptions\":\"\",\"verification\":\"方法：右侧数值极限（epsilon=1e-6）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_right",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "极限：lim_{x→0} (1/x) = 不存在（左右极限不同）\n校验：方法：左右极限比较；数值结果不等同于严格证明。\n注意：左极限与右极限不一致：左: -1000000，右: 1000000",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (1/x) = 不存在（左右极限不同）\",\"data\":{\"value_text\":\"不存在（左右极限不同）\",\"method\":\"左右极限比较\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"左极限与右极限不一致：左: -1000000，右: 1000000\"],\"steps\":[{\"verified\":true,\"rule\":\"左右极限比较\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1}{x} = \\\\text{不存在}\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1}{x} = \\\\text{不存在}\",\"assumptions\":\"\",\"verification\":\"方法：左右极限比较；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_two_sided",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "abs(x)/x",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "极限：lim_{x→0} (abs(x)/x) = 不存在（左右极限不同）\n校验：方法：左右极限比较；数值结果不等同于严格证明。\n注意：左极限与右极限不一致：左: -1，右: 1",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (abs(x)/x) = 不存在（左右极限不同）\",\"data\":{\"value_text\":\"不存在（左右极限不同）\",\"method\":\"左右极限比较\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"左极限与右极限不一致：左: -1，右: 1\"],\"steps\":[{\"verified\":true,\"rule\":\"左右极限比较\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{\\\\operatorname{abs}\\\\left(x\\\\right)}{x} = \\\\text{不存在}\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{\\\\operatorname{abs}\\\\left(x\\\\right)}{x} = \\\\text{不存在}\",\"assumptions\":\"\",\"verification\":\"方法：左右极限比较；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_abs",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "(2*x+1)/(x+3)",
+      "action": "limit",
+      "point": "inf"
+    },
+    "output": "极限：lim_{x→inf} ((2*x+1)/(x+3)) = 1.999995\n校验：方法：无穷远处大数采样（x=±10²…10⁶）；数值结果不等同于严格证明。\n注意：极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。",
+    "artifact": "{\"summary\":\"极限：lim_{x→inf} ((2*x+1)/(x+3)) = 1.999995\",\"data\":{\"value_text\":\"1.999995\",\"method\":\"无穷远处大数采样（x=±10²\\u202610\\u2076）\",\"value\":1.999995},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。\"],\"steps\":[{\"verified\":true,\"rule\":\"无穷远处大数采样（x=±10²\\u202610\\u2076）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to \\\\infty} \\\\frac{2 \\\\cdot x + 1}{x + 3} = 1.999995\"}],\"latex\":\"\\\\lim_{x \\\\to \\\\infty} \\\\frac{2 \\\\cdot x + 1}{x + 3} = 1.999995\",\"assumptions\":\"\",\"verification\":\"方法：无穷远处大数采样（x=±10²\\u202610\\u2076）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_inf_rat",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "action": "limit",
+      "point": "inf"
+    },
+    "output": "极限：lim_{x→inf} (1/x) = 0.000001\n校验：方法：无穷远处大数采样（x=±10²…10⁶）；数值结果不等同于严格证明。\n注意：极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。",
+    "artifact": "{\"summary\":\"极限：lim_{x→inf} (1/x) = 0.000001\",\"data\":{\"value_text\":\"0.000001\",\"method\":\"无穷远处大数采样（x=±10²\\u202610\\u2076）\",\"value\":1.0E-6},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。\"],\"steps\":[{\"verified\":true,\"rule\":\"无穷远处大数采样（x=±10²\\u202610\\u2076）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to \\\\infty} \\\\frac{1}{x} = 0.000001\"}],\"latex\":\"\\\\lim_{x \\\\to \\\\infty} \\\\frac{1}{x} = 0.000001\",\"assumptions\":\"\",\"verification\":\"方法：无穷远处大数采样（x=±10²\\u202610\\u2076）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_inf_inv",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2+1",
+      "action": "limit",
+      "point": "inf"
+    },
+    "output": "极限：lim_{x→inf} (x^2+1) = ∞\n校验：方法：无穷远处增长趋势判断；数值结果不等同于严格证明。\n注意：函数无界增长；若左右趋于不同符号的无穷，请分别指定 direction。",
+    "artifact": "{\"summary\":\"极限：lim_{x→inf} (x^2+1) = ∞\",\"data\":{\"value_text\":\"∞\",\"method\":\"无穷远处增长趋势判断\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"函数无界增长；若左右趋于不同符号的无穷，请分别指定 direction。\"],\"steps\":[{\"verified\":true,\"rule\":\"无穷远处增长趋势判断\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to \\\\infty} x^{2} + 1 = \\\\infty\"}],\"latex\":\"\\\\lim_{x \\\\to \\\\infty} x^{2} + 1 = \\\\infty\",\"assumptions\":\"\",\"verification\":\"方法：无穷远处增长趋势判断；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_inf_poly",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "exp(x)",
+      "action": "limit",
+      "point": "-inf"
+    },
+    "output": "极限：lim_{x→-inf} (exp(x)) = 0\n校验：方法：无穷远处大数采样（x=±10²…10⁶）；数值结果不等同于严格证明。\n注意：极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。",
+    "artifact": "{\"summary\":\"极限：lim_{x→-inf} (exp(x)) = 0\",\"data\":{\"value_text\":\"0\",\"method\":\"无穷远处大数采样（x=±10²\\u202610\\u2076）\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。\"],\"steps\":[{\"verified\":true,\"rule\":\"无穷远处大数采样（x=±10²\\u202610\\u2076）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to -\\\\infty} \\\\operatorname{exp}\\\\left(x\\\\right) = 0\"}],\"latex\":\"\\\\lim_{x \\\\to -\\\\infty} \\\\operatorname{exp}\\\\left(x\\\\right) = 0\",\"assumptions\":\"\",\"verification\":\"方法：无穷远处大数采样（x=±10²\\u202610\\u2076）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_neg_inf_exp",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^3",
+      "action": "limit",
+      "point": "-inf"
+    },
+    "output": "极限：lim_{x→-inf} (x^3) = ∞\n校验：方法：无穷远处增长趋势判断；数值结果不等同于严格证明。\n注意：函数无界增长；若左右趋于不同符号的无穷，请分别指定 direction。",
+    "artifact": "{\"summary\":\"极限：lim_{x→-inf} (x^3) = ∞\",\"data\":{\"value_text\":\"∞\",\"method\":\"无穷远处增长趋势判断\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"函数无界增长；若左右趋于不同符号的无穷，请分别指定 direction。\"],\"steps\":[{\"verified\":true,\"rule\":\"无穷远处增长趋势判断\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to -\\\\infty} x^{3} = \\\\infty\"}],\"latex\":\"\\\\lim_{x \\\\to -\\\\infty} x^{3} = \\\\infty\",\"assumptions\":\"\",\"verification\":\"方法：无穷远处增长趋势判断；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_neg_inf_cube",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "action": "limit",
+      "point": "inf"
+    },
+    "output": "极限：lim_{x→inf} (sin(x)) = 不存在（不收敛）\n校验：方法：无穷远处采样未收敛；数值结果不等同于严格证明。\n注意：数值采样没有稳定趋势，不能据此给出严格证明。",
+    "artifact": "{\"summary\":\"极限：lim_{x→inf} (sin(x)) = 不存在（不收敛）\",\"data\":{\"value_text\":\"不存在（不收敛）\",\"method\":\"无穷远处采样未收敛\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"数值采样没有稳定趋势，不能据此给出严格证明。\"],\"steps\":[{\"verified\":true,\"rule\":\"无穷远处采样未收敛\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to \\\\infty} \\\\sin\\\\left(x\\\\right) = \\\\text{不存在}\"}],\"latex\":\"\\\\lim_{x \\\\to \\\\infty} \\\\sin\\\\left(x\\\\right) = \\\\text{不存在}\",\"assumptions\":\"\",\"verification\":\"方法：无穷远处采样未收敛；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_inf_oscillate",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sqrt(x)",
+      "action": "limit",
+      "point": "0",
+      "direction": "right"
+    },
+    "output": "极限：lim_{x→0} (sqrt(x)) = 0\n校验：方法：直接代入（函数在点处有定义且连续）；数值结果不等同于严格证明。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (sqrt(x)) = 0\",\"data\":{\"value_text\":\"0\",\"method\":\"直接代入（函数在点处有定义且连续）\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"直接代入（函数在点处有定义且连续）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\operatorname{sqrt}\\\\left(x\\\\right) = 0\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\operatorname{sqrt}\\\\left(x\\\\right) = 0\",\"assumptions\":\"\",\"verification\":\"方法：直接代入（函数在点处有定义且连续）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_sqrt_right",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sqrt(x)",
+      "action": "limit",
+      "point": "0",
+      "direction": "left"
+    },
+    "output": "极限：lim_{x→0} (sqrt(x)) = 0\n校验：方法：直接代入（函数在点处有定义且连续）；数值结果不等同于严格证明。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (sqrt(x)) = 0\",\"data\":{\"value_text\":\"0\",\"method\":\"直接代入（函数在点处有定义且连续）\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"直接代入（函数在点处有定义且连续）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\operatorname{sqrt}\\\\left(x\\\\right) = 0\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\operatorname{sqrt}\\\\left(x\\\\right) = 0\",\"assumptions\":\"\",\"verification\":\"方法：直接代入（函数在点处有定义且连续）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_sqrt_left",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "ln(x)",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "极限：lim_{x→0} (ln(x)) = -13.815511\n校验：方法：单侧数值极限（另一侧无定义）；数值结果不等同于严格证明。\n注意：函数只在趋近点一侧有定义。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (ln(x)) = -13.815511\",\"data\":{\"value_text\":\"-13.815511\",\"method\":\"单侧数值极限（另一侧无定义）\",\"value\":-13.81551056},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"函数只在趋近点一侧有定义。\"],\"steps\":[{\"verified\":true,\"rule\":\"单侧数值极限（另一侧无定义）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\ln\\\\left(x\\\\right) = -13.815511\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\ln\\\\left(x\\\\right) = -13.815511\",\"assumptions\":\"\",\"verification\":\"方法：单侧数值极限（另一侧无定义）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_ln_zero",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/x^2",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "极限：lim_{x→0} (1/x^2) = 1000000000000\n校验：方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\n注意：数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (1/x^2) = 1000000000000\",\"data\":{\"value_text\":\"1000000000000\",\"method\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"value\":1.0E12},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\"],\"steps\":[{\"verified\":true,\"rule\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1}{x^{2}} = 1000000000000\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{1}{x^{2}} = 1000000000000\",\"assumptions\":\"\",\"verification\":\"方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_inv_sq",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)/x",
+      "action": "limit",
+      "point": "0",
+      "direction": "sideways"
+    },
+    "output": "极限：lim_{x→0} (sin(x)/x) = 1\n校验：方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\n注意：数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。",
+    "artifact": "{\"summary\":\"极限：lim_{x→0} (sin(x)/x) = 1\",\"data\":{\"value_text\":\"1\",\"method\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"value\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\"],\"steps\":[{\"verified\":true,\"rule\":\"左右两侧数值极限一致（epsilon=1e-6）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{\\\\sin\\\\left(x\\\\right)}{x} = 1\"}],\"latex\":\"\\\\lim_{x \\\\to 0} \\\\frac{\\\\sin\\\\left(x\\\\right)}{x} = 1\",\"assumptions\":\"\",\"verification\":\"方法：左右两侧数值极限一致（epsilon=1e-6）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_default_direction",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2+1",
+      "action": "limit",
+      "point": "2"
+    },
+    "output": "极限：lim_{x→2} (x^2+1) = 5\n校验：方法：直接代入（函数在点处有定义且连续）；数值结果不等同于严格证明。",
+    "artifact": "{\"summary\":\"极限：lim_{x→2} (x^2+1) = 5\",\"data\":{\"value_text\":\"5\",\"method\":\"直接代入（函数在点处有定义且连续）\",\"value\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"直接代入（函数在点处有定义且连续）\",\"detail\":\"\",\"title\":\"极限判断\",\"latex\":\"\\\\lim_{x \\\\to 2} x^{2} + 1 = 5\"}],\"latex\":\"\\\\lim_{x \\\\to 2} x^{2} + 1 = 5\",\"assumptions\":\"\",\"verification\":\"方法：直接代入（函数在点处有定义且连续）；数值结果不等同于严格证明。\"}",
+    "isError": false,
+    "name": "calc_limit_direct",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x+1",
+      "action": "limit",
+      "point": "pi/2"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：pi。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_limit_expr_point",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x",
+      "action": "limit"
+    },
+    "output": "微积分与函数分析 失败：limit 需要 point。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_limit_missing_point",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x",
+      "action": "limit"
+    },
+    "output": "微积分与函数分析 失败：limit 需要 point。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_limit_bad_point",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "center": "0",
+      "action": "taylor",
+      "order": 5
+    },
+    "output": "5 阶泰勒展开：x - x^3 + 0.0083333333*x^5 + O((x-0)^6)\n多项式：x - x^3 + 0.0083333333*x^5\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"5 阶泰勒展开：x - x^3 + 0.0083333333*x^5 + O((x-0)^6)\",\"data\":{\"polynomial\":\"x - x^3 + 0.0083333333*x^5\",\"coefficients\":[0,1,0,-0.16666667,0,0.00833333]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=0，阶数 5。\",\"title\":\"泰勒多项式\",\"latex\":\"x - x^{3} + 0.0083333333 \\\\cdot x^{5} + O\\\\left(x^{6}\\\\right)\"}],\"latex\":\"x - x^{3} + 0.0083333333 \\\\cdot x^{5} + O\\\\left(x^{6}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_sin",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "exp(x)",
+      "center": "0",
+      "action": "taylor",
+      "order": 4
+    },
+    "output": "4 阶泰勒展开：x + 0.5*x^2 + 0.16666667*x^3 + 0.041666667*x^4 + 1 + O((x-0)^5)\n多项式：x + 0.5*x^2 + 0.16666667*x^3 + 0.041666667*x^4 + 1\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"4 阶泰勒展开：x + 0.5*x^2 + 0.16666667*x^3 + 0.041666667*x^4 + 1 + O((x-0)^5)\",\"data\":{\"polynomial\":\"x + 0.5*x^2 + 0.16666667*x^3 + 0.041666667*x^4 + 1\",\"coefficients\":[1,1,0.5,0.16666667,0.04166667]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=0，阶数 4。\",\"title\":\"泰勒多项式\",\"latex\":\"x + 0.5 \\\\cdot x^{2} + 0.16666667 \\\\cdot x^{3} + 0.041666667 \\\\cdot x^{4} + 1 + O\\\\left(x^{5}\\\\right)\"}],\"latex\":\"x + 0.5 \\\\cdot x^{2} + 0.16666667 \\\\cdot x^{3} + 0.041666667 \\\\cdot x^{4} + 1 + O\\\\left(x^{5}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_exp",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "cos(x)",
+      "center": "0",
+      "action": "taylor",
+      "order": 6
+    },
+    "output": "6 阶泰勒展开：-0.5*x^2 + 0.041666667*x^4 - x^6 + 1 + O((x-0)^7)\n多项式：-0.5*x^2 + 0.041666667*x^4 - x^6 + 1\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"6 阶泰勒展开：-0.5*x^2 + 0.041666667*x^4 - x^6 + 1 + O((x-0)^7)\",\"data\":{\"polynomial\":\"-0.5*x^2 + 0.041666667*x^4 - x^6 + 1\",\"coefficients\":[1,0,-0.5,0,0.04166667,0,-0.00138889]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=0，阶数 6。\",\"title\":\"泰勒多项式\",\"latex\":\"-0.5 \\\\cdot x^{2} + 0.041666667 \\\\cdot x^{4} - x^{6} + 1 + O\\\\left(x^{7}\\\\right)\"}],\"latex\":\"-0.5 \\\\cdot x^{2} + 0.041666667 \\\\cdot x^{4} - x^{6} + 1 + O\\\\left(x^{7}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_cos",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/(1-x)",
+      "center": "0",
+      "action": "taylor",
+      "order": 4
+    },
+    "output": "4 阶泰勒展开：x + x^2 + x^3 + x^4 + 1 + O((x-0)^5)\n多项式：x + x^2 + x^3 + x^4 + 1\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"4 阶泰勒展开：x + x^2 + x^3 + x^4 + 1 + O((x-0)^5)\",\"data\":{\"polynomial\":\"x + x^2 + x^3 + x^4 + 1\",\"coefficients\":[1,1,1,1,1]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=0，阶数 4。\",\"title\":\"泰勒多项式\",\"latex\":\"x + x^{2} + x^{3} + x^{4} + 1 + O\\\\left(x^{5}\\\\right)\"}],\"latex\":\"x + x^{2} + x^{3} + x^{4} + 1 + O\\\\left(x^{5}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_geom",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "ln(x)",
+      "center": "1",
+      "action": "taylor",
+      "order": 3
+    },
+    "output": "3 阶泰勒展开：-0.5*(x + -1)^2 + 0.33333333*(x + -1)^3 + x + -1 + O((x-1)^4)\n多项式：-0.5*(x + -1)^2 + 0.33333333*(x + -1)^3 + x + -1\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"3 阶泰勒展开：-0.5*(x + -1)^2 + 0.33333333*(x + -1)^3 + x + -1 + O((x-1)^4)\",\"data\":{\"polynomial\":\"-0.5*(x + -1)^2 + 0.33333333*(x + -1)^3 + x + -1\",\"coefficients\":[0,1,-0.5,0.33333333]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=1，阶数 3。\",\"title\":\"泰勒多项式\",\"latex\":\"-0.5 \\\\cdot \\\\left(x + -1\\\\right)^{2} + 0.33333333 \\\\cdot \\\\left(x + -1\\\\right)^{3} + x + -1 + O\\\\left((x-1)^{4}\\\\right)\"}],\"latex\":\"-0.5 \\\\cdot \\\\left(x + -1\\\\right)^{2} + 0.33333333 \\\\cdot \\\\left(x + -1\\\\right)^{3} + x + -1 + O\\\\left((x-1)^{4}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_ln_center1",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sqrt(x)",
+      "center": "4",
+      "action": "taylor",
+      "order": 2
+    },
+    "output": "2 阶泰勒展开：-0.015625*(x + -4)^2 + 0.25*(x + -4) + 2 + O((x-4)^3)\n多项式：-0.015625*(x + -4)^2 + 0.25*(x + -4) + 2\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"2 阶泰勒展开：-0.015625*(x + -4)^2 + 0.25*(x + -4) + 2 + O((x-4)^3)\",\"data\":{\"polynomial\":\"-0.015625*(x + -4)^2 + 0.25*(x + -4) + 2\",\"coefficients\":[2,0.25,-0.015625]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=4，阶数 2。\",\"title\":\"泰勒多项式\",\"latex\":\"-0.015625 \\\\cdot \\\\left(x + -4\\\\right)^{2} + 0.25 \\\\cdot \\\\left(x + -4\\\\right) + 2 + O\\\\left((x-4)^{3}\\\\right)\"}],\"latex\":\"-0.015625 \\\\cdot \\\\left(x + -4\\\\right)^{2} + 0.25 \\\\cdot \\\\left(x + -4\\\\right) + 2 + O\\\\left((x-4)^{3}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_sqrt_center4",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "exp(x)",
+      "center": "1",
+      "action": "taylor",
+      "order": 3
+    },
+    "output": "3 阶泰勒展开：1.3591409*(x + -1)^2 + 0.45304697*(x + -1)^3 + 2.7182818*(x + -1) + 2.7182818 + O((x-1)^4)\n多项式：1.3591409*(x + -1)^2 + 0.45304697*(x + -1)^3 + 2.7182818*(x + -1) + 2.7182818\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"3 阶泰勒展开：1.3591409*(x + -1)^2 + 0.45304697*(x + -1)^3 + 2.7182818*(x + -1) + 2.7182818 + O((x-1)^4)\",\"data\":{\"polynomial\":\"1.3591409*(x + -1)^2 + 0.45304697*(x + -1)^3 + 2.7182818*(x + -1) + 2.7182818\",\"coefficients\":[2.71828183,2.71828183,1.35914091,0.45304697]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=1，阶数 3。\",\"title\":\"泰勒多项式\",\"latex\":\"1.3591409 \\\\cdot \\\\left(x + -1\\\\right)^{2} + 0.45304697 \\\\cdot \\\\left(x + -1\\\\right)^{3} + 2.7182818 \\\\cdot \\\\left(x + -1\\\\right) + 2.7182818 + O\\\\left((x-1)^{4}\\\\right)\"}],\"latex\":\"1.3591409 \\\\cdot \\\\left(x + -1\\\\right)^{2} + 0.45304697 \\\\cdot \\\\left(x + -1\\\\right)^{3} + 2.7182818 \\\\cdot \\\\left(x + -1\\\\right) + 2.7182818 + O\\\\left((x-1)^{4}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_exp_center1",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^3+2*x",
+      "center": "0",
+      "action": "taylor",
+      "order": 2
+    },
+    "output": "2 阶泰勒展开：2*x + O((x-0)^3)\n多项式：2*x\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"2 阶泰勒展开：2*x + O((x-0)^3)\",\"data\":{\"polynomial\":\"2*x\",\"coefficients\":[0,2,0]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=0，阶数 2。\",\"title\":\"泰勒多项式\",\"latex\":\"2 \\\\cdot x + O\\\\left(x^{3}\\\\right)\"}],\"latex\":\"2 \\\\cdot x + O\\\\left(x^{3}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_poly_order2",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "cos(x)",
+      "center": "0",
+      "action": "taylor",
+      "order": 0
+    },
+    "output": "0 阶泰勒展开：1 + O((x-0)^1)\n多项式：1\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"0 阶泰勒展开：1 + O((x-0)^1)\",\"data\":{\"polynomial\":\"1\",\"coefficients\":[1]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=0，阶数 0。\",\"title\":\"泰勒多项式\",\"latex\":\"1 + O\\\\left(x^{1}\\\\right)\"}],\"latex\":\"1 + O\\\\left(x^{1}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_order0",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "center": "0",
+      "action": "taylor",
+      "order": 12
+    },
+    "output": "12 阶泰勒展开：x - x^11 - x^3 + 0.0083333333*x^5 - x^7 + 0.0000027557319*x^9 + O((x-0)^13)\n多项式：x - x^11 - x^3 + 0.0083333333*x^5 - x^7 + 0.0000027557319*x^9\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"12 阶泰勒展开：x - x^11 - x^3 + 0.0083333333*x^5 - x^7 + 0.0000027557319*x^9 + O((x-0)^13)\",\"data\":{\"polynomial\":\"x - x^11 - x^3 + 0.0083333333*x^5 - x^7 + 0.0000027557319*x^9\",\"coefficients\":[0,1,0,-0.16666667,0,0.00833333,0,-1.9841E-4,0,2.76E-6,0,-3.0E-8,0]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=0，阶数 12。\",\"title\":\"泰勒多项式\",\"latex\":\"x - x^{11} - x^{3} + 0.0083333333 \\\\cdot x^{5} - x^{7} + 0.0000027557319 \\\\cdot x^{9} + O\\\\left(x^{13}\\\\right)\"}],\"latex\":\"x - x^{11} - x^{3} + 0.0083333333 \\\\cdot x^{5} - x^{7} + 0.0000027557319 \\\\cdot x^{9} + O\\\\left(x^{13}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_order12",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "action": "taylor",
+      "order": 13
+    },
+    "output": "微积分与函数分析 失败：泰勒展开阶数必须在 0 到 12 之间。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_taylor_order_bad_high",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "action": "taylor",
+      "order": -1
+    },
+    "output": "微积分与函数分析 失败：泰勒展开阶数必须在 0 到 12 之间。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_taylor_order_bad_low",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "center": "x",
+      "action": "taylor"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：x。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_taylor_center_bad",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sqrt(x)",
+      "center": "0",
+      "action": "taylor",
+      "order": 1
+    },
+    "output": "微积分与函数分析 失败：在 x=0 处第 1 阶导数无法求值，不能展开。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_taylor_sqrt_zero",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "ln(x)",
+      "center": "0",
+      "action": "taylor",
+      "order": 1
+    },
+    "output": "微积分与函数分析 失败：在 x=0 处第 0 阶导数无法求值，不能展开。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_taylor_ln_zero",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^3-3*x",
+      "action": "analyze",
+      "x_max": 2,
+      "x_min": -2
+    },
+    "output": "曲线分析（x∈[-2.0, 2.0]）：一阶导数 3 \\cdot x^{2} + -3；单调区间 [-2, -1] 递增，[-1, 1] 递减，[1, 2] 递增；极值 极大值 (-1, 2)，极小值 (1, -2)；拐点 拐点 (0, 0)\n校验：极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\n注意：极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。",
+    "artifact": "{\"summary\":\"曲线分析（x∈[-2.0, 2.0]）：一阶导数 3 \\\\cdot x^{2} + -3；单调区间 [-2, -1] 递增，[-1, 1] 递减，[1, 2] 递增；极值 极大值 (-1, 2)，极小值 (1, -2)；拐点 拐点 (0, 0)\",\"data\":{\"second_derivative_latex\":\"6 \\\\cdot x\",\"derivative_latex\":\"3 \\\\cdot x^{2} + -3\",\"asymptotes\":[],\"monotonic\":[\"[-2, -1] 递增\",\"[-1, 1] 递减\",\"[1, 2] 递增\"],\"extrema\":[\"极大值 (-1, 2)\",\"极小值 (1, -2)\"],\"inflections\":[\"拐点 (0, 0)\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。\"],\"steps\":[{\"verified\":true,\"rule\":\"求导\",\"detail\":\"\",\"title\":\"一阶导数\",\"latex\":\"3 \\\\cdot x^{2} + -3\"},{\"verified\":true,\"rule\":\"再次求导\",\"detail\":\"\",\"title\":\"二阶导数\",\"latex\":\"6 \\\\cdot x\"}],\"latex\":\"f'(x) = 3 \\\\cdot x^{2} + -3,\\\\quad f''(x) = 6 \\\\cdot x\",\"assumptions\":\"\",\"verification\":\"极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\"}",
+    "isError": false,
+    "name": "calc_analyze_cubic",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "action": "analyze",
+      "x_max": 3,
+      "x_min": -3
+    },
+    "output": "曲线分析（x∈[-3.0, 3.0]）：一阶导数 2 \\cdot x；单调区间 [-3, 0] 递减，[0, 3] 递增；极值 极小值 (0, 0)；未检出拐点\n校验：极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\n注意：极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。",
+    "artifact": "{\"summary\":\"曲线分析（x∈[-3.0, 3.0]）：一阶导数 2 \\\\cdot x；单调区间 [-3, 0] 递减，[0, 3] 递增；极值 极小值 (0, 0)；未检出拐点\",\"data\":{\"second_derivative_latex\":\"2\",\"derivative_latex\":\"2 \\\\cdot x\",\"asymptotes\":[],\"monotonic\":[\"[-3, 0] 递减\",\"[0, 3] 递增\"],\"extrema\":[\"极小值 (0, 0)\"],\"inflections\":[]},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。\"],\"steps\":[{\"verified\":true,\"rule\":\"求导\",\"detail\":\"\",\"title\":\"一阶导数\",\"latex\":\"2 \\\\cdot x\"},{\"verified\":true,\"rule\":\"再次求导\",\"detail\":\"\",\"title\":\"二阶导数\",\"latex\":\"2\"}],\"latex\":\"f'(x) = 2 \\\\cdot x,\\\\quad f''(x) = 2\",\"assumptions\":\"\",\"verification\":\"极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\"}",
+    "isError": false,
+    "name": "calc_analyze_quad",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "action": "analyze",
+      "x_max": 6,
+      "x_min": -6
+    },
+    "output": "曲线分析（x∈[-6.0, 6.0]）：一阶导数 \\cos\\left(x\\right)；单调区间 [-6, -4.712389] 递增，[-4.712389, -1.5707963] 递减，[-1.5707963, 1.5707963] 递增，[1.5707963, 4.712389] 递减，[4.712389, 6] 递增；极值 极大值 (-4.712389, 1)，极小值 (-1.5707963, -1)，极大值 (1.5707963, 1)，极小值 (4.712389, -1)；拐点 拐点 (-3.1415927, 0)，拐点 (0, 0)，拐点 (3.1415927, 0)\n校验：极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\n注意：极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。",
+    "artifact": "{\"summary\":\"曲线分析（x∈[-6.0, 6.0]）：一阶导数 \\\\cos\\\\left(x\\\\right)；单调区间 [-6, -4.712389] 递增，[-4.712389, -1.5707963] 递减，[-1.5707963, 1.5707963] 递增，[1.5707963, 4.712389] 递减，[4.712389, 6] 递增；极值 极大值 (-4.712389, 1)，极小值 (-1.5707963, -1)，极大值 (1.5707963, 1)，极小值 (4.712389, -1)；拐点 拐点 (-3.1415927, 0)，拐点 (0, 0)，拐点 (3.1415927, 0)\",\"data\":{\"second_derivative_latex\":\"-\\\\sin\\\\left(x\\\\right)\",\"derivative_latex\":\"\\\\cos\\\\left(x\\\\right)\",\"asymptotes\":[],\"monotonic\":[\"[-6, -4.712389] 递增\",\"[-4.712389, -1.5707963] 递减\",\"[-1.5707963, 1.5707963] 递增\",\"[1.5707963, 4.712389] 递减\",\"[4.712389, 6] 递增\"],\"extrema\":[\"极大值 (-4.712389, 1)\",\"极小值 (-1.5707963, -1)\",\"极大值 (1.5707963, 1)\",\"极小值 (4.712389, -1)\"],\"inflections\":[\"拐点 (-3.1415927, 0)\",\"拐点 (0, 0)\",\"拐点 (3.1415927, 0)\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。\"],\"steps\":[{\"verified\":true,\"rule\":\"求导\",\"detail\":\"\",\"title\":\"一阶导数\",\"latex\":\"\\\\cos\\\\left(x\\\\right)\"},{\"verified\":true,\"rule\":\"再次求导\",\"detail\":\"\",\"title\":\"二阶导数\",\"latex\":\"-\\\\sin\\\\left(x\\\\right)\"}],\"latex\":\"f'(x) = \\\\cos\\\\left(x\\\\right),\\\\quad f''(x) = -\\\\sin\\\\left(x\\\\right)\",\"assumptions\":\"\",\"verification\":\"极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\"}",
+    "isError": false,
+    "name": "calc_analyze_sin",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "1/(x-1)",
+      "action": "analyze",
+      "x_max": 3,
+      "x_min": -2
+    },
+    "output": "曲线分析（x∈[-2.0, 3.0]）：一阶导数 -\\left(x + -1\\right)^{-2}；单调区间 [-2, 3] 递减；无驻点极值；未检出拐点\n渐近线：垂直渐近线 x=1\n校验：极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\n注意：极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。",
+    "artifact": "{\"summary\":\"曲线分析（x∈[-2.0, 3.0]）：一阶导数 -\\\\left(x + -1\\\\right)^{-2}；单调区间 [-2, 3] 递减；无驻点极值；未检出拐点\",\"data\":{\"second_derivative_latex\":\"-\\\\left(-2 \\\\cdot \\\\left(x + -1\\\\right)^{-3}\\\\right)\",\"derivative_latex\":\"-\\\\left(x + -1\\\\right)^{-2}\",\"asymptotes\":[\"垂直渐近线 x=1\"],\"monotonic\":[\"[-2, 3] 递减\"],\"extrema\":[],\"inflections\":[]},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。\"],\"steps\":[{\"verified\":true,\"rule\":\"求导\",\"detail\":\"\",\"title\":\"一阶导数\",\"latex\":\"-\\\\left(x + -1\\\\right)^{-2}\"},{\"verified\":true,\"rule\":\"再次求导\",\"detail\":\"\",\"title\":\"二阶导数\",\"latex\":\"-\\\\left(-2 \\\\cdot \\\\left(x + -1\\\\right)^{-3}\\\\right)\"}],\"latex\":\"f'(x) = -\\\\left(x + -1\\\\right)^{-2},\\\\quad f''(x) = -\\\\left(-2 \\\\cdot \\\\left(x + -1\\\\right)^{-3}\\\\right)\",\"assumptions\":\"\",\"verification\":\"极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\"}",
+    "isError": false,
+    "name": "calc_analyze_rational",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2+1",
+      "action": "analyze",
+      "x_max": 2,
+      "x_min": -2
+    },
+    "output": "曲线分析（x∈[-2.0, 2.0]）：一阶导数 2 \\cdot x；单调区间 [-2, 0] 递减，[0, 2] 递增；极值 极小值 (0, 1)；未检出拐点\n校验：极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\n注意：极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。",
+    "artifact": "{\"summary\":\"曲线分析（x∈[-2.0, 2.0]）：一阶导数 2 \\\\cdot x；单调区间 [-2, 0] 递减，[0, 2] 递增；极值 极小值 (0, 1)；未检出拐点\",\"data\":{\"second_derivative_latex\":\"2\",\"derivative_latex\":\"2 \\\\cdot x\",\"asymptotes\":[],\"monotonic\":[\"[-2, 0] 递减\",\"[0, 2] 递增\"],\"extrema\":[\"极小值 (0, 1)\"],\"inflections\":[]},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。\"],\"steps\":[{\"verified\":true,\"rule\":\"求导\",\"detail\":\"\",\"title\":\"一阶导数\",\"latex\":\"2 \\\\cdot x\"},{\"verified\":true,\"rule\":\"再次求导\",\"detail\":\"\",\"title\":\"二阶导数\",\"latex\":\"2\"}],\"latex\":\"f'(x) = 2 \\\\cdot x,\\\\quad f''(x) = 2\",\"assumptions\":\"\",\"verification\":\"极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\"}",
+    "isError": false,
+    "name": "calc_analyze_quad_shift",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "2*x+1",
+      "action": "analyze",
+      "x_max": 1,
+      "x_min": -1
+    },
+    "output": "曲线分析（x∈[-1.0, 1.0]）：一阶导数 2；单调区间 [-1, 1] 递增；无驻点极值；未检出拐点\n校验：极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\n注意：极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。",
+    "artifact": "{\"summary\":\"曲线分析（x∈[-1.0, 1.0]）：一阶导数 2；单调区间 [-1, 1] 递增；无驻点极值；未检出拐点\",\"data\":{\"second_derivative_latex\":\"0\",\"derivative_latex\":\"2\",\"asymptotes\":[],\"monotonic\":[\"[-1, 1] 递增\"],\"extrema\":[],\"inflections\":[]},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。\"],\"steps\":[{\"verified\":true,\"rule\":\"求导\",\"detail\":\"\",\"title\":\"一阶导数\",\"latex\":\"2\"},{\"verified\":true,\"rule\":\"再次求导\",\"detail\":\"\",\"title\":\"二阶导数\",\"latex\":\"0\"}],\"latex\":\"f'(x) = 2,\\\\quad f''(x) = 0\",\"assumptions\":\"\",\"verification\":\"极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\"}",
+    "isError": false,
+    "name": "calc_analyze_linear",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "t^2-1",
+      "variable": "t",
+      "action": "analyze",
+      "x_max": 2,
+      "x_min": -2
+    },
+    "output": "曲线分析（t∈[-2.0, 2.0]）：一阶导数 2 \\cdot t；单调区间 [-2, 0] 递减，[0, 2] 递增；极值 极小值 (0, -1)；未检出拐点\n校验：极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\n注意：极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。",
+    "artifact": "{\"summary\":\"曲线分析（t∈[-2.0, 2.0]）：一阶导数 2 \\\\cdot t；单调区间 [-2, 0] 递减，[0, 2] 递增；极值 极小值 (0, -1)；未检出拐点\",\"data\":{\"second_derivative_latex\":\"2\",\"derivative_latex\":\"2 \\\\cdot t\",\"asymptotes\":[],\"monotonic\":[\"[-2, 0] 递减\",\"[0, 2] 递增\"],\"extrema\":[\"极小值 (0, -1)\"],\"inflections\":[]},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。\"],\"steps\":[{\"verified\":true,\"rule\":\"求导\",\"detail\":\"\",\"title\":\"一阶导数\",\"latex\":\"2 \\\\cdot t\"},{\"verified\":true,\"rule\":\"再次求导\",\"detail\":\"\",\"title\":\"二阶导数\",\"latex\":\"2\"}],\"latex\":\"f'(t) = 2 \\\\cdot t,\\\\quad f''(t) = 2\",\"assumptions\":\"\",\"verification\":\"极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\"}",
+    "isError": false,
+    "name": "calc_analyze_var_t",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "action": "analyze",
+      "x_max": 2,
+      "x_min": 2
+    },
+    "output": "微积分与函数分析 失败：分析区间必须满足 x_min < x_max。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_analyze_bad_range",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "",
+      "action": "analyze"
+    },
+    "output": "微积分与函数分析 失败：expression 不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_analyze_empty",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x",
+      "action": "limit",
+      "point": "x"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：x。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_limit_point_var",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "numbers": [
+        12,
+        18,
+        24
+      ],
+      "action": "gcd_lcm"
+    },
+    "output": "gcd(12, 18, 24) = 6；lcm = 72\n校验：gcd·lcm 关系校验：gcd 整除所有数且 lcm 为所有数倍数。",
+    "artifact": "{\"summary\":\"gcd(12, 18, 24) = 6；lcm = 72\",\"data\":{\"lcm\":\"72\",\"gcd\":\"6\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"gcd·lcm 关系校验：gcd 整除所有数且 lcm 为所有数倍数。\"}",
+    "isError": false,
+    "name": "disc_gcd_basic",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "numbers": [
+        -12,
+        18,
+        30
+      ],
+      "action": "gcd_lcm"
+    },
+    "output": "gcd(-12, 18, 30) = 6；lcm = 180\n校验：gcd·lcm 关系校验：gcd 整除所有数且 lcm 为所有数倍数。",
+    "artifact": "{\"summary\":\"gcd(-12, 18, 30) = 6；lcm = 180\",\"data\":{\"lcm\":\"180\",\"gcd\":\"6\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"gcd·lcm 关系校验：gcd 整除所有数且 lcm 为所有数倍数。\"}",
+    "isError": false,
+    "name": "disc_gcd_negative",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "numbers": [
+        "123456789012345678901234567890",
+        "9876543210"
+      ],
+      "action": "gcd_lcm"
+    },
+    "output": "gcd(123456789012345678901234567890, 9876543210) = 90；lcm = 13548070124980948012498094801236261410\n校验：gcd·lcm 关系校验：gcd 整除所有数且 lcm 为所有数倍数。",
+    "artifact": "{\"summary\":\"gcd(123456789012345678901234567890, 9876543210) = 90；lcm = 13548070124980948012498094801236261410\",\"data\":{\"lcm\":\"13548070124980948012498094801236261410\",\"gcd\":\"90\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"gcd·lcm 关系校验：gcd 整除所有数且 lcm 为所有数倍数。\"}",
+    "isError": false,
+    "name": "disc_gcd_big",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "numbers": [
+        7
+      ],
+      "action": "gcd_lcm"
+    },
+    "output": "离散数学与数论 失败：gcd_lcm 至少需要 2 个整数。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_gcd_one",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "numbers": [],
+      "action": "gcd_lcm"
+    },
+    "output": "离散数学与数论 失败：gcd_lcm 至少需要 2 个整数。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_gcd_empty",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "numbers": [
+        "abc",
+        2
+      ],
+      "action": "gcd_lcm"
+    },
+    "output": "离散数学与数论 失败：「abc」不是整数。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_gcd_bad",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "gcd_lcm"
+    },
+    "output": "离散数学与数论 失败：gcd_lcm 需要 numbers 数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_gcd_missing",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorize",
+      "n": "2"
+    },
+    "output": "2 = 2\n校验：质因数相乘回代与原数相等：true。",
+    "artifact": "{\"summary\":\"2 = 2\",\"data\":{\"n\":\"2\",\"factors\":[[\"2\",1]]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"2 = 2\",\"assumptions\":\"\",\"verification\":\"质因数相乘回代与原数相等：true。\"}",
+    "isError": false,
+    "name": "disc_factor_2",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorize",
+      "n": 12
+    },
+    "output": "12 = 2^2 × 3\n校验：质因数相乘回代与原数相等：true。",
+    "artifact": "{\"summary\":\"12 = 2^2 × 3\",\"data\":{\"n\":\"12\",\"factors\":[[\"2\",2],[\"3\",1]]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"12 = 2^2 × 3\",\"assumptions\":\"\",\"verification\":\"质因数相乘回代与原数相等：true。\"}",
+    "isError": false,
+    "name": "disc_factor_12",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorize",
+      "n": "97"
+    },
+    "output": "97 = 97\n校验：质因数相乘回代与原数相等：true。",
+    "artifact": "{\"summary\":\"97 = 97\",\"data\":{\"n\":\"97\",\"factors\":[[\"97\",1]]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"97 = 97\",\"assumptions\":\"\",\"verification\":\"质因数相乘回代与原数相等：true。\"}",
+    "isError": false,
+    "name": "disc_factor_97",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorize",
+      "n": 100
+    },
+    "output": "100 = 2^2 × 5^2\n校验：质因数相乘回代与原数相等：true。",
+    "artifact": "{\"summary\":\"100 = 2^2 × 5^2\",\"data\":{\"n\":\"100\",\"factors\":[[\"2\",2],[\"5\",2]]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"100 = 2^2 × 5^2\",\"assumptions\":\"\",\"verification\":\"质因数相乘回代与原数相等：true。\"}",
+    "isError": false,
+    "name": "disc_factor_100",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorize",
+      "n": "600851475143"
+    },
+    "output": "600851475143 = 71 × 839 × 1471 × 6857\n校验：质因数相乘回代与原数相等：true。",
+    "artifact": "{\"summary\":\"600851475143 = 71 × 839 × 1471 × 6857\",\"data\":{\"n\":\"600851475143\",\"factors\":[[\"71\",1],[\"839\",1],[\"1471\",1],[\"6857\",1]]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"600851475143 = 71 × 839 × 1471 × 6857\",\"assumptions\":\"\",\"verification\":\"质因数相乘回代与原数相等：true。\"}",
+    "isError": false,
+    "name": "disc_factor_600851475143",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorize",
+      "n": 1
+    },
+    "output": "离散数学与数论 失败：分解质因数需要整数 n ≥ 2。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_factor_1",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorize",
+      "n": -5
+    },
+    "output": "离散数学与数论 失败：分解质因数需要整数 n ≥ 2。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_factor_negative",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorize"
+    },
+    "output": "离散数学与数论 失败：factorize 需要 n。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_factor_missing",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "is_prime",
+      "n": 2
+    },
+    "output": "2 是素数\n校验：Miller–Rabin 60 轮概率素性检验（误判概率可忽略）。",
+    "artifact": "{\"summary\":\"2 是素数\",\"data\":{\"prime\":true,\"n\":\"2\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Miller\\u2013Rabin 60 轮概率素性检验（误判概率可忽略）。\"}",
+    "isError": false,
+    "name": "disc_prime_2",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "is_prime",
+      "n": 1
+    },
+    "output": "1 不是素数\n校验：Miller–Rabin 60 轮概率素性检验（误判概率可忽略）；合数性检测为确定性。",
+    "artifact": "{\"summary\":\"1 不是素数\",\"data\":{\"prime\":false,\"n\":\"1\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Miller\\u2013Rabin 60 轮概率素性检验（误判概率可忽略）；合数性检测为确定性。\"}",
+    "isError": false,
+    "name": "disc_prime_1",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "is_prime",
+      "n": 17
+    },
+    "output": "17 是素数\n校验：Miller–Rabin 60 轮概率素性检验（误判概率可忽略）。",
+    "artifact": "{\"summary\":\"17 是素数\",\"data\":{\"prime\":true,\"n\":\"17\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Miller\\u2013Rabin 60 轮概率素性检验（误判概率可忽略）。\"}",
+    "isError": false,
+    "name": "disc_prime_17",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "is_prime",
+      "n": 561
+    },
+    "output": "561 不是素数\n校验：Miller–Rabin 60 轮概率素性检验（误判概率可忽略）；合数性检测为确定性。",
+    "artifact": "{\"summary\":\"561 不是素数\",\"data\":{\"prime\":false,\"n\":\"561\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Miller\\u2013Rabin 60 轮概率素性检验（误判概率可忽略）；合数性检测为确定性。\"}",
+    "isError": false,
+    "name": "disc_prime_561",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "is_prime",
+      "n": "9999999967"
+    },
+    "output": "9999999967 是素数\n校验：Miller–Rabin 60 轮概率素性检验（误判概率可忽略）。",
+    "artifact": "{\"summary\":\"9999999967 是素数\",\"data\":{\"prime\":true,\"n\":\"9999999967\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Miller\\u2013Rabin 60 轮概率素性检验（误判概率可忽略）。\"}",
+    "isError": false,
+    "name": "disc_prime_big",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "is_prime",
+      "n": -3
+    },
+    "output": "-3 不是素数\n校验：Miller–Rabin 60 轮概率素性检验（误判概率可忽略）；合数性检测为确定性。",
+    "artifact": "{\"summary\":\"-3 不是素数\",\"data\":{\"prime\":false,\"n\":\"-3\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Miller\\u2013Rabin 60 轮概率素性检验（误判概率可忽略）；合数性检测为确定性。\"}",
+    "isError": false,
+    "name": "disc_prime_negative",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "is_prime"
+    },
+    "output": "离散数学与数论 失败：is_prime 需要 n。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_prime_missing",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 3,
+      "action": "mod_inverse",
+      "modulus": 11
+    },
+    "output": "3 在模 11 下的逆元 = 4\n校验：a·inv mod m = 1（应为 1）。",
+    "artifact": "{\"summary\":\"3 在模 11 下的逆元 = 4\",\"data\":{\"inverse\":\"4\",\"a\":\"3\",\"modulus\":\"11\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"a·inv mod m = 1（应为 1）。\"}",
+    "isError": false,
+    "name": "disc_inv_basic",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 3,
+      "action": "mod_inverse",
+      "modulus": 6
+    },
+    "output": "离散数学与数论 失败：3 在模 6 下没有乘法逆元（gcd=3）。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_inv_none",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 3,
+      "action": "mod_inverse",
+      "modulus": 1
+    },
+    "output": "离散数学与数论 失败：模数 m 必须大于 1。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_inv_badmod",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": "123456789",
+      "action": "mod_inverse",
+      "modulus": "1000000007"
+    },
+    "output": "123456789 在模 1000000007 下的逆元 = 18633540\n校验：a·inv mod m = 1（应为 1）。",
+    "artifact": "{\"summary\":\"123456789 在模 1000000007 下的逆元 = 18633540\",\"data\":{\"inverse\":\"18633540\",\"a\":\"123456789\",\"modulus\":\"1000000007\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"a·inv mod m = 1（应为 1）。\"}",
+    "isError": false,
+    "name": "disc_inv_big",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "mod_inverse",
+      "modulus": 11
+    },
+    "output": "离散数学与数论 失败：mod_inverse 需要整数 a。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_inv_missing_a",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 3,
+      "action": "mod_inverse"
+    },
+    "output": "离散数学与数论 失败：mod_inverse 需要整数 modulus。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_inv_missing_m",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 2,
+      "action": "mod_pow",
+      "modulus": 1000,
+      "exponent": 10
+    },
+    "output": "2^10 mod 1000 = 24\n校验：快速幂（二进制平方乘）计算；结果已取模到 [0,m)。",
+    "artifact": "{\"summary\":\"2^10 mod 1000 = 24\",\"data\":{\"value\":\"24\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"快速幂（二进制平方乘）计算；结果已取模到 [0,m)。\"}",
+    "isError": false,
+    "name": "disc_pow_basic",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": "123456",
+      "action": "mod_pow",
+      "modulus": "1000000007",
+      "exponent": "789"
+    },
+    "output": "123456^789 mod 1000000007 = 182677862\n校验：快速幂（二进制平方乘）计算；结果已取模到 [0,m)。",
+    "artifact": "{\"summary\":\"123456^789 mod 1000000007 = 182677862\",\"data\":{\"value\":\"182677862\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"快速幂（二进制平方乘）计算；结果已取模到 [0,m)。\"}",
+    "isError": false,
+    "name": "disc_pow_big",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 2,
+      "action": "mod_pow",
+      "modulus": 1,
+      "exponent": 3
+    },
+    "output": "2^3 mod 1 = 0\n校验：快速幂（二进制平方乘）计算；结果已取模到 [0,m)。",
+    "artifact": "{\"summary\":\"2^3 mod 1 = 0\",\"data\":{\"value\":\"0\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"快速幂（二进制平方乘）计算；结果已取模到 [0,m)。\"}",
+    "isError": false,
+    "name": "disc_pow_mod1",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 2,
+      "action": "mod_pow",
+      "modulus": 5,
+      "exponent": -1
+    },
+    "output": "离散数学与数论 失败：模幂指数必须为非负整数。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_pow_neg_exp",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 2,
+      "action": "mod_pow",
+      "modulus": 0,
+      "exponent": 3
+    },
+    "output": "离散数学与数论 失败：模数必须为正。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_pow_bad_mod",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "a": 2,
+      "action": "mod_pow",
+      "modulus": 5
+    },
+    "output": "离散数学与数论 失败：mod_pow 需要指数 exponent。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_pow_missing",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "crt",
+      "congruences": [
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          5
+        ]
+      ]
+    },
+    "output": "同余方程组解：x ≡ 8 (mod 15)\n校验：所有同余式代回校验：全部成立。",
+    "artifact": "{\"summary\":\"同余方程组解：x ≡ 8 (mod 15)\",\"data\":{\"x\":\"8\",\"modulus\":\"15\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"所有同余式代回校验：全部成立。\"}",
+    "isError": false,
+    "name": "disc_crt_basic",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "crt",
+      "congruences": [
+        [
+          1,
+          4
+        ],
+        [
+          3,
+          6
+        ]
+      ]
+    },
+    "output": "同余方程组解：x ≡ 9 (mod 24)\n校验：所有同余式代回校验：全部成立。",
+    "artifact": "{\"summary\":\"同余方程组解：x ≡ 9 (mod 24)\",\"data\":{\"x\":\"9\",\"modulus\":\"24\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"所有同余式代回校验：全部成立。\"}",
+    "isError": false,
+    "name": "disc_crt_non_coprime",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "crt",
+      "congruences": [
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          4
+        ]
+      ]
+    },
+    "output": "离散数学与数论 失败：该同余方程组无解（模数不两两互素时可能冲突）。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_crt_conflict",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "crt",
+      "congruences": []
+    },
+    "output": "离散数学与数论 失败：至少需要一个同余式。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_crt_empty",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "crt",
+      "congruences": [
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "output": "离散数学与数论 失败：模数必须大于 1。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_crt_bad_mod",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "crt",
+      "congruences": [
+        [
+          1
+        ]
+      ]
+    },
+    "output": "离散数学与数论 失败：需要整数参数。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_crt_malformed",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "crt"
+    },
+    "output": "离散数学与数论 失败：crt 需要 congruences: [[a1,m1],...]。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_crt_missing",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorial",
+      "n": 0
+    },
+    "output": "0! = 1\n校验：阶乘定义 1×2×…×n 精确计算（BigInteger，共 1 位）。",
+    "artifact": "{\"summary\":\"0! = 1\",\"data\":{\"digits\":1,\"value\":\"1\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"阶乘定义 1×2×\\u2026×n 精确计算（BigInteger，共 1 位）。\"}",
+    "isError": false,
+    "name": "disc_factorial_0",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorial",
+      "n": 1
+    },
+    "output": "1! = 1\n校验：阶乘定义 1×2×…×n 精确计算（BigInteger，共 1 位）。",
+    "artifact": "{\"summary\":\"1! = 1\",\"data\":{\"digits\":1,\"value\":\"1\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"阶乘定义 1×2×\\u2026×n 精确计算（BigInteger，共 1 位）。\"}",
+    "isError": false,
+    "name": "disc_factorial_1",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorial",
+      "n": 5
+    },
+    "output": "5! = 120\n校验：阶乘定义 1×2×…×n 精确计算（BigInteger，共 3 位）。",
+    "artifact": "{\"summary\":\"5! = 120\",\"data\":{\"digits\":3,\"value\":\"120\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"阶乘定义 1×2×\\u2026×n 精确计算（BigInteger，共 3 位）。\"}",
+    "isError": false,
+    "name": "disc_factorial_5",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorial",
+      "n": 20
+    },
+    "output": "20! = 2432902008176640000\n校验：阶乘定义 1×2×…×n 精确计算（BigInteger，共 19 位）。",
+    "artifact": "{\"summary\":\"20! = 2432902008176640000\",\"data\":{\"digits\":19,\"value\":\"2432902008176640000\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"阶乘定义 1×2×\\u2026×n 精确计算（BigInteger，共 19 位）。\"}",
+    "isError": false,
+    "name": "disc_factorial_20",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorial",
+      "n": 100
+    },
+    "output": "100! = 93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000\n校验：阶乘定义 1×2×…×n 精确计算（BigInteger，共 158 位）。",
+    "artifact": "{\"summary\":\"100! = 93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000\",\"data\":{\"digits\":158,\"value\":\"93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000\"},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"阶乘定义 1×2×\\u2026×n 精确计算（BigInteger，共 158 位）。\"}",
+    "isError": false,
+    "name": "disc_factorial_100",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorial",
+      "n": -1
+    },
+    "output": "离散数学与数论 失败：阶乘参数需在 0 到 100000 之间。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_factorial_neg",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorial",
+      "n": 100001
+    },
+    "output": "离散数学与数论 失败：阶乘参数需在 0 到 100000 之间。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_factorial_too_big",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "factorial"
+    },
+    "output": "离散数学与数论 失败：factorial 需要 n。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_factorial_missing",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "combinations",
+      "k": 2,
+      "n": 5
+    },
+    "output": "C(5,2) = 10\n校验：组合数/排列数用精确大整数递推计算。",
+    "artifact": "{\"summary\":\"C(5,2) = 10\",\"data\":{\"kind\":\"ncr\",\"k\":2,\"value\":\"10\",\"n\":5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\binom{5}{2} = 10\",\"assumptions\":\"\",\"verification\":\"组合数/排列数用精确大整数递推计算。\"}",
+    "isError": false,
+    "name": "disc_comb_5_2",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "kind": "nPr",
+      "action": "combinations",
+      "k": 2,
+      "n": 5
+    },
+    "output": "P(5,2) = 20\n校验：组合数/排列数用精确大整数递推计算。",
+    "artifact": "{\"summary\":\"P(5,2) = 20\",\"data\":{\"kind\":\"npr\",\"k\":2,\"value\":\"20\",\"n\":5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"P(5,2) = 20\",\"assumptions\":\"\",\"verification\":\"组合数/排列数用精确大整数递推计算。\"}",
+    "isError": false,
+    "name": "disc_perm_5_2",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "kind": "NPR",
+      "action": "combinations",
+      "k": 2,
+      "n": 5
+    },
+    "output": "P(5,2) = 20\n校验：组合数/排列数用精确大整数递推计算。",
+    "artifact": "{\"summary\":\"P(5,2) = 20\",\"data\":{\"kind\":\"npr\",\"k\":2,\"value\":\"20\",\"n\":5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"P(5,2) = 20\",\"assumptions\":\"\",\"verification\":\"组合数/排列数用精确大整数递推计算。\"}",
+    "isError": false,
+    "name": "disc_perm_case",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "kind": "xyz",
+      "action": "combinations",
+      "k": 2,
+      "n": 5
+    },
+    "output": "C(5,2) = 10\n校验：组合数/排列数用精确大整数递推计算。",
+    "artifact": "{\"summary\":\"C(5,2) = 10\",\"data\":{\"kind\":\"xyz\",\"k\":2,\"value\":\"10\",\"n\":5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\binom{5}{2} = 10\",\"assumptions\":\"\",\"verification\":\"组合数/排列数用精确大整数递推计算。\"}",
+    "isError": false,
+    "name": "disc_comb_weird_kind",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "combinations",
+      "k": 5,
+      "n": 3
+    },
+    "output": "离散数学与数论 失败：组合数要求 0 ≤ k ≤ n。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_comb_bad",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "combinations",
+      "k": 0,
+      "n": -1
+    },
+    "output": "离散数学与数论 失败：组合数要求 0 ≤ k ≤ n。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_comb_negative",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "combinations",
+      "n": 5
+    },
+    "output": "离散数学与数论 失败：combinations 需要 k。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_comb_missing_k",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "binomial_row",
+      "n": 0
+    },
+    "output": "第 0 行二项式系数：1\n校验：首尾为 1，中间满足 C(n,k)=C(n-1,k-1)+C(n-1,k)；逐项精确计算。",
+    "artifact": "{\"summary\":\"第 0 行二项式系数：1\",\"data\":{\"row\":[\"1\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"(x+y)^0 = 1\",\"assumptions\":\"\",\"verification\":\"首尾为 1，中间满足 C(n,k)=C(n-1,k-1)+C(n-1,k)；逐项精确计算。\"}",
+    "isError": false,
+    "name": "disc_binomial_0",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "binomial_row",
+      "n": 5
+    },
+    "output": "第 5 行二项式系数：1, 5, 10, 10, 5, 1\n校验：首尾为 1，中间满足 C(n,k)=C(n-1,k-1)+C(n-1,k)；逐项精确计算。",
+    "artifact": "{\"summary\":\"第 5 行二项式系数：1, 5, 10, 10, 5, 1\",\"data\":{\"row\":[\"1\",\"5\",\"10\",\"10\",\"5\",\"1\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"(x+y)^5 = 15101051\",\"assumptions\":\"\",\"verification\":\"首尾为 1，中间满足 C(n,k)=C(n-1,k-1)+C(n-1,k)；逐项精确计算。\"}",
+    "isError": false,
+    "name": "disc_binomial_5",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "binomial_row",
+      "n": 20
+    },
+    "output": "第 20 行二项式系数：1, 20, 190, 1140, 4845, 15504, 38760, 77520, 125970, 167960, 184756, 167960, 125970, 77520, 38760, 15504, 4845, 1140, 190, 20, 1\n校验：首尾为 1，中间满足 C(n,k)=C(n-1,k-1)+C(n-1,k)；逐项精确计算。",
+    "artifact": "{\"summary\":\"第 20 行二项式系数：1, 20, 190, 1140, 4845, 15504, 38760, 77520, 125970, 167960, 184756, 167960, 125970, 77520, 38760, 15504, 4845, 1140, 190, 20, 1\",\"data\":{\"row\":[\"1\",\"20\",\"190\",\"1140\",\"4845\",\"15504\",\"38760\",\"77520\",\"125970\",\"167960\",\"184756\",\"167960\",\"125970\",\"77520\",\"38760\",\"15504\",\"4845\",\"1140\",\"190\",\"20\",\"1\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"(x+y)^20 = 1201901140484515504387607752012597016796018475616796012597077520387601550448451140190201\",\"assumptions\":\"\",\"verification\":\"首尾为 1，中间满足 C(n,k)=C(n-1,k-1)+C(n-1,k)；逐项精确计算。\"}",
+    "isError": false,
+    "name": "disc_binomial_20",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "binomial_row",
+      "n": 201
+    },
+    "output": "离散数学与数论 失败：binomial_row 的 n 需在 0 到 200 之间。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_binomial_201",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "binomial_row",
+      "n": -1
+    },
+    "output": "离散数学与数论 失败：binomial_row 的 n 需在 0 到 200 之间。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_binomial_neg",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "binomial_row"
+    },
+    "output": "离散数学与数论 失败：binomial_row 需要 n。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_binomial_missing",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "fibonacci",
+      "action": "sequence",
+      "n": 1
+    },
+    "output": "斐波那契 F(1) = 1；前 1 项和 S(1) = 1\n校验：快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=2。",
+    "artifact": "{\"summary\":\"斐波那契 F(1) = 1；前 1 项和 S(1) = 1\",\"data\":{\"term\":\"1\",\"sum\":\"1\",\"n\":1},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"F_{1} = 1,\\\\quad S_{1} = 1\",\"assumptions\":\"\",\"verification\":\"快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=2。\"}",
+    "isError": false,
+    "name": "disc_seq_fib1",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "fibonacci",
+      "action": "sequence",
+      "n": 10
+    },
+    "output": "斐波那契 F(10) = 55；前 10 项和 S(10) = 143\n校验：快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=144。",
+    "artifact": "{\"summary\":\"斐波那契 F(10) = 55；前 10 项和 S(10) = 143\",\"data\":{\"term\":\"55\",\"sum\":\"143\",\"n\":10},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"F_{10} = 55,\\\\quad S_{10} = 143\",\"assumptions\":\"\",\"verification\":\"快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=144。\"}",
+    "isError": false,
+    "name": "disc_seq_fib10",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "fibonacci",
+      "action": "sequence",
+      "n": 100
+    },
+    "output": "斐波那契 F(100) = 354224848179261915075；前 100 项和 S(100) = 927372692193078999175\n校验：快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=927372692193078999176。",
+    "artifact": "{\"summary\":\"斐波那契 F(100) = 354224848179261915075；前 100 项和 S(100) = 927372692193078999175\",\"data\":{\"term\":\"354224848179261915075\",\"sum\":\"927372692193078999175\",\"n\":100},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"F_{100} = 354224848179261915075,\\\\quad S_{100} = 927372692193078999175\",\"assumptions\":\"\",\"verification\":\"快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=927372692193078999176。\"}",
+    "isError": false,
+    "name": "disc_seq_fib100",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "arithmetic",
+      "action": "sequence",
+      "diff": 3,
+      "n": 5,
+      "first": 2
+    },
+    "output": "等差数列第 5 项 a_n = 14，前 5 项和 S_n = 40\n校验：通项公式 a_n=a_1+(n-1)d；求和公式 S_n=n(2a_1+(n-1)d)/2 代入校验。",
+    "artifact": "{\"summary\":\"等差数列第 5 项 a_n = 14，前 5 项和 S_n = 40\",\"data\":{\"term\":14,\"sum\":40,\"n\":5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"通项公式 a_n=a_1+(n-1)d；求和公式 S_n=n(2a_1+(n-1)d)/2 代入校验。\"}",
+    "isError": false,
+    "name": "disc_seq_arith",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "geometric",
+      "action": "sequence",
+      "n": 5,
+      "first": 1,
+      "ratio": 2
+    },
+    "output": "等比数列第 5 项 a_n = 16，前 5 项和 S_n = 31\n校验：通项公式 a_n=a_1·r^(n-1)；求和公式 S_n=a_1(r^n-1)/(r-1)（r=1 时取 na_1）代入校验。",
+    "artifact": "{\"summary\":\"等比数列第 5 项 a_n = 16，前 5 项和 S_n = 31\",\"data\":{\"term\":16,\"sum\":31,\"n\":5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"通项公式 a_n=a_1·r^(n-1)；求和公式 S_n=a_1(r^n-1)/(r-1)（r=1 时取 na_1）代入校验。\"}",
+    "isError": false,
+    "name": "disc_seq_geom",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "geometric",
+      "action": "sequence",
+      "n": 4,
+      "first": 3,
+      "ratio": 1
+    },
+    "output": "等比数列第 4 项 a_n = 3，前 4 项和 S_n = 12\n校验：通项公式 a_n=a_1·r^(n-1)；求和公式 S_n=a_1(r^n-1)/(r-1)（r=1 时取 na_1）代入校验。",
+    "artifact": "{\"summary\":\"等比数列第 4 项 a_n = 3，前 4 项和 S_n = 12\",\"data\":{\"term\":3,\"sum\":12,\"n\":4},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"通项公式 a_n=a_1·r^(n-1)；求和公式 S_n=a_1(r^n-1)/(r-1)（r=1 时取 na_1）代入校验。\"}",
+    "isError": false,
+    "name": "disc_seq_geom1",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "geometric",
+      "action": "sequence",
+      "n": 4,
+      "first": 2,
+      "ratio": 3
+    },
+    "output": "等比数列第 4 项 a_n = 54，前 4 项和 S_n = 80\n校验：通项公式 a_n=a_1·r^(n-1)；求和公式 S_n=a_1(r^n-1)/(r-1)（r=1 时取 na_1）代入校验。",
+    "artifact": "{\"summary\":\"等比数列第 4 项 a_n = 54，前 4 项和 S_n = 80\",\"data\":{\"term\":54,\"sum\":80,\"n\":4},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"通项公式 a_n=a_1·r^(n-1)；求和公式 S_n=a_1(r^n-1)/(r-1)（r=1 时取 na_1）代入校验。\"}",
+    "isError": false,
+    "name": "disc_seq_geom3",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "sequence",
+      "n": 6
+    },
+    "output": "斐波那契 F(6) = 8；前 6 项和 S(6) = 20\n校验：快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=21。",
+    "artifact": "{\"summary\":\"斐波那契 F(6) = 8；前 6 项和 S(6) = 20\",\"data\":{\"term\":\"8\",\"sum\":\"20\",\"n\":6},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"latex\":\"F_{6} = 8,\\\\quad S_{6} = 20\",\"assumptions\":\"\",\"verification\":\"快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=21。\"}",
+    "isError": false,
+    "name": "disc_seq_default",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "tribonacci",
+      "action": "sequence",
+      "n": 3
+    },
+    "output": "离散数学与数论 失败：sequence 需为 fibonacci、arithmetic 或 geometric。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_seq_bad_kind",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "fibonacci",
+      "action": "sequence",
+      "n": 0
+    },
+    "output": "离散数学与数论 失败：sequence 的 n 必须为正整数（从第 1 项开始）。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_seq_zero",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "fibonacci",
+      "action": "sequence"
+    },
+    "output": "离散数学与数论 失败：sequence 需要 n。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_seq_missing_n",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "(p and q) -> p",
+      "action": "truth_table"
+    },
+    "output": "真值表：p,q ⇒ 共 4 行；重言式（永真）\np | q | 结果\nF | F | T\nF | T | T\nT | F | T\nT | T | T\n校验：逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p,q ⇒ 共 4 行；重言式（永真）\",\"data\":{\"variables\":[\"p\",\"q\"],\"tautology\":true,\"rows\":[{\"assignment\":{\"p\":false,\"q\":false},\"value\":true},{\"assignment\":{\"p\":false,\"q\":true},\"value\":true},{\"assignment\":{\"p\":true,\"q\":false},\"value\":true},{\"assignment\":{\"p\":true,\"q\":true},\"value\":true}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_implies",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p or not p",
+      "action": "truth_table"
+    },
+    "output": "真值表：p ⇒ 共 2 行；重言式（永真）\np | 结果\nF | T\nT | T\n校验：逐行穷举 1 个变量的全部 2^1 = 2 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p ⇒ 共 2 行；重言式（永真）\",\"data\":{\"variables\":[\"p\"],\"tautology\":true,\"rows\":[{\"assignment\":{\"p\":false},\"value\":true},{\"assignment\":{\"p\":true},\"value\":true}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 1 个变量的全部 2^1 = 2 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_excluded",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p and not p",
+      "action": "truth_table"
+    },
+    "output": "真值表：p ⇒ 共 2 行；矛盾式（永假）\np | 结果\nF | F\nT | F\n校验：逐行穷举 1 个变量的全部 2^1 = 2 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p ⇒ 共 2 行；矛盾式（永假）\",\"data\":{\"variables\":[\"p\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false},\"value\":false},{\"assignment\":{\"p\":true},\"value\":false}],\"contradiction\":true},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 1 个变量的全部 2^1 = 2 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_contradiction",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p xor q",
+      "action": "truth_table"
+    },
+    "output": "真值表：p,q ⇒ 共 4 行；可满足式（有真有假）\np | q | 结果\nF | F | F\nF | T | T\nT | F | T\nT | T | F\n校验：逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p,q ⇒ 共 4 行；可满足式（有真有假）\",\"data\":{\"variables\":[\"p\",\"q\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false,\"q\":false},\"value\":false},{\"assignment\":{\"p\":false,\"q\":true},\"value\":true},{\"assignment\":{\"p\":true,\"q\":false},\"value\":true},{\"assignment\":{\"p\":true,\"q\":true},\"value\":false}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_xor",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "¬p ∨ q",
+      "action": "truth_table"
+    },
+    "output": "真值表：p,q ⇒ 共 4 行；可满足式（有真有假）\np | q | 结果\nF | F | T\nF | T | T\nT | F | F\nT | T | T\n校验：逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p,q ⇒ 共 4 行；可满足式（有真有假）\",\"data\":{\"variables\":[\"p\",\"q\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false,\"q\":false},\"value\":true},{\"assignment\":{\"p\":false,\"q\":true},\"value\":true},{\"assignment\":{\"p\":true,\"q\":false},\"value\":false},{\"assignment\":{\"p\":true,\"q\":true},\"value\":true}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_unicode",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p <-> q",
+      "action": "truth_table"
+    },
+    "output": "真值表：p,q ⇒ 共 4 行；可满足式（有真有假）\np | q | 结果\nF | F | T\nF | T | F\nT | F | F\nT | T | T\n校验：逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p,q ⇒ 共 4 行；可满足式（有真有假）\",\"data\":{\"variables\":[\"p\",\"q\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false,\"q\":false},\"value\":true},{\"assignment\":{\"p\":false,\"q\":true},\"value\":false},{\"assignment\":{\"p\":true,\"q\":false},\"value\":false},{\"assignment\":{\"p\":true,\"q\":true},\"value\":true}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_iff",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "true && false",
+      "action": "truth_table"
+    },
+    "output": "真值表： ⇒ 共 1 行；矛盾式（永假）\n | 结果\n | F\n校验：逐行穷举 0 个变量的全部 2^0 = 1 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表： ⇒ 共 1 行；矛盾式（永假）\",\"data\":{\"variables\":[],\"tautology\":false,\"rows\":[{\"assignment\":{},\"value\":false}],\"contradiction\":true},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 0 个变量的全部 2^0 = 1 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_bool_const",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p",
+      "action": "truth_table"
+    },
+    "output": "真值表：p ⇒ 共 2 行；可满足式（有真有假）\np | 结果\nF | F\nT | T\n校验：逐行穷举 1 个变量的全部 2^1 = 2 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p ⇒ 共 2 行；可满足式（有真有假）\",\"data\":{\"variables\":[\"p\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false},\"value\":false},{\"assignment\":{\"p\":true},\"value\":true}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 1 个变量的全部 2^1 = 2 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_single",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p @ q",
+      "action": "truth_table"
+    },
+    "output": "离散数学与数论 失败：命题逻辑表达式中出现无法识别的字符：@",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_truth_bad_char",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p and q",
+      "action": "truth_table"
+    },
+    "output": "真值表：p,q ⇒ 共 4 行；可满足式（有真有假）\np | q | 结果\nF | F | F\nF | T | F\nT | F | F\nT | T | T\n校验：逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p,q ⇒ 共 4 行；可满足式（有真有假）\",\"data\":{\"variables\":[\"p\",\"q\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false,\"q\":false},\"value\":false},{\"assignment\":{\"p\":false,\"q\":true},\"value\":false},{\"assignment\":{\"p\":true,\"q\":false},\"value\":false},{\"assignment\":{\"p\":true,\"q\":true},\"value\":true}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 2 个变量的全部 2^2 = 4 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_unknown",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "(p) q",
+      "action": "truth_table"
+    },
+    "output": "离散数学与数论 失败：命题逻辑表达式在 q 处无法解析。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_truth_extra_token",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "(p and q",
+      "action": "truth_table"
+    },
+    "output": "离散数学与数论 失败：命题逻辑表达式不完整。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_truth_missing_rparen",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "   ",
+      "action": "truth_table"
+    },
+    "output": "离散数学与数论 失败：truth_table 需要 expression。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_truth_empty",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "a and b and c and d and e and f and g and h and i and j and k and l and m",
+      "action": "truth_table"
+    },
+    "output": "离散数学与数论 失败：真值表最多支持 12 个变量（当前 13 个）。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_truth_too_many",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "1,2,3",
+      "set_b": "2,3,4",
+      "action": "sets",
+      "set_op": "union"
+    },
+    "output": "union(1,2,3, 2,3,4) = {1, 2, 3, 4}\n校验：集合元素去重并按字典序排列。",
+    "artifact": "{\"summary\":\"union(1,2,3, 2,3,4) = {1, 2, 3, 4}\",\"data\":{\"result\":[\"1\",\"2\",\"3\",\"4\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"集合元素去重并按字典序排列。\"}",
+    "isError": false,
+    "name": "disc_sets_union",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "{1,2,3}",
+      "set_b": "2,3,4",
+      "action": "sets",
+      "set_op": "intersection"
+    },
+    "output": "intersection({1,2,3}, 2,3,4) = {2, 3}\n校验：集合元素去重并按字典序排列。",
+    "artifact": "{\"summary\":\"intersection({1,2,3}, 2,3,4) = {2, 3}\",\"data\":{\"result\":[\"2\",\"3\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"集合元素去重并按字典序排列。\"}",
+    "isError": false,
+    "name": "disc_sets_intersection",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "1 2 3",
+      "set_b": "2",
+      "action": "sets",
+      "set_op": "difference"
+    },
+    "output": "difference(1 2 3, 2) = {1, 3}\n校验：集合元素去重并按字典序排列。",
+    "artifact": "{\"summary\":\"difference(1 2 3, 2) = {1, 3}\",\"data\":{\"result\":[\"1\",\"3\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"集合元素去重并按字典序排列。\"}",
+    "isError": false,
+    "name": "disc_sets_difference",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "1,2",
+      "set_b": "2,3",
+      "action": "sets",
+      "set_op": "symmetric_difference"
+    },
+    "output": "symmetric_difference(1,2, 2,3) = {1, 3}\n校验：集合元素去重并按字典序排列。",
+    "artifact": "{\"summary\":\"symmetric_difference(1,2, 2,3) = {1, 3}\",\"data\":{\"result\":[\"1\",\"3\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"集合元素去重并按字典序排列。\"}",
+    "isError": false,
+    "name": "disc_sets_symdiff",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "2,1",
+      "set_b": "y,x",
+      "action": "sets",
+      "set_op": "cartesian"
+    },
+    "output": "cartesian(2,1, y,x) = {(1, x), (1, y), (2, x), (2, y)}\n校验：集合元素去重并按字典序排列。",
+    "artifact": "{\"summary\":\"cartesian(2,1, y,x) = {(1, x), (1, y), (2, x), (2, y)}\",\"data\":{\"result\":[\"(1, x)\",\"(1, y)\",\"(2, x)\",\"(2, y)\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"集合元素去重并按字典序排列。\"}",
+    "isError": false,
+    "name": "disc_sets_cartesian",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "1,2",
+      "set_b": "2,3",
+      "action": "sets",
+      "set_op": "并集"
+    },
+    "output": "并集(1,2, 2,3) = {1, 2, 3}\n校验：集合元素去重并按字典序排列。",
+    "artifact": "{\"summary\":\"并集(1,2, 2,3) = {1, 2, 3}\",\"data\":{\"result\":[\"1\",\"2\",\"3\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"集合元素去重并按字典序排列。\"}",
+    "isError": false,
+    "name": "disc_sets_chinese",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "1",
+      "set_b": "2",
+      "action": "sets",
+      "set_op": "power"
+    },
+    "output": "离散数学与数论 失败：不支持的集合运算：power。支持 union、intersection、difference、symmetric_difference、cartesian。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_sets_bad_op",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "",
+      "set_b": "{a,a,b}",
+      "action": "sets",
+      "set_op": "union"
+    },
+    "output": "union(, {a,a,b}) = {a, b}\n校验：集合元素去重并按字典序排列。",
+    "artifact": "{\"summary\":\"union(, {a,a,b}) = {a, b}\",\"data\":{\"result\":[\"a\",\"b\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"集合元素去重并按字典序排列。\"}",
+    "isError": false,
+    "name": "disc_sets_empty",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "vertices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ],
+        [
+          "B",
+          "C",
+          2
+        ],
+        [
+          "A",
+          "C",
+          3
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "图：3 个顶点，3 条边；连通；非二分图\n校验：连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。",
+    "artifact": "{\"summary\":\"图：3 个顶点，3 条边；连通；非二分图\",\"data\":{\"connected\":true,\"components\":[[\"A\",\"B\",\"C\"]],\"vertices\":3,\"edges\":3,\"bipartite\":false,\"degrees\":{\"A\":2,\"B\":2,\"C\":2}},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。\"}",
+    "isError": false,
+    "name": "disc_graph_summary_tri",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "vertices": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "图：4 个顶点，1 条边；不连通（3 个连通分量）；二分图\n连通分量：{A,B}；{C}；{D}\n校验：连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。",
+    "artifact": "{\"summary\":\"图：4 个顶点，1 条边；不连通（3 个连通分量）；二分图\",\"data\":{\"connected\":false,\"components\":[[\"A\",\"B\"],[\"C\"],[\"D\"]],\"vertices\":4,\"edges\":1,\"bipartite\":true,\"degrees\":{\"A\":1,\"B\":1,\"C\":0,\"D\":0}},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。\"}",
+    "isError": false,
+    "name": "disc_graph_summary_disconnected",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "edges": [
+        "A-B:2",
+        "B-C:3"
+      ],
+      "action": "graph"
+    },
+    "output": "图：3 个顶点，2 条边；连通；二分图\n校验：连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。",
+    "artifact": "{\"summary\":\"图：3 个顶点，2 条边；连通；二分图\",\"data\":{\"connected\":true,\"components\":[[\"A\",\"B\",\"C\"]],\"vertices\":3,\"edges\":2,\"bipartite\":true,\"degrees\":{\"A\":1,\"B\":2,\"C\":1}},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。\"}",
+    "isError": false,
+    "name": "disc_graph_summary_auto_vertices",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "vertices": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "edges": [
+        [
+          "A",
+          "B"
+        ],
+        [
+          "B",
+          "C"
+        ],
+        [
+          "C",
+          "D"
+        ],
+        [
+          "D",
+          "A"
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "图：4 个顶点，4 条边；连通；二分图\n校验：连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。",
+    "artifact": "{\"summary\":\"图：4 个顶点，4 条边；连通；二分图\",\"data\":{\"connected\":true,\"components\":[[\"A\",\"B\",\"C\",\"D\"]],\"vertices\":4,\"edges\":4,\"bipartite\":true,\"degrees\":{\"A\":2,\"B\":2,\"C\":2,\"D\":2}},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。\"}",
+    "isError": false,
+    "name": "disc_graph_summary_bipartite",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "vertices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "edges": [
+        [
+          "A",
+          "B"
+        ],
+        [
+          "B",
+          "C"
+        ],
+        [
+          "C",
+          "A"
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "图：3 个顶点，3 条边；连通；非二分图\n校验：连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。",
+    "artifact": "{\"summary\":\"图：3 个顶点，3 条边；连通；非二分图\",\"data\":{\"connected\":true,\"components\":[[\"A\",\"B\",\"C\"]],\"vertices\":3,\"edges\":3,\"bipartite\":false,\"degrees\":{\"A\":2,\"B\":2,\"C\":2}},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。\"}",
+    "isError": false,
+    "name": "disc_graph_summary_nonbipartite",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "vertices": [
+        "A"
+      ],
+      "edges": [
+        [
+          "A",
+          "A",
+          2
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "图：1 个顶点，1 条边；连通；非二分图\n校验：连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。",
+    "artifact": "{\"summary\":\"图：1 个顶点，1 条边；连通；非二分图\",\"data\":{\"connected\":true,\"components\":[[\"A\"]],\"vertices\":1,\"edges\":1,\"bipartite\":false,\"degrees\":{\"A\":1}},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。\"}",
+    "isError": false,
+    "name": "disc_graph_summary_selfloop",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "vertices": [
+        "A"
+      ],
+      "action": "graph"
+    },
+    "output": "离散数学与数论 失败：graph 需要 edges 数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_summary_missing_edges",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "edges": [],
+      "action": "graph"
+    },
+    "output": "离散数学与数论 失败：图至少需要一个顶点。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_summary_empty",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "vertices": [
+        "A"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "离散数学与数论 失败：边 (A, B) 引用了不存在的顶点。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_summary_bad_vertex",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "vertices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ],
+        [
+          "B",
+          "C",
+          2
+        ],
+        [
+          "A",
+          "C",
+          5
+        ]
+      ],
+      "start": "A",
+      "action": "graph",
+      "end": "C"
+    },
+    "output": "从 A 到 C 的最短路：A → B → C，距离 3\n校验：路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 3。",
+    "artifact": "{\"summary\":\"从 A 到 C 的最短路：A → B → C，距离 3\",\"data\":{\"path\":[\"A\",\"B\",\"C\"],\"distance\":3},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 3。\"}",
+    "isError": false,
+    "name": "disc_graph_shortest",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "edges": [
+        "A-B:1",
+        "B-C:2",
+        "A-C:5"
+      ],
+      "start": "A",
+      "action": "graph",
+      "end": "C"
+    },
+    "output": "从 A 到 C 的最短路：A → B → C，距离 3\n校验：路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 3。",
+    "artifact": "{\"summary\":\"从 A 到 C 的最短路：A → B → C，距离 3\",\"data\":{\"path\":[\"A\",\"B\",\"C\"],\"distance\":3},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 3。\"}",
+    "isError": false,
+    "name": "disc_graph_shortest_strings",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "edges": [
+        {
+          "weight": 2,
+          "from": "A",
+          "to": "B"
+        },
+        {
+          "u": "B",
+          "v": "C",
+          "weight": 3
+        }
+      ],
+      "start": "A",
+      "action": "graph",
+      "end": "C"
+    },
+    "output": "从 A 到 C 的最短路：A → B → C，距离 5\n校验：路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 5。",
+    "artifact": "{\"summary\":\"从 A 到 C 的最短路：A → B → C，距离 5\",\"data\":{\"path\":[\"A\",\"B\",\"C\"],\"distance\":5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 5。\"}",
+    "isError": false,
+    "name": "disc_graph_shortest_objects",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "vertices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "start": "A",
+      "action": "graph",
+      "end": "C"
+    },
+    "output": "从 A 到 C 不可达\n校验：Dijkstra 遍历完可达分量未到达终点。",
+    "artifact": "{\"summary\":\"从 A 到 C 不可达\",\"data\":{\"path\":[],\"distance\":null},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Dijkstra 遍历完可达分量未到达终点。\"}",
+    "isError": false,
+    "name": "disc_graph_shortest_unreachable",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "directed": true,
+      "vertices": [
+        "A",
+        "B"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "start": "B",
+      "action": "graph",
+      "end": "A"
+    },
+    "output": "从 B 到 A 不可达\n校验：Dijkstra 遍历完可达分量未到达终点。",
+    "artifact": "{\"summary\":\"从 B 到 A 不可达\",\"data\":{\"path\":[],\"distance\":null},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Dijkstra 遍历完可达分量未到达终点。\"}",
+    "isError": false,
+    "name": "disc_graph_shortest_directed",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "vertices": [
+        "A",
+        "B"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          -1
+        ]
+      ],
+      "start": "A",
+      "action": "graph",
+      "end": "B"
+    },
+    "output": "离散数学与数论 失败：Dijkstra 算法不支持负权边；请改用 Bellman–Ford。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_shortest_negative",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "vertices": [
+        "A",
+        "B"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "action": "graph",
+      "end": "B"
+    },
+    "output": "离散数学与数论 失败：shortest_path 需要 start 与 end。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_shortest_missing_start",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "vertices": [
+        "A"
+      ],
+      "edges": [],
+      "start": "A",
+      "action": "graph",
+      "end": "B"
+    },
+    "output": "离散数学与数论 失败：起点或终点不在顶点集中。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_shortest_bad_end",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "edges": [
+        "AB"
+      ],
+      "start": "A",
+      "action": "graph",
+      "end": "B"
+    },
+    "output": "离散数学与数论 失败：边「AB」格式不正确，应为 \"A-B\" 或 \"A-B:权重\"。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_shortest_bad_edge",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "mst",
+      "vertices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ],
+        [
+          "B",
+          "C",
+          2
+        ],
+        [
+          "A",
+          "C",
+          3
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "最小生成树总权重 = 3；选边：A-B(1)，B-C(2)\n校验：Kruskal 按权升序加边并查集判环；选中 2 条边，总权重 = 3。",
+    "artifact": "{\"summary\":\"最小生成树总权重 = 3；选边：A-B(1)，B-C(2)\",\"data\":{\"edges\":[[\"A\",\"B\",1],[\"B\",\"C\",2]],\"total_weight\":3},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Kruskal 按权升序加边并查集判环；选中 2 条边，总权重 = 3。\"}",
+    "isError": false,
+    "name": "disc_graph_mst_tri",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "mst",
+      "vertices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "最小生成树总权重 = 1；选边：A-B(1)\n校验：Kruskal 按权升序加边并查集判环；选中 1 条边，总权重 = 1。",
+    "artifact": "{\"summary\":\"最小生成树总权重 = 1；选边：A-B(1)\",\"data\":{\"edges\":[[\"A\",\"B\",1]],\"total_weight\":1},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Kruskal 按权升序加边并查集判环；选中 1 条边，总权重 = 1。\"}",
+    "isError": false,
+    "name": "disc_graph_mst_disconnected",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "mst",
+      "vertices": [
+        "A",
+        "B"
+      ],
+      "action": "graph"
+    },
+    "output": "离散数学与数论 失败：graph 需要 edges 数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_mst_empty_edges",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "mst",
+      "vertices": [
+        "A"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "离散数学与数论 失败：边 (A, B) 引用了不存在的顶点。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_mst_bad_vertex",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "edges": [
+        123
+      ],
+      "action": "graph"
+    },
+    "output": "离散数学与数论 失败：edges 第 1 项格式不正确。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_bad_edge_item",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "summary",
+      "edges": [
+        [
+          "A"
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "离散数学与数论 失败：edges 第 1 项至少需要 [u,v]。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_bad_edge_short",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "cycle",
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "离散数学与数论 失败：graph_op 需为 summary、shortest_path 或 mst。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_graph_bad_op",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "integral",
+      "n": 1
+    },
+    "output": "离散数学与数论 失败：不支持的 action：integral。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_unknown_action",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {},
+    "output": "离散数学与数论 失败：不支持的 action：。",
+    "artifact": "",
+    "isError": true,
+    "name": "disc_empty_action",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 4
+        },
+        {
+          "coeffs": [
+            2,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 5
+        }
+      ],
+      "objective": [
+        3,
+        2
+      ]
+    },
+    "output": "线性规划最优值 = 9（最大）；最优解 x = (1, 3)\n校验：约束最大违反量 = 0；目标值回代重算 = 9；枚举候选顶点 4 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 9（最大）；最优解 x = (1, 3)\",\"data\":{\"solution\":[1,3],\"value\":9,\"status\":\"optimal\",\"objective\":\"3·x1 + 2·x2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 9；枚举候选顶点 4 个。\"}",
+    "isError": false,
+    "name": "opt_lp_max",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "maximize": false,
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 4
+        },
+        {
+          "coeffs": [
+            2,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 5
+        }
+      ],
+      "objective": [
+        3,
+        2
+      ]
+    },
+    "output": "线性规划最优值 = 0（最小）；最优解 x = (0, 0)\n校验：约束最大违反量 = 0；目标值回代重算 = 0；枚举候选顶点 4 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 0（最小）；最优解 x = (0, 0)\",\"data\":{\"solution\":[0,0],\"value\":0,\"status\":\"optimal\",\"objective\":\"3·x1 + 2·x2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 0；枚举候选顶点 4 个。\"}",
+    "isError": false,
+    "name": "opt_lp_min",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            -1
+          ],
+          "sense": "<=",
+          "rhs": 2
+        }
+      ],
+      "non_negative": false,
+      "objective": [
+        1,
+        1
+      ]
+    },
+    "output": "线性规划无可行解（已检查 0 个候选顶点）\n校验：顶点枚举未找到满足全部约束与非负条件的可行点。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划无可行解（已检查 0 个候选顶点）\",\"data\":{\"status\":\"infeasible\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"顶点枚举未找到满足全部约束与非负条件的可行点。\"}",
+    "isError": false,
+    "name": "opt_lp_nonneg_false",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1
+          ],
+          "sense": ">=",
+          "rhs": 4
+        },
+        {
+          "coeffs": [
+            1,
+            3
+          ],
+          "sense": "<=",
+          "rhs": 6
+        }
+      ],
+      "objective": [
+        1,
+        2
+      ]
+    },
+    "output": "线性规划最优值 = 6（最大）；最优解 x = (6, 0)\n校验：约束最大违反量 = 0；目标值回代重算 = 6；枚举候选顶点 3 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 6（最大）；最优解 x = (6, 0)\",\"data\":{\"solution\":[6,0],\"value\":6,\"status\":\"optimal\",\"objective\":\"1·x1 + 2·x2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 6；枚举候选顶点 3 个。\"}",
+    "isError": false,
+    "name": "opt_lp_ge",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1
+          ],
+          "sense": "=",
+          "rhs": 4
+        },
+        {
+          "coeffs": [
+            2,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 6
+        }
+      ],
+      "objective": [
+        2,
+        3
+      ]
+    },
+    "output": "线性规划最优值 = 12（最大）；最优解 x = (0, 4)\n校验：约束最大违反量 = 0；目标值回代重算 = 12；枚举候选顶点 2 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 12（最大）；最优解 x = (0, 4)\",\"data\":{\"solution\":[0,4],\"value\":12,\"status\":\"optimal\",\"objective\":\"2·x1 + 3·x2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 12；枚举候选顶点 2 个。\"}",
+    "isError": false,
+    "name": "opt_lp_eq",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1
+          ],
+          "sense": "≤",
+          "rhs": 5
+        },
+        {
+          "coeffs": [
+            1,
+            2
+          ],
+          "sense": "≥",
+          "rhs": 4
+        }
+      ],
+      "objective": [
+        2,
+        1
+      ]
+    },
+    "output": "线性规划最优值 = 10（最大）；最优解 x = (5, 0)\n校验：约束最大违反量 = 0；目标值回代重算 = 10；枚举候选顶点 4 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 10（最大）；最优解 x = (5, 0)\",\"data\":{\"solution\":[5,0],\"value\":10,\"status\":\"optimal\",\"objective\":\"2·x1 + 1·x2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 10；枚举候选顶点 4 个。\"}",
+    "isError": false,
+    "name": "opt_lp_unicode_sense",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1
+          ],
+          "sense": "==",
+          "rhs": 3
+        }
+      ],
+      "objective": [
+        1,
+        1
+      ]
+    },
+    "output": "线性规划最优值 = 3（最大）；最优解 x = (0, 3)\n校验：约束最大违反量 = 0；目标值回代重算 = 3；枚举候选顶点 2 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 3（最大）；最优解 x = (0, 3)\",\"data\":{\"solution\":[0,3],\"value\":3,\"status\":\"optimal\",\"objective\":\"1·x1 + 1·x2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 3；枚举候选顶点 2 个。\"}",
+    "isError": false,
+    "name": "opt_lp_eqeq",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1
+          ],
+          "sense": "<=",
+          "rhs": -1
+        }
+      ],
+      "objective": [
+        1,
+        1
+      ]
+    },
+    "output": "线性规划无可行解（已检查 0 个候选顶点）\n校验：顶点枚举未找到满足全部约束与非负条件的可行点。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划无可行解（已检查 0 个候选顶点）\",\"data\":{\"status\":\"infeasible\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"顶点枚举未找到满足全部约束与非负条件的可行点。\"}",
+    "isError": false,
+    "name": "opt_lp_infeasible",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [],
+      "objective": [
+        1,
+        1
+      ]
+    },
+    "output": "线性规划最优值 = 0（最大）；最优解 x = (0, 0)\n校验：约束最大违反量 = 0；目标值回代重算 = 0；枚举候选顶点 1 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 0（最大）；最优解 x = (0, 0)\",\"data\":{\"solution\":[0,0],\"value\":0,\"status\":\"optimal\",\"objective\":\"1·x1 + 1·x2\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 0；枚举候选顶点 1 个。\"}",
+    "isError": false,
+    "name": "opt_lp_no_constraints",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 6
+        },
+        {
+          "coeffs": [
+            1,
+            0,
+            2
+          ],
+          "sense": "<=",
+          "rhs": 4
+        },
+        {
+          "coeffs": [
+            0,
+            1,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 5
+        }
+      ],
+      "objective": [
+        1,
+        2,
+        3
+      ]
+    },
+    "output": "线性规划最优值 = 12.5（最大）；最优解 x = (1, 3.5, 1.5)\n校验：约束最大违反量 = 0；目标值回代重算 = 12.5；枚举候选顶点 8 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 12.5（最大）；最优解 x = (1, 3.5, 1.5)\",\"data\":{\"solution\":[1,3.5,1.5],\"value\":12.5,\"status\":\"optimal\",\"objective\":\"1·x1 + 2·x2 + 3·x3\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 12.5；枚举候选顶点 8 个。\"}",
+    "isError": false,
+    "name": "opt_lp_3vars",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": []
+    },
+    "output": "数学优化 失败：linear_program 需要 objective 数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_missing_objective",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "objective": [
+        1
+      ]
+    },
+    "output": "数学优化 失败：linear_program 需要 constraints 数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_missing_constraints",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [],
+      "objective": []
+    },
+    "output": "数学优化 失败：目标函数系数不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_empty_objective",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [],
+      "objective": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "output": "数学优化 失败：顶点枚举法最多支持 4 个决策变量；更高维线性规划请使用单纯形求解器。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_too_many_vars",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 0
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 1
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 2
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 3
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 4
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 5
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 6
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 7
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 8
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 9
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 10
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 11
+        },
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 12
+        }
+      ],
+      "objective": [
+        1
+      ]
+    },
+    "output": "数学优化 失败：约束数量过多（最多 12 条），请精简约束。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_too_many_constraints",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": 2
+        }
+      ],
+      "objective": [
+        1,
+        2
+      ]
+    },
+    "output": "数学优化 失败：约束系数维度必须与目标函数变量个数一致。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_bad_dim",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<=",
+          "rhs": "abc"
+        }
+      ],
+      "objective": [
+        1
+      ]
+    },
+    "output": "数学优化 失败：约束第 1 项 rhs 非法。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_bad_rhs",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1
+          ],
+          "sense": "<",
+          "rhs": 2
+        }
+      ],
+      "objective": [
+        1
+      ]
+    },
+    "output": "数学优化 失败：不支持的约束关系：<。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_bad_sense",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        1
+      ],
+      "objective": [
+        1
+      ]
+    },
+    "output": "数学优化 失败：约束第 1 项需要对象 {coeffs,sense,rhs}。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_bad_constraint_item",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "sense": "<=",
+          "rhs": 2
+        }
+      ],
+      "objective": [
+        1
+      ]
+    },
+    "output": "数学优化 失败：约束第 1 项缺少 coeffs。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_lp_missing_coeffs",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x",
+        "y"
+      ],
+      "expression": "(x-1)^2 + (y+2)^2",
+      "initial": [
+        0,
+        0
+      ],
+      "action": "numeric"
+    },
+    "output": "数值最小化：最小值 ≈ 0，点 (x=0.99999115, y=-2.0000012)（41 次迭代，收敛）\n校验：回代目标函数 f(point) = 0，与返回值一致；未设置边界。 Nelder–Mead 仅保证局部最优候选。\n注意：Nelder–Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。",
+    "artifact": "{\"summary\":\"数值最小化：最小值 ≈ 0，点 (x=0.99999115, y=-2.0000012)（41 次迭代，收敛）\",\"data\":{\"variables\":[\"x\",\"y\"],\"converged\":true,\"value\":0,\"point\":[0.99999115,-2.00000115],\"iterations\":41},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"Nelder\\u2013Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"回代目标函数 f(point) = 0，与返回值一致；未设置边界。 Nelder\\u2013Mead 仅保证局部最优候选。\"}",
+    "isError": false,
+    "name": "opt_numeric_quad",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "maximize": true,
+      "variables": [
+        "x"
+      ],
+      "expression": "-(x-2)^2",
+      "initial": [
+        0
+      ],
+      "action": "numeric"
+    },
+    "output": "数值最大化：最大值 ≈ 0，点 (x=2.0000061)（20 次迭代，收敛）\n校验：回代目标函数 f(point) = 0，与返回值一致；未设置边界。 Nelder–Mead 仅保证局部最优候选。\n注意：Nelder–Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。",
+    "artifact": "{\"summary\":\"数值最大化：最大值 ≈ 0，点 (x=2.0000061)（20 次迭代，收敛）\",\"data\":{\"variables\":[\"x\"],\"converged\":true,\"value\":0,\"point\":[2.0000061],\"iterations\":20},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"Nelder\\u2013Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"回代目标函数 f(point) = 0，与返回值一致；未设置边界。 Nelder\\u2013Mead 仅保证局部最优候选。\"}",
+    "isError": false,
+    "name": "opt_numeric_max",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x"
+      ],
+      "expression": "x^2",
+      "initial": [
+        3
+      ],
+      "bounds": [
+        [
+          -5,
+          5
+        ]
+      ],
+      "action": "numeric"
+    },
+    "output": "数值最小化：最小值 ≈ 0，点 (x=-0.0000091552734)（19 次迭代，收敛）\n校验：回代目标函数 f(point) = 0，与返回值一致；点位于给定边界内。 Nelder–Mead 仅保证局部最优候选。\n注意：Nelder–Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。",
+    "artifact": "{\"summary\":\"数值最小化：最小值 ≈ 0，点 (x=-0.0000091552734)（19 次迭代，收敛）\",\"data\":{\"variables\":[\"x\"],\"converged\":true,\"value\":0,\"point\":[-9.16E-6],\"iterations\":19},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"Nelder\\u2013Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"回代目标函数 f(point) = 0，与返回值一致；点位于给定边界内。 Nelder\\u2013Mead 仅保证局部最优候选。\"}",
+    "isError": false,
+    "name": "opt_numeric_bounds",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "expression": "(x-0.5)^2",
+      "initial": [
+        3
+      ],
+      "action": "numeric"
+    },
+    "output": "数值最小化：最小值 ≈ 0，点 (x=0.5000061)（19 次迭代，收敛）\n校验：回代目标函数 f(point) = 0，与返回值一致；未设置边界。 Nelder–Mead 仅保证局部最优候选。\n注意：Nelder–Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。",
+    "artifact": "{\"summary\":\"数值最小化：最小值 ≈ 0，点 (x=0.5000061)（19 次迭代，收敛）\",\"data\":{\"variables\":[\"x\"],\"converged\":true,\"value\":0,\"point\":[0.5000061],\"iterations\":19},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"Nelder\\u2013Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"回代目标函数 f(point) = 0，与返回值一致；未设置边界。 Nelder\\u2013Mead 仅保证局部最优候选。\"}",
+    "isError": false,
+    "name": "opt_numeric_1d",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x",
+        "y",
+        "z"
+      ],
+      "expression": "(x-0.5)^2+(y+0.2)^2+z^2",
+      "initial": [
+        0,
+        0,
+        0
+      ],
+      "action": "numeric"
+    },
+    "output": "数值最小化：最小值 ≈ 2.07387e-10，点 (x=0.49998686, y=-0.20000577, z=0.0000012194263)（59 次迭代，收敛）\n校验：回代目标函数 f(point) = 2.07387e-10，与返回值一致；未设置边界。 Nelder–Mead 仅保证局部最优候选。\n注意：Nelder–Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。",
+    "artifact": "{\"summary\":\"数值最小化：最小值 ≈ 2.07387e-10，点 (x=0.49998686, y=-0.20000577, z=0.0000012194263)（59 次迭代，收敛）\",\"data\":{\"variables\":[\"x\",\"y\",\"z\"],\"converged\":true,\"value\":0,\"point\":[0.49998686,-0.20000577,1.22E-6],\"iterations\":59},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"Nelder\\u2013Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"回代目标函数 f(point) = 2.07387e-10，与返回值一致；未设置边界。 Nelder\\u2013Mead 仅保证局部最优候选。\"}",
+    "isError": false,
+    "name": "opt_numeric_3vars",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "max_iterations": 1,
+      "variables": [
+        "x"
+      ],
+      "expression": "(x-1)^2",
+      "initial": [
+        5
+      ],
+      "action": "numeric"
+    },
+    "output": "数值最小化：最小值 ≈ 6.25，点 (x=3.5)（1 次迭代，达到迭代上限）\n校验：回代目标函数 f(point) = 6.25，与返回值一致；未设置边界。 Nelder–Mead 仅保证局部最优候选。\n注意：Nelder–Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。",
+    "artifact": "{\"summary\":\"数值最小化：最小值 ≈ 6.25，点 (x=3.5)（1 次迭代，达到迭代上限）\",\"data\":{\"variables\":[\"x\"],\"converged\":false,\"value\":6.25,\"point\":[3.5],\"iterations\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"Nelder\\u2013Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"回代目标函数 f(point) = 6.25，与返回值一致；未设置边界。 Nelder\\u2013Mead 仅保证局部最优候选。\"}",
+    "isError": false,
+    "name": "opt_numeric_maxiter1",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x"
+      ],
+      "expression": "x+y",
+      "initial": [
+        0
+      ],
+      "action": "numeric"
+    },
+    "output": "数学优化 失败：表达式包含未声明变量：y。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_numeric_undeclared",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x",
+        "y"
+      ],
+      "expression": "x^2",
+      "initial": [
+        0
+      ],
+      "action": "numeric"
+    },
+    "output": "数学优化 失败：initial 的长度必须等于变量个数 2。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_numeric_initial_mismatch",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x",
+        "y"
+      ],
+      "expression": "x^2",
+      "initial": [
+        0,
+        0
+      ],
+      "bounds": [
+        [
+          -1,
+          1
+        ]
+      ],
+      "action": "numeric"
+    },
+    "output": "数学优化 失败：bounds 数量必须等于变量个数。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_numeric_bounds_mismatch",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x"
+      ],
+      "expression": "x^2",
+      "initial": [
+        0
+      ],
+      "bounds": [
+        [
+          1,
+          -1
+        ]
+      ],
+      "action": "numeric"
+    },
+    "output": "数学优化 失败：边界下界不能大于上界。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_numeric_bad_bounds",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x"
+      ],
+      "expression": "x^2",
+      "initial": [
+        0
+      ],
+      "bounds": [
+        2
+      ],
+      "action": "numeric"
+    },
+    "output": "数学优化 失败：bounds 第 1 项应为 [下界,上界]。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_numeric_bounds_bad_item",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "numeric"
+    },
+    "output": "数学优化 失败：numeric 需要 expression。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_numeric_missing_expr",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [],
+      "expression": "x^2",
+      "action": "numeric"
+    },
+    "output": "数学优化 失败：初始点维度（0）必须等于变量个数（1）。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_numeric_empty_vars",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "simplex",
+      "objective": [
+        1
+      ]
+    },
+    "output": "数学优化 失败：不支持的 action：simplex。可用 linear_program、numeric。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_unknown_action",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {},
+    "output": "数学优化 失败：不支持的 action：。可用 linear_program、numeric。",
+    "artifact": "",
+    "isError": true,
+    "name": "opt_empty_action",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "expression": "x",
+      "action": "limit",
+      "point": "abc"
+    },
+    "output": "微积分与函数分析 失败：上下限必须是常数表达式，不能包含变量：abc。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_limit_bad_point_abc",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "exp(x)",
+      "center": "  ",
+      "action": "taylor",
+      "order": 2
+    },
+    "output": "2 阶泰勒展开：x + 0.5*x^2 + 1 + O((x-0)^3)\n多项式：x + 0.5*x^2 + 1\n校验：系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。",
+    "artifact": "{\"summary\":\"2 阶泰勒展开：x + 0.5*x^2 + 1 + O((x-0)^3)\",\"data\":{\"polynomial\":\"x + 0.5*x^2 + 1\",\"coefficients\":[1,1,0.5]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"麦克劳林/泰勒公式\",\"detail\":\"中心 a=0，阶数 2。\",\"title\":\"泰勒多项式\",\"latex\":\"x + 0.5 \\\\cdot x^{2} + 1 + O\\\\left(x^{3}\\\\right)\"}],\"latex\":\"x + 0.5 \\\\cdot x^{2} + 1 + O\\\\left(x^{3}\\\\right)\",\"assumptions\":\"\",\"verification\":\"系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。\"}",
+    "isError": false,
+    "name": "calc_taylor_blank_center",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "sin(x^2)",
+      "lower": "0",
+      "upper": "1",
+      "action": "integrate"
+    },
+    "output": "定积分：∫_0^1 (sin(x^2)) dx = 0.3102683\n数值：0.3102683\n方法：自适应辛普森数值积分\n校验：定积分值由自适应辛普森数值积分给出；已与自适应辛普森数值交叉核对。\n注意：该定积分由数值方法计算（误差约 1e-8 量级）。",
+    "artifact": "{\"summary\":\"定积分：∫_0^1 (sin(x^2)) dx = 0.3102683\",\"data\":{\"method\":\"自适应辛普森数值积分\",\"definite\":true,\"value\":0.3102683017225206},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"该定积分由数值方法计算（误差约 1e-8 量级）。\"],\"steps\":[{\"verified\":true,\"rule\":\"自适应辛普森法\",\"detail\":\"无法给出简洁原函数时，用高精度数值积分计算定积分。\",\"title\":\"数值积分\",\"latex\":\"0 \\\\le x \\\\le 1 上自适应辛普森积分\"},{\"verified\":true,\"rule\":\"自适应辛普森数值积分\",\"detail\":\"\",\"title\":\"定积分结果\",\"latex\":\"\\\\int_{0}^{1} \\\\sin\\\\left(x^{2}\\\\right)\\\\,dx = 0.3102683\"}],\"latex\":\"\\\\int_{0}^{1} \\\\sin\\\\left(x^{2}\\\\right)\\\\,dx = 0.3102683\",\"assumptions\":\"\",\"verification\":\"定积分值由自适应辛普森数值积分给出；已与自适应辛普森数值交叉核对。\"}",
+    "isError": false,
+    "name": "calc_integ_def_numeric_sin2",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "action": "analyze"
+    },
+    "output": "曲线分析（x∈[-10.0, 10.0]）：一阶导数 2 \\cdot x；单调区间 [-10, 0] 递减，[0, 10] 递增；极值 极小值 (0, 0)；未检出拐点\n校验：极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\n注意：极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。",
+    "artifact": "{\"summary\":\"曲线分析（x∈[-10.0, 10.0]）：一阶导数 2 \\\\cdot x；单调区间 [-10, 0] 递减，[0, 10] 递增；极值 极小值 (0, 0)；未检出拐点\",\"data\":{\"second_derivative_latex\":\"2\",\"derivative_latex\":\"2 \\\\cdot x\",\"asymptotes\":[],\"monotonic\":[\"[-10, 0] 递减\",\"[0, 10] 递增\"],\"extrema\":[\"极小值 (0, 0)\"],\"inflections\":[]},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"极值、拐点与渐近线基于数值求根与符号分析；相切重根、密集振荡等边界情形可能遗漏，建议结合 math_plot 图像核对。\"],\"steps\":[{\"verified\":true,\"rule\":\"求导\",\"detail\":\"\",\"title\":\"一阶导数\",\"latex\":\"2 \\\\cdot x\"},{\"verified\":true,\"rule\":\"再次求导\",\"detail\":\"\",\"title\":\"二阶导数\",\"latex\":\"2\"}],\"latex\":\"f'(x) = 2 \\\\cdot x,\\\\quad f''(x) = 2\",\"assumptions\":\"\",\"verification\":\"极值与拐点由一阶/二阶导数的数值求根与符号变化判定。\"}",
+    "isError": false,
+    "name": "calc_analyze_default_range",
+    "tool": "math_calculus"
+  },
+  {
+    "args": {
+      "expression": "!p",
+      "action": "truth_table"
+    },
+    "output": "真值表：p ⇒ 共 2 行；可满足式（有真有假）\np | 结果\nF | T\nT | F\n校验：逐行穷举 1 个变量的全部 2^1 = 2 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p ⇒ 共 2 行；可满足式（有真有假）\",\"data\":{\"variables\":[\"p\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false},\"value\":true},{\"assignment\":{\"p\":true},\"value\":false}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 1 个变量的全部 2^1 = 2 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_not",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p -> q -> r",
+      "action": "truth_table"
+    },
+    "output": "真值表：p,q,r ⇒ 共 8 行；可满足式（有真有假）\np | q | r | 结果\nF | F | F | T\nF | F | T | T\nF | T | F | T\nF | T | T | T\nT | F | F | T\nT | F | T | T\nT | T | F | F\nT | T | T | T\n校验：逐行穷举 3 个变量的全部 2^3 = 8 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p,q,r ⇒ 共 8 行；可满足式（有真有假）\",\"data\":{\"variables\":[\"p\",\"q\",\"r\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false,\"q\":false,\"r\":false},\"value\":true},{\"assignment\":{\"p\":false,\"q\":false,\"r\":true},\"value\":true},{\"assignment\":{\"p\":false,\"q\":true,\"r\":false},\"value\":true},{\"assignment\":{\"p\":false,\"q\":true,\"r\":true},\"value\":true},{\"assignment\":{\"p\":true,\"q\":false,\"r\":false},\"value\":true},{\"assignment\":{\"p\":true,\"q\":false,\"r\":true},\"value\":true},{\"assignment\":{\"p\":true,\"q\":true,\"r\":false},\"value\":false},{\"assignment\":{\"p\":true,\"q\":true,\"r\":true},\"value\":true}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 3 个变量的全部 2^3 = 8 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_implies_chain",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "expression": "p <-> q <-> r",
+      "action": "truth_table"
+    },
+    "output": "真值表：p,q,r ⇒ 共 8 行；可满足式（有真有假）\np | q | r | 结果\nF | F | F | F\nF | F | T | T\nF | T | F | T\nF | T | T | F\nT | F | F | T\nT | F | T | F\nT | T | F | F\nT | T | T | T\n校验：逐行穷举 3 个变量的全部 2^3 = 8 种赋值并递归求值。",
+    "artifact": "{\"summary\":\"真值表：p,q,r ⇒ 共 8 行；可满足式（有真有假）\",\"data\":{\"variables\":[\"p\",\"q\",\"r\"],\"tautology\":false,\"rows\":[{\"assignment\":{\"p\":false,\"q\":false,\"r\":false},\"value\":false},{\"assignment\":{\"p\":false,\"q\":false,\"r\":true},\"value\":true},{\"assignment\":{\"p\":false,\"q\":true,\"r\":false},\"value\":true},{\"assignment\":{\"p\":false,\"q\":true,\"r\":true},\"value\":false},{\"assignment\":{\"p\":true,\"q\":false,\"r\":false},\"value\":true},{\"assignment\":{\"p\":true,\"q\":false,\"r\":true},\"value\":false},{\"assignment\":{\"p\":true,\"q\":true,\"r\":false},\"value\":false},{\"assignment\":{\"p\":true,\"q\":true,\"r\":true},\"value\":true}],\"contradiction\":false},\"v\":1,\"kind\":\"table\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"逐行穷举 3 个变量的全部 2^3 = 8 种赋值并递归求值。\"}",
+    "isError": false,
+    "name": "disc_truth_iff_chain",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "set_a": "{3,1,3,2}",
+      "set_b": "2,4,4",
+      "action": "sets",
+      "set_op": "union"
+    },
+    "output": "union({3,1,3,2}, 2,4,4) = {1, 2, 3, 4}\n校验：集合元素去重并按字典序排列。",
+    "artifact": "{\"summary\":\"union({3,1,3,2}, 2,4,4) = {1, 2, 3, 4}\",\"data\":{\"result\":[\"1\",\"2\",\"3\",\"4\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"集合元素去重并按字典序排列。\"}",
+    "isError": false,
+    "name": "disc_sets_duplicates",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "edges": [
+        "A—B:2",
+        "B—C:1"
+      ],
+      "start": "A",
+      "action": "graph",
+      "end": "C"
+    },
+    "output": "从 A 到 C 的最短路：A → B → C，距离 3\n校验：路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 3。",
+    "artifact": "{\"summary\":\"从 A 到 C 的最短路：A → B → C，距离 3\",\"data\":{\"path\":[\"A\",\"B\",\"C\"],\"distance\":3},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 3。\"}",
+    "isError": false,
+    "name": "disc_graph_string_em_dash",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "shortest_path",
+      "vertices": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ],
+        [
+          "A",
+          "C",
+          1
+        ],
+        [
+          "B",
+          "D",
+          1
+        ],
+        [
+          "C",
+          "D",
+          1
+        ]
+      ],
+      "start": "A",
+      "action": "graph",
+      "end": "D"
+    },
+    "output": "从 A 到 D 的最短路：A → B → D，距离 2\n校验：路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 2。",
+    "artifact": "{\"summary\":\"从 A 到 D 的最短路：A → B → D，距离 2\",\"data\":{\"path\":[\"A\",\"B\",\"D\"],\"distance\":2},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"路径首尾为起点/终点，相邻顶点均为图中边，权重和 = 2。\"}",
+    "isError": false,
+    "name": "disc_graph_shortest_tie",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "graph_op": "mst",
+      "vertices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "edges": [
+        [
+          "A",
+          "B",
+          -2
+        ],
+        [
+          "B",
+          "C",
+          3
+        ],
+        [
+          "A",
+          "C",
+          1
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "最小生成树总权重 = -1；选边：A-B(-2)，A-C(1)\n校验：Kruskal 按权升序加边并查集判环；选中 2 条边，总权重 = -1。",
+    "artifact": "{\"summary\":\"最小生成树总权重 = -1；选边：A-B(-2)，A-C(1)\",\"data\":{\"edges\":[[\"A\",\"B\",-2],[\"A\",\"C\",1]],\"total_weight\":-1},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"Kruskal 按权升序加边并查集判环；选中 2 条边，总权重 = -1。\"}",
+    "isError": false,
+    "name": "disc_graph_mst_negative",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "edges": [
+        [
+          "A",
+          "B",
+          1
+        ]
+      ],
+      "action": "graph"
+    },
+    "output": "图：2 个顶点，1 条边；连通；二分图\n校验：连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。",
+    "artifact": "{\"summary\":\"图：2 个顶点，1 条边；连通；二分图\",\"data\":{\"connected\":true,\"components\":[[\"A\",\"B\"]],\"vertices\":2,\"edges\":1,\"bipartite\":true,\"degrees\":{\"A\":1,\"B\":1}},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。\"}",
+    "isError": false,
+    "name": "disc_graph_default_summary",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "sequence": "arithmetic",
+      "action": "sequence",
+      "n": 4
+    },
+    "output": "等差数列第 4 项 a_n = 4，前 4 项和 S_n = 10\n校验：通项公式 a_n=a_1+(n-1)d；求和公式 S_n=n(2a_1+(n-1)d)/2 代入校验。",
+    "artifact": "{\"summary\":\"等差数列第 4 项 a_n = 4，前 4 项和 S_n = 10\",\"data\":{\"term\":4,\"sum\":10,\"n\":4},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"通项公式 a_n=a_1+(n-1)d；求和公式 S_n=n(2a_1+(n-1)d)/2 代入校验。\"}",
+    "isError": false,
+    "name": "disc_seq_arith_defaults",
+    "tool": "math_discrete"
+  },
+  {
+    "args": {
+      "action": "linear_program",
+      "constraints": [
+        {
+          "coeffs": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 10
+        },
+        {
+          "coeffs": [
+            1,
+            0,
+            0,
+            0
+          ],
+          "sense": "<=",
+          "rhs": 3
+        },
+        {
+          "coeffs": [
+            0,
+            1,
+            0,
+            0
+          ],
+          "sense": "<=",
+          "rhs": 4
+        },
+        {
+          "coeffs": [
+            0,
+            0,
+            1,
+            0
+          ],
+          "sense": "<=",
+          "rhs": 5
+        },
+        {
+          "coeffs": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "sense": "<=",
+          "rhs": 2
+        }
+      ],
+      "objective": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "output": "线性规划最优值 = 10（最大）；最优解 x = (3, 4, 1, 2)\n校验：约束最大违反量 = 0；目标值回代重算 = 10；枚举候选顶点 24 个。\n注意：采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。",
+    "artifact": "{\"summary\":\"线性规划最优值 = 10（最大）；最优解 x = (3, 4, 1, 2)\",\"data\":{\"solution\":[3,4,1,2],\"value\":10,\"status\":\"optimal\",\"objective\":\"1·x1 + 1·x2 + 1·x3 + 1·x4\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"采用顶点枚举法（精确覆盖有界线性规划的顶点）；若可行域无界且目标无界，请补充约束或使用单纯形法。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"约束最大违反量 = 0；目标值回代重算 = 10；枚举候选顶点 24 个。\"}",
+    "isError": false,
+    "name": "opt_lp_4vars",
+    "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "variables": [
+        "x"
+      ],
+      "expression": "(x-10)^2",
+      "initial": [
+        0
+      ],
+      "bounds": [
+        [
+          -5,
+          5
+        ]
+      ],
+      "action": "numeric"
+    },
+    "output": "数值最小化：最小值 ≈ 25，点 (x=5)（38 次迭代，收敛）\n校验：回代目标函数 f(point) = 25，与返回值一致；点位于给定边界内。 Nelder–Mead 仅保证局部最优候选。\n注意：Nelder–Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。",
+    "artifact": "{\"summary\":\"数值最小化：最小值 ≈ 25，点 (x=5)（38 次迭代，收敛）\",\"data\":{\"variables\":[\"x\"],\"converged\":true,\"value\":25,\"point\":[5],\"iterations\":38},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"Nelder\\u2013Mead 是局部无导数优化方法，结果为局部最优候选；多峰问题请尝试多个初始点。\"],\"steps\":[],\"assumptions\":\"\",\"verification\":\"回代目标函数 f(point) = 25，与返回值一致；点位于给定边界内。 Nelder\\u2013Mead 仅保证局部最优候选。\"}",
+    "isError": false,
+    "name": "opt_numeric_bounds_inside",
+    "tool": "math_optimize"
   }
 ]

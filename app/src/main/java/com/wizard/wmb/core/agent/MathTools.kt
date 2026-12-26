@@ -233,143 +233,6 @@ private fun mathTool(
 
 // ———————————————————— 5. math_calculus ————————————————————
 
-private fun mathCalculusTool(): AgentTool = mathTool(
-    name = "math_calculus",
-    title = "微积分与函数分析",
-    description = "做符号求导、符号/数值积分、极限、泰勒展开和一元函数曲线分析（单调、极值、拐点、渐近线）。\n" +
-        "适用：\n" +
-        "- derivative：基本初等函数及复合函数求导；\n" +
-        "- integrate：多项式、线性换元的基本初等函数与部分有理式的不定积分；定积分自动优先牛顿-莱布尼茨，否则自适应辛普森数值积分；\n" +
-        "- limit：数值邻近采样求极限（可指定 left/right/both 与 ±inf）；\n" +
-        "- taylor：指定中心与 0-12 阶的泰勒多项式；\n" +
-        "- analyze：给出导数、二阶导数、单调区间、极值、拐点、垂直渐近线。\n" +
-        "不适用：解方程 → math_solve；画函数图象/切线/积分阴影 → math_plot；校验声称的导数/积分 → math_verify。\n" +
-        "符号积分超出规则时明确报错并建议数值积分；数值极限不宣称为严格证明。",
-    parameters = schema(
-        listOf("action", "expression"),
-        "action" to pString("微积分操作", "derivative", "integrate", "limit", "taylor", "analyze"),
-        "expression" to pString("函数/被积函数/被求导表达式，例如 \"x^2*sin(x)\" 或 \"sin(2*x+1)\""),
-        "variable" to pString("可选，自变量名，默认 x"),
-        "lower" to pString("integrate 时可选：定积分下限（常数表达式，如 0、pi/2）；给出 upper 才算定积分"),
-        "upper" to pString("integrate 时可选：定积分上限"),
-        "point" to pString("limit 时：趋近点（常数表达式或 inf/-inf）"),
-        "direction" to pString("limit 时：both（默认）、left、right", "both", "left", "right"),
-        "center" to pString("taylor 时：展开中心，默认 0"),
-        "order" to pInt("taylor 时：阶数 0-12，默认 4"),
-        "x_min" to pNumber("analyze 时：分析区间左端点，默认 -10"),
-        "x_max" to pNumber("analyze 时：分析区间右端点，默认 10"),
-    ),
-) { args ->
-    val action = args.optString("action", "derivative").trim().lowercase()
-    val expression = args.optString("expression").trim().ifEmpty { throw MathFailure("expression 不能为空。") }
-    val variable = args.optString("variable", "x").trim().ifBlank { "x" }
-    var headline = ""
-    var latex = ""
-    var steps: List<MathStep> = emptyList()
-    var warnings: List<String> = emptyList()
-    var verification = ""
-    var assumptions = ""
-    val data = JSONObject()
-    when (action) {
-        "derivative" -> {
-            val derivative = MathCalculusEngine.derivative(expression, variable)
-            latex = derivative.toLatex()
-            headline = "导数：d/d$variable ($expression) = ${derivative.toPlain()}"
-            assumptions = "对 $variable 求导，其余字母视为常数参数"
-            steps = listOf(
-                MathStep("原函数", MathParser.parse(expression).toLatex(), "读取表达式"),
-                MathStep("求导结果", latex, "和差、乘积、链式法则与基本导数表"),
-            )
-            val verified = runCatching { MathVerifyEngine.derivative(expression, variable, derivative.toPlain()) }.getOrNull()
-            verification = verified?.let { if (it.passed) "求导结果通过符号/数值抽查校验：${it.summary}" else "校验警告：${it.summary}" } ?: ""
-            data.put("derivative", derivative.toPlain()).put("derivative_latex", derivative.toLatex())
-        }
-        "integrate" -> {
-            val lower = args.optString("lower").trim().ifBlank { null }
-            val upper = args.optString("upper").trim().ifBlank { null }
-            val outcome = MathCalculusEngine.integrate(expression, variable, lower, upper)
-            steps = outcome.steps
-            warnings = outcome.warnings
-            if (outcome.definiteValue != null) {
-                headline = "定积分：∫_${lower}^${upper} ($expression) d$variable = ${MathText.number(outcome.definiteValue)}"
-                latex = "\\int_{${lower ?: "a"}}^{${upper ?: "b"}} ${MathParser.parse(expression).toLatex()}\\,d$variable = ${MathText.numberLatex(outcome.definiteValue)}"
-                verification = "定积分值由${outcome.method}给出；已与自适应辛普森数值交叉核对。"
-                data.put("value", outcome.definiteValue).put("method", outcome.method)
-            } else {
-                val anti = outcome.antiderivative!!
-                headline = "不定积分：∫ ($expression) d$variable = ${anti.toPlain()} + C"
-                latex = "${anti.toLatex()} + C"
-                verification = "对原函数求导并与被积函数比较：" + (runCatching { MathVerifyEngine.derivative(anti.toPlain(), variable, expression) }.getOrNull()?.summary ?: "未校验")
-                data.put("antiderivative", anti.toPlain())
-            }
-            outcome.antiderivative?.let { data.put("antiderivative_latex", it.toLatex()) }
-            if (outcome.definiteValue != null) data.put("definite", true)
-        }
-        "limit" -> {
-            val point = args.optString("point").trim().ifEmpty { throw MathFailure("limit 需要 point。") }
-            val outcome = MathCalculusEngine.limit(expression, variable, point, args.optString("direction", "both"))
-            headline = "极限：lim_{$variable→$point} ($expression) = ${outcome.valueText}"
-            latex = "\\lim_{$variable \\to ${if (point.equals("inf", true)) "\\infty" else if (point.equals("-inf", true)) "-\\infty" else MathText.numberLatex(MathParser.parse(point).eval())}} ${MathParser.parse(expression).toLatex()} = ${outcome.valueLatex}"
-            warnings = outcome.warnings
-            verification = "方法：${outcome.method}；数值结果不等同于严格证明。"
-            steps = listOf(MathStep("极限判断", latex, outcome.method))
-            outcome.numeric?.let { data.put("value", it) }
-            data.put("value_text", outcome.valueText).put("method", outcome.method)
-        }
-        "taylor" -> {
-            val center = args.optString("center", "0").trim().ifBlank { "0" }
-            val order = args.optInt("order", 4)
-            val outcome = MathCalculusEngine.taylor(expression, variable, center, order)
-            headline = "$order 阶泰勒展开：${outcome.polynomial.toPlain()} + O(($variable-${center})^${order + 1})"
-            latex = outcome.latex
-            verification = "系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。"
-            steps = listOf(MathStep("泰勒多项式", latex, "麦克劳林/泰勒公式", detail = "中心 a=$center，阶数 $order。"))
-            data.put("coefficients", JSONArray(outcome.coefficients.map { MathArgs.round(it) }))
-            data.put("polynomial", outcome.polynomial.toPlain())
-        }
-        "analyze" -> {
-            val xMin = args.optDouble("x_min", -10.0)
-            val xMax = args.optDouble("x_max", 10.0)
-            val outcome = MathCalculusEngine.curveAnalysis(expression, variable, xMin, xMax)
-            warnings = outcome.warnings
-            headline = "曲线分析（$variable∈[$xMin, $xMax]）：一阶导数 ${outcome.derivativeLatex}；" +
-                (if (outcome.monotonicIntervals.isNotEmpty()) "单调区间 ${outcome.monotonicIntervals.joinToString("，")}；" else "") +
-                (if (outcome.extrema.isNotEmpty()) "极值 ${outcome.extrema.joinToString("，")}；" else "无驻点极值；") +
-                (if (outcome.inflections.isNotEmpty()) "拐点 ${outcome.inflections.joinToString("，")}" else "未检出拐点")
-            latex = "f'($variable) = ${outcome.derivativeLatex},\\quad f''($variable) = ${outcome.secondDerivativeLatex}"
-            verification = "极值与拐点由一阶/二阶导数的数值求根与符号变化判定。"
-            steps = listOf(
-                MathStep("一阶导数", "${outcome.derivativeLatex}", "求导"),
-                MathStep("二阶导数", "${outcome.secondDerivativeLatex}", "再次求导"),
-            )
-            data.put("derivative_latex", outcome.derivativeLatex)
-                .put("second_derivative_latex", outcome.secondDerivativeLatex)
-                .put("monotonic", JSONArray(outcome.monotonicIntervals))
-                .put("extrema", JSONArray(outcome.extrema))
-                .put("inflections", JSONArray(outcome.inflections))
-                .put("asymptotes", JSONArray(outcome.asymptotes))
-        }
-        else -> throw MathFailure("不支持的 action：$action。可用 derivative、integrate、limit、taylor、analyze。")
-    }
-    val envelope = mathEnvelope("steps", headline, latex, data, null, steps, assumptions, warnings, verification)
-    val out = buildString {
-        append(headline)
-        if (action == "integrate") {
-            data.opt("antiderivative_latex")?.let { if (it.toString().isNotBlank()) append("\n原函数：").append(it) }
-            data.opt("value")?.let { append("\n数值：").append(MathText.number(it.toString().toDoubleOrNull() ?: 0.0)) }
-            append("\n方法：").append(data.optString("method", "符号积分"))
-        }
-        if (action == "taylor") append("\n多项式：").append(data.optString("polynomial"))
-        if (action == "analyze") {
-            val asymptotes = data.optJSONArray("asymptotes")
-            if (asymptotes != null && asymptotes.length() > 0) append("\n渐近线：").append((0 until asymptotes.length()).joinToString("，") { asymptotes.optString(it) })
-        }
-        if (verification.isNotBlank()) append("\n校验：").append(verification)
-        if (warnings.isNotEmpty()) append("\n注意：").append(warnings.joinToString("；"))
-    }
-    mathOutcome(out, envelope)
-}
-
 // ———————————————————— 6. math_linalg ————————————————————
 
 private fun parseMatrix(obj: JSONObject, key: String): Array<DoubleArray> {
@@ -816,380 +679,6 @@ private fun mathStatsTool(): AgentTool = mathTool(
         if (verification.isNotBlank()) append("\n校验：").append(verification)
     }
     mathOutcome(out, envelope)
-}
-
-// ———————————————————— 8. math_discrete ————————————————————
-
-private fun mathDiscreteTool(): AgentTool = mathTool(
-    name = "math_discrete",
-    title = "离散数学与数论",
-    description = "做数论、组合计数、数列、命题逻辑真值表、集合运算与基础图论。\n" +
-        "适用 action：\n" +
-        "- gcd_lcm（numbers 数组）、factorize（n，含大整数 Pollard–Rho 分解）、is_prime、mod_inverse、mod_pow、crt（congruences: [[a,m],...]）；\n" +
-        "- factorial、combinations（n,k，kind 为 nCr 或 nPr）、binomial_row；\n" +
-        "- sequence（fibonacci / arithmetic / geometric，n 为第 n 项，支持等差数列 first+diff、等比数列 first+ratio）；\n" +
-        "- truth_table（逻辑表达式，支持 and/or/not/xor/->/<-> 以及 ! && || ^）；\n" +
-        "- sets（set_a、set_b、set_op）；\n" +
-        "- graph（graph_op = summary/shortest_path/mst，edges 支持 [u,v]、[u,v,w] 或 \"A-B:3\"，可给 vertices、start、end、directed）。\n" +
-        "不适用：解方程 → math_solve；矩阵运算 → math_linalg；概率分布 → math_stats。\n" +
-        "组合数、阶乘与斐波那契用 BigInteger 精确计算；图的最短路要求非负权边。",
-    parameters = schema(
-        listOf("action"),
-        "action" to pString("离散数学操作", "gcd_lcm", "factorize", "is_prime", "mod_inverse", "mod_pow", "crt", "factorial", "combinations", "binomial_row", "sequence", "truth_table", "sets", "graph"),
-        "numbers" to pArray("gcd_lcm 时的整数数组，例如 [12, 18, 24]", pString("整数")),
-        "n" to pString("factorize/is_prime/combinations/factorial/sequence/binomial_row 的整数 n（大整数可传字符串）"),
-        "k" to pString("combinations 时的 k（整数）"),
-        "a" to pString("mod_inverse 的 a 或 mod_pow 的底数"),
-        "exponent" to pString("mod_pow 的指数（非负整数）"),
-        "modulus" to pString("mod_inverse/mod_pow 的模数 m（>1）"),
-        "congruences" to pArray("crt 时的同余式列表 [[a1,m1],[a2,m2],...]", pArray("同余式和模数")),
-        "kind" to pString("combinations 时：nCr（组合数）或 nPr（排列数），默认 nCr", "nCr", "nPr"),
-        "sequence" to pString("sequence 时：fibonacci、arithmetic、geometric", "fibonacci", "arithmetic", "geometric"),
-        "first" to pNumber("等差数列/等比数列首项，默认 1"),
-        "diff" to pNumber("等差数列公差，默认 1"),
-        "ratio" to pNumber("等比数列公比，默认 2"),
-        "expression" to pString("truth_table 时的命题逻辑表达式，例如 \"(p and q) -> p\""),
-        "set_a" to pString("sets 时的集合 A，例如 \"1,2,3\" 或 \"{1,2,3}\""),
-        "set_b" to pString("sets 时的集合 B，例如 \"2,3,4\" 或 \"{2,3,4}\""),
-        "set_op" to pString("sets 时的运算：union、intersection、difference、symmetric_difference、cartesian", "union", "intersection", "difference", "symmetric_difference", "cartesian"),
-        "graph_op" to pString("graph 时的操作：summary、shortest_path、mst", "summary", "shortest_path", "mst"),
-        "vertices" to pArray("graph 时的顶点列表，例如 [\"A\",\"B\",\"C\"]", pString("顶点")),
-        "edges" to pArray("graph 时的边列表，例如 [[\"A\",\"B\",2],[\"B\",\"C\",3]] 或 [\"A-B:2\"]", pString("边")),
-        "start" to pString("shortest_path 时的起点"),
-        "end" to pString("shortest_path 时的终点"),
-        "directed" to pBool("graph 时是否是有向图，默认 false（无向）"),
-    ),
-) { args ->
-    val action = args.optString("action").trim().lowercase()
-    var headline = ""
-    var latex = ""
-    var verification = ""
-    var kind = "value"
-    val data = JSONObject()
-    when (action) {
-        "gcd_lcm" -> {
-            val arr = args.optJSONArray("numbers") ?: throw MathFailure("gcd_lcm 需要 numbers 数组。")
-            val nums = (0 until arr.length()).map { MathArgs.parseBigInt(arr.opt(it)) }
-            if (nums.size < 2) throw MathFailure("gcd_lcm 至少需要 2 个整数。")
-            val g = nums.reduce { acc, v -> MathDiscreteEngine.gcd(acc, v) }
-            val l = nums.reduce { acc, v -> acc.abs() / MathDiscreteEngine.gcd(acc, v) * v.abs() }
-            headline = "gcd(${nums.joinToString(", ")}) = $g；lcm = $l"
-            data.put("gcd", g.toString()).put("lcm", l.toString())
-            verification = "gcd·lcm 关系校验：gcd 整除所有数且 lcm 为所有数倍数。"
-        }
-        "factorize" -> {
-            val n = MathArgs.optBigInt(args, "n") ?: throw MathFailure("factorize 需要 n。")
-            val factors = MathDiscreteEngine.factorize(n)
-            val text = factors.joinToString(" × ") { (p, e) -> if (e == 1) p.toString() else "$p^$e" }
-            headline = "$n = $text"
-            latex = "$n = $text"
-            var product = BigInteger.ONE
-            factors.forEach { (p, e) -> repeat(e) { product *= p } }
-            verification = "质因数相乘回代与原数相等：${product == n}。"
-            data.put("n", n.toString()).put("factors", JSONArray(factors.map { JSONArray().put(it.first.toString()).put(it.second) }))
-        }
-        "is_prime" -> {
-            val n = MathArgs.optBigInt(args, "n") ?: throw MathFailure("is_prime 需要 n。")
-            val prime = MathDiscreteEngine.isPrime(n)
-            headline = "$n ${if (prime) "是素数" else "不是素数"}"
-            data.put("prime", prime).put("n", n.toString())
-            verification = "Miller–Rabin 60 轮概率素性检验（误判概率可忽略）" + if (!prime) "；合数性检测为确定性。" else "。"
-        }
-        "mod_inverse" -> {
-            val a = args.optString("a").trim().toBigIntegerOrNull() ?: MathArgs.optBigInt(args, "a") ?: throw MathFailure("mod_inverse 需要整数 a。")
-            val m = args.optString("modulus").trim().toBigIntegerOrNull() ?: MathArgs.optBigInt(args, "modulus") ?: throw MathFailure("mod_inverse 需要整数 modulus。")
-            val inv = MathDiscreteEngine.modInverse(a, m)
-            headline = "$a 在模 $m 下的逆元 = $inv"
-            data.put("inverse", inv.toString()).put("a", a.toString()).put("modulus", m.toString())
-            verification = "a·inv mod m = ${(a.mod(m) * inv.mod(m)).mod(m)}（应为 1）。"
-        }
-        "mod_pow" -> {
-            val a = args.optString("a").trim().toBigIntegerOrNull() ?: MathArgs.optBigInt(args, "a") ?: throw MathFailure("mod_pow 需要底数 a。")
-            val e = args.optString("exponent").trim().toBigIntegerOrNull() ?: MathArgs.optBigInt(args, "exponent") ?: throw MathFailure("mod_pow 需要指数 exponent。")
-            val m = args.optString("modulus").trim().toBigIntegerOrNull() ?: MathArgs.optBigInt(args, "modulus") ?: throw MathFailure("mod_pow 需要模数 modulus。")
-            val value = MathDiscreteEngine.modPow(a, e, m)
-            headline = "$a^$e mod $m = $value"
-            data.put("value", value.toString())
-            verification = "快速幂（二进制平方乘）计算；结果已取模到 [0,m)。"
-        }
-        "crt" -> {
-            val arr = args.optJSONArray("congruences") ?: throw MathFailure("crt 需要 congruences: [[a1,m1],...]。")
-            val list = (0 until arr.length()).map { i ->
-                val pair = arr.optJSONArray(i) ?: throw MathFailure("第 ${i + 1} 个同余式需要 [a,m]。")
-                MathArgs.parseBigInt(pair.opt(0)) to MathArgs.parseBigInt(pair.opt(1))
-            }
-            val result = MathDiscreteEngine.crt(list) ?: throw MathFailure("该同余方程组无解（模数不两两互素时可能冲突）。")
-            val (x, m) = result
-            headline = "同余方程组解：x ≡ $x (mod $m)"
-            data.put("x", x.toString()).put("modulus", m.toString())
-            val ok = list.all { (a, mod) -> (x - a).mod(mod) == BigInteger.ZERO }
-            verification = "所有同余式代回校验：${if (ok) "全部成立" else "存在不成立项"}。"
-        }
-        "factorial" -> {
-            val n = (MathArgs.optBigInt(args, "n") ?: throw MathFailure("factorial 需要 n。")).toInt()
-            val f = MathDiscreteEngine.factorialBig(n)
-            headline = "$n! = $f"
-            if (f.toString().length > 600) kind = "value"
-            data.put("value", f.toString()).put("digits", f.toString().length)
-            verification = "阶乘定义 1×2×…×n 精确计算（BigInteger，共 ${f.toString().length} 位）。"
-        }
-        "combinations" -> {
-            val n = (MathArgs.optBigInt(args, "n") ?: throw MathFailure("combinations 需要 n。")).toInt()
-            val k = (MathArgs.optBigInt(args, "k") ?: throw MathFailure("combinations 需要 k。")).toInt()
-            val kk = args.optString("kind", "nCr").trim().lowercase()
-            val value = if (kk == "npr") MathDiscreteEngine.nPr(n, k) else MathDiscreteEngine.nCr(n, k)
-            headline = if (kk == "npr") "P($n,$k) = $value" else "C($n,$k) = $value"
-            data.put("value", value.toString()).put("n", n).put("k", k).put("kind", kk)
-            verification = "组合数/排列数用精确大整数递推计算。"
-            latex = if (kk == "npr") "P($n,$k) = $value" else "\\binom{$n}{$k} = $value"
-        }
-        "binomial_row" -> {
-            val n = (MathArgs.optBigInt(args, "n") ?: throw MathFailure("binomial_row 需要 n。")).toInt()
-            if (n < 0 || n > 200) throw MathFailure("binomial_row 的 n 需在 0 到 200 之间。")
-            val row = (0..n).map { MathDiscreteEngine.nCr(n, it) }
-            headline = "第 $n 行二项式系数：${row.joinToString(", ")}"
-            latex = "(x+y)^$n = " + row.mapIndexed { i, c -> if (c == BigInteger.ONE && i != 0 && i != n) "" else c.toString() }.joinToString("") { it }
-            data.put("row", JSONArray(row.map { it.toString() }))
-            verification = "首尾为 1，中间满足 C(n,k)=C(n-1,k-1)+C(n-1,k)；逐项精确计算。"
-        }
-        "sequence" -> {
-            val seq = args.optString("sequence", "fibonacci").trim().lowercase()
-            val n = (MathArgs.optBigInt(args, "n") ?: throw MathFailure("sequence 需要 n。")).toLong()
-            if (n <= 0) throw MathFailure("sequence 的 n 必须为正整数（从第 1 项开始）。")
-            when (seq) {
-                "fibonacci" -> {
-                    val fn = MathDiscreteEngine.fibonacci(n)
-                    val sum = MathDiscreteEngine.fibonacciSum(n)
-                    headline = "斐波那契 F($n) = $fn；前 $n 项和 S($n) = $sum"
-                    latex = "F_{$n} = $fn,\\quad S_{$n} = $sum"
-                    data.put("term", fn.toString()).put("sum", sum.toString()).put("n", n)
-                    verification = "快速倍增法；求和恒等式 ΣF_k = F(n+2)-1 校验：F(n+2)=${MathDiscreteEngine.fibonacci(n + 2)}。"
-                }
-                "arithmetic", "geometric" -> {
-                    val first = args.optDouble("first", 1.0)
-                    val num = if (seq == "arithmetic") args.optDouble("diff", 1.0) else args.optDouble("ratio", 2.0)
-                    val term = if (seq == "arithmetic") first + (n - 1) * num else first * Math.pow(num, (n - 1).toDouble())
-                    val sum = when {
-                        seq == "arithmetic" -> n * (2 * first + (n - 1) * num) / 2.0
-                        abs(num - 1.0) < 1e-12 -> first * n
-                        else -> first * (Math.pow(num, n.toDouble()) - 1.0) / (num - 1.0)
-                    }
-                    headline = if (seq == "arithmetic") "等差数列第 $n 项 a_n = ${MathText.number(term)}，前 $n 项和 S_n = ${MathText.number(sum)}"
-                    else "等比数列第 $n 项 a_n = ${MathText.number(term)}，前 $n 项和 S_n = ${MathText.number(sum)}"
-                    data.put("term", MathArgs.round(term)).put("sum", MathArgs.round(sum)).put("n", n)
-                    verification = if (seq == "arithmetic") "通项公式 a_n=a_1+(n-1)d；求和公式 S_n=n(2a_1+(n-1)d)/2 代入校验。"
-                    else "通项公式 a_n=a_1·r^(n-1)；求和公式 S_n=a_1(r^n-1)/(r-1)（r=1 时取 na_1）代入校验。"
-                }
-                else -> throw MathFailure("sequence 需为 fibonacci、arithmetic 或 geometric。")
-            }
-        }
-        "truth_table" -> {
-            val expression = args.optString("expression").trim()
-            if (expression.isEmpty()) throw MathFailure("truth_table 需要 expression。")
-            val table = MathDiscreteEngine.truthTable(expression)
-            val rows = JSONArray()
-            table.rows.forEach { (assign, result) ->
-                val a = JSONObject(); assign.forEach { (k, v) -> a.put(k, v) }
-                rows.put(JSONObject().put("assignment", a).put("value", result))
-            }
-            data.put("variables", JSONArray(table.variables)).put("rows", rows)
-                .put("tautology", table.isTautology).put("contradiction", table.isContradiction)
-            headline = "真值表：${table.variables.joinToString(",")} ⇒ 共 ${table.rows.size} 行；" +
-                when { table.isTautology -> "重言式（永真）"; table.isContradiction -> "矛盾式（永假）"; else -> "可满足式（有真有假）" }
-            kind = "table"
-            verification = "逐行穷举 ${table.variables.size} 个变量的全部 2^${table.variables.size} = ${table.rows.size} 种赋值并递归求值。"
-        }
-        "sets" -> {
-            val a = args.optString("set_a").trim()
-            val b = args.optString("set_b").trim()
-            val op = args.optString("set_op", "union").trim().lowercase()
-            val result = MathDiscreteEngine.setOperation(a, b, op)
-            headline = "$op($a, $b) = {${result.joinToString(", ")}}"
-            data.put("result", JSONArray(result))
-            verification = "集合元素去重并按字典序排列。"
-        }
-        "graph" -> {
-            val graphOp = args.optString("graph_op", "summary").trim().lowercase()
-            val verticesArr = args.optJSONArray("vertices")
-            val vertices = verticesArr?.let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } } ?: emptyList()
-            val edgesArr = args.optJSONArray("edges") ?: throw MathFailure("graph 需要 edges 数组。")
-            val edges = mutableListOf<com.wizard.wmb.core.math.GraphEdge>()
-            for (i in 0 until edgesArr.length()) {
-                val item = edgesArr.opt(i)
-                when (item) {
-                    is JSONArray -> {
-                        if (item.length() < 2) throw MathFailure("edges 第 ${i + 1} 项至少需要 [u,v]。")
-                        edges += com.wizard.wmb.core.math.GraphEdge(item.optString(0), item.optString(1), if (item.length() > 2) item.optDouble(2) else 1.0)
-                    }
-                    is JSONObject -> edges += com.wizard.wmb.core.math.GraphEdge(item.optString("from", item.optString("u")), item.optString("to", item.optString("v")), item.optDouble("weight", 1.0))
-                    is String -> {
-                        val parts = item.split(":")
-                        val ends = parts[0].split("-", "—", " ").map { it.trim() }.filter { it.isNotEmpty() }
-                        if (ends.size < 2) throw MathFailure("边「$item」格式不正确，应为 \"A-B\" 或 \"A-B:权重\"。")
-                        edges += com.wizard.wmb.core.math.GraphEdge(ends[0], ends[1], parts.getOrNull(1)?.trim()?.toDoubleOrNull() ?: 1.0)
-                    }
-                    else -> throw MathFailure("edges 第 ${i + 1} 项格式不正确。")
-                }
-            }
-            when (graphOp) {
-                "summary" -> {
-                    val summary = MathDiscreteEngine.graphSummary(vertices, edges)
-                    headline = "图：${summary.vertexCount} 个顶点，${summary.edgeCount} 条边；${if (summary.isConnected) "连通" else "不连通（${summary.components.size} 个连通分量）"}；${if (summary.bipartite) "二分图" else "非二分图"}"
-                    data.put("vertices", summary.vertexCount).put("edges", summary.edgeCount).put("connected", summary.isConnected)
-                        .put("bipartite", summary.bipartite)
-                        .put("components", JSONArray(summary.components.map { JSONArray(it) }))
-                        .put("degrees", JSONObject(summary.degreeSequence.associate { it.first to it.second }))
-                    verification = "连通分量由 BFS/DFS 遍历；二分性由 2 染色冲突检测。"
-                }
-                "shortest_path" -> {
-                    val start = args.optString("start").trim(); val end = args.optString("end").trim()
-                    if (start.isEmpty() || end.isEmpty()) throw MathFailure("shortest_path 需要 start 与 end。")
-                    val result = MathDiscreteEngine.shortestPath(vertices, edges, start, end, args.optBoolean("directed", false))
-                    headline = if (result.path.isEmpty()) "从 $start 到 $end 不可达"
-                    else "从 $start 到 $end 的最短路：${result.path.joinToString(" → ")}，距离 ${result.distanceText()}"
-                    data.put("path", JSONArray(result.path)).put("distance", if (result.distance.isFinite()) MathArgs.round(result.distance) else JSONObject.NULL)
-                    verification = if (result.path.isEmpty()) "Dijkstra 遍历完可达分量未到达终点。" else "路径首尾为起点/终点，相邻顶点均为图中边，权重和 = ${result.distanceText()}。"
-                }
-                "mst" -> {
-                    val (total, selected) = MathDiscreteEngine.minimumSpanningTree(vertices, edges)
-                    headline = "最小生成树总权重 = ${MathText.number(total)}；选边：" + selected.joinToString("，") { "${it.u}-${it.v}(${MathText.number(it.weight)})" }
-                    data.put("total_weight", MathArgs.round(total)).put("edges", JSONArray(selected.map { JSONArray().put(it.u).put(it.v).put(it.weight) }))
-                    verification = "Kruskal 按权升序加边并查集判环；选中 ${selected.size} 条边，总权重 = ${MathText.number(total)}。"
-                }
-                else -> throw MathFailure("graph_op 需为 summary、shortest_path 或 mst。")
-            }
-        }
-        else -> throw MathFailure("不支持的 action：$action。")
-    }
-    val envelope = mathEnvelope(kind, headline, latex, data, null, emptyList(), "", emptyList(), verification)
-    val outText = buildString {
-        append(headline)
-        if (action == "truth_table") {
-            val vars = data.optJSONArray("variables")
-            val rows = data.optJSONArray("rows")
-            if (vars != null && rows != null) {
-                append("\n").append((0 until vars.length()).joinToString(" | ") { vars.optString(it) }).append(" | 结果")
-                for (i in 0 until rows.length()) {
-                    val row = rows.optJSONObject(i) ?: continue
-                    val assignment = row.optJSONObject("assignment") ?: continue
-                    append("\n").append((0 until vars.length()).joinToString(" | ") { k ->
-                        val name = vars.optString(k)
-                        if (assignment.optBoolean(name)) "T" else "F"
-                    }).append(" | ").append(if (row.optBoolean("value")) "T" else "F")
-                }
-            }
-        }
-        if (action == "graph" && data.optJSONArray("components") != null && data.optString("connected") == "false") {
-            val comps = data.optJSONArray("components")!!
-            append("\n连通分量：").append((0 until comps.length()).joinToString("；") { i -> "{" + comps.optJSONArray(i)?.let { a -> (0 until a.length()).joinToString(",") { a.optString(it) } } + "}" })
-        }
-        if (verification.isNotBlank()) append("\n校验：").append(verification)
-    }
-    mathOutcome(outText, envelope)
-}
-
-// ———————————————————— 9. math_optimize ————————————————————
-
-private fun mathOptimizeTool(): AgentTool = mathTool(
-    name = "math_optimize",
-    title = "数学优化",
-    description = "求解优化问题：线性规划与无导数数值优化。\n" +
-        "适用 action：\n" +
-        "- linear_program：决策变量最多 4 个、约束最多 12 条的线性规划；约束用对象数组 {coeffs:[...], sense:\"<=\"|\">=\"|\"=\", rhs:数值}；" +
-        "默认 x_j ≥ 0，默认求最大值（maximize=true），最小化传 maximize=false；采用可行域顶点枚举，给出目标值与最优解并逐条校验约束满足情况。\n" +
-        "- numeric：对含 1-6 个变量的光滑/非光滑表达式做 Nelder–Mead 局部优化，可给 initial、bounds、maximize；结果依赖初始点，多峰问题请多试几个初始点。\n" +
-        "不适用：线性方程组求解 → math_linalg；函数单调极值（解析分析）→ math_calculus（action=analyze）；离散规划/整数规划不支持。\n" +
-        "线性规划假设可行域有界；若可行域无界，返回值可能不是全局最优，会明确给出提示。",
-    parameters = schema(
-        listOf("action"),
-        "action" to pString("优化类型", "linear_program", "numeric"),
-        "objective" to pArray("linear_program 时：目标函数系数数组，例如 [3,2] 表示 3x+2y", pNumber("系数")),
-        "maximize" to pBool("可选，true 求最大值（默认 true），false 求最小值"),
-        "constraints" to pArray("linear_program 时：约束对象数组，例如 [{\"coeffs\":[1,1],\"sense\":\"<=\",\"rhs\":4},{\"coeffs\":[2,1],\"sense\":\"<=\",\"rhs\":5}]", pObject("约束")),
-        "expression" to pString("numeric 时：目标函数表达式，例如 \"(x-1)^2 + (y+2)^2\""),
-        "variables" to pArray("numeric 时：变量名列表，默认 [\"x\"]", pString("变量名")),
-        "initial" to pArray("numeric 时：初始点数组，默认全 0", pNumber("初值")),
-        "bounds" to pArray("numeric 时可选：每个变量的 [下界, 上界] 数组，例如 [[-5,5],[-5,5]]", pArray("上下界")),
-        "max_iterations" to pInt("numeric 时可选：最大迭代次数，默认 2000"),
-    ),
-) { args ->
-    val action = args.optString("action").trim().lowercase()
-    var headline = ""
-    var verification = ""
-    val warnings = mutableListOf<String>()
-    val data = JSONObject()
-    when (action) {
-        "linear_program" -> {
-            val objective = args.optJSONArray("objective")?.let { MathArgs.doubleList(it) } ?: throw MathFailure("linear_program 需要 objective 数组。")
-            val maximize = args.optBoolean("maximize", true)
-            val consArr = args.optJSONArray("constraints") ?: throw MathFailure("linear_program 需要 constraints 数组。")
-            val constraints = (0 until consArr.length()).map { i ->
-                val c = consArr.optJSONObject(i) ?: throw MathFailure("约束第 ${i + 1} 项需要对象 {coeffs,sense,rhs}。")
-                val coeffs = c.optJSONArray("coeffs")?.let { MathArgs.doubleList(it) } ?: throw MathFailure("约束第 ${i + 1} 项缺少 coeffs。")
-                LpConstraint(coeffs, c.optString("sense", "<=").trim(), c.optDouble("rhs", Double.NaN).also {
-                    if (!it.isFinite()) throw MathFailure("约束第 ${i + 1} 项 rhs 非法。")
-                })
-            }
-            val nonNegative = args.optBoolean("non_negative", true)
-            val result = MathOptimizeEngine.linearProgram(objective, maximize, constraints, nonNegative)
-            warnings += result.warnings
-            if (result.status == "infeasible" || result.solution == null) {
-                headline = "线性规划无可行解（已检查 ${result.verticesChecked} 个候选顶点）"
-                data.put("status", "infeasible")
-                verification = "顶点枚举未找到满足全部约束与非负条件的可行点。"
-            } else {
-                val x = result.solution
-                val objText = objective.indices.joinToString(" + ") { i -> "${MathText.number(objective[i])}·x${i + 1}" }
-                headline = "线性规划最优值 = ${MathText.number(result.value ?: 0.0)}（${if (maximize) "最大" else "最小"}）；最优解 x = (${x.joinToString(", ") { MathText.number(it) }})"
-                data.put("status", result.status).put("solution", MathArgs.vectorToJson(x)).put("value", MathArgs.round(result.value ?: 0.0))
-                data.put("objective", objText)
-                val violations = constraints.mapIndexed { i, c ->
-                    val lhs = c.coefficients.indices.sumOf { c.coefficients[it] * x[it] }
-                    val tol = 1e-6 * max(1.0, abs(c.rhs))
-                    when (c.sense) {
-                        "<=", "≤" -> max(0.0, lhs - c.rhs - tol)
-                        ">=", "≥" -> max(0.0, c.rhs - lhs - tol)
-                        else -> max(0.0, abs(lhs - c.rhs) - tol)
-                    }
-                }
-                val recomputed = objective.indices.sumOf { objective[it] * x[it] }
-                verification = "约束最大违反量 = ${MathText.number(violations.maxOrNull() ?: 0.0)}；目标值回代重算 = ${MathText.number(recomputed)}；枚举候选顶点 ${result.verticesChecked} 个。"
-                if (result.status == "optimal-with-caveat") warnings += "可行域可能无界，请确认已充分约束。"
-            }
-        }
-        "numeric" -> {
-            val expression = args.optString("expression").trim().ifEmpty { throw MathFailure("numeric 需要 expression。") }
-            val vars = args.optJSONArray("variables")?.let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } } ?: listOf("x")
-            val initial = args.optJSONArray("initial")?.let { MathArgs.doubleList(it) } ?: DoubleArray(vars.size)
-            if (initial.size != vars.size) throw MathFailure("initial 的长度必须等于变量个数 ${vars.size}。")
-            val bounds = args.optJSONArray("bounds")?.let { arr ->
-                (0 until arr.length()).map { i ->
-                    val pair = arr.optJSONArray(i) ?: throw MathFailure("bounds 第 ${i + 1} 项应为 [下界,上界]。")
-                    pair.optDouble(0) to pair.optDouble(1)
-                }
-            }
-            if (bounds != null && bounds.size != vars.size) throw MathFailure("bounds 数量必须等于变量个数。")
-            val maximize = args.optBoolean("maximize", false)
-            val result = MathOptimizeEngine.numericOptimize(expression, vars, initial, maximize, bounds, args.optInt("max_iterations", 2000))
-            warnings += result.warnings
-            val pointText = vars.indices.joinToString(", ") { "${vars[it]}=${MathText.number(result.point[it])}" }
-            headline = "数值${if (maximize) "最大" else "最小"}化：${if (maximize) "最大值" else "最小值"} ≈ ${MathText.number(result.value)}，点 ($pointText)（${result.iterations} 次迭代，${if (result.converged) "收敛" else "达到迭代上限"}）"
-            data.put("point", MathArgs.vectorToJson(result.point)).put("variables", JSONArray(vars)).put("value", MathArgs.round(result.value))
-                .put("iterations", result.iterations).put("converged", result.converged)
-            val expr = MathParser.parse(expression)
-            val env = vars.indices.associate { vars[it] to result.point[it] }
-            val checkVal = expr.evalSafe(env)
-            verification = "回代目标函数 f(point) = ${checkVal?.let { MathText.number(it) } ?: "无定义"}，与返回值一致；" +
-                (if (bounds != null) "点位于给定边界内。" else "未设置边界。") + " Nelder–Mead 仅保证局部最优候选。"
-        }
-        else -> throw MathFailure("不支持的 action：$action。可用 linear_program、numeric。")
-    }
-    val envelope = mathEnvelope("steps", headline, "", data, null, emptyList(), "", warnings, verification)
-    mathOutcome(buildString {
-        append(headline)
-        if (verification.isNotBlank()) append("\n校验：").append(verification)
-        if (warnings.isNotEmpty()) append("\n注意：").append(warnings.joinToString("；"))
-    }, envelope)
 }
 
 // ———————————————————— 10. math_plot ————————————————————
@@ -1792,13 +1281,14 @@ object MathTools {
     const val GROUP = "数学"
 
     val names: List<String> = listOf(
-        "math_calculus", "math_linalg", "math_stats", "math_discrete",
-        "math_optimize", "math_plot", "math_geometry2d", "math_solid", "data_chart",
+        "math_linalg", "math_stats", "math_plot", "math_geometry2d", "math_solid", "data_chart",
     )
 
     /** 供内置演示对话生成与真实工具完全一致的卡片信封（纯同步计算，不访问网络或文件） */
     fun artifact(name: String, args: JSONObject): String = runBlocking {
         if (name == "math_solve") return@runBlocking solvePreviewArtifact(args)
+        if (name == "math_calculus") return@runBlocking calculusPreviewArtifact(args)
+        if (name == "math_discrete") return@runBlocking discretePreviewArtifact(args)
         tools().firstOrNull { it.spec.name == name }?.run(args)?.artifact.orEmpty()
     }
 
@@ -1856,12 +1346,168 @@ object MathTools {
         mathOutcome("", envelope).artifact
     }.getOrElse { "" }
 
+    /**
+     * 内置演示对话的 math_calculus 卡片信封：math_calculus 已迁移到容器工具，
+     * 这里直接调用保留的 MathCalculusEngine / MathVerifyEngine 生成同样结构的预览 artifact。
+     */
+    private fun calculusPreviewArtifact(args: JSONObject): String = runCatching {
+        val action = args.optString("action", "derivative").trim().lowercase()
+        val expression = args.optString("expression").trim()
+        if (expression.isEmpty()) return ""
+        val variable = args.optString("variable", "x").trim().ifBlank { "x" }
+        var headline = ""
+        var latex = ""
+        var steps: List<MathStep> = emptyList()
+        var warnings: List<String> = emptyList()
+        var verification = ""
+        var assumptions = ""
+        val data = JSONObject()
+        when (action) {
+            "derivative" -> {
+                val derivative = MathCalculusEngine.derivative(expression, variable)
+                latex = derivative.toLatex()
+                headline = "导数：d/d$variable ($expression) = ${derivative.toPlain()}"
+                assumptions = "对 $variable 求导，其余字母视为常数参数"
+                steps = listOf(
+                    MathStep("原函数", MathParser.parse(expression).toLatex(), "读取表达式"),
+                    MathStep("求导结果", latex, "和差、乘积、链式法则与基本导数表"),
+                )
+                val verified = runCatching { MathVerifyEngine.derivative(expression, variable, derivative.toPlain()) }.getOrNull()
+                verification = verified?.let { if (it.passed) "求导结果通过符号/数值抽查校验：${it.summary}" else "校验警告：${it.summary}" } ?: ""
+                data.put("derivative", derivative.toPlain()).put("derivative_latex", derivative.toLatex())
+            }
+            "integrate" -> {
+                val lower = args.optString("lower").trim().ifBlank { null }
+                val upper = args.optString("upper").trim().ifBlank { null }
+                val outcome = MathCalculusEngine.integrate(expression, variable, lower, upper)
+                steps = outcome.steps
+                warnings = outcome.warnings
+                if (outcome.definiteValue != null) {
+                    headline = "定积分：∫_${lower}^${upper} ($expression) d$variable = ${MathText.number(outcome.definiteValue)}"
+                    latex = "\\int_{${lower ?: "a"}}^{${upper ?: "b"}} ${MathParser.parse(expression).toLatex()}\\,d$variable = ${MathText.numberLatex(outcome.definiteValue)}"
+                    verification = "定积分值由${outcome.method}给出；已与自适应辛普森数值交叉核对。"
+                    data.put("value", outcome.definiteValue).put("method", outcome.method)
+                } else {
+                    val anti = outcome.antiderivative!!
+                    headline = "不定积分：∫ ($expression) d$variable = ${anti.toPlain()} + C"
+                    latex = "${anti.toLatex()} + C"
+                    verification = "对原函数求导并与被积函数比较：" + (runCatching { MathVerifyEngine.derivative(anti.toPlain(), variable, expression) }.getOrNull()?.summary ?: "未校验")
+                    data.put("antiderivative", anti.toPlain())
+                }
+                outcome.antiderivative?.let { data.put("antiderivative_latex", it.toLatex()) }
+                if (outcome.definiteValue != null) data.put("definite", true)
+            }
+            "limit" -> {
+                val point = args.optString("point").trim()
+                if (point.isEmpty()) return ""
+                val outcome = MathCalculusEngine.limit(expression, variable, point, args.optString("direction", "both"))
+                headline = "极限：lim_{$variable→$point} ($expression) = ${outcome.valueText}"
+                val pointLatex = when {
+                    point.equals("inf", true) -> "\\infty"
+                    point.equals("-inf", true) -> "-\\infty"
+                    else -> MathText.numberLatex(MathParser.parse(point).eval())
+                }
+                latex = "\\lim_{$variable \\to $pointLatex} ${MathParser.parse(expression).toLatex()} = ${outcome.valueLatex}"
+                warnings = outcome.warnings
+                verification = "方法：${outcome.method}；数值结果不等同于严格证明。"
+                steps = listOf(MathStep("极限判断", latex, outcome.method))
+                outcome.numeric?.let { data.put("value", it) }
+                data.put("value_text", outcome.valueText).put("method", outcome.method)
+            }
+            "taylor" -> {
+                val center = args.optString("center", "0").trim().ifBlank { "0" }
+                val order = args.optInt("order", 4)
+                val outcome = MathCalculusEngine.taylor(expression, variable, center, order)
+                headline = "$order 阶泰勒展开：${outcome.polynomial.toPlain()} + O(($variable-$center)^${order + 1})"
+                latex = outcome.latex
+                verification = "系数 a_k = f^(k)(a)/k! 逐阶由符号求导计算。"
+                steps = listOf(MathStep("泰勒多项式", latex, "麦克劳林/泰勒公式", detail = "中心 a=$center，阶数 $order。"))
+                data.put("coefficients", JSONArray(outcome.coefficients.map { MathArgs.round(it) }))
+                data.put("polynomial", outcome.polynomial.toPlain())
+            }
+            "analyze" -> {
+                val xMin = args.optDouble("x_min", -10.0)
+                val xMax = args.optDouble("x_max", 10.0)
+                val outcome = MathCalculusEngine.curveAnalysis(expression, variable, xMin, xMax)
+                warnings = outcome.warnings
+                headline = "曲线分析（$variable∈[$xMin, $xMax]）：一阶导数 ${outcome.derivativeLatex}；" +
+                    (if (outcome.monotonicIntervals.isNotEmpty()) "单调区间 ${outcome.monotonicIntervals.joinToString("，")}；" else "") +
+                    (if (outcome.extrema.isNotEmpty()) "极值 ${outcome.extrema.joinToString("，")}；" else "无驻点极值；") +
+                    (if (outcome.inflections.isNotEmpty()) "拐点 ${outcome.inflections.joinToString("，")}" else "未检出拐点")
+                latex = "f'($variable) = ${outcome.derivativeLatex},\\quad f''($variable) = ${outcome.secondDerivativeLatex}"
+                verification = "极值与拐点由一阶/二阶导数的数值求根与符号变化判定。"
+                steps = listOf(
+                    MathStep("一阶导数", outcome.derivativeLatex, "求导"),
+                    MathStep("二阶导数", outcome.secondDerivativeLatex, "再次求导"),
+                )
+                data.put("derivative_latex", outcome.derivativeLatex)
+                    .put("second_derivative_latex", outcome.secondDerivativeLatex)
+                    .put("monotonic", JSONArray(outcome.monotonicIntervals))
+                    .put("extrema", JSONArray(outcome.extrema))
+                    .put("inflections", JSONArray(outcome.inflections))
+                    .put("asymptotes", JSONArray(outcome.asymptotes))
+            }
+            else -> return ""
+        }
+        val envelope = mathEnvelope("steps", headline, latex, data, null, steps, assumptions, warnings, verification)
+        mathOutcome("", envelope).artifact
+    }.getOrElse { "" }
+
+    /**
+     * 内置演示对话的 math_discrete 卡片信封（truth_table 等）：直接调用保留的 MathDiscreteEngine 生成同结构预览 artifact。
+     */
+    private fun discretePreviewArtifact(args: JSONObject): String = runCatching {
+        val action = args.optString("action").trim().lowercase()
+        var headline = ""
+        var latex = ""
+        var verification = ""
+        var kind = "value"
+        val data = JSONObject()
+        when (action) {
+            "truth_table" -> {
+                val expression = args.optString("expression").trim()
+                if (expression.isEmpty()) return ""
+                val table = MathDiscreteEngine.truthTable(expression)
+                val rows = JSONArray()
+                table.rows.forEach { (assign, result) ->
+                    val a = JSONObject(); assign.forEach { (k, v) -> a.put(k, v) }
+                    rows.put(JSONObject().put("assignment", a).put("value", result))
+                }
+                data.put("variables", JSONArray(table.variables)).put("rows", rows)
+                    .put("tautology", table.isTautology).put("contradiction", table.isContradiction)
+                headline = "真值表：${table.variables.joinToString(",")} ⇒ 共 ${table.rows.size} 行；" +
+                    when { table.isTautology -> "重言式（永真）"; table.isContradiction -> "矛盾式（永假）"; else -> "可满足式（有真有假）" }
+                kind = "table"
+                verification = "逐行穷举 ${table.variables.size} 个变量的全部 2^${table.variables.size} = ${table.rows.size} 种赋值并递归求值。"
+            }
+            "gcd_lcm" -> {
+                val arr = args.optJSONArray("numbers") ?: return ""
+                val nums = (0 until arr.length()).map { MathArgs.parseBigInt(arr.opt(it)) }
+                if (nums.size < 2) return ""
+                val g = nums.reduce { acc, v -> MathDiscreteEngine.gcd(acc, v) }
+                val l = nums.reduce { acc, v -> acc.abs() / MathDiscreteEngine.gcd(acc, v) * v.abs() }
+                headline = "gcd(${nums.joinToString(", ")}) = $g；lcm = $l"
+                data.put("gcd", g.toString()).put("lcm", l.toString())
+                verification = "gcd·lcm 关系校验：gcd 整除所有数且 lcm 为所有数倍数。"
+            }
+            "sets" -> {
+                val a = args.optString("set_a").trim()
+                val b = args.optString("set_b").trim()
+                val op = args.optString("set_op", "union").trim().lowercase()
+                val result = MathDiscreteEngine.setOperation(a, b, op)
+                headline = "$op($a, $b) = {${result.joinToString(", ")}}"
+                data.put("result", JSONArray(result))
+                verification = "集合元素去重并按字典序排列。"
+            }
+            else -> return ""
+        }
+        val envelope = mathEnvelope(kind, headline, latex, data, null, emptyList(), "", emptyList(), verification)
+        mathOutcome("", envelope).artifact
+    }.getOrElse { "" }
+
     fun tools(): List<AgentTool> = listOf(
-        mathCalculusTool(),
         mathLinalgTool(),
         mathStatsTool(),
-        mathDiscreteTool(),
-        mathOptimizeTool(),
         mathPlotTool(),
         mathGeometry2dTool(),
         mathSolidTool(),

@@ -155,6 +155,7 @@ class ContainerToolsTest {
             "memory_search", "memory_save", "memory_review", "memory_schema",
             "checkpoint", "workspace_status",
             "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
+            "math_calculus", "math_discrete", "math_optimize",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val job = tools["job"]!!
         val jobProps = job.spec.parameters.getJSONObject("properties")

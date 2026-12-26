@@ -1,8 +1,13 @@
 package com.wizard.wmb.core.agent
 
 import com.wizard.wmb.TestToolFixtures
+import com.wizard.wmb.core.math.GraphEdge
+import com.wizard.wmb.core.math.LpConstraint
 import com.wizard.wmb.core.math.MathAlgebraEngine
+import com.wizard.wmb.core.math.MathCalculusEngine
+import com.wizard.wmb.core.math.MathDiscreteEngine
 import com.wizard.wmb.core.math.MathFailure
+import com.wizard.wmb.core.math.MathOptimizeEngine
 import com.wizard.wmb.core.math.MathParser
 import com.wizard.wmb.core.math.MathText
 import com.wizard.wmb.core.math.MathUnitEngine
@@ -20,6 +25,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
+import java.math.BigInteger
 
 class MathToolsTest {
 
@@ -27,7 +33,7 @@ class MathToolsTest {
     private val registry = CodeModeRegistry(
         MathTools.tools(),
         dynamicLoader = {
-            TestToolFixtures.dynamicToolSet(names = listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve"))
+            TestToolFixtures.dynamicToolSet(names = listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize"))
         },
     ).also { runBlocking { it.refresh() } }
 
@@ -46,9 +52,9 @@ class MathToolsTest {
     private fun envelope(outcome: ToolOutcome): JSONObject = JSONObject(outcome.artifact)
 
     @Test
-    fun 剩余九个数学工具已注册并挂载元数据() {
-        assertEquals(9, MathTools.tools().size)
-        assertEquals(9, MathTools.names.toSet().size)
+    fun 剩余六个数学工具已注册并挂载元数据() {
+        assertEquals(6, MathTools.tools().size)
+        assertEquals(6, MathTools.names.toSet().size)
         assertTrue(CodeModeRegistry(AgentTools.registry(fakeHost())).names.containsAll(MathTools.names))
         MathTools.names.forEach { name ->
             val meta = CodeModeRegistry.METADATA[name]
@@ -58,7 +64,7 @@ class MathToolsTest {
             assertTrue("$name 缺少反例提示", meta.notFor.isNotEmpty())
             assertTrue("$name 缺少口语别名", meta.aliases.isNotEmpty())
         }
-        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve").forEach { name ->
+        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize").forEach { name ->
             assertFalse("$name 已迁出 Kotlin 注册表", MathTools.tools().any { it.spec.name == name })
             assertNull("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA[name])
             assertTrue("$name 应进入容器工具目录", name in CodeModeRegistry.CONTAINER_TOOL_NAMES)
@@ -124,21 +130,17 @@ class MathToolsTest {
 
     @Test
     fun 微积分与曲线分析() {
-        val d = call("math_calculus", JSONObject().put("action", "derivative").put("expression", "x^3+2*x"))
-        val derivative = envelope(d).getJSONObject("data").getString("derivative")
+        val derivative = MathCalculusEngine.derivative("x^3+2*x", "x").toPlain()
         assertTrue("derivative=$derivative", derivative.contains("x^2") && derivative.contains("3"))
-        val integral = call("math_calculus", JSONObject().put("action", "integrate").put("expression", "x^2+1").put("lower", "0").put("upper", "3"))
-        val value = envelope(integral).getJSONObject("data").optDouble("value", Double.NaN)
-        assertEquals(12.0, value, 1e-6)
-        val limit = call("math_calculus", JSONObject().put("action", "limit").put("expression", "sin(x)/x").put("point", "0"))
-        val limitText = envelope(limit).getJSONObject("data").getString("value_text")
-        assertTrue("limit=$limitText", limitText.contains("1"))
-        val taylor = call("math_calculus", JSONObject().put("action", "taylor").put("expression", "exp(x)").put("order", 3))
-        val poly = envelope(taylor).getJSONObject("data").getString("polynomial")
+        val integral = MathCalculusEngine.integrate("x^2+1", "x", "0", "3")
+        assertEquals(12.0, integral.definiteValue ?: Double.NaN, 1e-6)
+        val limit = MathCalculusEngine.limit("sin(x)/x", "x", "0")
+        assertTrue("limit=${limit.valueText}", limit.valueText.contains("1"))
+        val taylor = MathCalculusEngine.taylor("exp(x)", "x", "0", 3)
+        val poly = taylor.polynomial.toPlain()
         assertTrue("taylor=$poly", poly.contains("x^3") && poly.contains("6"))
-        val analyze = call("math_calculus", JSONObject().put("action", "analyze").put("expression", "x^2").put("x_min", -3).put("x_max", 3))
-        val extrema = envelope(analyze).getJSONObject("data").getJSONArray("extrema")
-        assertTrue("extrema=$extrema", extrema.length() > 0)
+        val analyze = MathCalculusEngine.curveAnalysis("x^2", "x", -3.0, 3.0)
+        assertTrue("extrema=${analyze.extrema}", analyze.extrema.isNotEmpty())
     }
 
     @Test
@@ -207,60 +209,42 @@ class MathToolsTest {
 
     @Test
     fun 离散数学数论逻辑与图论() {
-        val gcd = call("math_discrete", JSONObject().put("action", "gcd_lcm").put("numbers", JSONArray().put(12).put(18)))
-        assertEquals("6", envelope(gcd).getJSONObject("data").getString("gcd"))
-        assertEquals("36", envelope(gcd).getJSONObject("data").getString("lcm"))
-        val factor = call("math_discrete", JSONObject().put("action", "factorize").put("n", 360))
-        assertTrue(envelope(factor).getString("summary").contains("2^3") && envelope(factor).getString("summary").contains("3^2"))
-        val prime = call("math_discrete", JSONObject().put("action", "is_prime").put("n", 97))
-        assertTrue(envelope(prime).getJSONObject("data").getBoolean("prime"))
-        val inverse = call("math_discrete", JSONObject().put("action", "mod_inverse").put("a", 3).put("modulus", 11))
-        assertEquals("4", envelope(inverse).getJSONObject("data").getString("inverse"))
-        val crt = call("math_discrete", JSONObject().put("action", "crt").put("congruences", JSONArray().put(JSONArray().put(2).put(3)).put(JSONArray().put(3).put(5))))
-        assertEquals("8", envelope(crt).getJSONObject("data").getString("x"))
-        val comb = call("math_discrete", JSONObject().put("action", "combinations").put("n", 10).put("k", 3))
-        assertEquals("120", envelope(comb).getJSONObject("data").getString("value"))
-        val fib = call("math_discrete", JSONObject().put("action", "sequence").put("sequence", "fibonacci").put("n", 10))
-        assertEquals("55", envelope(fib).getJSONObject("data").getString("term"))
-        val table = call("math_discrete", JSONObject().put("action", "truth_table").put("expression", "(p and q) -> p"))
-        assertTrue(envelope(table).getJSONObject("data").getBoolean("tautology"))
-        val graph = call(
-            "math_discrete",
-            JSONObject().put("action", "graph").put("graph_op", "shortest_path")
-                .put("vertices", JSONArray().put("A").put("B").put("C").put("D"))
-                .put("edges", JSONArray().put(JSONArray().put("A").put("B").put(2)).put(JSONArray().put("B").put("C").put(3)).put(JSONArray().put("A").put("C").put(10)).put(JSONArray().put("C").put("D").put(1)))
-                .put("start", "A").put("end", "D"),
+        assertEquals(BigInteger.valueOf(6), MathDiscreteEngine.gcd(BigInteger.valueOf(12), BigInteger.valueOf(18)))
+        val factor = MathDiscreteEngine.factorize(BigInteger.valueOf(360)).associate { it.first.toInt() to it.second }
+        assertEquals(3, factor[2])
+        assertEquals(2, factor[3])
+        assertTrue(MathDiscreteEngine.isPrime(BigInteger.valueOf(97)))
+        assertEquals(BigInteger.valueOf(4), MathDiscreteEngine.modInverse(BigInteger.valueOf(3), BigInteger.valueOf(11)))
+        val crt = MathDiscreteEngine.crt(listOf(BigInteger.valueOf(2) to BigInteger.valueOf(3), BigInteger.valueOf(3) to BigInteger.valueOf(5)))!!
+        assertEquals(BigInteger.valueOf(8), crt.first)
+        assertEquals("120", MathDiscreteEngine.nCr(10, 3).toString())
+        assertEquals("55", MathDiscreteEngine.fibonacci(10).toString())
+        val table = MathDiscreteEngine.truthTable("(p and q) -> p")
+        assertTrue(table.isTautology)
+        val graph = MathDiscreteEngine.shortestPath(
+            listOf("A", "B", "C", "D"),
+            listOf(GraphEdge("A", "B", 2.0), GraphEdge("B", "C", 3.0), GraphEdge("A", "C", 10.0), GraphEdge("C", "D", 1.0)),
+            "A", "D",
         )
-        val path = envelope(graph).getJSONObject("data").getJSONArray("path")
-        assertEquals(4, path.length())
-        assertEquals(6.0, envelope(graph).getJSONObject("data").getDouble("distance"), 1e-9)
+        assertEquals(4, graph.path.size)
+        assertEquals(6.0, graph.distance, 1e-9)
     }
 
     @Test
     fun 线性规划与数值优化() {
-        val lp = call(
-            "math_optimize",
-            JSONObject().put("action", "linear_program").put("objective", JSONArray().put(3).put(2)).put("maximize", true)
-                .put(
-                    "constraints",
-                    JSONArray()
-                        .put(JSONObject().put("coeffs", JSONArray().put(1).put(1)).put("sense", "<=").put("rhs", 4))
-                        .put(JSONObject().put("coeffs", JSONArray().put(2).put(1)).put("sense", "<=").put("rhs", 5)),
-                ),
+        val lp = MathOptimizeEngine.linearProgram(
+            doubleArrayOf(3.0, 2.0), true,
+            listOf(LpConstraint(doubleArrayOf(1.0, 1.0), "<=", 4.0), LpConstraint(doubleArrayOf(2.0, 1.0), "<=", 5.0)),
         )
-        val lpData = envelope(lp).getJSONObject("data")
-        assertEquals(9.0, lpData.getDouble("value"), 1e-6)
-        assertEquals(1.0, lpData.getJSONArray("solution").getDouble(0), 1e-6)
-        assertEquals(3.0, lpData.getJSONArray("solution").getDouble(1), 1e-6)
-        assertTrue(envelope(lp).getString("verification").contains("违反量"))
-        val numeric = call(
-            "math_optimize",
-            JSONObject().put("action", "numeric").put("expression", "(x-1)^2 + (y+2)^2")
-                .put("variables", JSONArray().put("x").put("y")).put("initial", JSONArray().put(0).put(0)),
+        assertEquals(9.0, lp.value ?: Double.NaN, 1e-6)
+        assertEquals(1.0, lp.solution!![0], 1e-6)
+        assertEquals(3.0, lp.solution!![1], 1e-6)
+        assertTrue(lp.warnings.any { it.contains("顶点枚举") })
+        val numeric = MathOptimizeEngine.numericOptimize(
+            "(x-1)^2 + (y+2)^2", listOf("x", "y"), doubleArrayOf(0.0, 0.0),
         )
-        val point = envelope(numeric).getJSONObject("data").getJSONArray("point")
-        assertEquals(1.0, point.getDouble(0), 1e-3)
-        assertEquals(-2.0, point.getDouble(1), 1e-3)
+        assertEquals(1.0, numeric.point[0], 1e-3)
+        assertEquals(-2.0, numeric.point[1], 1e-3)
     }
 
     @Test

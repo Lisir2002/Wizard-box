@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "name": "math_calculus",
+  "version": "1.0.0",
+  "title": "微积分与函数分析",
+  "description": "微积分与函数分析：求导、积分（符号优先、定积分数值兜底）、极限、泰勒展开、单调性/极值/拐点分析。",
+  "group": "数学",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["求导", "导数", "微分", "积分", "定积分", "不定积分", "极限", "泰勒展开", "曲线分析", "单调区间", "极值", "拐点", "calculus", "derivative", "integral", "limit", "taylor"],
+  "aliases": ["求导", "积分", "求极限", "泰勒展开", "导数", "微积分", "求极值"],
+  "notFor": ["解方程", "画图", "画函数", "矩阵", "化简"],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 90,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {"type": "string", "enum": ["derivative", "integrate", "limit", "taylor", "analyze"], "description": "微积分操作"},
+      "expression": {"type": "string", "description": "函数/被积函数/被求导表达式，例如 \"x^2*sin(x)\" 或 \"sin(2*x+1)\""},
+      "variable": {"type": "string", "description": "可选，自变量名，默认 x"},
+      "lower": {"type": "string", "description": "integrate 时可选：定积分下限（常数表达式，如 0、pi/2）；给出 upper 才算定积分"},
+      "upper": {"type": "string", "description": "integrate 时可选：定积分上限"},
+      "point": {"type": "string", "description": "limit 时：趋近点（常数表达式或 inf/-inf）"},
+      "direction": {"type": "string", "enum": ["both", "left", "right"], "description": "limit 时：both（默认）、left、right"},
+      "center": {"type": "string", "description": "taylor 时：展开中心，默认 0"},
+      "order": {"type": "integer", "description": "taylor 时：阶数 0-12，默认 4"},
+      "x_min": {"type": "number", "description": "analyze 时：分析区间左端点，默认 -10"},
+      "x_max": {"type": "number", "description": "analyze 时：分析区间右端点，默认 10"}
+    },
+    "required": ["action", "expression"]
+  },
+  "examples": []
+}
