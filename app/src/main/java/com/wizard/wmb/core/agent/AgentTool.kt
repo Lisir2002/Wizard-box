@@ -92,17 +92,6 @@ interface ToolHost {
     /** 在容器内修改文件或目录权限 */
     suspend fun chmodPath(path: String, mode: String, recursive: Boolean = false): ToolOutcome
 
-    /** 在容器内下载 URL 到工作目录文件 */
-    suspend fun downloadFile(url: String, path: String, overwrite: Boolean = false): ToolOutcome
-
-    /** 在容器内发一次 HTTP 请求 */
-    suspend fun httpRequest(
-        url: String,
-        method: String,
-        body: String?,
-        headers: Map<String, String>,
-    ): ToolOutcome
-
     /** 在容器里查询或安装 Alpine 软件包 */
     suspend fun apkTool(action: String, packages: String): ToolOutcome
 
@@ -202,16 +191,6 @@ interface ToolHost {
     /** 当前任务的专属临时目录：查看状态、写入临时记忆或经审批清理 */
     suspend fun scratchTool(action: String, memory: ScratchMemory = ScratchMemory()): ToolOutcome
 
-    /** 从工作区内的 JSON/HTML 文件提取少量结构化数据，避免打印大段内嵌脚本 */
-    suspend fun extractDataTool(
-        path: String,
-        action: String,
-        key: String,
-        script: String,
-        offset: Int,
-        limit: Int,
-    ): ToolOutcome
-
     /** 文件差异：对比检查点快照与当前文件，或对比两个当前文件 */
     suspend fun diffFile(
         path: String,
@@ -234,7 +213,6 @@ interface ToolHost {
 object AgentTools {
 
     fun registry(host: ToolHost): List<AgentTool> = listOf(
-        extractData(host),
         editFile(host),
         applyPatch(host),
         makeDir(host),
@@ -243,8 +221,6 @@ object AgentTools {
         findFiles(host),
         statPath(host),
         chmodPath(host),
-        downloadFile(host),
-        http(host),
         apkTool(host),
         memorySearch(host),
         memorySave(host),
@@ -270,67 +246,6 @@ object AgentTools {
         askUser(host),
         contextCompress(),
     ) + MathTools.tools()
-
-    private fun extractData(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "extract_data",
-            title = "提取网页数据",
-            description = "从工作区里的 JSON 或 HTML 文件中提取少量结构化数据，避免把几 MB 的 JSON、HTML 或内嵌脚本直接打印到 shell 导致输出截断。" +
-                "大页面先用 download_file 或 shell 的 curl -o 保存到临时目录（例如 .wizard/scratch/<任务>/logs/page.html）。" +
-                "action=summary 查看 JSON 结构或 HTML 内嵌脚本列表（识别 RENDER_DATA、__INIT_PROPS__、__NEXT_DATA__ 等）；" +
-                "action=json_get 用点号路径 key 读取 JSON 字段（例如 data.items.0.title）；" +
-                "action=html_get 用 script 指定脚本 id 或标记（例如 RENDER_DATA），可选 key 深入字段；" +
-                "offset/limit 用于数组分页和控制返回字符数（默认 4000，最大 8000）。只读操作，返回内容有硬上限。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "action",
-                            JSONObject().put("type", "string")
-                                .put("enum", JSONArray().put("summary").put("json_get").put("html_get"))
-                                .put("description", "summary 查看结构；json_get 读取 JSON 字段；html_get 提取 HTML 内嵌脚本中的 JSON 字段"),
-                        )
-                        .put(
-                            "path",
-                            JSONObject().put("type", "string")
-                                .put("description", "工作区内的文件路径（相对 /root），例如 .wizard/scratch/<任务>/logs/page.html"),
-                        )
-                        .put(
-                            "key",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，按点号路径读取字段，例如 data.items.0.title；数组下标也可写成 items[0]"),
-                        )
-                        .put(
-                            "script",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，action=html_get 时要读取的脚本 id 或标记，例如 RENDER_DATA、__INIT_PROPS__、__NEXT_DATA__；省略则选最大的脚本"),
-                        )
-                        .put(
-                            "offset",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，数组读取起始下标，默认 0"),
-                        )
-                        .put(
-                            "limit",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，最多返回多少字符，默认 4000，范围 400-8000"),
-                        ),
-                )
-                .put("required", JSONArray().put("path").put("action")),
-        ),
-        run = { args ->
-            host.extractDataTool(
-                path = args.optString("path").trim(),
-                action = args.optString("action").trim().lowercase().ifEmpty { "summary" },
-                key = args.optString("key").trim(),
-                script = args.optString("script").trim(),
-                offset = args.optInt("offset", 0),
-                limit = args.optInt("limit", StructuredDataInspector.DEFAULT_OUTPUT_CHARS),
-            )
-        },
-    )
 
     private fun editFile(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
@@ -567,81 +482,6 @@ object AgentTools {
                 path = args.optString("path"),
                 mode = args.optString("mode"),
                 recursive = args.optBoolean("recursive", false),
-            )
-        },
-    )
-
-    private fun downloadFile(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "download_file",
-            title = "下载文件到容器",
-            description = "在容器内用 curl 下载 http/https 地址保存为工作目录里的文件，适合二进制文件或大文件。" +
-                "会解析并固定公网地址、逐跳检查重定向目标，不能访问本机或内网地址；默认不覆盖已有文件，overwrite=true 才覆盖。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put("url", JSONObject().put("type", "string").put("description", "要下载的 http/https 地址"))
-                        .put("path", JSONObject().put("type", "string").put("description", "保存到容器 /root 下的目标路径"))
-                        .put("overwrite", JSONObject().put("type", "boolean").put("description", "可选，true 时覆盖已存在的文件，默认 false")),
-                )
-                .put("required", JSONArray().put("url").put("path")),
-        ),
-        needsApproval = true,
-        run = { args ->
-            host.downloadFile(
-                url = args.optString("url"),
-                path = args.optString("path"),
-                overwrite = args.optBoolean("overwrite", false),
-            )
-        },
-    )
-
-    private fun http(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "http_request",
-            title = "发送请求",
-            description = "在容器内通过 curl 发起一次 HTTP 或 HTTPS 请求，返回状态码与响应正文的前若干字符。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "url",
-                            JSONObject().put("type", "string").put("description", "要访问的地址"),
-                        )
-                        .put(
-                            "method",
-                            JSONObject().put("type", "string").put("description", "GET 或 POST，默认 GET"),
-                        )
-                        .put(
-                            "body",
-                            JSONObject().put("type", "string").put("description", "请求正文，POST 时使用"),
-                        )
-                        .put(
-                            "headers",
-                            JSONObject().put("type", "object")
-                                .put("description", "可选请求头，例如 {\"Content-Type\":\"application/json\"}")
-                                .put("additionalProperties", JSONObject().put("type", "string")),
-                        ),
-                )
-                .put("required", JSONArray().put("url")),
-        ),
-        needsApproval = true,
-        run = { args ->
-            val headers = mutableMapOf<String, String>()
-            args.optJSONObject("headers")?.let { obj ->
-                obj.keys().forEach { key ->
-                    headers[key] = obj.optString(key, "")
-                }
-            }
-            host.httpRequest(
-                url = args.optString("url"),
-                method = args.optString("method").ifBlank { "GET" },
-                body = args.optString("body").takeIf { it.isNotBlank() },
-                headers = headers,
             )
         },
     )

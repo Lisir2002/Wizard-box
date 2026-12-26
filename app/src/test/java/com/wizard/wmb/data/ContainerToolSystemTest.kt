@@ -62,7 +62,7 @@ class ContainerToolSystemTest {
     // ---------- 目录解析 ----------
 
     @Test
-    fun 预置目录解析出七个容器工具且元信息来自tool_json() = runBlocking {
+    fun 预置目录解析出十个容器工具且元信息来自tool_json() = runBlocking {
         val loaded = catalog({ ContainerToolListResult(TestToolFixtures.preloadListJson(), 0) }).load()
         assertNull(loaded.error)
         assertEquals(TestToolFixtures.preloadNames.toSet(), loaded.tools.map { it.spec.name }.toSet())
@@ -106,8 +106,38 @@ class ContainerToolSystemTest {
         assertEquals(false, listTools.stateChange)
         assertNull(listTools.approvalCheck)
 
+        val extractData = tools.getValue("extract_data")
+        val extractProps = extractData.spec.parameters.getJSONObject("properties")
+        listOf("action", "path", "key", "script", "offset", "limit").forEach {
+            assertTrue("extract_data 缺少参数 $it", extractProps.has(it))
+        }
+        assertFalse(extractData.requiresApproval(JSONObject().put("action", "summary").put("path", "a.json")))
+        assertNull("只读工具不需要审批回调", extractData.approvalCheck)
+        assertEquals(false, extractData.stateChange)
+        assertEquals("只读，无需审批", extractData.approvalSummary)
+
+        val httpRequest = tools.getValue("http_request")
+        val httpProps = httpRequest.spec.parameters.getJSONObject("properties")
+        listOf("url", "method", "body", "headers").forEach { assertTrue("http_request 缺少参数 $it", httpProps.has(it)) }
+        assertFalse("http_request 不提供 Cookie 参数", httpProps.has("cookie"))
+        assertTrue("http_request 每次都需要审批", httpRequest.requiresApproval(JSONObject().put("url", "https://example.com/")))
+        assertNotNull(httpRequest.approvalCheck)
+        assertEquals(false, httpRequest.stateChange)
+        assertEquals("每次调用都需要用户审批", httpRequest.approvalSummary)
+
+        val downloadFile = tools.getValue("download_file")
+        val downloadProps = downloadFile.spec.parameters.getJSONObject("properties")
+        listOf("url", "path", "overwrite").forEach { assertTrue("download_file 缺少参数 $it", downloadProps.has(it)) }
+        assertTrue("download_file 每次都需要审批", downloadFile.requiresApproval(JSONObject().put("url", "https://example.com/").put("path", "a.bin")))
+        assertNotNull(downloadFile.approvalCheck)
+        assertEquals(true, downloadFile.stateChange)
+        assertEquals("每次调用都需要用户审批", downloadFile.approvalSummary)
+
         // 分组 / 关键词 / 别名来自 tool.json，而不是 Kotlin 里的旧 METADATA
         assertEquals("文件", metas.getValue("read_file").group)
+        assertEquals("网页与数据", metas.getValue("extract_data").group)
+        assertEquals("网页与数据", metas.getValue("http_request").group)
+        assertEquals("网页与数据", metas.getValue("download_file").group)
         assertEquals("环境与命令", metas.getValue("shell").group)
         assertTrue(metas.getValue("shell").keywords.contains("shell"))
         assertTrue(metas.getValue("write_file").keywords.contains("写文件") || metas.getValue("write_file").aliases.contains("写文件"))
@@ -351,6 +381,10 @@ class ContainerToolSystemTest {
         assertFalse(CodeModePolicy.isStateChange("list_dir", registry.tool("list_dir")))
         assertFalse(CodeModePolicy.isStateChange("read_file", registry.tool("read_file")))
         assertFalse("静态表不再硬编码已迁移工具", CodeModePolicy.isStateChange("write_file"))
+        assertFalse("静态表不再硬编码 download_file", CodeModePolicy.isStateChange("download_file"))
+        assertFalse("http_request 不改状态", CodeModePolicy.isStateChange("http_request", registry.tool("http_request")))
+        assertTrue("download_file 由 tool.json 声明状态变更", CodeModePolicy.isStateChange("download_file", registry.tool("download_file")))
+        assertFalse("extract_data 只读不改状态", CodeModePolicy.isStateChange("extract_data", registry.tool("extract_data")))
         assertTrue("未迁移的 Kotlin 工具仍按静态表判定", CodeModePolicy.isStateChange("memory_save"))
         assertTrue(CodeModePolicy.isStateChange("memory_save", null))
     }
@@ -469,6 +503,42 @@ class ContainerToolSystemTest {
         assertTrue(invalid.isError)
         assertTrue(invalid.output.contains("容器工具名不合法"))
         assertTrue(invalidCommands.isEmpty())
+    }
+
+    @Test
+    fun 执行器透传网络与数据工具的文本成功与错误输出() = runBlocking {
+        val commands = mutableListOf<String>()
+        val outputs = ArrayDeque<RunResult>()
+        // http_request 非 2xx：退出码 1，错误正文在 stderr
+        outputs += RunResult(markerOutput(1, "", "HTTP 403\n禁止访问"), 0)
+        val failed = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("http_request"),
+            JSONObject().put("url", "https://example.com/"),
+        )
+        assertTrue(failed.isError)
+        assertTrue(failed.output.contains("HTTP 403"))
+        assertTrue(failed.output.contains("禁止访问"))
+
+        // download_file 成功文案原样透传
+        outputs += RunResult(markerOutput(0, "已在容器内下载文件：a.bin（HTTP 200，1.0 KB）", ""), 0)
+        val downloaded = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("download_file"),
+            JSONObject().put("url", "https://example.com/a.bin").put("path", "a.bin"),
+        )
+        assertFalse(downloaded.isError)
+        assertTrue(downloaded.output.contains("已在容器内下载文件：a.bin"))
+
+        // extract_data 的截断结果与后续 offset 提示原样保留
+        val truncated = "文件：data.json（JSON，约 9000 字符）\n… 输出已截断，继续查看请传 offset=3 和同样的 limit。"
+        outputs += RunResult(markerOutput(0, truncated, ""), 0)
+        val extracted = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("extract_data"),
+            JSONObject().put("path", "data.json").put("action", "json_get").put("key", "data.list"),
+        )
+        assertFalse(extracted.isError)
+        assertTrue(extracted.output.contains("offset=3"))
+        // 参数仍只进 base64 参数文件，命令行不出现 URL 或密钥
+        assertTrue(commands.none { it.contains("https://example.com") })
     }
 
     @Test

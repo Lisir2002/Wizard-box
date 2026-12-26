@@ -142,8 +142,6 @@ class ContainerToolsTest {
             override suspend fun statPath(path: String) = ToolOutcome("")
             override suspend fun applyPatch(patch: String) = ToolOutcome("")
             override suspend fun chmodPath(path: String, mode: String, recursive: Boolean) = ToolOutcome("")
-            override suspend fun downloadFile(url: String, path: String, overwrite: Boolean) = ToolOutcome("")
-            override suspend fun httpRequest(url: String, method: String, body: String?, headers: Map<String, String>) = ToolOutcome("")
             override suspend fun apkTool(action: String, packages: String) = ToolOutcome("")
             override suspend fun memoryTool(action: String, content: String, query: String, id: Long, limit: Int, kind: String, minScore: Double, scope: String) = ToolOutcome("")
             override suspend fun memoryStoreBatch(drafts: List<MemoryDraft>) = ToolOutcome("")
@@ -166,33 +164,28 @@ class ContainerToolsTest {
             override suspend fun todoTool(action: String, items: List<TodoItem>, explanation: String) = ToolOutcome("")
             override suspend fun workspaceStatus() = ToolOutcome("")
             override suspend fun scratchTool(action: String, memory: ScratchMemory) = ToolOutcome("")
-            override suspend fun extractDataTool(path: String, action: String, key: String, script: String, offset: Int, limit: Int) = ToolOutcome("")
             override suspend fun diffFile(path: String, other: String, checkpoint: String, context: Int, offset: Int, maxLines: Int) = ToolOutcome("")
         }
         val tools = AgentTools.registry(host).associateBy { it.spec.name }
-        // 第一批容器原生工具已迁出 Kotlin 注册表，由 wmb-tool 预置包提供（见 ContainerToolSystemTest）
-        listOf("list_tools", "shell", "read_file", "write_file", "list_dir", "search_files", "delete_path")
-            .forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
+        // 已迁出的容器原生工具由 wmb-tool 预置包提供（见 ContainerToolSystemTest）
+        listOf(
+            "list_tools", "shell", "read_file", "write_file", "list_dir", "search_files", "delete_path",
+            "extract_data", "http_request", "download_file",
+        ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val fileTools = listOf(
             "make_dir", "copy_path", "move_path", "edit_file", "apply_patch",
-            "find_files", "stat_path", "chmod_path", "download_file",
+            "find_files", "stat_path", "chmod_path",
         )
         fileTools.forEach { name -> assertTrue("缺少工具 $name", tools.containsKey(name)) }
         listOf(
             "make_dir", "copy_path", "move_path", "edit_file",
-            "apply_patch", "chmod_path", "download_file",
+            "apply_patch", "chmod_path",
         ).forEach { name ->
             assertTrue("$name 需要审批", tools[name]!!.requiresApproval(JSONObject()))
         }
         listOf("find_files", "stat_path").forEach { name ->
             assertFalse("$name 不应需要审批", tools[name]!!.requiresApproval(JSONObject()))
         }
-        val extractData = tools["extract_data"]!!
-        val extractProps = extractData.spec.parameters.getJSONObject("properties")
-        listOf("action", "path", "key", "script", "offset", "limit").forEach { key ->
-            assertTrue("extract_data 缺少参数 $key", extractProps.has(key))
-        }
-        assertFalse("extract_data 只读不应需要审批", extractData.requiresApproval(JSONObject("{\"action\":\"summary\",\"path\":\"a.json\"}")))
         val findProps = tools["find_files"]!!.spec.parameters.getJSONObject("properties")
         listOf("pattern", "path", "type", "max_depth", "include_hidden", "max_results").forEach {
             assertTrue("find_files 缺少参数 $it", findProps.has(it))
@@ -201,10 +194,6 @@ class ContainerToolsTest {
         listOf("path", "old_text", "new_text", "replace_all").forEach { key ->
             assertTrue("edit_file 缺少参数 $key", editProps.has(key))
         }
-        val http = tools["http_request"]!!
-        val props = http.spec.parameters.getJSONObject("properties")
-        assertTrue(props.has("headers"))
-        assertTrue(http.requiresApproval(JSONObject()))
         val searchProps = tools["web_search"]!!.spec.parameters.getJSONObject("properties")
         assertTrue(searchProps.has("site"))
         assertTrue(searchProps.has("fetch_top"))

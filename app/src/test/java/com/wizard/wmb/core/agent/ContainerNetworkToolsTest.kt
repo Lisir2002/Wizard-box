@@ -1,0 +1,121 @@
+package com.wizard.wmb.core.agent
+
+import com.wizard.wmb.TestToolFixtures
+import com.wizard.wmb.core.agent.prompt.AgentPromptBuilder
+import com.wizard.wmb.core.agent.prompt.AgentPromptContext
+import com.wizard.wmb.data.ContainerToolCatalog
+import com.wizard.wmb.data.ContainerToolExecutor
+import kotlinx.coroutines.runBlocking
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 第二阶段迁移到容器工具包的「网络与数据」三件套：
+ * 静态注册表/策略表已移除，元信息、审批与超时来自 tool.json。
+ */
+class ContainerNetworkToolsTest {
+
+    @Test
+    fun 提示词包含大输出处理规则() {
+        val prompt = AgentPromptBuilder().build(
+            AgentPromptContext(
+                model = "test-model",
+                toolNames = setOf("shell", "extract_data", "scratch", "web_fetch"),
+                scratchPath = "/root/.wizard/scratch/task-1",
+            ),
+        )
+        assertTrue(prompt.sectionIds.contains("context-memory"))
+        assertTrue(prompt.text.contains("extract_data"))
+        assertTrue(prompt.text.contains("少量内容"))
+    }
+
+    @Test
+    fun 网络与数据工具已移出静态注册表和元信息表并进入容器工具目录() {
+        val names = setOf("extract_data", "http_request", "download_file")
+        assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(names))
+        assertEquals(10, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        names.forEach { name ->
+            assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
+        }
+        assertFalse("静态状态变更表不再包含 download_file", CodeModePolicy.isStateChange("download_file"))
+        assertFalse(CodeModePolicy.isStateChange("http_request"))
+        assertFalse(CodeModePolicy.isStateChange("extract_data"))
+    }
+
+    @Test
+    fun 网络与数据工具元信息审批与超时来自tool_json() {
+        val extract = TestToolFixtures.descriptor("extract_data")
+        assertEquals("网页与数据", extract.group)
+        assertEquals("python3", extract.runtime)
+        assertEquals(60, extract.timeoutSec)
+        assertTrue(extract.readOnly)
+        assertFalse(extract.stateChange)
+        assertEquals("never", extract.approvalMode)
+        assertEquals("text", extract.output)
+        assertEquals("提取网页数据", extract.title)
+
+        val http = TestToolFixtures.descriptor("http_request")
+        assertEquals("网页与数据", http.group)
+        assertEquals(70, http.timeoutSec)
+        assertFalse(http.readOnly)
+        assertFalse(http.stateChange)
+        assertEquals("always", http.approvalMode)
+        assertEquals("text", http.output)
+        val httpProps = http.parameters.getJSONObject("properties")
+        listOf("url", "method", "body", "headers").forEach { assertTrue("http_request 缺少参数 $it", httpProps.has(it)) }
+        assertFalse("http_request 不能有敏感 Cookie 透传参数", httpProps.has("cookie") || httpProps.has("cookies"))
+
+        val download = TestToolFixtures.descriptor("download_file")
+        assertEquals("网页与数据", download.group)
+        assertEquals(100, download.timeoutSec)
+        assertFalse(download.readOnly)
+        assertTrue(download.stateChange)
+        assertEquals("always", download.approvalMode)
+        assertEquals("text", download.output)
+        val downloadProps = download.parameters.getJSONObject("properties")
+        listOf("url", "path", "overwrite").forEach { assertTrue("download_file 缺少参数 $it", downloadProps.has(it)) }
+
+        val runner = ContainerToolExecutor { _, _ -> ToolOutcome("stub") }
+        val extractTool = extract.toAgentTool(runner, trusted = true)
+        assertNull(extractTool.approvalCheck)
+        assertFalse(extractTool.requiresApproval(JSONObject().put("path", "a.json").put("action", "summary")))
+        val httpTool = http.toAgentTool(runner, trusted = true)
+        assertNotNull(httpTool.approvalCheck)
+        assertTrue(httpTool.requiresApproval(JSONObject().put("url", "https://example.com/")))
+        val downloadTool = download.toAgentTool(runner, trusted = true)
+        assertNotNull(downloadTool.approvalCheck)
+        assertTrue(downloadTool.requiresApproval(JSONObject().put("url", "https://example.com/").put("path", "a.bin")))
+        // 未受信任的只读 extract_data 首次也要审批
+        val untrusted = extract.toAgentTool(runner, trusted = false)
+        assertTrue(CodeModePolicy.needsApproval(untrusted, JSONObject().put("path", "a.json").put("action", "summary"), emptySet()))
+        assertFalse(CodeModePolicy.needsApproval(untrusted, JSONObject().put("path", "a.json").put("action", "summary"), setOf("extract_data")))
+    }
+
+    @Test
+    fun 冷启动缺少容器工具目录时三个工具返回明确原因() = runBlocking {
+        val registry = CodeModeRegistry(
+            listOf(),
+            dynamicLoader = { DynamicToolSet(error = "容器工具运行时 wmb-tool 尚未就绪") },
+        )
+        assertNotNull(registry.refresh())
+        listOf("extract_data", "http_request", "download_file").forEach { name ->
+            assertNull("冷启动时 $name 不在静态注册表", registry.tool(name))
+        }
+        val result = CodeModeSandbox().execute(
+            """tools.extract_data({action: "summary", path: "a.json"});""",
+            registry,
+            CodeProgressTracker(),
+            null,
+        ) { _, _ -> ToolOutcome("unused") }
+        assertTrue(result.isError)
+        assertTrue(result.output.contains("没有名为 extract_data 的工具"))
+        assertTrue(result.output.contains("容器工具目录暂不可用"))
+        assertTrue(result.output.contains("wmb-tool 尚未就绪"))
+    }
+}

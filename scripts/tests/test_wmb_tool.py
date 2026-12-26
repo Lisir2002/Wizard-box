@@ -25,6 +25,7 @@ PY = sys.executable
 PRELOAD_TOOLS = [
     "list_tools", "shell", "read_file", "write_file",
     "list_dir", "delete_path", "search_files",
+    "extract_data", "http_request", "download_file",
 ]
 
 
@@ -537,6 +538,12 @@ class PreloadSmokeTests(unittest.TestCase):
                                 group="文件", timeoutSec=60),
             "search_files": dict(readOnly=True, stateChange=False, approval="never",
                                  group="文件", timeoutSec=90),
+            "extract_data": dict(readOnly=True, stateChange=False, approval="never",
+                                 group="网页与数据", timeoutSec=60),
+            "http_request": dict(readOnly=False, stateChange=False, approval="always",
+                                 group="网页与数据", timeoutSec=70),
+            "download_file": dict(readOnly=False, stateChange=True, approval="always",
+                                  group="网页与数据", timeoutSec=100),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:

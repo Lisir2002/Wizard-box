@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "name": "download_file",
+  "version": "1.0.0",
+  "title": "下载文件到容器",
+  "description": "在容器内用 curl 下载 http/https 地址保存为工作目录里的文件，适合二进制文件或大文件。会解析并固定公网地址、逐跳检查重定向目标，不能访问本机或内网地址；默认不覆盖已有文件，overwrite=true 才覆盖。",
+  "group": "网页与数据",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["下载", "URL", "download", "http", "文件"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": "always",
+  "timeoutSec": 100,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "要下载的 http/https 地址"
+      },
+      "path": {
+        "type": "string",
+        "description": "保存到容器 /root 下的目标路径"
+      },
+      "overwrite": {
+        "type": "boolean",
+        "description": "可选，true 时覆盖已存在的文件，默认 false"
+      }
+    },
+    "required": ["url", "path"]
+  },
+  "examples": []
+}

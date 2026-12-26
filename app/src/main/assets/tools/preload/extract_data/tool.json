@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "name": "extract_data",
+  "version": "1.0.0",
+  "title": "提取网页数据",
+  "description": "从工作区里的 JSON 或 HTML 文件中提取少量结构化数据，避免把几 MB 的 JSON、HTML 或内嵌脚本直接打印到 shell 导致输出截断。大页面先用 download_file 或 shell 的 curl -o 保存到临时目录（例如 .wizard/scratch/<任务>/logs/page.html）。action=summary 查看 JSON 结构或 HTML 内嵌脚本列表（识别 RENDER_DATA、__INIT_PROPS__、__NEXT_DATA__ 等）；action=json_get 用点号路径 key 读取 JSON 字段（例如 data.items.0.title）；action=html_get 用 script 指定脚本 id 或标记（例如 RENDER_DATA），可选 key 深入字段；offset/limit 用于数组分页和控制返回字符数（默认 4000，最大 8000）。只读操作，返回内容有硬上限。",
+  "group": "网页与数据",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["提取数据", "数据提取", "提取", "JSON", "HTML", "解析", "内嵌", "extract", "data", "RENDER_DATA"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 60,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["summary", "json_get", "html_get"],
+        "description": "summary 查看结构；json_get 读取 JSON 字段；html_get 提取 HTML 内嵌脚本中的 JSON 字段"
+      },
+      "path": {
+        "type": "string",
+        "description": "工作区内的文件路径（相对 /root），例如 .wizard/scratch/<任务>/logs/page.html"
+      },
+      "key": {
+        "type": "string",
+        "description": "可选，按点号路径读取字段，例如 data.items.0.title；数组下标也可写成 items[0]"
+      },
+      "script": {
+        "type": "string",
+        "description": "可选，action=html_get 时要读取的脚本 id 或标记，例如 RENDER_DATA、__INIT_PROPS__、__NEXT_DATA__；省略则选最大的脚本"
+      },
+      "offset": {
+        "type": "integer",
+        "description": "可选，数组读取起始下标，默认 0"
+      },
+      "limit": {
+        "type": "integer",
+        "description": "可选，最多返回多少字符，默认 4000，范围 400-8000"
+      }
+    },
+    "required": ["path", "action"]
+  },
+  "examples": []
+}
