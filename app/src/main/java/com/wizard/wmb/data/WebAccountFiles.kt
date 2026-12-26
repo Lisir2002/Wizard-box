@@ -57,6 +57,42 @@ object WebAccountFiles {
         runCatching { File(workspaceRoot, WebAccountSites.cookieJarHostRelativePath(id)).delete() }
     }
 
+    /**
+     * 维护容器可见的非敏感登录状态文件（.cache/wizard-web/<site>.status，0600），
+     * 内容仅为 `logged_in` 或 `expired:<原因>`，绝不写入 Cookie 明文。
+     */
+    fun writeStatus(workspaceRoot: File, siteId: String, status: String): Boolean {
+        val id = siteId.trim().lowercase()
+        if (!SITE_ID.matches(id)) return false
+        val safe = status.replace('\n', ' ').replace('\r', ' ').trim().take(120)
+        if (safe.isEmpty()) return false
+        return runCatching {
+            val dir = File(workspaceRoot, ".cache/wizard-web")
+            if (!dir.exists() && !dir.mkdirs()) return false
+            restrict(dir, "rwx------")
+            val target = File(dir, "$id.status")
+            val tmp = File(dir, ".$id.status.${System.nanoTime()}.tmp")
+            tmp.writeText(safe, Charsets.UTF_8)
+            restrict(tmp, "rw-------")
+            if (target.exists() && !target.delete()) {
+                tmp.delete()
+                return false
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return false
+            }
+            restrict(target, "rw-------")
+            true
+        }.getOrDefault(false)
+    }
+
+    fun deleteStatus(workspaceRoot: File, siteId: String) {
+        val id = siteId.trim().lowercase()
+        if (!SITE_ID.matches(id)) return
+        runCatching { File(workspaceRoot, ".cache/wizard-web/$id.status").delete() }
+    }
+
     private fun restrict(file: File, mode: String) {
         val posix = runCatching {
             Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString(mode))

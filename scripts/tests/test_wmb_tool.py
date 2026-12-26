@@ -25,7 +25,7 @@ PY = sys.executable
 PRELOAD_TOOLS = [
     "list_tools", "shell", "read_file", "write_file",
     "list_dir", "delete_path", "search_files",
-    "extract_data", "http_request", "download_file", "web_fetch",
+    "extract_data", "http_request", "download_file", "web_fetch", "web_search",
     "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
     "find_files", "stat_path", "chmod_path", "diff_file",
 ]
@@ -492,8 +492,26 @@ class RunTests(unittest.TestCase):
             "print(json.dumps({'ok': False, 'output': 'boom', 'isError': True}))\n"
         )
         self._install("demo", manifest, {"main.py": entry})
-        code, _, err = self.env.run("run", "demo", stdin="{}")
+        code, out, err = self.env.run("run", "demo", stdin="{}")
         self.assertEqual(code, 1)
+        envelope = json.loads(out)
+        self.assertEqual("boom", envelope["output"])
+        self.assertTrue(envelope["isError"])
+
+    def test_run_json_artifact_and_error_envelope(self):
+        manifest = make_manifest("demo", output="json")
+        artifact = json.dumps({"schema": "wizard.login_card/v1", "site": "github"})
+        entry = (
+            "import sys, json\n"
+            "print(json.dumps({'ok': True, 'output': 'login_required', 'isError': False,\n"
+            "                   'media': [], 'artifact': " + repr(artifact) + "}))\n"
+        )
+        self._install("demo", manifest, {"main.py": entry})
+        code, out, err = self.env.run("run", "demo", stdin="{}")
+        self.assertEqual(code, 0, err)
+        envelope = json.loads(out)
+        self.assertEqual("login_required", envelope["output"])
+        self.assertEqual(artifact, envelope["artifact"])
 
     def test_run_timeout_exit124(self):
         manifest = make_manifest("demo", timeoutSec=1)
@@ -548,6 +566,8 @@ class PreloadSmokeTests(unittest.TestCase):
                                   group="网页与数据", timeoutSec=100),
             "web_fetch": dict(readOnly=True, stateChange=False, approval="never",
                               group="网页与数据", timeoutSec=100),
+            "web_search": dict(readOnly=True, stateChange=False, approval="never",
+                               group="网页与数据", timeoutSec=300),
             "edit_file": dict(readOnly=False, stateChange=True, approval="always",
                               group="文件", timeoutSec=60),
             "apply_patch": dict(readOnly=False, stateChange=True, approval="always",
@@ -574,6 +594,8 @@ class PreloadSmokeTests(unittest.TestCase):
                 self.assertEqual(manifest[key], value, "%s.%s" % (name, key))
             self.assertEqual(manifest["runtime"], "python3")
             self.assertEqual(manifest["entry"], "main.py")
+        with open(os.path.join(PRELOAD, "web_search", "tool.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["output"], "json")
 
     def test_preload_smoke_workflow(self):
         self._install_all()

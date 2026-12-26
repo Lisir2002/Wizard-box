@@ -62,7 +62,7 @@ class ContainerToolSystemTest {
     // ---------- 目录解析 ----------
 
     @Test
-    fun 预置目录解析出二十个容器工具且元信息来自tool_json() = runBlocking {
+    fun 预置目录解析出二十一个容器工具且元信息来自tool_json() = runBlocking {
         val loaded = catalog({ ContainerToolListResult(TestToolFixtures.preloadListJson(), 0) }).load()
         assertNull(loaded.error)
         assertEquals(TestToolFixtures.preloadNames.toSet(), loaded.tools.map { it.spec.name }.toSet())
@@ -143,12 +143,26 @@ class ContainerToolSystemTest {
         assertEquals(false, webFetch.stateChange)
         assertEquals("只读，无需审批", webFetch.approvalSummary)
 
+        val webSearch = tools.getValue("web_search")
+        val webSearchProps = webSearch.spec.parameters.getJSONObject("properties")
+        listOf(
+            "query", "engine", "limit", "objective", "queries", "site", "allowed_sites",
+            "exclude_sites", "fetch_top", "time_range", "published_after", "published_before",
+            "depth", "max_chars", "github_type",
+        ).forEach { assertTrue("web_search 缺少参数 $it", webSearchProps.has(it)) }
+        assertFalse(webSearchProps.has("cookie") || webSearchProps.has("cookies"))
+        assertFalse(webSearch.requiresApproval(JSONObject().put("query", "rust async")))
+        assertNull("只读 web_search 不需要审批回调", webSearch.approvalCheck)
+        assertEquals(false, webSearch.stateChange)
+        assertEquals("只读，无需审批", webSearch.approvalSummary)
+
         // 分组 / 关键词 / 别名来自 tool.json，而不是 Kotlin 里的旧 METADATA
         assertEquals("文件", metas.getValue("read_file").group)
         assertEquals("网页与数据", metas.getValue("extract_data").group)
         assertEquals("网页与数据", metas.getValue("http_request").group)
         assertEquals("网页与数据", metas.getValue("download_file").group)
         assertEquals("网页与数据", metas.getValue("web_fetch").group)
+        assertEquals("网页与数据", metas.getValue("web_search").group)
         assertEquals("环境与命令", metas.getValue("shell").group)
         assertTrue(metas.getValue("shell").keywords.contains("shell"))
         assertTrue(metas.getValue("write_file").keywords.contains("写文件") || metas.getValue("write_file").aliases.contains("写文件"))
@@ -399,6 +413,9 @@ class ContainerToolSystemTest {
         assertFalse("静态表不再硬编码 web_fetch", CodeModePolicy.isStateChange("web_fetch"))
         assertFalse("web_fetch 只读不改状态", CodeModePolicy.isStateChange("web_fetch", registry.tool("web_fetch")))
         assertFalse("web_fetch 无需审批", CodeModePolicy.needsApproval(registry.tool("web_fetch")!!, JSONObject().put("url", "https://example.com/article"), emptySet()))
+        assertFalse("静态表不再硬编码 web_search", CodeModePolicy.isStateChange("web_search"))
+        assertFalse("web_search 只读不改状态", CodeModePolicy.isStateChange("web_search", registry.tool("web_search")))
+        assertFalse("web_search 无需审批", CodeModePolicy.needsApproval(registry.tool("web_search")!!, JSONObject().put("query", "rust async"), emptySet()))
         assertTrue("未迁移的 Kotlin 工具仍按静态表判定", CodeModePolicy.isStateChange("memory_save"))
         assertTrue(CodeModePolicy.isStateChange("memory_save", null))
     }
@@ -561,6 +578,32 @@ class ContainerToolSystemTest {
         assertTrue(fetchFailed.isError)
         assertTrue(fetchFailed.output.contains("网页抓取失败：连接或响应超时"))
         assertTrue(fetchFailed.output.contains("Operation timed out"))
+
+        // web_search 使用 output=json：成功登录卡片信封与错误信封均能保留 output/artifact
+        val searchArtifact = JSONObject().put("schema", "wizard.login_card/v1")
+            .put("site", "github").put("reason", "not_logged_in").toString()
+        outputs += RunResult(
+            markerOutput(0, JSONObject().put("ok", true).put("output", "login_required：需要先登录 GitHub")
+                .put("isError", false).put("media", JSONArray()).put("artifact", searchArtifact).toString(), ""),
+            0,
+        )
+        val loginOutcome = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("web_search"),
+            JSONObject().put("query", "rust async").put("engine", "github"),
+        )
+        assertFalse(loginOutcome.isError)
+        assertTrue(loginOutcome.output.contains("login_required"))
+        assertEquals(searchArtifact, loginOutcome.artifact)
+        outputs += RunResult(
+            markerOutput(1, JSONObject().put("ok", false).put("output", "搜索关键词不能为空")
+                .put("isError", true).put("media", JSONArray()).put("artifact", "").toString(), ""),
+            0,
+        )
+        val searchError = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("web_search"), JSONObject(),
+        )
+        assertTrue(searchError.isError)
+        assertEquals("搜索关键词不能为空", searchError.output)
         // 参数仍只进 base64 参数文件，命令行不出现 URL 或密钥
         assertTrue(commands.none { it.contains("https://example.com") })
     }

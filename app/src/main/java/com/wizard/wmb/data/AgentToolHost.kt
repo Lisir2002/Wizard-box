@@ -79,8 +79,6 @@ import com.wizard.wmb.core.agent.ToolOutcome
 import com.wizard.wmb.core.agent.ToolProgressReporter
 import com.wizard.wmb.core.agent.ToolProgressUpdate
 import com.wizard.wmb.core.agent.UrlGuard
-import com.wizard.wmb.core.agent.WebSearchHit
-import com.wizard.wmb.core.agent.WebSearchParser
 import com.wizard.wmb.linux.ContainerProvision
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.model.WorkspaceDefaults
@@ -88,7 +86,6 @@ import com.wizard.wmb.linux.LinuxEnv
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.linux.LinuxEvent
 import com.wizard.wmb.linux.LinuxSession
-import com.wizard.wmb.core.agent.WebSearchOptimizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -177,20 +174,6 @@ class AgentToolHost(
 
     /** WebView 登录页与容器 curl 共用同一 UA，避免两套会话被站点区别对待 */
     private val mobileUserAgent = WebAccountSites.BROWSER_USER_AGENT
-
-    /** 网页搜索业务单独拆出，宿主只负责注入容器与 HTTP 能力 */
-    private val webSearchHost = WebSearchHost(
-        linux = linux,
-        mobileUserAgent = mobileUserAgent,
-        workspaceId = { currentWorkspaceId() },
-        taskId = { currentTaskId() },
-        resolvePins = { raw -> resolveCurlPins(raw) },
-        fetchTextRetry = { url, headers, method, body, attempts, cookieJarPath ->
-            fetchPublicTextRetry(url, headers, method, body, attempts, cookieJarPath)
-        },
-        webAccounts = webAccounts,
-        prepareCookieJar = { siteId -> prepareWebCookieJar(siteId) },
-    )
 
     /** 在容器里执行一次 HTTP 请求并解析结果；重定向由上层逐跳校验 */
     private suspend fun containerHttpOnce(
@@ -2632,52 +2615,7 @@ class AgentToolHost(
         }
     }
 
-    override suspend fun webSearch(
-        query: String,
-        engine: String,
-        limit: Int,
-        site: String,
-        fetchTop: Int,
-        timeRange: String,
-        objective: String,
-        queries: List<String>,
-        allowedSites: List<String>,
-        excludeSites: List<String>,
-        publishedAfter: String,
-        publishedBefore: String,
-        depth: String,
-        maxChars: Int,
-        githubType: String,
-    ): ToolOutcome = webSearchHost.webSearch(
-        query = query,
-        engine = engine,
-        limit = limit,
-        site = site,
-        fetchTop = fetchTop,
-        timeRange = timeRange,
-        objective = objective,
-        queries = queries,
-        allowedSites = allowedSites,
-        excludeSites = excludeSites,
-        publishedAfter = publishedAfter,
-        publishedBefore = publishedBefore,
-        depth = depth,
-        maxChars = maxChars,
-        githubType = githubType,
-    )
-
     // ———————————————— 网页账号会话（登录中心 / 工具守卫共用） ————————————————
-
-    /**
-     * 把站点 Cookie 以私有 0600 文件写入当前工作区（对应容器 /root/.cache/wizard-web/<site>.cookies），
-     * 返回容器内路径供 ContainerHttp 的 cookieJarPath 使用；Cookie 内容绝不经过命令行参数或日志。
-     */
-    private suspend fun prepareWebCookieJar(siteId: String): String? {
-        val site = WebAccountSites.byId(siteId) ?: return null
-        val jarText = webAccounts.cookieJarText(site.id) ?: return null
-        val root = linux.workDir(currentWorkspaceId())
-        return WebAccountFiles.writeCookieJar(root, site.id, jarText)
-    }
 
     /**
      * 登录中心在 WebView 完成登录后调用：校验提取到的 Cookie 包含 HttpOnly 会话 Cookie，
@@ -2714,6 +2652,9 @@ class AgentToolHost(
         }
         val identity = WebAccountIdentity(siteId = site.id, login = login, displayName = login, verifiedAt = System.currentTimeMillis())
         webAccounts.saveLogin(site.id, cookies, identity)
+        withContext(Dispatchers.IO) {
+            WebAccountFiles.writeStatus(linux.workDir(currentWorkspaceId()), site.id, "logged_in")
+        }
         WizardLogger.i("WebAccount", "站点 " + site.id + " 登录验证通过：@" + login)
         return WebLoginOutcome.Success(identity)
     }
@@ -2725,6 +2666,9 @@ class AgentToolHost(
         val cookies = webAccounts.cookiesOf(site.id)
         if (cookies.isEmpty() || !WebCookieJar.hasSessionCookie(cookies, site)) {
             webAccounts.markExpired(site.id, "缺少会话 Cookie")
+            withContext(Dispatchers.IO) {
+                WebAccountFiles.writeStatus(linux.workDir(currentWorkspaceId()), site.id, "expired:缺少会话 Cookie")
+            }
             return WebLoginOutcome.Failure(WebLoginReason.SessionCookieMissing, "未找到 " + site.displayName + " 的登录会话，请重新登录。")
         }
         val containerPath = withContext(Dispatchers.IO) {
@@ -2738,10 +2682,16 @@ class AgentToolHost(
         }
         if (login.isBlank()) {
             webAccounts.markExpired(site.id, "登录会话已失效")
+            withContext(Dispatchers.IO) {
+                WebAccountFiles.writeStatus(linux.workDir(currentWorkspaceId()), site.id, "expired:登录会话已失效")
+            }
             return WebLoginOutcome.Failure(WebLoginReason.SessionExpired, site.displayName + " 登录会话已失效，请重新登录。")
         }
         val identity = WebAccountIdentity(siteId = site.id, login = login, displayName = login, verifiedAt = System.currentTimeMillis())
         webAccounts.saveLogin(site.id, cookies, identity)
+        withContext(Dispatchers.IO) {
+            WebAccountFiles.writeStatus(linux.workDir(currentWorkspaceId()), site.id, "logged_in")
+        }
         return WebLoginOutcome.Success(identity)
     }
 
@@ -2751,6 +2701,7 @@ class AgentToolHost(
         val cookies = webAccounts.clearLogin(site.id)
         withContext(Dispatchers.IO) {
             WebAccountFiles.deleteCookieJar(linux.workDir(currentWorkspaceId()), site.id)
+            WebAccountFiles.deleteStatus(linux.workDir(currentWorkspaceId()), site.id)
         }
         withContext(Dispatchers.Main.immediate) {
             WebAccountCookieBridge.clearSiteCookies(site, cookies)

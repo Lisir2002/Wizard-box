@@ -979,6 +979,9 @@ def cmd_run(args):
         if envelope["ok"] and not envelope["isError"]:
             sys.stdout.write(json.dumps(envelope, ensure_ascii=False) + "\n")
             sys.exit(0)
+        # 合法 JSON 失败信封仍写 stdout，让宿主 ContainerToolRunner 能解析 output/isError/artifact；
+        # 进程退出码保持 1，其它调用方仍能感知失败。
+        sys.stdout.write(json.dumps(envelope, ensure_ascii=False) + "\n")
         child_failure("工具报告失败：%s" % name)
     else:
         if stdout_text:
