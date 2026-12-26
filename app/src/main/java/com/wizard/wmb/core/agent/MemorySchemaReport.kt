@@ -78,8 +78,8 @@ object MemorySchemaReport {
         return MemorySchemaVector(table = parts[0], column = parts[1], typmod = typmod)
     }
 
-    /** 由 typmod 计算向量维度；vector 类型的 typmod 为维度加 4，无法解析时返回 null */
-    fun vectorDimension(typmod: Int): Int? = if (typmod > 4) typmod - 4 else null
+    /** 由 typmod 计算向量维度；pgvector 的 atttypmod 直接等于维度，未声明维度时为 -1 并返回 null */
+    fun vectorDimension(typmod: Int): Int? = if (typmod > 0) typmod else null
 
     /** 汇总成最终报告文本；任一分组为空时给出明确说明，不静默省略 */
     fun format(

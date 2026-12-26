@@ -979,7 +979,8 @@ class MemorySchemaReport:
 
     @staticmethod
     def vector_dimension(typmod):
-        return typmod - 4 if typmod > 4 else None
+        # pgvector 的 atttypmod 直接等于维度（vector(256) -> 256），无维度约束时为 -1
+        return typmod if typmod > 0 else None
 
     @staticmethod
     def _display_type(col):

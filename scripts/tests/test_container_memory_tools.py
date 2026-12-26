@@ -336,12 +336,12 @@ class MemorySchemaReportTests(unittest.TestCase):
         self.assertIsNone(core.MemorySchemaReport.parse_column("too\tshort"))
         idx = core.MemorySchemaReport.parse_index("wizard_memories\tidx_kind\tCREATE INDEX ON wizard_memories(kind)")
         ext = core.MemorySchemaReport.parse_extension("vector\t0.8.7")
-        vec = core.MemorySchemaReport.parse_vector("wizard_memories\tembedding\t260")
+        vec = core.MemorySchemaReport.parse_vector("wizard_memories\tembedding\t256")
         self.assertIsNone(core.MemorySchemaReport.parse_index("a\tb"))
         self.assertIsNone(core.MemorySchemaReport.parse_extension("vector"))
         self.assertIsNone(core.MemorySchemaReport.parse_vector("a\tb\tnope"))
-        self.assertIsNone(core.MemorySchemaReport.vector_dimension(4))
-        self.assertEqual(256, core.MemorySchemaReport.vector_dimension(260))
+        self.assertIsNone(core.MemorySchemaReport.vector_dimension(-1))
+        self.assertEqual(256, core.MemorySchemaReport.vector_dimension(256))
         report = core.MemorySchemaReport.format([col1, col2, col3], [idx], [ext], [vec])
         self.assertIn("【表 wizard_memories】", report)
         self.assertIn("【表 wizard_memory_promotions】", report)
@@ -354,7 +354,7 @@ class MemorySchemaReportTests(unittest.TestCase):
         empty = core.MemorySchemaReport.format([], [], [], [])
         self.assertIn("（未读取到列定义）", empty)
         self.assertIn("（未读取到扩展列表）", empty)
-        unknown = core.MemorySchemaReport.format([col1], [], [], [core.MemorySchemaVector("wizard_memories", "embedding", 4)])
+        unknown = core.MemorySchemaReport.format([col1], [], [], [core.MemorySchemaVector("wizard_memories", "embedding", -1)])
         self.assertIn("维度未知", unknown)
 
 
@@ -647,7 +647,7 @@ class MemoryActionTests(unittest.TestCase):
         ]
         idx_rows = ["wizard_memories\tidx_kind\tCREATE INDEX ON wizard_memories(kind)"]
         ext_rows = ["vector\t0.8.7"]
-        vec_rows = ["wizard_memories\tembedding\t260"]
+        vec_rows = ["wizard_memories\tembedding\t256"]
 
         def handler(sql, timeout, n):
             if "information_schema.columns" in sql:
@@ -918,7 +918,7 @@ class PostgresChainTests(unittest.TestCase):
         os.remove(self.log)
         started = time.monotonic()
         with env_override(dict(self.base_env, FAKE_PSQL_SLEEP="3")):
-            code, output = core.run_query("SELECT pg_sleep(3);", True, 200, self.config)
+            code, output = core.run_query("SELECT pg_sleep(3);", True, 700, self.config)
         self.assertLess(time.monotonic() - started, 2.0)
         self.assertEqual(124, code)
         self.assertIn("超时", output)

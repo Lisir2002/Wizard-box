@@ -69,9 +69,10 @@ class MemoryToolValidationTest {
             MemorySchemaReport.parseIndex("wizard_memories\twizard_memories_kind_idx\tCREATE INDEX ON wizard_memories(kind)")!!,
         )
         val extensions = listOf(MemorySchemaReport.parseExtension("vector\t0.8.7")!!)
-        val vectors = listOf(MemorySchemaReport.parseVector("wizard_memories\tembedding\t260")!!)
+        val vectors = listOf(MemorySchemaReport.parseVector("wizard_memories\tembedding\t256")!!)
 
-        assertEquals(256, MemorySchemaReport.vectorDimension(260))
+        assertNull(MemorySchemaReport.vectorDimension(-1))
+        assertEquals(256, MemorySchemaReport.vectorDimension(256))
         val report = MemorySchemaReport.format(columns, indexes, extensions, vectors)
         assertTrue(report.contains("embedding"))
         assertTrue(report.contains("维度 256"))
