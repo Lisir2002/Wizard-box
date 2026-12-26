@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""阶段九：math_calc / math_verify / unit_convert 容器预置工具自测。
+
+运行：python3 -B scripts/tests/test_container_math_tools.py
+覆盖三工具正常/边界/错误、artifact 结构、output=json 信封、标准库依赖，
+并将 Python 输出与真实 Kotlin 生成的 116 条 golden 逐项比对。
+"""
+import ast
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+PRELOAD = os.path.join(REPO, "app", "src", "main", "assets", "tools", "preload")
+TOOL = os.path.join(REPO, "app", "src", "main", "assets", "tools", "wmb-tool")
+GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "math_golden_kotlin.json")
+PY = sys.executable
+TOOLS = ["math_calc", "math_verify", "unit_convert"]
+
+
+class ToolEnv:
+    def __init__(self):
+        self.tmp = tempfile.mkdtemp(prefix="wmb-math-test.")
+        self.global_root = os.path.join(self.tmp, "global")
+        self.workspace_root = os.path.join(self.tmp, "workspace")
+        self.cwd = os.path.join(self.tmp, "cwd")
+        os.makedirs(self.cwd)
+
+    def env(self):
+        env = dict(os.environ)
+        env["WIZARD_GLOBAL_TOOLS"] = self.global_root
+        env["WIZARD_WORKSPACE_TOOLS"] = self.workspace_root
+        env["WIZARD_TOOL_CWD"] = self.cwd
+        env["WMB_WORK_HOME"] = self.cwd
+        return env
+
+    def run_wmb(self, *args, stdin=None):
+        return subprocess.run(
+            [PY, "-B", TOOL, *args], input=stdin, capture_output=True,
+            text=True, env=self.env(), cwd=self.cwd,
+        )
+
+    def cleanup(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def run_tool(name, args):
+    pkg = os.path.join(PRELOAD, name)
+    proc = subprocess.run(
+        [PY, "-B", os.path.join(pkg, "main.py")],
+        input=json.dumps(args, ensure_ascii=False),
+        capture_output=True, text=True, cwd=pkg,
+    )
+    if proc.returncode != 0:
+        raise AssertionError("%s exit=%d stderr=%s stdout=%s" % (name, proc.returncode, proc.stderr, proc.stdout))
+    lines = [line for line in proc.stdout.splitlines() if line.strip()]
+    envelope = json.loads(lines[-1])
+    assert isinstance(envelope, dict)
+    assert set(envelope.keys()) == {"ok", "output", "isError", "media", "artifact"}, envelope.keys()
+    assert isinstance(envelope["output"], str)
+    assert isinstance(envelope["isError"], bool)
+    assert envelope["media"] == []
+    assert isinstance(envelope["artifact"], str)
+    assert envelope["ok"] == (not envelope["isError"])
+    return envelope
+
+
+def artifact(env):
+    return json.loads(env["artifact"])
+
+
+def assert_json_equal(test, left, right, path="$"):
+    if isinstance(left, bool) or isinstance(right, bool):
+        test.assertEqual(left, right, path)
+        return
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        if isinstance(left, float) and math.isnan(left):
+            test.assertTrue(isinstance(right, float) and math.isnan(right), path)
+        else:
+            test.assertEqual(float(left), float(right), path)
+        return
+    if isinstance(left, dict) and isinstance(right, dict):
+        test.assertEqual(set(left.keys()), set(right.keys()), path + " keys")
+        for key in left:
+            assert_json_equal(test, left[key], right[key], path + "." + key)
+        return
+    if isinstance(left, list) and isinstance(right, list):
+        test.assertEqual(len(left), len(right), path + " length")
+        for i, (a, b) in enumerate(zip(left, right)):
+            assert_json_equal(test, a, b, "%s[%d]" % (path, i))
+        return
+    test.assertEqual(left, right, path)
+
+
+class ManifestAndProtocolTests(unittest.TestCase):
+    def test_manifest_contract(self):
+        expected_timeout = {"math_calc": 60, "math_verify": 90, "unit_convert": 30}
+        for name in TOOLS:
+            with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
+                m = json.load(f)
+            self.assertEqual(m["name"], name)
+            self.assertEqual(m["group"], "数学")
+            self.assertEqual(m["runtime"], "python3")
+            self.assertEqual(m["entry"], "main.py")
+            self.assertEqual(m["output"], "json")
+            self.assertTrue(m["readOnly"])
+            self.assertFalse(m["stateChange"])
+            self.assertEqual(m["approval"], "never")
+            self.assertEqual(m["timeoutSec"], expected_timeout[name])
+            self.assertGreaterEqual(len(m["keywords"]), 3)
+            self.assertTrue(m["notFor"])
+            self.assertTrue(m["aliases"])
+            self.assertEqual(m["parameters"]["type"], "object")
+            self.assertTrue(m["parameters"]["required"])
+
+    def test_only_stdlib_and_local_modules(self):
+        stdlib = getattr(sys, "stdlib_module_names", set())
+        for name in TOOLS:
+            pkg = os.path.join(PRELOAD, name)
+            local = {os.path.splitext(fn)[0] for fn in os.listdir(pkg) if fn.endswith(".py")}
+            for fn in os.listdir(pkg):
+                if not fn.endswith(".py"):
+                    continue
+                with open(os.path.join(pkg, fn), encoding="utf-8") as src:
+                    tree = ast.parse(src.read())
+                for node in ast.walk(tree):
+                    mods = []
+                    if isinstance(node, ast.Import):
+                        mods = [a.name.split(".")[0] for a in node.names]
+                    elif isinstance(node, ast.ImportFrom) and node.module:
+                        mods = [node.module.split(".")[0]]
+                    for mod in mods:
+                        self.assertTrue(
+                            mod in stdlib or mod in local,
+                            "%s/%s 导入了非标准库模块 %s" % (name, fn, mod),
+                        )
+            self.assertFalse(os.path.exists(os.path.join(pkg, "__pycache__")), "%s 不应带 __pycache__" % name)
+
+    def test_wmb_tool_output_json_envelope_success_and_error(self):
+        env = ToolEnv()
+        try:
+            for name in TOOLS:
+                proc = env.run_wmb("install", os.path.join(PRELOAD, name), "--scope", "global")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+            ok = env.run_wmb("run", "math_calc", stdin=json.dumps({"expression": "2^10 + 4"}))
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            payload = json.loads(ok.stdout)
+            self.assertEqual(set(payload.keys()), {"ok", "output", "isError", "media", "artifact"})
+            self.assertTrue(payload["ok"])
+            self.assertFalse(payload["isError"])
+            self.assertIn("1028", payload["output"])
+            self.assertEqual(json.loads(payload["artifact"])["kind"], "value")
+
+            bad = env.run_wmb("run", "math_calc", stdin=json.dumps({"expression": "x+1"}))
+            self.assertNotEqual(bad.returncode, 0)
+            bad_payload = json.loads(bad.stdout)
+            self.assertFalse(bad_payload["ok"])
+            self.assertTrue(bad_payload["isError"])
+            self.assertEqual(bad_payload["artifact"], "")
+            self.assertIn("数值与精确计算 失败：", bad_payload["output"])
+            self.assertIn("未赋值的变量：x", bad_payload["output"])
+
+            unit = env.run_wmb("run", "unit_convert", stdin=json.dumps({"action": "list", "category": "温度"}))
+            self.assertEqual(unit.returncode, 0, unit.stderr)
+            unit_payload = json.loads(unit.stdout)
+            self.assertEqual(list(json.loads(unit_payload["artifact"])["data"].keys()), ["temperature"])
+        finally:
+            env.cleanup()
+
+    def test_golden_matches_kotlin_116_cases(self):
+        with open(GOLDEN, encoding="utf-8") as f:
+            cases = json.load(f)
+        self.assertEqual(len(cases), 116)
+        for case in cases:
+            env = run_tool(case["tool"], case["args"])
+            msg = case["name"] + " (" + case["tool"] + ")"
+            self.assertEqual(env["isError"], case["isError"], msg + " isError")
+            self.assertEqual(env["output"], case["output"], msg + " output")
+            if case["isError"]:
+                self.assertEqual(env["artifact"], "", msg + " error artifact")
+            else:
+                self.assertNotEqual(case["artifact"], "", msg)
+                assert_json_equal(self, json.loads(case["artifact"]), artifact(env), msg)
+
+
+class MathCalcTests(unittest.TestCase):
+    def test_normal_exact_variables_and_artifact(self):
+        env = run_tool("math_calc", {"expression": "1/3 + 1/6", "exact": True})
+        self.assertFalse(env["isError"])
+        self.assertEqual(env["output"], "1/3 + 1/6 = 1/2 ≈ 0.5\n表达式：1*3^-1 + 1*6^-1\n精确值：1/2\n近似值：0.5")
+        art = artifact(env)
+        self.assertEqual(
+            list(art.keys()),
+            ["v", "kind", "summary", "data", "steps", "warnings", "assumptions", "verification", "latex"],
+        )
+        self.assertEqual(art["v"], 1)
+        self.assertEqual(art["kind"], "value")
+        self.assertEqual(art["summary"], "1/3 + 1/6 = 1/2 ≈ 0.5")
+        self.assertEqual(list(art["data"].keys()), ["value", "value_text", "expression", "variables", "exact"])
+        self.assertEqual(art["data"]["exact"], "1/2")
+        self.assertEqual(art["data"]["value_text"], "1/2 ≈ 0.5")
+        self.assertEqual(art["data"]["value"], 0.5)
+        self.assertEqual(art["data"]["variables"], {})
+        self.assertEqual(art["steps"], [{
+            "title": "代入求值", "latex": "\\frac{1}{3} + \\frac{1}{6}\\frac{1}{2} \\approx 0.5",
+            "rule": "按运算符优先级与函数定义求值", "verified": True, "detail": "",
+        }])
+        self.assertEqual(art["warnings"], [])
+        self.assertEqual(art["assumptions"], "")
+        self.assertEqual(art["verification"], "双精度求值结果：0.5；精确有理数 1/2 与浮点结果之差 = 0")
+        self.assertEqual(art["latex"], "\\frac{1}{2} \\approx 0.5")
+        self.assertNotIn("spec", art)
+
+        vars_env = run_tool("math_calc", {
+            "expression": "a*x^2 + b",
+            "variables": {"a": 2, "x": 3, "b": 1},
+        })
+        self.assertFalse(vars_env["isError"])
+        self.assertEqual(vars_env["output"], "a*x^2 + b = 19（代入 a=2，x=3，b=1）\n表达式：a*x^2 + b\n近似值：19")
+        vars_art = artifact(vars_env)
+        self.assertEqual(vars_art["data"]["variables"], {"a": 2, "x": 3, "b": 1})
+        self.assertEqual(vars_art["data"]["value"], 19)
+
+        expr_vars = run_tool("math_calc", {
+            "expression": "a*x + b",
+            "variables": {"a": "1+1", "x": "2*3", "b": "-1/2"},
+        })
+        self.assertIn("11.5", expr_vars["output"])
+        self.assertIn("b=-0.5", expr_vars["output"])
+
+    def test_integer_exact_and_precision_formatting(self):
+        int_env = run_tool("math_calc", {"expression": "2^10", "exact": True})
+        art = artifact(int_env)
+        self.assertEqual(art["data"]["exact"], "1024")
+        self.assertEqual(art["data"]["value_text"], "1024")
+        self.assertEqual(art["data"]["value"], 1024)
+        self.assertEqual(art["verification"], "双精度求值结果：1024；精确有理数 1024 与浮点结果之差 = 0")
+        self.assertEqual(int_env["output"], "2^10 = 1024\n表达式：2^10\n精确值：1024\n近似值：1024")
+
+        sqrt_env = run_tool("math_calc", {"expression": "sqrt(2)", "exact": True})
+        self.assertFalse(sqrt_env["isError"])
+        self.assertNotIn("exact", artifact(sqrt_env)["data"])
+        self.assertIn("近似值：1.4142136", sqrt_env["output"])
+
+        for expr, want in [
+            ("1/7", "0.14285714"),
+            ("0.1+0.2", "0.3"),
+            ("1e-12 + 1", "1"),
+            ("123456789*987654321", "121932630000000000"),
+            ("sin(0) + cos(0)", "1"),
+            ("50% + 5!", "120.5"),
+        ]:
+            env = run_tool("math_calc", {"expression": expr})
+            self.assertFalse(env["isError"], expr)
+            self.assertTrue(env["output"].startswith("%s = %s" % (expr, want)), env["output"])
+
+        tiny = run_tool("math_calc", {"expression": "1e-12 + 1"})
+        self.assertIn("表达式：0 + 1", tiny["output"])
+
+    def test_errors_have_no_artifact(self):
+        cases = [
+            ({}, "数值与精确计算 失败：expression 不能为空。"),
+            ({"expression": "   "}, "数值与精确计算 失败：expression 不能为空。"),
+            ({"expression": "x+1"}, "表达式含有未赋值的变量：x。"),
+            ({"expression": "x+y"}, "表达式含有未赋值的变量：x, y。"),
+            ({"expression": "x+1", "variables": {"x": "a+1"}}, "variables.x 必须是常数表达式，不能引用变量。"),
+            ({"expression": "foo(2)"}, "不支持的函数「foo」。"),
+            ({"expression": "1/0"}, "0 的负数次幂无定义。"),
+            ({"expression": "sqrt(-1)"}, "负数不能开平方（实数范围内）。"),
+            ({"expression": "exp(1000)"}, "结果不是有限实数（可能出现除以 0、负数开偶次方或溢出）。"),
+            ({"expression": "2+"}, "表达式在「」附近无法解析。"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_calc", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "")
+            self.assertIn(needle, env["output"])
+
+
+class MathVerifyTests(unittest.TestCase):
+    def test_all_actions_pass_and_artifact_shape(self):
+        cases = [
+            ({"action": "solution", "equation": "x^2-5*x+6=0", "assignments": "x=2"}, "✓ 通过：代入成立。"),
+            ({"action": "identity", "left": "(x+1)^2", "right": "x^2+2*x+1"}, "✓ 通过：符号化简未完全证出"),
+            ({"action": "truth", "equation": "x>1", "assignments": "x=2"}, "✓ 通过：关系成立。"),
+            ({"action": "derivative", "expression": "x^3+2*x", "claimed": "3*x^2+2"}, "✓ 通过：求导结果校验通过"),
+            ({"action": "integral", "expression": "x^2", "lower": "0", "upper": "3", "claimed": "9"}, "✓ 通过：定积分声称值"),
+            ({"action": "limit", "expression": "sin(x)/x", "point": "0", "claimed": "1"}, "✓ 通过：极限声称值"),
+        ]
+        for args, prefix in cases:
+            env = run_tool("math_verify", args)
+            self.assertFalse(env["isError"], env["output"])
+            self.assertTrue(env["output"].startswith(prefix), env["output"])
+            self.assertIn("\n方法：", env["output"])
+            self.assertIn("；置信度：", env["output"])
+            art = artifact(env)
+            self.assertEqual(
+                list(art.keys()),
+                ["v", "kind", "summary", "data", "steps", "warnings", "assumptions", "verification"],
+            )
+            self.assertEqual(art["kind"], "verify")
+            self.assertTrue(art["summary"].startswith("✓ 校验通过："))
+            self.assertEqual(list(art["data"].keys()), ["passed", "method", "confidence", "details", "counterexample"])
+            self.assertTrue(art["data"]["passed"])
+            self.assertIsNone(art["data"]["counterexample"])
+            self.assertIsInstance(art["data"]["details"], list)
+            self.assertEqual(art["steps"], [])
+            self.assertEqual(art["warnings"], [])
+            self.assertNotIn("latex", art)
+            self.assertEqual(art["verification"], "%s（置信度：%s）" % (art["data"]["method"], art["data"]["confidence"]))
+
+    def test_failures_include_counterexample_or_details(self):
+        identity = run_tool("math_verify", {"action": "identity", "left": "(x+1)^2", "right": "x^2+1"})
+        self.assertFalse(identity["isError"])
+        self.assertTrue(identity["output"].startswith("✗ 未通过：找到一个反例"))
+        self.assertIn("反例/差异：", identity["output"])
+        art = artifact(identity)
+        self.assertFalse(art["data"]["passed"])
+        self.assertTrue(art["data"]["counterexample"])
+        self.assertTrue(art["summary"].startswith("✗ 校验未通过："))
+
+        sol = run_tool("math_verify", {"action": "solution", "equation": "x^2-5*x+6=0", "assignments": "x=0"})
+        self.assertIn("✗ 未通过：代入不成立。", sol["output"])
+        self.assertIsNone(artifact(sol)["data"]["counterexample"])
+
+        integral = run_tool("math_verify", {
+            "action": "integral", "expression": "x^2", "lower": "0", "upper": "3", "claimed": "8",
+        })
+        self.assertIn("✗ 未通过：定积分声称值与数值计算结果不一致。", integral["output"])
+        self.assertIn("反例/差异：数值积分 ≈ 9，与声称值 8 相差 1", integral["output"])
+        self.assertTrue(artifact(integral)["data"]["counterexample"])
+
+        lim = run_tool("math_verify", {"action": "limit", "expression": "sin(x)/x", "point": "0", "claimed": "2"})
+        self.assertIn("✗ 未通过：极限声称值与数值分析不一致", lim["output"])
+        self.assertEqual(artifact(lim)["data"]["counterexample"], "数值极限：1")
+
+    def test_truth_and_solution_domain_and_relation_alias(self):
+        truth = run_tool("math_verify", {"action": "truth", "equation": "x>1", "assignments": "x=0"})
+        self.assertIn("✗ 未通过：关系不成立。", truth["output"])
+        via_relation = run_tool("math_verify", {"action": "solution", "relation": "x^2=4", "assignments": "x=2"})
+        self.assertFalse(via_relation["isError"])
+        self.assertTrue(artifact(via_relation)["data"]["passed"])
+        domain = run_tool("math_verify", {"action": "solution", "equation": "sqrt(x)=1", "assignments": "x=-1"})
+        self.assertFalse(domain["isError"])
+        self.assertIn("代入后超出定义域或无法求值", domain["output"])
+
+    def test_errors_have_no_artifact(self):
+        cases = [
+            ({"action": "bogus"}, "可证伪校验 失败：不支持的 action：bogus。"),
+            ({"action": "solution", "equation": "x>1", "assignments": "x=2"}, "solution 校验需要等式方程。"),
+            ({"action": "solution", "equation": "x^2=4"}, "solution 需要 assignments，例如 x=2。"),
+            ({"action": "identity", "equation": "x+1>0"}, "identity 需要等式。"),
+            ({"action": "identity", "equation": "x+1"}, "缺少关系运算符："),
+            ({"action": "truth", "equation": "x>1"}, "truth 需要 assignments。"),
+            ({"action": "derivative", "expression": "min(x,1)", "claimed": "1"}, "函数 min 暂不支持符号求导。"),
+            ({"action": "integral", "expression": "x^2", "upper": "3", "claimed": "9"}, "integral 需要 lower。"),
+            ({"action": "integral", "expression": "x^2", "lower": "0", "upper": "3"}, "integral 需要 claimed 数值。"),
+            ({"action": "limit", "expression": "sin(x)/x", "claimed": "1"}, "limit 需要 point。"),
+            ({"action": "limit", "expression": "sin(x)/x", "point": "0"}, "limit 需要 claimed。"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_verify", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "")
+            self.assertIn(needle, env["output"])
+
+
+class UnitConvertTests(unittest.TestCase):
+    CATEGORY_ORDER = [
+        "length", "mass", "time", "temperature", "area", "volume", "speed",
+        "pressure", "energy", "power", "angle", "data", "frequency", "force", "density",
+    ]
+
+    def test_list_all_and_filters(self):
+        env = run_tool("unit_convert", {"action": "list"})
+        self.assertFalse(env["isError"])
+        self.assertTrue(env["output"].startswith("单位分类（共 15 类）："))
+        for cn in ["长度", "质量", "时间", "温度", "面积", "体积", "速度", "压强", "能量", "功率", "角度", "数据量", "频率", "力", "密度"]:
+            self.assertIn("【%s】" % cn, env["output"])
+        art = artifact(env)
+        self.assertEqual(art["kind"], "value")
+        self.assertEqual(art["summary"], "列出 15 个单位分类")
+        self.assertEqual(art["verification"], "直接读取内置换算表。")
+        self.assertEqual(list(art["data"].keys()), self.CATEGORY_ORDER)
+        self.assertEqual(len(art["data"]["temperature"]), 4)
+        self.assertIn("摄氏度 (°C)", art["data"]["temperature"])
+        self.assertEqual(art["steps"], [])
+        self.assertEqual(art["warnings"], [])
+        self.assertNotIn("latex", art)
+
+        for category, key in [("length", "length"), ("温度", "temperature"), ("temp", "temperature")]:
+            one = run_tool("unit_convert", {"action": "list", "category": category})
+            self.assertFalse(one["isError"])
+            self.assertEqual(list(artifact(one)["data"].keys()), [key])
+            self.assertIn("共 1 类", one["output"])
+
+        unknown = run_tool("unit_convert", {"action": "list", "category": "foo"})
+        self.assertTrue(unknown["isError"])
+        self.assertEqual(unknown["artifact"], "")
+        self.assertIn("没有分类「foo」，可用：长度(length)、质量(mass)、时间(time)、温度(temperature)", unknown["output"])
+
+    def test_all_15_categories_convert(self):
+        cases = [
+            ("length", 1, "km", "m", "1000"),
+            ("mass", 1, "kg", "g", "1000"),
+            ("time", 1, "hour", "min", "60"),
+            ("temperature", 100, "℃", "℉", "212"),
+            ("area", 1, "m²", "cm²", "10000"),
+            ("volume", 1, "L", "mL", "1000"),
+            ("speed", 36, "km/h", "m/s", "10"),
+            ("pressure", 1, "bar", "Pa", "100000"),
+            ("energy", 1, "kWh", "J", "3600000"),
+            ("power", 1, "kW", "W", "1000"),
+            ("angle", 180, "deg", "rad", "3.1415926536"),
+            ("data", 1, "GiB", "MiB", "1024"),
+            ("frequency", 1, "kHz", "Hz", "1000"),
+            ("force", 1, "kgf", "N", "9.80665"),
+            ("density", 1, "g/cm3", "kg/m3", "1000"),
+        ]
+        for category, value, frm, to, formatted in cases:
+            env = run_tool("unit_convert", {"action": "convert", "value": value, "from": frm, "to": to})
+            self.assertFalse(env["isError"], env["output"])
+            art = artifact(env)
+            self.assertEqual(art["kind"], "value")
+            self.assertEqual(list(art["data"].keys()), ["category", "formatted", "from", "to", "input", "formula"])
+            self.assertEqual(art["data"]["category"], category)
+            self.assertEqual(art["data"]["formatted"], formatted, "%s %s->%s" % (category, frm, to))
+            self.assertEqual(art["data"]["from"], frm)
+            self.assertEqual(art["data"]["to"], to)
+            self.assertEqual(art["data"]["input"], value)
+            self.assertEqual(art["data"]["formula"], art["latex"])
+            self.assertTrue(env["output"].startswith(art["summary"]))
+            self.assertIn("\n换算因子：" + art["data"]["formula"], env["output"])
+            self.assertIn("\n步骤：", env["output"])
+            self.assertIn("\n校验：正向换算：", env["output"])
+            self.assertEqual(len(art["steps"]), 2)
+            self.assertEqual(list(art["steps"][0].keys()), ["title", "latex", "rule", "verified", "detail"])
+
+    def test_affine_data_time_speed_notes_and_alias(self):
+        temp = run_tool("unit_convert", {"action": "convert", "value": 0, "from": "℃", "to": "K"})
+        art = artifact(temp)
+        self.assertEqual(art["data"]["formatted"], "273.15")
+        self.assertEqual(art["assumptions"], "温度为仿射换算，零点不同")
+        self.assertEqual(art["warnings"], ["温度换算为仿射变换，不能直接乘以比例因子。"])
+        self.assertEqual(art["data"]["formula"], "仿射公式")
+        self.assertEqual(art["latex"], "仿射公式")
+        self.assertIn("公式：0 °C → 273.15 开尔文 (K)", temp["output"])
+        self.assertIn("（一致）", temp["output"])
+
+        data = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "GB", "to": "MB"})
+        self.assertIn("KB/MB/GB/TB 按十进制（1000 进制），KiB/MiB/GiB/TiB 按二进制（1024 进制）。", artifact(data)["warnings"])
+        bits = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "Byte", "to": "bit"})
+        self.assertEqual(artifact(bits)["data"]["formatted"], "8")
+
+        month = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "月", "to": "天"})
+        self.assertEqual(artifact(month)["data"]["category"], "time")
+        self.assertIn("月和年按平均长度（30 天 / 365.25 天）换算。", artifact(month)["warnings"])
+        self.assertIn("月（按 30 天）", month["output"])
+
+        mach = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "Ma", "to": "m/s"})
+        self.assertIn("马赫以 1 马赫 = 340.3 m/s（海平面标准声速近似）换算。", artifact(mach)["warnings"])
+        self.assertEqual(artifact(mach)["data"]["formatted"], "340.3")
+
+        alias = run_tool("unit_convert", {"action": "convert", "value": 1, "from": " KM ", "to": "米"})
+        self.assertEqual(artifact(alias)["data"]["formatted"], "1000")
+        full = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "米／秒", "to": "米每秒"})
+        self.assertEqual(artifact(full)["data"]["formatted"], "1")
+
+    def test_digits_reverse_check_and_overflow(self):
+        consistent = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "km", "to": "m", "digits": 10})
+        self.assertIn("反向换算回原值的相对误差 = 0（一致）", consistent["output"])
+        imprecise = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "m", "to": "里", "digits": 2})
+        self.assertEqual(artifact(imprecise)["data"]["formatted"], "0")
+        self.assertIn("相对误差 = 1（请检查精度）", imprecise["output"])
+        clamped_low = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "km", "to": "mi", "digits": 1})
+        clamped_high = run_tool("unit_convert", {"action": "convert", "value": 1, "from": "km", "to": "mi", "digits": 20})
+        self.assertEqual(artifact(clamped_low)["data"]["formatted"], "0.62")
+        self.assertEqual(artifact(clamped_high)["data"]["formatted"], "0.621371192237")
+        overflow = run_tool("unit_convert", {"action": "convert", "value": 1e308, "from": "ly", "to": "m"})
+        self.assertFalse(overflow["isError"])
+        self.assertEqual(artifact(overflow)["data"]["formatted"], "Infinity")
+        self.assertIn("反向换算未能验证。", overflow["output"])
+
+    def test_errors_have_no_artifact(self):
+        cases = [
+            ({"action": "bogus"}, "单位换算 失败：action 只能是 convert 或 list。"),
+            ({}, "单位换算 失败：convert 需要有限数值 value。"),
+            ({"action": "convert", "value": "abc", "from": "km", "to": "m"}, "convert 需要有限数值 value。"),
+            ({"action": "convert", "value": 1, "to": "m"}, "convert 需要 from 单位。"),
+            ({"action": "convert", "value": 1, "from": "m"}, "convert 需要 to 单位。"),
+            ({"action": "convert", "value": 1, "from": "foo", "to": "m"}, "不认识单位「foo」。"),
+            ({"action": "convert", "value": 1, "from": "m", "to": "foo"}, "不认识单位「foo」。"),
+            ({"action": "convert", "value": 1, "from": "km", "to": "kg"}, "量纲不匹配：千米 (km) 属于长度，千克 (kg) 属于质量，不能直接换算。"),
+        ]
+        for args, needle in cases:
+            env = run_tool("unit_convert", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "")
+            self.assertIn(needle, env["output"])
+
+
+if __name__ == "__main__":
+    unittest.main()

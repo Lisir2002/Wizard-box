@@ -31,6 +31,7 @@ PRELOAD_TOOLS = [
     "todo", "scratch", "task_memory",
     "memory_search", "memory_save", "memory_review", "memory_schema",
     "checkpoint", "workspace_status",
+    "math_calc", "math_verify", "unit_convert",
 ]
 
 
@@ -533,6 +534,7 @@ class PreloadSmokeTests(unittest.TestCase):
         self.env.cleanup()
 
     def test_preload_validate_all(self):
+        self.assertEqual(33, len(PRELOAD_TOOLS))
         for name in PRELOAD_TOOLS:
             pkg = os.path.join(PRELOAD, name)
             code, out, err = self.env.run("validate", pkg)
@@ -611,6 +613,12 @@ class PreloadSmokeTests(unittest.TestCase):
                                group="记忆与任务", timeoutSec=420),
             "workspace_status": dict(readOnly=True, stateChange=False, approval="never",
                                      group="记忆与任务", timeoutSec=180, runAs="unprivileged"),
+            "math_calc": dict(readOnly=True, stateChange=False, approval="never",
+                              group="数学", timeoutSec=60),
+            "math_verify": dict(readOnly=True, stateChange=False, approval="never",
+                                group="数学", timeoutSec=90),
+            "unit_convert": dict(readOnly=True, stateChange=False, approval="never",
+                                 group="数学", timeoutSec=30),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
@@ -619,8 +627,9 @@ class PreloadSmokeTests(unittest.TestCase):
                 self.assertEqual(manifest[key], value, "%s.%s" % (name, key))
             self.assertEqual(manifest["runtime"], "python3")
             self.assertEqual(manifest["entry"], "main.py")
-        with open(os.path.join(PRELOAD, "web_search", "tool.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["output"], "json")
+        for json_tool in ("web_search", "math_calc", "math_verify", "unit_convert"):
+            with open(os.path.join(PRELOAD, json_tool, "tool.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["output"], "json", json_tool)
 
     def test_preload_smoke_workflow(self):
         self._install_all()

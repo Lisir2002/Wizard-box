@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "name": "unit_convert",
+  "version": "1.0.0",
+  "title": "单位换算",
+  "description": "在同类物理量单位之间做精确换算，并给出换算因子与步骤；也支持列出所有可用单位分类。\n支持分类：长度、质量、时间、温度（仿射换算）、面积、体积、速度、压强、能量、功率、角度、数据量、频率、力、密度。\n适用：日常生活与物理/工程题的单位换算（m、km、cm、kg、g、℃、℉、K、L、mL、km/h、mph、Pa、atm、J、kWh、W、hp、°、rad、GB、KiB 等）。\n不适用：不同量纲之间的换算（如米换千克）会直接报错，不做物理公式推导；汇率、货币不包含；复合单位请先化为支持的形式。\n换算结果附带反向换算回原值的校验；数据量区分十进制（KB=1000B）与二进制（KiB=1024B）；月/年按平均 30/365.25 天并明确提示。",
+  "group": "数学",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "单位换算",
+    "换算",
+    "公里",
+    "米",
+    "厘米",
+    "千克",
+    "摄氏度",
+    "华氏度",
+    "升",
+    "km/h",
+    "mph",
+    "GB",
+    "MB",
+    "角度",
+    "弧度",
+    "焦耳",
+    "千焦",
+    "单位",
+    "convert",
+    "unit conversion"
+  ],
+  "aliases": [
+    "单位换算",
+    "换算单位",
+    "公里换算",
+    "摄氏转华氏",
+    "长度换算",
+    "重量换算",
+    "字节换算",
+    "角度弧度"
+  ],
+  "notFor": [
+    "汇率",
+    "货币",
+    "解方程",
+    "画图"
+  ],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 30,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "convert",
+          "list"
+        ],
+        "description": "操作：convert 换算（默认）；list 列出可用单位"
+      },
+      "value": {
+        "type": "number",
+        "description": "convert 时必填：待换算的数值"
+      },
+      "from": {
+        "type": "string",
+        "description": "convert 时必填：源单位，例如 \"km\"、\"℃\"、\"km/h\"、\"GB\"（大小写不敏感，支持常见中文单位名）"
+      },
+      "to": {
+        "type": "string",
+        "description": "convert 时必填：目标单位，例如 \"m\"、\"℉\"、\"m/s\"、\"MiB\""
+      },
+      "category": {
+        "type": "string",
+        "description": "list 时可选：只列出某个分类（length、mass、time、temperature、area、volume、speed、pressure、energy、power、angle、data、frequency、force、density）"
+      },
+      "digits": {
+        "type": "integer",
+        "description": "convert 时可选：小数保留位数，默认 10，范围 2-12"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "examples": []
+}

@@ -1,11 +1,20 @@
 package com.wizard.wmb.core.agent
 
+import com.wizard.wmb.TestToolFixtures
+import com.wizard.wmb.core.math.MathFailure
+import com.wizard.wmb.core.math.MathParser
+import com.wizard.wmb.core.math.MathText
+import com.wizard.wmb.core.math.MathUnitEngine
+import com.wizard.wmb.core.math.MathVerifyEngine
+import com.wizard.wmb.core.math.eval
+import com.wizard.wmb.core.math.exactEval
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
@@ -13,7 +22,12 @@ import java.lang.reflect.Proxy
 class MathToolsTest {
 
     private val tools = MathTools.tools().associateBy { it.spec.name }
-    private val registry = CodeModeRegistry(MathTools.tools())
+    private val registry = CodeModeRegistry(
+        MathTools.tools(),
+        dynamicLoader = {
+            TestToolFixtures.dynamicToolSet(names = listOf("math_calc", "math_verify", "unit_convert"))
+        },
+    ).also { runBlocking { it.refresh() } }
 
     private fun call(name: String, args: JSONObject): ToolOutcome = runBlocking {
         val tool = tools[name] ?: error("missing tool $name")
@@ -30,9 +44,9 @@ class MathToolsTest {
     private fun envelope(outcome: ToolOutcome): JSONObject = JSONObject(outcome.artifact)
 
     @Test
-    fun 全部十四个数学工具已注册并挂载元数据() {
-        assertEquals(14, MathTools.tools().size)
-        assertEquals(14, MathTools.names.toSet().size)
+    fun 剩余十一个数学工具已注册并挂载元数据() {
+        assertEquals(11, MathTools.tools().size)
+        assertEquals(11, MathTools.names.toSet().size)
         assertTrue(CodeModeRegistry(AgentTools.registry(fakeHost())).names.containsAll(MathTools.names))
         MathTools.names.forEach { name ->
             val meta = CodeModeRegistry.METADATA[name]
@@ -42,20 +56,22 @@ class MathToolsTest {
             assertTrue("$name 缺少反例提示", meta.notFor.isNotEmpty())
             assertTrue("$name 缺少口语别名", meta.aliases.isNotEmpty())
         }
+        listOf("math_calc", "math_verify", "unit_convert").forEach { name ->
+            assertFalse("$name 已迁出 Kotlin 注册表", MathTools.tools().any { it.spec.name == name })
+            assertNull("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA[name])
+            assertTrue("$name 应进入容器工具目录", name in CodeModeRegistry.CONTAINER_TOOL_NAMES)
+        }
     }
 
     @Test
     fun 基础计算与精确有理数() {
-        val out = call("math_calc", JSONObject().put("expression", "2^10 + 4"))
-        assertTrue(out.output.contains("1028"))
-        val exact = call("math_calc", JSONObject().put("expression", "1/3 + 1/6").put("exact", true))
-        val env = envelope(exact)
-        assertEquals("1/2", env.getJSONObject("data").getString("exact"))
-        val withVars = call("math_calc", JSONObject().put("expression", "a*x^2 + b").put("variables", JSONObject().put("a", 2).put("x", 3).put("b", 1)))
-        assertTrue(withVars.output.contains("19"))
-        val bad = runBlocking { tools["math_calc"]!!.run(JSONObject().put("expression", "x+1")) }
-        assertTrue(bad.isError)
-        assertTrue(bad.artifact.isBlank())
+        assertEquals(1028.0, MathParser.parse("2^10 + 4").eval(), 1e-12)
+        assertEquals("1/2", exactEval(MathParser.parse("1/3 + 1/6")).toString())
+        val withVars = MathParser.parse("a*x^2 + b").eval(mapOf("a" to 2.0, "x" to 3.0, "b" to 1.0))
+        assertEquals(19.0, withVars, 1e-12)
+        assertTrue(MathText.number(1.0 / 3.0) == "0.33333333")
+        val bad = runCatching { MathParser.parse("x+1").eval() }.exceptionOrNull()
+        assertTrue("未赋值变量应抛 MathFailure", bad is MathFailure)
     }
 
     @Test
@@ -95,17 +111,13 @@ class MathToolsTest {
 
     @Test
     fun 可证伪校验能通过也会给反例() {
-        val identity = call("math_verify", JSONObject().put("action", "identity").put("left", "(x+1)^2").put("right", "x^2+2*x+1"))
-        assertTrue(envelope(identity).getJSONObject("data").getBoolean("passed"))
-        val wrong = runBlocking { tools["math_verify"]!!.run(JSONObject().put("action", "identity").put("left", "(x+1)^2").put("right", "x^2+1")) }
-        assertFalse(wrong.isError)
-        assertFalse(envelope(wrong).getJSONObject("data").getBoolean("passed"))
-        val derivative = call("math_verify", JSONObject().put("action", "derivative").put("expression", "x^3+2*x").put("claimed", "3*x^2+2"))
-        assertTrue(envelope(derivative).getJSONObject("data").getBoolean("passed"))
-        val integral = call("math_verify", JSONObject().put("action", "integral").put("expression", "x^2").put("lower", "0").put("upper", "3").put("claimed", "9"))
-        assertTrue(envelope(integral).getJSONObject("data").getBoolean("passed"))
-        val limit = call("math_verify", JSONObject().put("action", "limit").put("expression", "sin(x)/x").put("point", "0").put("claimed", "1"))
-        assertTrue(envelope(limit).getJSONObject("data").getBoolean("passed"))
+        assertTrue(MathVerifyEngine.identity("(x+1)^2", "x^2+2*x+1").passed)
+        val wrong = MathVerifyEngine.identity("(x+1)^2", "x^2+1")
+        assertFalse(wrong.passed)
+        assertNotNull(wrong.counterexample)
+        assertTrue(MathVerifyEngine.derivative("x^3+2*x", "x", "3*x^2+2").passed)
+        assertTrue(MathVerifyEngine.integral("x^2", "x", "0", "3", 9.0).passed)
+        assertTrue(MathVerifyEngine.limit("sin(x)/x", "x", "0", "both", "1").passed)
     }
 
     @Test
@@ -380,16 +392,16 @@ class MathToolsTest {
         assertEquals(5, envelope(hist).getJSONObject("spec").getJSONArray("histogram_bins").length())
         val pie = call("data_chart", JSONObject().put("kind", "pie").put("labels", JSONArray().put("A").put("B")).put("values", JSONArray().put(1).put(3)))
         assertTrue(envelope(pie).getString("verification").contains("求和"))
-        val km = call("unit_convert", JSONObject().put("action", "convert").put("value", 1).put("from", "km").put("to", "m"))
-        assertTrue(km.output.contains("1000"))
-        val temp = call("unit_convert", JSONObject().put("action", "convert").put("value", 100).put("from", "℃").put("to", "℉"))
-        assertTrue(temp.output.contains("212"))
-        val energy = call("unit_convert", JSONObject().put("action", "convert").put("value", 3600000).put("from", "J").put("to", "kWh"))
-        assertTrue(energy.output.contains("1 "))
-        val data = call("unit_convert", JSONObject().put("action", "convert").put("value", 1).put("from", "GiB").put("to", "MiB"))
-        assertTrue(data.output.contains("1024"))
-        val list = call("unit_convert", JSONObject().put("action", "list"))
-        assertTrue(list.output.contains("长度") && list.output.contains("温度"))
+        val km = MathUnitEngine.convert(1.0, "km", "m")
+        assertTrue(km.valueText.contains("1000"))
+        val temp = MathUnitEngine.convert(100.0, "℃", "℉")
+        assertTrue(temp.valueText.contains("212"))
+        val energy = MathUnitEngine.convert(3600000.0, "J", "kWh")
+        assertTrue(energy.valueText.contains("1 "))
+        val data = MathUnitEngine.convert(1.0, "GiB", "MiB")
+        assertTrue(data.valueText.contains("1024"))
+        val categories = MathUnitEngine.categories()
+        assertTrue(categories.any { it.first == "length" } && categories.any { it.first == "temperature" })
     }
 
     @Test

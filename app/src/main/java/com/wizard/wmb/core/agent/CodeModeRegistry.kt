@@ -250,6 +250,7 @@ class CodeModeRegistry(
             "todo", "scratch", "task_memory",
             "memory_search", "memory_save", "memory_review", "memory_schema",
             "checkpoint", "workspace_status",
+            "math_calc", "math_verify", "unit_convert",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
@@ -267,13 +268,6 @@ class CodeModeRegistry(
             CodeToolMeta("ask_user", "会话控制", "向用户展示结构化选择题并等待回答，一次最多 4 题。", listOf("询问用户", "向用户提问", "提问", "询问", "用户", "选择", "澄清", "ask", "question"), false),
             CodeToolMeta("context_compress", "会话控制", "主动把更早的对话上下文压缩成摘要，释放上下文空间。", listOf("压缩上下文", "压缩", "上下文", "摘要", "context", "compress", "token"), false),
             CodeToolMeta(
-                "math_calc", MathTools.GROUP, "对已给出的数学表达式求值（精确有理数或浮点），不做化简、解方程、求导或作图。",
-                listOf("计算", "求值", "数值计算", "算式", "表达式求值", "sin", "cos", "log", "阶乘", "百分比", "根号", "calc", "evaluate", "expression"),
-                true,
-                notFor = listOf("解方程", "化简", "因式分解", "求导", "积分", "画图", "作图", "矩阵"),
-                aliases = listOf("算一下", "计算", "求值", "算表达式", "精确计算", "数值计算", "calculator"),
-            ),
-            CodeToolMeta(
                 "math_algebra", MathTools.GROUP, "代数恒等变形：化简、展开、因式分解、配方、表达式代入，输出步骤与等价校验。",
                 listOf("化简", "展开", "因式分解", "分解因式", "配方", "配方完成", "代入", "恒等变形", "多项式", "代数", "algebra", "simplify", "expand", "factor", "complete square"),
                 true,
@@ -286,13 +280,6 @@ class CodeModeRegistry(
                 true,
                 notFor = listOf("化简", "因式分解", "求导", "积分", "画图", "数值求值"),
                 aliases = listOf("解方程", "求根", "解不等式", "解方程组", "求解方程", "方程求解", "解出x"),
-            ),
-            CodeToolMeta(
-                "math_verify", MathTools.GROUP, "独立校验已有结论：验根、恒等式、真值关系、导数、定积分与极限，给出是否通过、反例或误差。",
-                listOf("验证", "校验", "核对答案", "验根", "检验", "恒等式", "反例", "verify", "check", "validate"),
-                true,
-                notFor = listOf("求根", "化简", "因式分解", "作图"),
-                aliases = listOf("验证答案", "检验答案", "验算", "核对", "检查对不对"),
             ),
             CodeToolMeta(
                 "math_calculus", MathTools.GROUP, "微积分与函数分析：求导、积分（符号优先、定积分数值兜底）、极限、泰勒展开、单调性/极值/拐点分析。",
@@ -356,13 +343,6 @@ class CodeModeRegistry(
                 true,
                 notFor = listOf("函数图像", "曲线", "三维", "立体", "几何", "解方程"),
                 aliases = listOf("柱状图", "折线图", "饼图", "散点图", "直方图", "统计图", "画图表"),
-            ),
-            CodeToolMeta(
-                "unit_convert", MathTools.GROUP, "同类物理量单位换算：长度、质量、时间、温度、面积、体积、速度、压强、能量、功率、角度、数据量等，附换算因子与反向校验；可列出分类。",
-                listOf("单位换算", "换算", "公里", "米", "厘米", "千克", "摄氏度", "华氏度", "升", "km/h", "mph", "GB", "MB", "角度", "弧度", "焦耳", "千焦", "单位", "convert", "unit conversion"),
-                true,
-                notFor = listOf("汇率", "货币", "解方程", "画图"),
-                aliases = listOf("单位换算", "换算单位", "公里换算", "摄氏转华氏", "长度换算", "重量换算", "字节换算", "角度弧度"),
             ),
         ).associateBy { it.name }
     }

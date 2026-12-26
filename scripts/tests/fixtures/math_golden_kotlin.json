@@ -1,0 +1,1340 @@
+[
+  {
+    "args": {"expression": "2^10 + 4"},
+    "output": "2^10 + 4 = 1028\n表达式：2^10 + 4\n近似值：1028",
+    "artifact": "{\"summary\":\"2^10 + 4 = 1028\",\"data\":{\"value_text\":\"1028\",\"variables\":{},\"expression\":\"2^10 + 4\",\"value\":1028},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"2^{10} + 41028\"}],\"latex\":\"1028\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：1028\"}",
+    "isError": false,
+    "name": "calc_power",
+    "tool": "math_calc"
+  },
+  {
+    "args": {
+      "expression": "1/3 + 1/6",
+      "exact": true
+    },
+    "output": "1/3 + 1/6 = 1/2 ≈ 0.5\n表达式：1*3^-1 + 1*6^-1\n精确值：1/2\n近似值：0.5",
+    "artifact": "{\"summary\":\"1/3 + 1/6 = 1/2 ≈ 0.5\",\"data\":{\"value_text\":\"1/2 ≈ 0.5\",\"variables\":{},\"expression\":\"1/3 + 1/6\",\"exact\":\"1/2\",\"value\":0.5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\frac{1}{3} + \\\\frac{1}{6}\\\\frac{1}{2} \\\\approx 0.5\"}],\"latex\":\"\\\\frac{1}{2} \\\\approx 0.5\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：0.5；精确有理数 1/2 与浮点结果之差 = 0\"}",
+    "isError": false,
+    "name": "calc_exact_fraction",
+    "tool": "math_calc"
+  },
+  {
+    "args": {
+      "expression": "2^10",
+      "exact": true
+    },
+    "output": "2^10 = 1024\n表达式：2^10\n精确值：1024\n近似值：1024",
+    "artifact": "{\"summary\":\"2^10 = 1024\",\"data\":{\"value_text\":\"1024\",\"variables\":{},\"expression\":\"2^10\",\"exact\":\"1024\",\"value\":1024},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"2^{10}1024\"}],\"latex\":\"1024\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：1024；精确有理数 1024 与浮点结果之差 = 0\"}",
+    "isError": false,
+    "name": "calc_exact_integer",
+    "tool": "math_calc"
+  },
+  {
+    "args": {
+      "expression": "sqrt(2)",
+      "exact": true
+    },
+    "output": "sqrt(2) = 1.4142136\n表达式：sqrt(2)\n近似值：1.4142136",
+    "artifact": "{\"summary\":\"sqrt(2) = 1.4142136\",\"data\":{\"value_text\":\"1.4142136\",\"variables\":{},\"expression\":\"sqrt(2)\",\"value\":1.4142135623730951},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{sqrt}\\\\left(2\\\\right)1.4142136\"}],\"latex\":\"1.4142136\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：1.4142136\"}",
+    "isError": false,
+    "name": "calc_exact_sqrt_fallback",
+    "tool": "math_calc"
+  },
+  {
+    "args": {
+      "expression": "(3/4 + 5/6) * 2 - 1/12",
+      "exact": true
+    },
+    "output": "(3/4 + 5/6) * 2 - 1/12 = 37/12 ≈ 3.0833333\n表达式：(3*4^-1 + 5*6^-1)*2 - 1*12^-1\n精确值：37/12\n近似值：3.0833333",
+    "artifact": "{\"summary\":\"(3/4 + 5/6) * 2 - 1/12 = 37/12 ≈ 3.0833333\",\"data\":{\"value_text\":\"37/12 ≈ 3.0833333\",\"variables\":{},\"expression\":\"(3/4 + 5/6) * 2 - 1/12\",\"exact\":\"37/12\",\"value\":3.083333333333333},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\left(\\\\frac{3}{4} + \\\\frac{5}{6}\\\\right) \\\\cdot 2 - \\\\frac{1}{12}\\\\frac{37}{12} \\\\approx 3.0833333\"}],\"latex\":\"\\\\frac{37}{12} \\\\approx 3.0833333\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：3.0833333；精确有理数 37/12 与浮点结果之差 = 0\"}",
+    "isError": false,
+    "name": "calc_exact_nested",
+    "tool": "math_calc"
+  },
+  {
+    "args": {
+      "variables": {
+        "a": 2,
+        "b": 1,
+        "x": 3
+      },
+      "expression": "a*x^2 + b"
+    },
+    "output": "a*x^2 + b = 19（代入 a=2，b=1，x=3）\n表达式：a*x^2 + b\n近似值：19",
+    "artifact": "{\"summary\":\"a*x^2 + b = 19\",\"data\":{\"value_text\":\"19\",\"variables\":{\"x\":3,\"a\":2,\"b\":1},\"expression\":\"a*x^2 + b\",\"value\":19},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"a \\\\cdot x^{2} + b19\"}],\"latex\":\"19\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：19\"}",
+    "isError": false,
+    "name": "calc_variables",
+    "tool": "math_calc"
+  },
+  {
+    "args": {
+      "variables": {
+        "a": "1+1",
+        "b": "-1/2",
+        "x": "2*3"
+      },
+      "expression": "a*x + b"
+    },
+    "output": "a*x + b = 11.5（代入 a=2，b=-0.5，x=6）\n表达式：a*x + b\n近似值：11.5",
+    "artifact": "{\"summary\":\"a*x + b = 11.5\",\"data\":{\"value_text\":\"11.5\",\"variables\":{\"x\":6,\"a\":2,\"b\":-0.5},\"expression\":\"a*x + b\",\"value\":11.5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"a \\\\cdot x + b11.5\"}],\"latex\":\"11.5\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：11.5\"}",
+    "isError": false,
+    "name": "calc_variables_expr",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "\\frac{1}{2} + \\sqrt{9} + π"},
+    "output": "数值与精确计算 失败：表达式含有未赋值的变量：pi。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_latex",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "sin(pi/3) + cos(0)"},
+    "output": "数值与精确计算 失败：表达式含有未赋值的变量：pi。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_trig",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "50% + 5!"},
+    "output": "50% + 5! = 120.5\n表达式：percent(50) + factorial(5)\n近似值：120.5",
+    "artifact": "{\"summary\":\"50% + 5! = 120.5\",\"data\":{\"value_text\":\"120.5\",\"variables\":{},\"expression\":\"50% + 5!\",\"value\":120.5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{percent}\\\\left(50\\\\right) + \\\\operatorname{factorial}\\\\left(5\\\\right)120.5\"}],\"latex\":\"120.5\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：120.5\"}",
+    "isError": false,
+    "name": "calc_percent_factorial",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "2×3 + 2² − √(9)"},
+    "output": "2×3 + 2² − √(9) = 7\n表达式：2*3 + 2^2 - sqrt(9)\n近似值：7",
+    "artifact": "{\"summary\":\"2×3 + 2² − √(9) = 7\",\"data\":{\"value_text\":\"7\",\"variables\":{},\"expression\":\"2×3 + 2² − √(9)\",\"value\":7},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"2 \\\\cdot 3 + 2^{2} - \\\\operatorname{sqrt}\\\\left(9\\\\right)7\"}],\"latex\":\"7\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：7\"}",
+    "isError": false,
+    "name": "calc_unicode_ops",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "1/7"},
+    "output": "1/7 = 0.14285714\n表达式：1*7^-1\n近似值：0.14285714",
+    "artifact": "{\"summary\":\"1/7 = 0.14285714\",\"data\":{\"value_text\":\"0.14285714\",\"variables\":{},\"expression\":\"1/7\",\"value\":0.14285714285714285},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\frac{1}{7}0.14285714\"}],\"latex\":\"0.14285714\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：0.14285714\"}",
+    "isError": false,
+    "name": "calc_1_div_7",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "0.1+0.2"},
+    "output": "0.1+0.2 = 0.3\n表达式：0.1 + 0.2\n近似值：0.3",
+    "artifact": "{\"summary\":\"0.1+0.2 = 0.3\",\"data\":{\"value_text\":\"0.3\",\"variables\":{},\"expression\":\"0.1+0.2\",\"value\":0.30000000000000004},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"0.1 + 0.20.3\"}],\"latex\":\"0.3\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：0.3\"}",
+    "isError": false,
+    "name": "calc_point_decimal",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "1e-12 + 1"},
+    "output": "1e-12 + 1 = 1\n表达式：0 + 1\n近似值：1",
+    "artifact": "{\"summary\":\"1e-12 + 1 = 1\",\"data\":{\"value_text\":\"1\",\"variables\":{},\"expression\":\"1e-12 + 1\",\"value\":1.000000000001},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"0 + 11\"}],\"latex\":\"1\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：1\"}",
+    "isError": false,
+    "name": "calc_tiny",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "2^-3"},
+    "output": "2^-3 = 0.125\n表达式：2^(-3)\n近似值：0.125",
+    "artifact": "{\"summary\":\"2^-3 = 0.125\",\"data\":{\"value_text\":\"0.125\",\"variables\":{},\"expression\":\"2^-3\",\"value\":0.125},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"2^{-3}0.125\"}],\"latex\":\"0.125\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：0.125\"}",
+    "isError": false,
+    "name": "calc_negative_pow",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "sqrt(2)"},
+    "output": "sqrt(2) = 1.4142136\n表达式：sqrt(2)\n近似值：1.4142136",
+    "artifact": "{\"summary\":\"sqrt(2) = 1.4142136\",\"data\":{\"value_text\":\"1.4142136\",\"variables\":{},\"expression\":\"sqrt(2)\",\"value\":1.4142135623730951},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{sqrt}\\\\left(2\\\\right)1.4142136\"}],\"latex\":\"1.4142136\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：1.4142136\"}",
+    "isError": false,
+    "name": "calc_sqrt2",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2)"},
+    "output": "round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2) = 10\n表达式：round(2.5) + floor(1.9) + ceil(1.1) + min(3, 1, 2) + max(3, 1, 2)\n近似值：10",
+    "artifact": "{\"summary\":\"round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2) = 10\",\"data\":{\"value_text\":\"10\",\"variables\":{},\"expression\":\"round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2)\",\"value\":10},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{round}\\\\left(2.5\\\\right) + \\\\operatorname{floor}\\\\left(1.9\\\\right) + \\\\operatorname{ceil}\\\\left(1.1\\\\right) + \\\\operatorname{min}\\\\left(3, 1, 2\\\\right) + \\\\operatorname{max}\\\\left(3, 1, 2\\\\right)10\"}],\"latex\":\"10\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：10\"}",
+    "isError": false,
+    "name": "calc_functions",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "log(8,2) + ln(e) + lg(100) + log2(8)"},
+    "output": "数值与精确计算 失败：表达式含有未赋值的变量：e。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_log",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6)"},
+    "output": "abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6) = 23\n表达式：abs(-3) + cbrt(-8) + root(-8, 3) + mod(-5, 3) + hypot(3, 4) + gcd(12, 18) + lcm(4, 6)\n近似值：23",
+    "artifact": "{\"summary\":\"abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6) = 23\",\"data\":{\"value_text\":\"23\",\"variables\":{},\"expression\":\"abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6)\",\"value\":23},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{abs}\\\\left(-3\\\\right) + \\\\operatorname{cbrt}\\\\left(-8\\\\right) + \\\\operatorname{root}\\\\left(-8, 3\\\\right) + \\\\operatorname{mod}\\\\left(-5, 3\\\\right) + \\\\operatorname{hypot}\\\\left(3, 4\\\\right) + \\\\operatorname{gcd}\\\\left(12, 18\\\\right) + \\\\operatorname{lcm}\\\\left(4, 6\\\\right)23\"}],\"latex\":\"23\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：23\"}",
+    "isError": false,
+    "name": "calc_misc_funcs",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "e + tau + phi"},
+    "output": "数值与精确计算 失败：表达式含有未赋值的变量：e, tau, phi。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_constants",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "123456789*987654321"},
+    "output": "123456789*987654321 = 121932630000000000\n表达式：123456789*987654321\n近似值：121932630000000000",
+    "artifact": "{\"summary\":\"123456789*987654321 = 121932630000000000\",\"data\":{\"value_text\":\"121932630000000000\",\"variables\":{},\"expression\":\"123456789*987654321\",\"value\":1.21932631112635264E17},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"123456789 \\\\cdot 987654321121932630000000000\"}],\"latex\":\"121932630000000000\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：121932630000000000\"}",
+    "isError": false,
+    "name": "calc_large",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "   "},
+    "output": "数值与精确计算 失败：expression 不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_empty",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "foo(2)"},
+    "output": "数值与精确计算 失败：不支持的函数「foo」。可用函数：abs、acos、acosh、asin、asinh、atan、atan2、atanh、cbrt、ceil、cos、cosh、cot、csc、exp、factorial、floor、gcd、hypot、lcm、lg、ln、log、log10、log2、max、min、mod、percent、pow、root、round、sec、sign、sin、sinh、sqrt、tan、tanh",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_function",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "x+1"},
+    "output": "数值与精确计算 失败：表达式含有未赋值的变量：x。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_missing_var",
+    "tool": "math_calc"
+  },
+  {
+    "args": {
+      "variables": {"x": "a+1"},
+      "expression": "x+1"
+    },
+    "output": "数值与精确计算 失败：variables.x 必须是常数表达式，不能引用变量。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_var_ref",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "1/0"},
+    "output": "数值与精确计算 失败：0 的负数次幂无定义。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_div_zero",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "sqrt(-1)"},
+    "output": "数值与精确计算 失败：负数不能开平方（实数范围内）。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_sqrt_neg",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "2+"},
+    "output": "数值与精确计算 失败：表达式在「」附近无法解析。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_syntax",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "exp(1000)"},
+    "output": "数值与精确计算 失败：结果不是有限实数（可能出现除以 0、负数开偶次方或溢出）。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_overflow",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "0^-1"},
+    "output": "数值与精确计算 失败：0 的负数次幂无定义。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_pow_zero_neg",
+    "tool": "math_calc"
+  },
+  {
+    "args": {"expression": "(-2)^0.5"},
+    "output": "数值与精确计算 失败：负数不能取非整数次幂（实数范围内无定义）。",
+    "artifact": "",
+    "isError": true,
+    "name": "calc_error_pow_neg_frac",
+    "tool": "math_calc"
+  },
+  {
+    "args": {
+      "assignments": "x=2",
+      "equation": "x^2-5*x+6=0",
+      "action": "solution"
+    },
+    "output": "✓ 通过：代入成立。\n依据：左边 = 0，右边 = 0，差 = 0\n方法：精确代入求值（浮点容差 1e-7）；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：代入成立。\",\"data\":{\"counterexample\":null,\"method\":\"精确代入求值（浮点容差 1e-7）\",\"confidence\":\"高\",\"details\":[\"左边 = 0，右边 = 0，差 = 0\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"精确代入求值（浮点容差 1e-7）（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_solution_pass",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "assignments": "x=3",
+      "equation": "x^2-5*x+6=0",
+      "action": "solution"
+    },
+    "output": "✓ 通过：代入成立。\n依据：左边 = 0，右边 = 0，差 = 0\n方法：精确代入求值（浮点容差 1e-7）；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：代入成立。\",\"data\":{\"counterexample\":null,\"method\":\"精确代入求值（浮点容差 1e-7）\",\"confidence\":\"高\",\"details\":[\"左边 = 0，右边 = 0，差 = 0\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"精确代入求值（浮点容差 1e-7）（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_solution_fail",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "assignments": "x=-1",
+      "equation": "sqrt(x)=1",
+      "action": "solution"
+    },
+    "output": "✗ 未通过：代入后超出定义域或无法求值。\n依据：代入：x=-1\n方法：精确代入求值；置信度：确定",
+    "artifact": "{\"summary\":\"✗ 校验未通过：代入后超出定义域或无法求值。\",\"data\":{\"counterexample\":null,\"method\":\"精确代入求值\",\"confidence\":\"确定\",\"details\":[\"代入：x=-1\"],\"passed\":false},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"精确代入求值（置信度：确定）\"}",
+    "isError": false,
+    "name": "verify_solution_domain",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "assignments": "x=2",
+      "equation": "x>1",
+      "action": "solution"
+    },
+    "output": "可证伪校验 失败：solution 校验需要等式方程。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_solution_error_relation",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "equation": "x^2=4",
+      "action": "solution"
+    },
+    "output": "可证伪校验 失败：solution 需要 assignments，例如 x=2。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_solution_error_assign",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "left": "(x+1)^2",
+      "action": "identity",
+      "right": "x^2+2*x+1"
+    },
+    "output": "✓ 通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\n依据：化简后差：\\left(x + 1\\right)^{2} - 2 \\cdot x + x^{2} + 1\n方法：符号化简；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\",\"data\":{\"counterexample\":null,\"method\":\"符号化简\",\"confidence\":\"高\",\"details\":[\"化简后差：\\\\left(x + 1\\\\right)^{2} - 2 \\\\cdot x + x^{2} + 1\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号化简（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_identity_pass",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "left": "(x+1)^2",
+      "action": "identity",
+      "right": "x^2+1"
+    },
+    "output": "✗ 未通过：找到一个反例，两边不恒等。\n依据：化简后差：\\left(x + 1\\right)^{2} - x^{2} + 1\n反例/差异：x=-3：左边=4，右边=10\n方法：数值抽样验证；置信度：中高（若存在极稀疏反例可能漏检）",
+    "artifact": "{\"summary\":\"✗ 校验未通过：找到一个反例，两边不恒等。\",\"data\":{\"counterexample\":\"x=-3：左边=4，右边=10\",\"method\":\"数值抽样验证\",\"confidence\":\"中高（若存在极稀疏反例可能漏检）\",\"details\":[\"化简后差：\\\\left(x + 1\\\\right)^{2} - x^{2} + 1\"],\"passed\":false},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"数值抽样验证（置信度：中高（若存在极稀疏反例可能漏检））\"}",
+    "isError": false,
+    "name": "verify_identity_wrong",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "equation": "(x+1)^2=x^2+2*x+1",
+      "action": "identity"
+    },
+    "output": "✓ 通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\n依据：化简后差：\\left(x + 1\\right)^{2} - 2 \\cdot x + x^{2} + 1\n方法：符号化简；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\",\"data\":{\"counterexample\":null,\"method\":\"符号化简\",\"confidence\":\"高\",\"details\":[\"化简后差：\\\\left(x + 1\\\\right)^{2} - 2 \\\\cdot x + x^{2} + 1\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号化简（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_identity_equation",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "left": "sin(x)^2+cos(x)^2",
+      "action": "identity",
+      "right": "1"
+    },
+    "output": "✓ 通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\n依据：化简后差：\\cos\\left(x\\right)^{2} + \\sin\\left(x\\right)^{2} + -1\n方法：符号化简；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\",\"data\":{\"counterexample\":null,\"method\":\"符号化简\",\"confidence\":\"高\",\"details\":[\"化简后差：\\\\cos\\\\left(x\\\\right)^{2} + \\\\sin\\\\left(x\\\\right)^{2} + -1\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号化简（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_identity_numeric",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "left": "2+2",
+      "action": "identity",
+      "right": "4"
+    },
+    "output": "✓ 通过：符号化简后两边之差恒为 0，恒等式成立。\n依据：化简后：4 = 4\n方法：符号化简；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：符号化简后两边之差恒为 0，恒等式成立。\",\"data\":{\"counterexample\":null,\"method\":\"符号化简\",\"confidence\":\"高\",\"details\":[\"化简后：4 = 4\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号化简（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_identity_const",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "equation": "x+1",
+      "action": "identity"
+    },
+    "output": "可证伪校验 失败：缺少关系运算符：解方程/不等式需要形如 x^2-1=0 或 x>2 的表达式。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_identity_error_eq",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "assignments": "x=2",
+      "equation": "x>1",
+      "action": "truth"
+    },
+    "output": "✓ 通过：关系成立。\n依据：左边 = 2，右边 = 1\n方法：精确代入求值；置信度：确定",
+    "artifact": "{\"summary\":\"✓ 校验通过：关系成立。\",\"data\":{\"counterexample\":null,\"method\":\"精确代入求值\",\"confidence\":\"确定\",\"details\":[\"左边 = 2，右边 = 1\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"精确代入求值（置信度：确定）\"}",
+    "isError": false,
+    "name": "verify_truth_pass",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "assignments": "x=0",
+      "equation": "x>1",
+      "action": "truth"
+    },
+    "output": "✗ 未通过：关系不成立。\n依据：左边 = 0，右边 = 1\n方法：精确代入求值；置信度：确定",
+    "artifact": "{\"summary\":\"✗ 校验未通过：关系不成立。\",\"data\":{\"counterexample\":null,\"method\":\"精确代入求值\",\"confidence\":\"确定\",\"details\":[\"左边 = 0，右边 = 1\"],\"passed\":false},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"精确代入求值（置信度：确定）\"}",
+    "isError": false,
+    "name": "verify_truth_fail",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "assignments": "",
+      "equation": "2<=2",
+      "action": "truth"
+    },
+    "output": "可证伪校验 失败：truth 需要 assignments。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_truth_le",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "assignments": "x=3",
+      "equation": "x!=2",
+      "action": "truth"
+    },
+    "output": "✓ 通过：关系成立。\n依据：左边 = 3，右边 = 2\n方法：精确代入求值；置信度：确定",
+    "artifact": "{\"summary\":\"✓ 校验通过：关系成立。\",\"data\":{\"counterexample\":null,\"method\":\"精确代入求值\",\"confidence\":\"确定\",\"details\":[\"左边 = 3，右边 = 2\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"精确代入求值（置信度：确定）\"}",
+    "isError": false,
+    "name": "verify_truth_ne",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "x^3+2*x",
+      "claimed": "3*x^2+2",
+      "action": "derivative"
+    },
+    "output": "✓ 通过：求导结果校验通过（符号一致或数值差分全部吻合）。\n依据：程序求导结果：3 \\cdot x^{2} + 2；化简后差：-\\left(3 \\cdot x^{2} + 2\\right) + 3 \\cdot x^{2} + 2\n方法：符号求导 + 化简比较；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：求导结果校验通过（符号一致或数值差分全部吻合）。\",\"data\":{\"counterexample\":null,\"method\":\"符号求导 + 化简比较\",\"confidence\":\"高\",\"details\":[\"程序求导结果：3 \\\\cdot x^{2} + 2\",\"化简后差：-\\\\left(3 \\\\cdot x^{2} + 2\\\\right) + 3 \\\\cdot x^{2} + 2\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号求导 + 化简比较（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_derivative_pass",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "x^3+2*x",
+      "claimed": "3*x^2",
+      "action": "derivative"
+    },
+    "output": "✗ 未通过：找到一个反例，两边不恒等。\n依据：程序求导结果：3 \\cdot x^{2} + 2；化简后差：2；x=-1.7 处：实际导数 ≈ 10.67，声称的导数 = 8.67\n反例/差异：x=-1.7 处：实际导数 ≈ 10.67，声称的导数 = 8.67\n方法：符号比较 + 中心差分数值抽查；置信度：确定",
+    "artifact": "{\"summary\":\"✗ 校验未通过：找到一个反例，两边不恒等。\",\"data\":{\"counterexample\":\"x=-1.7 处：实际导数 ≈ 10.67，声称的导数 = 8.67\",\"method\":\"符号比较 + 中心差分数值抽查\",\"confidence\":\"确定\",\"details\":[\"程序求导结果：3 \\\\cdot x^{2} + 2\",\"化简后差：2\",\"x=-1.7 处：实际导数 ≈ 10.67，声称的导数 = 8.67\"],\"passed\":false},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号比较 + 中心差分数值抽查（置信度：确定）\"}",
+    "isError": false,
+    "name": "verify_derivative_wrong",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "claimed": "cos(x)",
+      "action": "derivative"
+    },
+    "output": "✓ 通过：求导结果校验通过（符号一致或数值差分全部吻合）。\n依据：程序求导结果：\\cos\\left(x\\right)；化简后：\\cos\\left(x\\right) = \\cos\\left(x\\right)\n方法：符号求导 + 化简比较；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：求导结果校验通过（符号一致或数值差分全部吻合）。\",\"data\":{\"counterexample\":null,\"method\":\"符号求导 + 化简比较\",\"confidence\":\"高\",\"details\":[\"程序求导结果：\\\\cos\\\\left(x\\\\right)\",\"化简后：\\\\cos\\\\left(x\\\\right) = \\\\cos\\\\left(x\\\\right)\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号求导 + 化简比较（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_derivative_trig",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "ln(x)",
+      "claimed": "1/x",
+      "action": "derivative"
+    },
+    "output": "✓ 通过：求导结果校验通过（符号一致或数值差分全部吻合）。\n依据：程序求导结果：\\frac{1}{x}；化简后：\\frac{1}{x} = \\frac{1}{x}\n方法：符号求导 + 化简比较；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：求导结果校验通过（符号一致或数值差分全部吻合）。\",\"data\":{\"counterexample\":null,\"method\":\"符号求导 + 化简比较\",\"confidence\":\"高\",\"details\":[\"程序求导结果：\\\\frac{1}{x}\",\"化简后：\\\\frac{1}{x} = \\\\frac{1}{x}\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号求导 + 化简比较（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_derivative_ln",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "exp(x)*x^2",
+      "claimed": "exp(x)*x^2+2*x*exp(x)",
+      "action": "derivative"
+    },
+    "output": "✓ 通过：求导结果校验通过（符号一致或数值差分全部吻合）。\n依据：程序求导结果：2 \\cdot \\operatorname{exp}\\left(x\\right) \\cdot x + \\operatorname{exp}\\left(x\\right) \\cdot x^{2}；化简后差：-\\left(2 \\cdot \\operatorname{exp}\\left(x\\right) \\cdot x + \\operatorname{exp}\\left(x\\right) \\cdot x^{2}\\right) + 2 \\cdot \\operatorname{exp}\\left(x\\right) \\cdot x + \\operatorname{exp}\\left(x\\right) \\cdot x^{2}\n方法：符号求导 + 化简比较；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：求导结果校验通过（符号一致或数值差分全部吻合）。\",\"data\":{\"counterexample\":null,\"method\":\"符号求导 + 化简比较\",\"confidence\":\"高\",\"details\":[\"程序求导结果：2 \\\\cdot \\\\operatorname{exp}\\\\left(x\\\\right) \\\\cdot x + \\\\operatorname{exp}\\\\left(x\\\\right) \\\\cdot x^{2}\",\"化简后差：-\\\\left(2 \\\\cdot \\\\operatorname{exp}\\\\left(x\\\\right) \\\\cdot x + \\\\operatorname{exp}\\\\left(x\\\\right) \\\\cdot x^{2}\\\\right) + 2 \\\\cdot \\\\operatorname{exp}\\\\left(x\\\\right) \\\\cdot x + \\\\operatorname{exp}\\\\left(x\\\\right) \\\\cdot x^{2}\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号求导 + 化简比较（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_derivative_exp",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "sin(y)/y",
+      "claimed": "(cos(y)*y-sin(y))/y^2",
+      "variable": "y",
+      "action": "derivative"
+    },
+    "output": "✓ 通过：求导结果校验通过（符号一致或数值差分全部吻合）。\n依据：程序求导结果：\\frac{\\cos\\left(y\\right)}{y} - \\sin\\left(y\\right) \\cdot y^{-2}；化简后差：-\\left(\\left(\\cos\\left(y\\right) \\cdot y - \\sin\\left(y\\right)\\right) \\cdot y^{-2}\\right) + \\frac{\\cos\\left(y\\right)}{y} - \\sin\\left(y\\right) \\cdot y^{-2}\n方法：符号求导 + 化简比较；置信度：高",
+    "artifact": "{\"summary\":\"✓ 校验通过：求导结果校验通过（符号一致或数值差分全部吻合）。\",\"data\":{\"counterexample\":null,\"method\":\"符号求导 + 化简比较\",\"confidence\":\"高\",\"details\":[\"程序求导结果：\\\\frac{\\\\cos\\\\left(y\\\\right)}{y} - \\\\sin\\\\left(y\\\\right) \\\\cdot y^{-2}\",\"化简后差：-\\\\left(\\\\left(\\\\cos\\\\left(y\\\\right) \\\\cdot y - \\\\sin\\\\left(y\\\\right)\\\\right) \\\\cdot y^{-2}\\\\right) + \\\\frac{\\\\cos\\\\left(y\\\\right)}{y} - \\\\sin\\\\left(y\\\\right) \\\\cdot y^{-2}\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"符号求导 + 化简比较（置信度：高）\"}",
+    "isError": false,
+    "name": "verify_derivative_var",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "gamma(x)",
+      "claimed": "1",
+      "action": "derivative"
+    },
+    "output": "可证伪校验 失败：不支持的函数「gamma」。可用函数：abs、acos、acosh、asin、asinh、atan、atan2、atanh、cbrt、ceil、cos、cosh、cot、csc、exp、factorial、floor、gcd、hypot、lcm、lg、ln、log、log10、log2、max、min、mod、percent、pow、root、round、sec、sign、sin、sinh、sqrt、tan、tanh",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_derivative_error_expr",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "min(x,1)",
+      "claimed": "1",
+      "action": "derivative"
+    },
+    "output": "可证伪校验 失败：函数 min 暂不支持符号求导。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_derivative_error_unsupported",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "lower": "0",
+      "upper": "3",
+      "claimed": "9",
+      "action": "integral"
+    },
+    "output": "✓ 通过：定积分声称值与数值计算结果在容差内一致。\n依据：数值积分结果 = 9（牛顿-莱布尼茨公式（符号原函数））；声称值 = 9，绝对误差 = 0，相对误差 = 0；原函数：0.33333333 \\cdot x^{3}\n方法：牛顿-莱布尼茨公式（符号原函数）；置信度：高（数值容差 0.0001）",
+    "artifact": "{\"summary\":\"✓ 校验通过：定积分声称值与数值计算结果在容差内一致。\",\"data\":{\"counterexample\":null,\"method\":\"牛顿-莱布尼茨公式（符号原函数）\",\"confidence\":\"高（数值容差 0.0001）\",\"details\":[\"数值积分结果 = 9（牛顿-莱布尼茨公式（符号原函数））\",\"声称值 = 9，绝对误差 = 0，相对误差 = 0\",\"原函数：0.33333333 \\\\cdot x^{3}\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"牛顿-莱布尼茨公式（符号原函数）（置信度：高（数值容差 0.0001））\"}",
+    "isError": false,
+    "name": "verify_integral_pass",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "lower": "0",
+      "upper": "3",
+      "claimed": "8",
+      "action": "integral"
+    },
+    "output": "✗ 未通过：定积分声称值与数值计算结果不一致。\n依据：数值积分结果 = 9（牛顿-莱布尼茨公式（符号原函数））；声称值 = 8，绝对误差 = 1，相对误差 = 0.058823529；原函数：0.33333333 \\cdot x^{3}\n反例/差异：数值积分 ≈ 9，与声称值 8 相差 1\n方法：牛顿-莱布尼茨公式（符号原函数）；置信度：高（数值容差 0.0001）",
+    "artifact": "{\"summary\":\"✗ 校验未通过：定积分声称值与数值计算结果不一致。\",\"data\":{\"counterexample\":\"数值积分 ≈ 9，与声称值 8 相差 1\",\"method\":\"牛顿-莱布尼茨公式（符号原函数）\",\"confidence\":\"高（数值容差 0.0001）\",\"details\":[\"数值积分结果 = 9（牛顿-莱布尼茨公式（符号原函数））\",\"声称值 = 8，绝对误差 = 1，相对误差 = 0.058823529\",\"原函数：0.33333333 \\\\cdot x^{3}\"],\"passed\":false},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"牛顿-莱布尼茨公式（符号原函数）（置信度：高（数值容差 0.0001））\"}",
+    "isError": false,
+    "name": "verify_integral_fail",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "lower": "0",
+      "upper": "pi",
+      "claimed": "2",
+      "action": "integral"
+    },
+    "output": "可证伪校验 失败：上下限必须是常数表达式，不能包含变量：pi。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_integral_sin",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "exp(-x^2)",
+      "lower": "0",
+      "upper": "1",
+      "claimed": "0.7468241328",
+      "action": "integral"
+    },
+    "output": "✓ 通过：定积分声称值与数值计算结果在容差内一致。\n依据：数值积分结果 = 0.74682413（自适应辛普森数值积分）；声称值 = 0.74682413，绝对误差 = 0，相对误差 = 0\n方法：自适应辛普森数值积分；置信度：高（数值容差 0.0001）",
+    "artifact": "{\"summary\":\"✓ 校验通过：定积分声称值与数值计算结果在容差内一致。\",\"data\":{\"counterexample\":null,\"method\":\"自适应辛普森数值积分\",\"confidence\":\"高（数值容差 0.0001）\",\"details\":[\"数值积分结果 = 0.74682413（自适应辛普森数值积分）\",\"声称值 = 0.74682413，绝对误差 = 0，相对误差 = 0\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"自适应辛普森数值积分（置信度：高（数值容差 0.0001））\"}",
+    "isError": false,
+    "name": "verify_integral_numeric",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "upper": "3",
+      "claimed": "9",
+      "action": "integral"
+    },
+    "output": "可证伪校验 失败：integral 需要 lower。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_integral_error_lower",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "lower": "y",
+      "upper": "3",
+      "claimed": "9",
+      "action": "integral"
+    },
+    "output": "可证伪校验 失败：上下限必须是常数表达式，不能包含变量：y。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_integral_error_lower_var",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "sin(x)/x",
+      "claimed": "1",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "✓ 通过：极限声称值与数值分析一致。\n依据：数值极限判断：1（左右两侧数值极限一致（epsilon=1e-6））；声称值 1，与数值极限相差 0。；数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\n方法：数值邻近极限采样；置信度：中高（数值方法，不构成严格证明）",
+    "artifact": "{\"summary\":\"✓ 校验通过：极限声称值与数值分析一致。\",\"data\":{\"counterexample\":null,\"method\":\"数值邻近极限采样\",\"confidence\":\"中高（数值方法，不构成严格证明）\",\"details\":[\"数值极限判断：1（左右两侧数值极限一致（epsilon=1e-6））\",\"声称值 1，与数值极限相差 0。\",\"数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"数值邻近极限采样（置信度：中高（数值方法，不构成严格证明））\"}",
+    "isError": false,
+    "name": "verify_limit_pass",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "sin(x)/x",
+      "claimed": "2",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "✗ 未通过：极限声称值与数值分析不一致（或需更高精度/符号方法确认）。\n依据：数值极限判断：1（左右两侧数值极限一致（epsilon=1e-6））；声称值 2，与数值极限相差 1。；数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\n反例/差异：数值极限：1\n方法：数值邻近极限采样；置信度：中高（数值方法，不构成严格证明）",
+    "artifact": "{\"summary\":\"✗ 校验未通过：极限声称值与数值分析不一致（或需更高精度/符号方法确认）。\",\"data\":{\"counterexample\":\"数值极限：1\",\"method\":\"数值邻近极限采样\",\"confidence\":\"中高（数值方法，不构成严格证明）\",\"details\":[\"数值极限判断：1（左右两侧数值极限一致（epsilon=1e-6））\",\"声称值 2，与数值极限相差 1。\",\"数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\"],\"passed\":false},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"数值邻近极限采样（置信度：中高（数值方法，不构成严格证明））\"}",
+    "isError": false,
+    "name": "verify_limit_fail",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "claimed": "-1000000",
+      "action": "limit",
+      "point": "0",
+      "direction": "left"
+    },
+    "output": "✓ 通过：极限声称值与数值分析一致。\n依据：数值极限判断：-1000000（左侧数值极限（epsilon=1e-6））；声称值 -1000000，与数值极限相差 0。；数值极限与精确值可能存在微小误差。\n方法：数值邻近极限采样；置信度：中高（数值方法，不构成严格证明）",
+    "artifact": "{\"summary\":\"✓ 校验通过：极限声称值与数值分析一致。\",\"data\":{\"counterexample\":null,\"method\":\"数值邻近极限采样\",\"confidence\":\"中高（数值方法，不构成严格证明）\",\"details\":[\"数值极限判断：-1000000（左侧数值极限（epsilon=1e-6））\",\"声称值 -1000000，与数值极限相差 0。\",\"数值极限与精确值可能存在微小误差。\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"数值邻近极限采样（置信度：中高（数值方法，不构成严格证明））\"}",
+    "isError": false,
+    "name": "verify_limit_lhop",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "1/x",
+      "claimed": "0",
+      "action": "limit",
+      "point": "inf"
+    },
+    "output": "✓ 通过：极限声称值与数值分析一致。\n依据：数值极限判断：0.000001（无穷远处大数采样（x=±10²\u202610\u2076））；声称值 0，与数值极限相差 0.000001。；极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。\n方法：数值邻近极限采样；置信度：中高（数值方法，不构成严格证明）",
+    "artifact": "{\"summary\":\"✓ 校验通过：极限声称值与数值分析一致。\",\"data\":{\"counterexample\":null,\"method\":\"数值邻近极限采样\",\"confidence\":\"中高（数值方法，不构成严格证明）\",\"details\":[\"数值极限判断：0.000001（无穷远处大数采样（x=±10²\\u202610\\u2076））\",\"声称值 0，与数值极限相差 0.000001。\",\"极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"数值邻近极限采样（置信度：中高（数值方法，不构成严格证明））\"}",
+    "isError": false,
+    "name": "verify_limit_inf",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "x^2",
+      "claimed": "inf",
+      "action": "limit",
+      "point": "inf"
+    },
+    "output": "✓ 通过：极限声称值与数值分析一致。\n依据：数值极限判断：∞（无穷远处增长趋势判断）；函数无界增长；若左右趋于不同符号的无穷，请分别指定 direction。\n方法：数值邻近极限采样；置信度：中高（数值方法，不构成严格证明）",
+    "artifact": "{\"summary\":\"✓ 校验通过：极限声称值与数值分析一致。\",\"data\":{\"counterexample\":null,\"method\":\"数值邻近极限采样\",\"confidence\":\"中高（数值方法，不构成严格证明）\",\"details\":[\"数值极限判断：∞（无穷远处增长趋势判断）\",\"函数无界增长；若左右趋于不同符号的无穷，请分别指定 direction。\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"数值邻近极限采样（置信度：中高（数值方法，不构成严格证明））\"}",
+    "isError": false,
+    "name": "verify_limit_pos_inf",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "sin(y)/y",
+      "claimed": "1",
+      "variable": "y",
+      "action": "limit",
+      "point": "0"
+    },
+    "output": "✓ 通过：极限声称值与数值分析一致。\n依据：数值极限判断：1（左右两侧数值极限一致（epsilon=1e-6））；声称值 1，与数值极限相差 0。；数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\n方法：数值邻近极限采样；置信度：中高（数值方法，不构成严格证明）",
+    "artifact": "{\"summary\":\"✓ 校验通过：极限声称值与数值分析一致。\",\"data\":{\"counterexample\":null,\"method\":\"数值邻近极限采样\",\"confidence\":\"中高（数值方法，不构成严格证明）\",\"details\":[\"数值极限判断：1（左右两侧数值极限一致（epsilon=1e-6））\",\"声称值 1，与数值极限相差 0。\",\"数值极限为高精度近似；若原函数可化简，可再用 math_algebra 或 math_calculus 求导验证。\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"数值邻近极限采样（置信度：中高（数值方法，不构成严格证明））\"}",
+    "isError": false,
+    "name": "verify_limit_var",
+    "tool": "math_verify"
+  },
+  {
+    "args": {"action": "bogus"},
+    "output": "可证伪校验 失败：不支持的 action：bogus。可用 solution、identity、truth、derivative、integral、limit。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_error_action",
+    "tool": "math_verify"
+  },
+  {
+    "args": {
+      "expression": "sin(x)/x",
+      "claimed": "1",
+      "action": "limit"
+    },
+    "output": "可证伪校验 失败：limit 需要 point。",
+    "artifact": "",
+    "isError": true,
+    "name": "verify_error_missing_point",
+    "tool": "math_verify"
+  },
+  {
+    "args": {"action": "list"},
+    "output": "单位分类（共 15 类）：\n【长度】米 (m)、千米 (km)、分米 (dm)、厘米 (cm)、毫米 (mm)、微米 (μm)、纳米 (nm)、里、丈、尺、寸、英寸 (in)、英尺 (ft)、码 (yd)、英里 (mi)、海里 (nmi)、光年 (ly)、天文单位 (au)\n【质量】千克 (kg)、克 (g)、毫克 (mg)、微克 (μg)、吨 (t)、斤、两、钱、磅 (lb)、盎司 (oz)、克拉 (ct)\n【时间】秒 (s)、毫秒 (ms)、微秒 (μs)、纳秒 (ns)、分钟 (min)、小时 (h)、天 (d)、周、月（按 30 天）、年（按 365.25 天）\n【温度】摄氏度 (°C)、华氏度 (°F)、开尔文 (K)、兰氏度 (°R)\n【面积】平方米 (m²)、平方千米 (km²)、平方厘米 (cm²)、平方毫米 (mm²)、公顷 (ha)、亩、顷、英亩 (acre)、平方英尺 (ft²)、平方英寸 (in²)\n【体积】立方米 (m³)、立方分米 (dm³)、立方厘米 (cm³)、立方毫米 (mm³)、升 (L)、毫升 (mL)、加仑（美制）、立方英尺 (ft³)、立方英寸 (in³)\n【速度】米每秒 (m/s)、千米每小时 (km/h)、英里每小时 (mph)、节 (kn)、英尺每秒 (ft/s)、马赫 (Ma)\n【压强】帕斯卡 (Pa)、千帕 (kPa)、兆帕 (MPa)、巴 (bar)、标准大气压 (atm)、毫米汞柱 (mmHg)、磅每平方英寸 (psi)、托 (Torr)、工程大气压 (at)\n【能量】焦耳 (J)、千焦 (kJ)、兆焦 (MJ)、卡 (cal)、千卡 (kcal)、瓦时 (Wh)、千瓦时 (kWh)、电子伏 (eV)、英热单位 (BTU)、尔格 (erg)\n【功率】瓦特 (W)、千瓦 (kW)、兆瓦 (MW)、公制马力 (hp)、英制马力、卡每秒 (cal/s)、BTU每小时\n【角度】弧度 (rad)、度 (°)、百分度 (grad)、转 (turn)、角分 (\u2032)、角秒 (\u2033)\n【数据量】字节 (B)、千字节 (KB)、兆字节 (MB)、吉字节 (GB)、太字节 (TB)、KiB (二进制)、MiB (二进制)、GiB (二进制)、TiB (二进制)、比特 (bit)\n【频率】赫兹 (Hz)、千赫 (kHz)、兆赫 (MHz)、吉赫 (GHz)、转每分 (rpm)\n【力】牛顿 (N)、千牛 (kN)、千克力 (kgf)、磅力 (lbf)、达因 (dyn)\n【密度】千克每立方米 (kg/m³)、克每立方厘米 (g/cm³)、克每升 (g/L)、磅每立方英尺 (lb/ft³)",
+    "artifact": "{\"summary\":\"列出 15 个单位分类\",\"data\":{\"area\":[\"平方米 (m²)\",\"平方千米 (km²)\",\"平方厘米 (cm²)\",\"平方毫米 (mm²)\",\"公顷 (ha)\",\"亩\",\"顷\",\"英亩 (acre)\",\"平方英尺 (ft²)\",\"平方英寸 (in²)\"],\"data\":[\"字节 (B)\",\"千字节 (KB)\",\"兆字节 (MB)\",\"吉字节 (GB)\",\"太字节 (TB)\",\"KiB (二进制)\",\"MiB (二进制)\",\"GiB (二进制)\",\"TiB (二进制)\",\"比特 (bit)\"],\"density\":[\"千克每立方米 (kg/m³)\",\"克每立方厘米 (g/cm³)\",\"克每升 (g/L)\",\"磅每立方英尺 (lb/ft³)\"],\"mass\":[\"千克 (kg)\",\"克 (g)\",\"毫克 (mg)\",\"微克 (μg)\",\"吨 (t)\",\"斤\",\"两\",\"钱\",\"磅 (lb)\",\"盎司 (oz)\",\"克拉 (ct)\"],\"length\":[\"米 (m)\",\"千米 (km)\",\"分米 (dm)\",\"厘米 (cm)\",\"毫米 (mm)\",\"微米 (μm)\",\"纳米 (nm)\",\"里\",\"丈\",\"尺\",\"寸\",\"英寸 (in)\",\"英尺 (ft)\",\"码 (yd)\",\"英里 (mi)\",\"海里 (nmi)\",\"光年 (ly)\",\"天文单位 (au)\"],\"pressure\":[\"帕斯卡 (Pa)\",\"千帕 (kPa)\",\"兆帕 (MPa)\",\"巴 (bar)\",\"标准大气压 (atm)\",\"毫米汞柱 (mmHg)\",\"磅每平方英寸 (psi)\",\"托 (Torr)\",\"工程大气压 (at)\"],\"speed\":[\"米每秒 (m/s)\",\"千米每小时 (km/h)\",\"英里每小时 (mph)\",\"节 (kn)\",\"英尺每秒 (ft/s)\",\"马赫 (Ma)\"],\"frequency\":[\"赫兹 (Hz)\",\"千赫 (kHz)\",\"兆赫 (MHz)\",\"吉赫 (GHz)\",\"转每分 (rpm)\"],\"volume\":[\"立方米 (m³)\",\"立方分米 (dm³)\",\"立方厘米 (cm³)\",\"立方毫米 (mm³)\",\"升 (L)\",\"毫升 (mL)\",\"加仑（美制）\",\"立方英尺 (ft³)\",\"立方英寸 (in³)\"],\"temperature\":[\"摄氏度 (°C)\",\"华氏度 (°F)\",\"开尔文 (K)\",\"兰氏度 (°R)\"],\"angle\":[\"弧度 (rad)\",\"度 (°)\",\"百分度 (grad)\",\"转 (turn)\",\"角分 (\\u2032)\",\"角秒 (\\u2033)\"],\"force\":[\"牛顿 (N)\",\"千牛 (kN)\",\"千克力 (kgf)\",\"磅力 (lbf)\",\"达因 (dyn)\"],\"time\":[\"秒 (s)\",\"毫秒 (ms)\",\"微秒 (μs)\",\"纳秒 (ns)\",\"分钟 (min)\",\"小时 (h)\",\"天 (d)\",\"周\",\"月（按 30 天）\",\"年（按 365.25 天）\"],\"power\":[\"瓦特 (W)\",\"千瓦 (kW)\",\"兆瓦 (MW)\",\"公制马力 (hp)\",\"英制马力\",\"卡每秒 (cal/s)\",\"BTU每小时\"],\"energy\":[\"焦耳 (J)\",\"千焦 (kJ)\",\"兆焦 (MJ)\",\"卡 (cal)\",\"千卡 (kcal)\",\"瓦时 (Wh)\",\"千瓦时 (kWh)\",\"电子伏 (eV)\",\"英热单位 (BTU)\",\"尔格 (erg)\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"直接读取内置换算表。\"}",
+    "isError": false,
+    "name": "unit_list_all",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "list",
+      "category": "length"
+    },
+    "output": "单位分类（共 1 类）：\n【长度】米 (m)、千米 (km)、分米 (dm)、厘米 (cm)、毫米 (mm)、微米 (μm)、纳米 (nm)、里、丈、尺、寸、英寸 (in)、英尺 (ft)、码 (yd)、英里 (mi)、海里 (nmi)、光年 (ly)、天文单位 (au)",
+    "artifact": "{\"summary\":\"列出 1 个单位分类\",\"data\":{\"length\":[\"米 (m)\",\"千米 (km)\",\"分米 (dm)\",\"厘米 (cm)\",\"毫米 (mm)\",\"微米 (μm)\",\"纳米 (nm)\",\"里\",\"丈\",\"尺\",\"寸\",\"英寸 (in)\",\"英尺 (ft)\",\"码 (yd)\",\"英里 (mi)\",\"海里 (nmi)\",\"光年 (ly)\",\"天文单位 (au)\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"直接读取内置换算表。\"}",
+    "isError": false,
+    "name": "unit_list_length",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "list",
+      "category": "温度"
+    },
+    "output": "单位分类（共 1 类）：\n【温度】摄氏度 (°C)、华氏度 (°F)、开尔文 (K)、兰氏度 (°R)",
+    "artifact": "{\"summary\":\"列出 1 个单位分类\",\"data\":{\"temperature\":[\"摄氏度 (°C)\",\"华氏度 (°F)\",\"开尔文 (K)\",\"兰氏度 (°R)\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"直接读取内置换算表。\"}",
+    "isError": false,
+    "name": "unit_list_cn_temp",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "list",
+      "category": "temp"
+    },
+    "output": "单位分类（共 1 类）：\n【温度】摄氏度 (°C)、华氏度 (°F)、开尔文 (K)、兰氏度 (°R)",
+    "artifact": "{\"summary\":\"列出 1 个单位分类\",\"data\":{\"temperature\":[\"摄氏度 (°C)\",\"华氏度 (°F)\",\"开尔文 (K)\",\"兰氏度 (°R)\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"直接读取内置换算表。\"}",
+    "isError": false,
+    "name": "unit_list_substr",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "list",
+      "category": "foo"
+    },
+    "output": "单位换算 失败：没有分类「foo」，可用：长度(length)、质量(mass)、时间(time)、温度(temperature)、面积(area)、体积(volume)、速度(speed)、压强(pressure)、能量(energy)、功率(power)、角度(angle)、数据量(data)、频率(frequency)、力(force)、密度(density)",
+    "artifact": "",
+    "isError": true,
+    "name": "unit_list_unknown",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km",
+      "to": "m",
+      "value": 1
+    },
+    "output": "1 千米 (km) = 1000 米 (m)\n换算因子：1 千米 (km) = 1000 米 (m)\n步骤：统一到国际基准单位 → 1 千米 (km) = 1000（基准单位）；换算到目标单位 → 1 千米 (km) = 1000 米 (m)\n说明：1 千米 (km) = 1000 米 (m)。\n校验：正向换算：1 千米 (km) = 1000 米 (m)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 千米 (km) = 1000 米 (m)\",\"data\":{\"input\":1,\"formatted\":\"1000\",\"formula\":\"1 千米 (km) = 1000 米 (m)\",\"from\":\"km\",\"to\":\"m\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千米 (km) = 1000 米 (m)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 千米 (km) = 1000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 千米 (km) = 1000 米 (m)\"}],\"latex\":\"1 千米 (km) = 1000 米 (m)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千米 (km) = 1000 米 (m)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_km_m",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "kg",
+      "to": "g",
+      "value": 1
+    },
+    "output": "1 千克 (kg) = 1000 克 (g)\n换算因子：1 千克 (kg) = 1000 克 (g)\n步骤：统一到国际基准单位 → 1 千克 (kg) = 1（基准单位）；换算到目标单位 → 1 千克 (kg) = 1000 克 (g)\n说明：1 千克 (kg) = 1000 克 (g)。\n校验：正向换算：1 千克 (kg) = 1000 克 (g)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 千克 (kg) = 1000 克 (g)\",\"data\":{\"input\":1,\"formatted\":\"1000\",\"formula\":\"1 千克 (kg) = 1000 克 (g)\",\"from\":\"kg\",\"to\":\"g\",\"category\":\"mass\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千克 (kg) = 1000 克 (g)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 千克 (kg) = 1（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 0.001\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 千克 (kg) = 1000 克 (g)\"}],\"latex\":\"1 千克 (kg) = 1000 克 (g)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千克 (kg) = 1000 克 (g)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_mass",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "year",
+      "to": "day",
+      "value": 1
+    },
+    "output": "1 年（按 365.25 天） = 365.25 天 (d)\n换算因子：1 年（按 365.25 天） = 365.25 天 (d)\n步骤：统一到国际基准单位 → 1 年（按 365.25 天） = 31557600（基准单位）；换算到目标单位 → 1 年（按 365.25 天） = 365.25 天 (d)\n说明：1 年（按 365.25 天） = 365.25 天 (d)。；月和年按平均长度（30 天 / 365.25 天）换算。\n校验：正向换算：1 年（按 365.25 天） = 365.25 天 (d)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 年（按 365.25 天） = 365.25 天 (d)\",\"data\":{\"input\":1,\"formatted\":\"365.25\",\"formula\":\"1 年（按 365.25 天） = 365.25 天 (d)\",\"from\":\"year\",\"to\":\"day\",\"category\":\"time\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 年（按 365.25 天） = 365.25 天 (d)。\",\"月和年按平均长度（30 天 / 365.25 天）换算。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 31557600\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 年（按 365.25 天） = 31557600（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 86400\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 年（按 365.25 天） = 365.25 天 (d)\"}],\"latex\":\"1 年（按 365.25 天） = 365.25 天 (d)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 年（按 365.25 天） = 365.25 天 (d)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_time_year_day",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "月",
+      "to": "天",
+      "value": 1
+    },
+    "output": "1 月（按 30 天） = 30 天 (d)\n换算因子：1 月（按 30 天） = 30 天 (d)\n步骤：统一到国际基准单位 → 1 月（按 30 天） = 2592000（基准单位）；换算到目标单位 → 1 月（按 30 天） = 30 天 (d)\n说明：1 月（按 30 天） = 30 天 (d)。；月和年按平均长度（30 天 / 365.25 天）换算。\n校验：正向换算：1 月（按 30 天） = 30 天 (d)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 月（按 30 天） = 30 天 (d)\",\"data\":{\"input\":1,\"formatted\":\"30\",\"formula\":\"1 月（按 30 天） = 30 天 (d)\",\"from\":\"月\",\"to\":\"天\",\"category\":\"time\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 月（按 30 天） = 30 天 (d)。\",\"月和年按平均长度（30 天 / 365.25 天）换算。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 2592000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 月（按 30 天） = 2592000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 86400\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 月（按 30 天） = 30 天 (d)\"}],\"latex\":\"1 月（按 30 天） = 30 天 (d)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 月（按 30 天） = 30 天 (d)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_time_month_day",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "℃",
+      "to": "℉",
+      "value": 100
+    },
+    "output": "100 摄氏度 (°C) = 212 华氏度 (°F)，公式：100 °C → 212 华氏度 (°F)\n换算因子：仿射公式\n步骤：换算到基准单位（摄氏度） → t_{°C} = 100；换算到目标单位 → 100 摄氏度 (°C) = 212 华氏度 (°F)\n说明：温度换算为仿射变换，不能直接乘以比例因子。\n校验：正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"100 摄氏度 (°C) = 212 华氏度 (°F)，公式：100 °C → 212 华氏度 (°F)\",\"data\":{\"input\":100,\"formatted\":\"212\",\"formula\":\"仿射公式\",\"from\":\"℃\",\"to\":\"℉\",\"category\":\"temperature\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"温度换算为仿射变换，不能直接乘以比例因子。\"],\"steps\":[{\"verified\":true,\"rule\":\"温度仿射换算\",\"detail\":\"\",\"title\":\"换算到基准单位（摄氏度）\",\"latex\":\"t_{°C} = 100\"},{\"verified\":true,\"rule\":\"温度的零点不同，不能只用比例因子\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"100 摄氏度 (°C) = 212 华氏度 (°F)\"}],\"latex\":\"仿射公式\",\"assumptions\":\"温度为仿射换算，零点不同\",\"verification\":\"正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_temp_c_f",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "℃",
+      "to": "K",
+      "value": 0
+    },
+    "output": "0 摄氏度 (°C) = 273.15 开尔文 (K)，公式：0 °C → 273.15 开尔文 (K)\n换算因子：仿射公式\n步骤：换算到基准单位（摄氏度） → t_{°C} = 0；换算到目标单位 → 0 摄氏度 (°C) = 273.15 开尔文 (K)\n说明：温度换算为仿射变换，不能直接乘以比例因子。\n校验：正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"0 摄氏度 (°C) = 273.15 开尔文 (K)，公式：0 °C → 273.15 开尔文 (K)\",\"data\":{\"input\":0,\"formatted\":\"273.15\",\"formula\":\"仿射公式\",\"from\":\"℃\",\"to\":\"K\",\"category\":\"temperature\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"温度换算为仿射变换，不能直接乘以比例因子。\"],\"steps\":[{\"verified\":true,\"rule\":\"温度仿射换算\",\"detail\":\"\",\"title\":\"换算到基准单位（摄氏度）\",\"latex\":\"t_{°C} = 0\"},{\"verified\":true,\"rule\":\"温度的零点不同，不能只用比例因子\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"0 摄氏度 (°C) = 273.15 开尔文 (K)\"}],\"latex\":\"仿射公式\",\"assumptions\":\"温度为仿射换算，零点不同\",\"verification\":\"正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_temp_c_k",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "℉",
+      "to": "℃",
+      "value": 32
+    },
+    "output": "32 华氏度 (°F) = 0 摄氏度 (°C)，公式：0 °C → 0 摄氏度 (°C)\n换算因子：仿射公式\n步骤：换算到基准单位（摄氏度） → t_{°C} = 0；换算到目标单位 → 32 华氏度 (°F) = 0 摄氏度 (°C)\n说明：温度换算为仿射变换，不能直接乘以比例因子。\n校验：正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"32 华氏度 (°F) = 0 摄氏度 (°C)，公式：0 °C → 0 摄氏度 (°C)\",\"data\":{\"input\":32,\"formatted\":\"0\",\"formula\":\"仿射公式\",\"from\":\"℉\",\"to\":\"℃\",\"category\":\"temperature\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"温度换算为仿射变换，不能直接乘以比例因子。\"],\"steps\":[{\"verified\":true,\"rule\":\"温度仿射换算\",\"detail\":\"\",\"title\":\"换算到基准单位（摄氏度）\",\"latex\":\"t_{°C} = 0\"},{\"verified\":true,\"rule\":\"温度的零点不同，不能只用比例因子\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"32 华氏度 (°F) = 0 摄氏度 (°C)\"}],\"latex\":\"仿射公式\",\"assumptions\":\"温度为仿射换算，零点不同\",\"verification\":\"正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_temp_f_c",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "K",
+      "to": "℃",
+      "value": 0
+    },
+    "output": "0 开尔文 (K) = -273.15 摄氏度 (°C)，公式：-273.15 °C → -273.15 摄氏度 (°C)\n换算因子：仿射公式\n步骤：换算到基准单位（摄氏度） → t_{°C} = -273.15；换算到目标单位 → 0 开尔文 (K) = -273.15 摄氏度 (°C)\n说明：温度换算为仿射变换，不能直接乘以比例因子。\n校验：正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"0 开尔文 (K) = -273.15 摄氏度 (°C)，公式：-273.15 °C → -273.15 摄氏度 (°C)\",\"data\":{\"input\":0,\"formatted\":\"-273.15\",\"formula\":\"仿射公式\",\"from\":\"K\",\"to\":\"℃\",\"category\":\"temperature\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"温度换算为仿射变换，不能直接乘以比例因子。\"],\"steps\":[{\"verified\":true,\"rule\":\"温度仿射换算\",\"detail\":\"\",\"title\":\"换算到基准单位（摄氏度）\",\"latex\":\"t_{°C} = -273.15\"},{\"verified\":true,\"rule\":\"温度的零点不同，不能只用比例因子\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"0 开尔文 (K) = -273.15 摄氏度 (°C)\"}],\"latex\":\"仿射公式\",\"assumptions\":\"温度为仿射换算，零点不同\",\"verification\":\"正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_temp_k_c",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "亩",
+      "to": "m^2",
+      "value": 1
+    },
+    "output": "1 亩 = 666.6666666667 平方米 (m²)\n换算因子：1 亩 = 666.6666666667 平方米 (m²)\n步骤：统一到国际基准单位 → 1 亩 = 666.6666666667（基准单位）；换算到目标单位 → 1 亩 = 666.6666666667 平方米 (m²)\n说明：1 亩 = 666.6666666667 平方米 (m²)。\n校验：正向换算：1 亩 = 666.6666666667 平方米 (m²)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 亩 = 666.6666666667 平方米 (m²)\",\"data\":{\"input\":1,\"formatted\":\"666.6666666667\",\"formula\":\"1 亩 = 666.6666666667 平方米 (m²)\",\"from\":\"亩\",\"to\":\"m^2\",\"category\":\"area\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 亩 = 666.6666666667 平方米 (m²)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 666.6666666667\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 亩 = 666.6666666667（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 亩 = 666.6666666667 平方米 (m²)\"}],\"latex\":\"1 亩 = 666.6666666667 平方米 (m²)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 亩 = 666.6666666667 平方米 (m²)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_area",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km²",
+      "to": "公顷",
+      "value": -1
+    },
+    "output": "-1 平方千米 (km²) = -100 公顷 (ha)\n换算因子：1 平方千米 (km²) = 100 公顷 (ha)\n步骤：统一到国际基准单位 → -1 平方千米 (km²) = -1000000（基准单位）；换算到目标单位 → -1 平方千米 (km²) = -100 公顷 (ha)\n说明：1 平方千米 (km²) = 100 公顷 (ha)。\n校验：正向换算：1 平方千米 (km²) = 100 公顷 (ha)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"-1 平方千米 (km²) = -100 公顷 (ha)\",\"data\":{\"input\":-1,\"formatted\":\"-100\",\"formula\":\"1 平方千米 (km²) = 100 公顷 (ha)\",\"from\":\"km²\",\"to\":\"公顷\",\"category\":\"area\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 平方千米 (km²) = 100 公顷 (ha)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"-1 平方千米 (km²) = -1000000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 10000\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"-1 平方千米 (km²) = -100 公顷 (ha)\"}],\"latex\":\"1 平方千米 (km²) = 100 公顷 (ha)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 平方千米 (km²) = 100 公顷 (ha)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_area_neg",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "L",
+      "to": "mL",
+      "value": 1
+    },
+    "output": "1 升 (L) = 1000 毫升 (mL)\n换算因子：1 升 (L) = 1000 毫升 (mL)\n步骤：统一到国际基准单位 → 1 升 (L) = 0.001（基准单位）；换算到目标单位 → 1 升 (L) = 1000 毫升 (mL)\n说明：1 升 (L) = 1000 毫升 (mL)。\n校验：正向换算：1 升 (L) = 1000 毫升 (mL)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 升 (L) = 1000 毫升 (mL)\",\"data\":{\"input\":1,\"formatted\":\"1000\",\"formula\":\"1 升 (L) = 1000 毫升 (mL)\",\"from\":\"L\",\"to\":\"mL\",\"category\":\"volume\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 升 (L) = 1000 毫升 (mL)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 0.001\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 升 (L) = 0.001（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 0.000001\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 升 (L) = 1000 毫升 (mL)\"}],\"latex\":\"1 升 (L) = 1000 毫升 (mL)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 升 (L) = 1000 毫升 (mL)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_volume",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "gal",
+      "to": "L",
+      "value": 1
+    },
+    "output": "1 加仑（美制） = 3.785411784 升 (L)\n换算因子：1 加仑（美制） = 3.785411784 升 (L)\n步骤：统一到国际基准单位 → 1 加仑（美制） = 0.0037854118（基准单位）；换算到目标单位 → 1 加仑（美制） = 3.785411784 升 (L)\n说明：1 加仑（美制） = 3.785411784 升 (L)。\n校验：正向换算：1 加仑（美制） = 3.785411784 升 (L)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 加仑（美制） = 3.785411784 升 (L)\",\"data\":{\"input\":1,\"formatted\":\"3.785411784\",\"formula\":\"1 加仑（美制） = 3.785411784 升 (L)\",\"from\":\"gal\",\"to\":\"L\",\"category\":\"volume\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 加仑（美制） = 3.785411784 升 (L)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 0.0037854118\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 加仑（美制） = 0.0037854118（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 0.001\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 加仑（美制） = 3.785411784 升 (L)\"}],\"latex\":\"1 加仑（美制） = 3.785411784 升 (L)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 加仑（美制） = 3.785411784 升 (L)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_volume_gal",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km/h",
+      "to": "m/s",
+      "value": 36
+    },
+    "output": "36 千米每小时 (km/h) = 10 米每秒 (m/s)\n换算因子：1 千米每小时 (km/h) = 0.2777777778 米每秒 (m/s)\n步骤：统一到国际基准单位 → 36 千米每小时 (km/h) = 10（基准单位）；换算到目标单位 → 36 千米每小时 (km/h) = 10 米每秒 (m/s)\n说明：1 千米每小时 (km/h) = 0.2777777778 米每秒 (m/s)。\n校验：正向换算：1 千米每小时 (km/h) = 0.2777777778 米每秒 (m/s)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"36 千米每小时 (km/h) = 10 米每秒 (m/s)\",\"data\":{\"input\":36,\"formatted\":\"10\",\"formula\":\"1 千米每小时 (km/h) = 0.2777777778 米每秒 (m/s)\",\"from\":\"km/h\",\"to\":\"m/s\",\"category\":\"speed\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千米每小时 (km/h) = 0.2777777778 米每秒 (m/s)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 0.2777777778\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"36 千米每小时 (km/h) = 10（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"36 千米每小时 (km/h) = 10 米每秒 (m/s)\"}],\"latex\":\"1 千米每小时 (km/h) = 0.2777777778 米每秒 (m/s)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千米每小时 (km/h) = 0.2777777778 米每秒 (m/s)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_speed",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "Ma",
+      "to": "m/s",
+      "value": 1
+    },
+    "output": "1 马赫 (Ma) = 340.3 米每秒 (m/s)\n换算因子：1 马赫 (Ma) = 340.3 米每秒 (m/s)\n步骤：统一到国际基准单位 → 1 马赫 (Ma) = 340.3（基准单位）；换算到目标单位 → 1 马赫 (Ma) = 340.3 米每秒 (m/s)\n说明：1 马赫 (Ma) = 340.3 米每秒 (m/s)。；马赫以 1 马赫 = 340.3 m/s（海平面标准声速近似）换算。\n校验：正向换算：1 马赫 (Ma) = 340.3 米每秒 (m/s)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 马赫 (Ma) = 340.3 米每秒 (m/s)\",\"data\":{\"input\":1,\"formatted\":\"340.3\",\"formula\":\"1 马赫 (Ma) = 340.3 米每秒 (m/s)\",\"from\":\"Ma\",\"to\":\"m/s\",\"category\":\"speed\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 马赫 (Ma) = 340.3 米每秒 (m/s)。\",\"马赫以 1 马赫 = 340.3 m/s（海平面标准声速近似）换算。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 340.3\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 马赫 (Ma) = 340.3（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 马赫 (Ma) = 340.3 米每秒 (m/s)\"}],\"latex\":\"1 马赫 (Ma) = 340.3 米每秒 (m/s)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 马赫 (Ma) = 340.3 米每秒 (m/s)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_speed_mach",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "atm",
+      "to": "Pa",
+      "value": 1
+    },
+    "output": "1 标准大气压 (atm) = 101325 帕斯卡 (Pa)\n换算因子：1 标准大气压 (atm) = 101325 帕斯卡 (Pa)\n步骤：统一到国际基准单位 → 1 标准大气压 (atm) = 101325（基准单位）；换算到目标单位 → 1 标准大气压 (atm) = 101325 帕斯卡 (Pa)\n说明：1 标准大气压 (atm) = 101325 帕斯卡 (Pa)。\n校验：正向换算：1 标准大气压 (atm) = 101325 帕斯卡 (Pa)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 标准大气压 (atm) = 101325 帕斯卡 (Pa)\",\"data\":{\"input\":1,\"formatted\":\"101325\",\"formula\":\"1 标准大气压 (atm) = 101325 帕斯卡 (Pa)\",\"from\":\"atm\",\"to\":\"Pa\",\"category\":\"pressure\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 标准大气压 (atm) = 101325 帕斯卡 (Pa)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 101325\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 标准大气压 (atm) = 101325（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 标准大气压 (atm) = 101325 帕斯卡 (Pa)\"}],\"latex\":\"1 标准大气压 (atm) = 101325 帕斯卡 (Pa)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 标准大气压 (atm) = 101325 帕斯卡 (Pa)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_pressure",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "J",
+      "to": "kWh",
+      "value": 3600000
+    },
+    "output": "3600000 焦耳 (J) = 1 千瓦时 (kWh)\n换算因子：1 焦耳 (J) = 0.0000002778 千瓦时 (kWh)\n步骤：统一到国际基准单位 → 3600000 焦耳 (J) = 3600000（基准单位）；换算到目标单位 → 3600000 焦耳 (J) = 1 千瓦时 (kWh)\n说明：1 焦耳 (J) = 0.0000002778 千瓦时 (kWh)。\n校验：正向换算：1 焦耳 (J) = 0.0000002778 千瓦时 (kWh)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"3600000 焦耳 (J) = 1 千瓦时 (kWh)\",\"data\":{\"input\":3600000,\"formatted\":\"1\",\"formula\":\"1 焦耳 (J) = 0.0000002778 千瓦时 (kWh)\",\"from\":\"J\",\"to\":\"kWh\",\"category\":\"energy\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 焦耳 (J) = 0.0000002778 千瓦时 (kWh)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"3600000 焦耳 (J) = 3600000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 3600000\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"3600000 焦耳 (J) = 1 千瓦时 (kWh)\"}],\"latex\":\"1 焦耳 (J) = 0.0000002778 千瓦时 (kWh)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 焦耳 (J) = 0.0000002778 千瓦时 (kWh)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_energy",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "hp",
+      "to": "W",
+      "value": 1
+    },
+    "output": "1 公制马力 (hp) = 735.49875 瓦特 (W)\n换算因子：1 公制马力 (hp) = 735.49875 瓦特 (W)\n步骤：统一到国际基准单位 → 1 公制马力 (hp) = 735.49875（基准单位）；换算到目标单位 → 1 公制马力 (hp) = 735.49875 瓦特 (W)\n说明：1 公制马力 (hp) = 735.49875 瓦特 (W)。\n校验：正向换算：1 公制马力 (hp) = 735.49875 瓦特 (W)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 公制马力 (hp) = 735.49875 瓦特 (W)\",\"data\":{\"input\":1,\"formatted\":\"735.49875\",\"formula\":\"1 公制马力 (hp) = 735.49875 瓦特 (W)\",\"from\":\"hp\",\"to\":\"W\",\"category\":\"power\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 公制马力 (hp) = 735.49875 瓦特 (W)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 735.49875\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 公制马力 (hp) = 735.49875（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 公制马力 (hp) = 735.49875 瓦特 (W)\"}],\"latex\":\"1 公制马力 (hp) = 735.49875 瓦特 (W)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 公制马力 (hp) = 735.49875 瓦特 (W)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_power",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "deg",
+      "to": "rad",
+      "value": 180
+    },
+    "output": "180 度 (°) = 3.1415926536 弧度 (rad)\n换算因子：1 度 (°) = 0.0174532925 弧度 (rad)\n步骤：统一到国际基准单位 → 180 度 (°) = 3.1415926536（基准单位）；换算到目标单位 → 180 度 (°) = 3.1415926536 弧度 (rad)\n说明：1 度 (°) = 0.0174532925 弧度 (rad)。\n校验：正向换算：1 度 (°) = 0.0174532925 弧度 (rad)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"180 度 (°) = 3.1415926536 弧度 (rad)\",\"data\":{\"input\":180,\"formatted\":\"3.1415926536\",\"formula\":\"1 度 (°) = 0.0174532925 弧度 (rad)\",\"from\":\"deg\",\"to\":\"rad\",\"category\":\"angle\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 度 (°) = 0.0174532925 弧度 (rad)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 0.0174532925\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"180 度 (°) = 3.1415926536（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"180 度 (°) = 3.1415926536 弧度 (rad)\"}],\"latex\":\"1 度 (°) = 0.0174532925 弧度 (rad)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 度 (°) = 0.0174532925 弧度 (rad)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_angle",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "turn",
+      "to": "deg",
+      "value": 1
+    },
+    "output": "1 转 (turn) = 360 度 (°)\n换算因子：1 转 (turn) = 360 度 (°)\n步骤：统一到国际基准单位 → 1 转 (turn) = 6.2831853072（基准单位）；换算到目标单位 → 1 转 (turn) = 360 度 (°)\n说明：1 转 (turn) = 360 度 (°)。\n校验：正向换算：1 转 (turn) = 360 度 (°)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 转 (turn) = 360 度 (°)\",\"data\":{\"input\":1,\"formatted\":\"360\",\"formula\":\"1 转 (turn) = 360 度 (°)\",\"from\":\"turn\",\"to\":\"deg\",\"category\":\"angle\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 转 (turn) = 360 度 (°)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 6.2831853072\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 转 (turn) = 6.2831853072（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 0.0174532925\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 转 (turn) = 360 度 (°)\"}],\"latex\":\"1 转 (turn) = 360 度 (°)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 转 (turn) = 360 度 (°)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_angle_turn",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "GiB",
+      "to": "MiB",
+      "value": 1
+    },
+    "output": "1 GiB (二进制) = 1024 MiB (二进制)\n换算因子：1 GiB (二进制) = 1024 MiB (二进制)\n步骤：统一到国际基准单位 → 1 GiB (二进制) = 1073741824（基准单位）；换算到目标单位 → 1 GiB (二进制) = 1024 MiB (二进制)\n说明：1 GiB (二进制) = 1024 MiB (二进制)。；KB/MB/GB/TB 按十进制（1000 进制），KiB/MiB/GiB/TiB 按二进制（1024 进制）。\n校验：正向换算：1 GiB (二进制) = 1024 MiB (二进制)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 GiB (二进制) = 1024 MiB (二进制)\",\"data\":{\"input\":1,\"formatted\":\"1024\",\"formula\":\"1 GiB (二进制) = 1024 MiB (二进制)\",\"from\":\"GiB\",\"to\":\"MiB\",\"category\":\"data\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 GiB (二进制) = 1024 MiB (二进制)。\",\"KB/MB/GB/TB 按十进制（1000 进制），KiB/MiB/GiB/TiB 按二进制（1024 进制）。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1073741824\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 GiB (二进制) = 1073741824（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1048576\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 GiB (二进制) = 1024 MiB (二进制)\"}],\"latex\":\"1 GiB (二进制) = 1024 MiB (二进制)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 GiB (二进制) = 1024 MiB (二进制)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_data_bin",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "GB",
+      "to": "MB",
+      "value": 1
+    },
+    "output": "1 吉字节 (GB) = 1000 兆字节 (MB)\n换算因子：1 吉字节 (GB) = 1000 兆字节 (MB)\n步骤：统一到国际基准单位 → 1 吉字节 (GB) = 1000000000（基准单位）；换算到目标单位 → 1 吉字节 (GB) = 1000 兆字节 (MB)\n说明：1 吉字节 (GB) = 1000 兆字节 (MB)。；KB/MB/GB/TB 按十进制（1000 进制），KiB/MiB/GiB/TiB 按二进制（1024 进制）。\n校验：正向换算：1 吉字节 (GB) = 1000 兆字节 (MB)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 吉字节 (GB) = 1000 兆字节 (MB)\",\"data\":{\"input\":1,\"formatted\":\"1000\",\"formula\":\"1 吉字节 (GB) = 1000 兆字节 (MB)\",\"from\":\"GB\",\"to\":\"MB\",\"category\":\"data\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 吉字节 (GB) = 1000 兆字节 (MB)。\",\"KB/MB/GB/TB 按十进制（1000 进制），KiB/MiB/GiB/TiB 按二进制（1024 进制）。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000000000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 吉字节 (GB) = 1000000000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1000000\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 吉字节 (GB) = 1000 兆字节 (MB)\"}],\"latex\":\"1 吉字节 (GB) = 1000 兆字节 (MB)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 吉字节 (GB) = 1000 兆字节 (MB)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_data_dec",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "Byte",
+      "to": "bit",
+      "value": 1
+    },
+    "output": "1 字节 (B) = 8 比特 (bit)\n换算因子：1 字节 (B) = 8 比特 (bit)\n步骤：统一到国际基准单位 → 1 字节 (B) = 1（基准单位）；换算到目标单位 → 1 字节 (B) = 8 比特 (bit)\n说明：1 字节 (B) = 8 比特 (bit)。；KB/MB/GB/TB 按十进制（1000 进制），KiB/MiB/GiB/TiB 按二进制（1024 进制）。\n校验：正向换算：1 字节 (B) = 8 比特 (bit)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 字节 (B) = 8 比特 (bit)\",\"data\":{\"input\":1,\"formatted\":\"8\",\"formula\":\"1 字节 (B) = 8 比特 (bit)\",\"from\":\"Byte\",\"to\":\"bit\",\"category\":\"data\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 字节 (B) = 8 比特 (bit)。\",\"KB/MB/GB/TB 按十进制（1000 进制），KiB/MiB/GiB/TiB 按二进制（1024 进制）。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 字节 (B) = 1（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 0.125\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 字节 (B) = 8 比特 (bit)\"}],\"latex\":\"1 字节 (B) = 8 比特 (bit)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 字节 (B) = 8 比特 (bit)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_data_bit",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "kHz",
+      "to": "Hz",
+      "value": 1
+    },
+    "output": "1 千赫 (kHz) = 1000 赫兹 (Hz)\n换算因子：1 千赫 (kHz) = 1000 赫兹 (Hz)\n步骤：统一到国际基准单位 → 1 千赫 (kHz) = 1000（基准单位）；换算到目标单位 → 1 千赫 (kHz) = 1000 赫兹 (Hz)\n说明：1 千赫 (kHz) = 1000 赫兹 (Hz)。\n校验：正向换算：1 千赫 (kHz) = 1000 赫兹 (Hz)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 千赫 (kHz) = 1000 赫兹 (Hz)\",\"data\":{\"input\":1,\"formatted\":\"1000\",\"formula\":\"1 千赫 (kHz) = 1000 赫兹 (Hz)\",\"from\":\"kHz\",\"to\":\"Hz\",\"category\":\"frequency\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千赫 (kHz) = 1000 赫兹 (Hz)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 千赫 (kHz) = 1000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 千赫 (kHz) = 1000 赫兹 (Hz)\"}],\"latex\":\"1 千赫 (kHz) = 1000 赫兹 (Hz)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千赫 (kHz) = 1000 赫兹 (Hz)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_freq",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "rpm",
+      "to": "Hz",
+      "value": 60
+    },
+    "output": "60 转每分 (rpm) = 1 赫兹 (Hz)\n换算因子：1 转每分 (rpm) = 0.0166666667 赫兹 (Hz)\n步骤：统一到国际基准单位 → 60 转每分 (rpm) = 1（基准单位）；换算到目标单位 → 60 转每分 (rpm) = 1 赫兹 (Hz)\n说明：1 转每分 (rpm) = 0.0166666667 赫兹 (Hz)。\n校验：正向换算：1 转每分 (rpm) = 0.0166666667 赫兹 (Hz)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"60 转每分 (rpm) = 1 赫兹 (Hz)\",\"data\":{\"input\":60,\"formatted\":\"1\",\"formula\":\"1 转每分 (rpm) = 0.0166666667 赫兹 (Hz)\",\"from\":\"rpm\",\"to\":\"Hz\",\"category\":\"frequency\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 转每分 (rpm) = 0.0166666667 赫兹 (Hz)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 0.0166666667\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"60 转每分 (rpm) = 1（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"60 转每分 (rpm) = 1 赫兹 (Hz)\"}],\"latex\":\"1 转每分 (rpm) = 0.0166666667 赫兹 (Hz)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 转每分 (rpm) = 0.0166666667 赫兹 (Hz)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_freq_rpm",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "kgf",
+      "to": "N",
+      "value": 1
+    },
+    "output": "1 千克力 (kgf) = 9.80665 牛顿 (N)\n换算因子：1 千克力 (kgf) = 9.80665 牛顿 (N)\n步骤：统一到国际基准单位 → 1 千克力 (kgf) = 9.80665（基准单位）；换算到目标单位 → 1 千克力 (kgf) = 9.80665 牛顿 (N)\n说明：1 千克力 (kgf) = 9.80665 牛顿 (N)。\n校验：正向换算：1 千克力 (kgf) = 9.80665 牛顿 (N)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 千克力 (kgf) = 9.80665 牛顿 (N)\",\"data\":{\"input\":1,\"formatted\":\"9.80665\",\"formula\":\"1 千克力 (kgf) = 9.80665 牛顿 (N)\",\"from\":\"kgf\",\"to\":\"N\",\"category\":\"force\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千克力 (kgf) = 9.80665 牛顿 (N)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 9.80665\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 千克力 (kgf) = 9.80665（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 千克力 (kgf) = 9.80665 牛顿 (N)\"}],\"latex\":\"1 千克力 (kgf) = 9.80665 牛顿 (N)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千克力 (kgf) = 9.80665 牛顿 (N)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_force",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "g/cm3",
+      "to": "kg/m3",
+      "value": 1
+    },
+    "output": "1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)\n换算因子：1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)\n步骤：统一到国际基准单位 → 1 克每立方厘米 (g/cm³) = 1000（基准单位）；换算到目标单位 → 1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)\n说明：1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)。\n校验：正向换算：1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)\",\"data\":{\"input\":1,\"formatted\":\"1000\",\"formula\":\"1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)\",\"from\":\"g/cm3\",\"to\":\"kg/m3\",\"category\":\"density\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 克每立方厘米 (g/cm³) = 1000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)\"}],\"latex\":\"1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 克每立方厘米 (g/cm³) = 1000 千克每立方米 (kg/m³)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_density",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": " KM ",
+      "to": "M",
+      "value": 1.5
+    },
+    "output": "1.5 千米 (km) = 1500 米 (m)\n换算因子：1 千米 (km) = 1000 米 (m)\n步骤：统一到国际基准单位 → 1.5 千米 (km) = 1500（基准单位）；换算到目标单位 → 1.5 千米 (km) = 1500 米 (m)\n说明：1 千米 (km) = 1000 米 (m)。\n校验：正向换算：1 千米 (km) = 1000 米 (m)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1.5 千米 (km) = 1500 米 (m)\",\"data\":{\"input\":1.5,\"formatted\":\"1500\",\"formula\":\"1 千米 (km) = 1000 米 (m)\",\"from\":\"KM\",\"to\":\"M\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千米 (km) = 1000 米 (m)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1.5 千米 (km) = 1500（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1.5 千米 (km) = 1500 米 (m)\"}],\"latex\":\"1 千米 (km) = 1000 米 (m)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千米 (km) = 1000 米 (m)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_alias_case",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "公里",
+      "to": "米",
+      "value": 1
+    },
+    "output": "1 千米 (km) = 1000 米 (m)\n换算因子：1 千米 (km) = 1000 米 (m)\n步骤：统一到国际基准单位 → 1 千米 (km) = 1000（基准单位）；换算到目标单位 → 1 千米 (km) = 1000 米 (m)\n说明：1 千米 (km) = 1000 米 (m)。\n校验：正向换算：1 千米 (km) = 1000 米 (m)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 千米 (km) = 1000 米 (m)\",\"data\":{\"input\":1,\"formatted\":\"1000\",\"formula\":\"1 千米 (km) = 1000 米 (m)\",\"from\":\"公里\",\"to\":\"米\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千米 (km) = 1000 米 (m)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 千米 (km) = 1000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 千米 (km) = 1000 米 (m)\"}],\"latex\":\"1 千米 (km) = 1000 米 (m)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千米 (km) = 1000 米 (m)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_alias_cn",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "米／秒",
+      "to": "米每秒",
+      "value": 1
+    },
+    "output": "1 米每秒 (m/s) = 1 米每秒 (m/s)\n换算因子：1 米每秒 (m/s) = 1 米每秒 (m/s)（数值不变，仅单位描述不同）\n步骤：统一到国际基准单位 → 1 米每秒 (m/s) = 1（基准单位）；换算到目标单位 → 1 米每秒 (m/s) = 1 米每秒 (m/s)\n说明：1 米每秒 (m/s) = 1 米每秒 (m/s)。\n校验：正向换算：1 米每秒 (m/s) = 1 米每秒 (m/s)（数值不变，仅单位描述不同）；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 米每秒 (m/s) = 1 米每秒 (m/s)\",\"data\":{\"input\":1,\"formatted\":\"1\",\"formula\":\"1 米每秒 (m/s) = 1 米每秒 (m/s)（数值不变，仅单位描述不同）\",\"from\":\"米／秒\",\"to\":\"米每秒\",\"category\":\"speed\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 米每秒 (m/s) = 1 米每秒 (m/s)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 米每秒 (m/s) = 1（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 米每秒 (m/s) = 1 米每秒 (m/s)\"}],\"latex\":\"1 米每秒 (m/s) = 1 米每秒 (m/s)（数值不变，仅单位描述不同）\",\"assumptions\":\"\",\"verification\":\"正向换算：1 米每秒 (m/s) = 1 米每秒 (m/s)（数值不变，仅单位描述不同）；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_alias_fullwidth",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "m",
+      "digits": 2,
+      "to": "里",
+      "value": 1
+    },
+    "output": "1 米 (m) = 0 里\n换算因子：1 米 (m) = 0 里\n步骤：统一到国际基准单位 → 1 米 (m) = 1（基准单位）；换算到目标单位 → 1 米 (m) = 0 里\n说明：1 米 (m) = 0 里。\n校验：正向换算：1 米 (m) = 0 里；反向换算回原值的相对误差 = 1（请检查精度）",
+    "artifact": "{\"summary\":\"1 米 (m) = 0 里\",\"data\":{\"input\":1,\"formatted\":\"0\",\"formula\":\"1 米 (m) = 0 里\",\"from\":\"m\",\"to\":\"里\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 米 (m) = 0 里。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 米 (m) = 1（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 500\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 米 (m) = 0 里\"}],\"latex\":\"1 米 (m) = 0 里\",\"assumptions\":\"\",\"verification\":\"正向换算：1 米 (m) = 0 里；反向换算回原值的相对误差 = 1（请检查精度）\"}",
+    "isError": false,
+    "name": "unit_digits_2",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km",
+      "digits": 4,
+      "to": "mi",
+      "value": 1
+    },
+    "output": "1 千米 (km) = 0.6214 英里 (mi)\n换算因子：1 千米 (km) = 0.6214 英里 (mi)\n步骤：统一到国际基准单位 → 1 千米 (km) = 1000（基准单位）；换算到目标单位 → 1 千米 (km) = 0.6214 英里 (mi)\n说明：1 千米 (km) = 0.6214 英里 (mi)。\n校验：正向换算：1 千米 (km) = 0.6214 英里 (mi)；反向换算回原值的相对误差 = 0.000046（请检查精度）",
+    "artifact": "{\"summary\":\"1 千米 (km) = 0.6214 英里 (mi)\",\"data\":{\"input\":1,\"formatted\":\"0.6214\",\"formula\":\"1 千米 (km) = 0.6214 英里 (mi)\",\"from\":\"km\",\"to\":\"mi\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千米 (km) = 0.6214 英里 (mi)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 千米 (km) = 1000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1609.344\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 千米 (km) = 0.6214 英里 (mi)\"}],\"latex\":\"1 千米 (km) = 0.6214 英里 (mi)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千米 (km) = 0.6214 英里 (mi)；反向换算回原值的相对误差 = 0.000046（请检查精度）\"}",
+    "isError": false,
+    "name": "unit_digits_4",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km",
+      "digits": 1,
+      "to": "mi",
+      "value": 1
+    },
+    "output": "1 千米 (km) = 0.62 英里 (mi)\n换算因子：1 千米 (km) = 0.62 英里 (mi)\n步骤：统一到国际基准单位 → 1 千米 (km) = 1000（基准单位）；换算到目标单位 → 1 千米 (km) = 0.62 英里 (mi)\n说明：1 千米 (km) = 0.62 英里 (mi)。\n校验：正向换算：1 千米 (km) = 0.62 英里 (mi)；反向换算回原值的相对误差 = 0.0022（请检查精度）",
+    "artifact": "{\"summary\":\"1 千米 (km) = 0.62 英里 (mi)\",\"data\":{\"input\":1,\"formatted\":\"0.62\",\"formula\":\"1 千米 (km) = 0.62 英里 (mi)\",\"from\":\"km\",\"to\":\"mi\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千米 (km) = 0.62 英里 (mi)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 千米 (km) = 1000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1609.34\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 千米 (km) = 0.62 英里 (mi)\"}],\"latex\":\"1 千米 (km) = 0.62 英里 (mi)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千米 (km) = 0.62 英里 (mi)；反向换算回原值的相对误差 = 0.0022（请检查精度）\"}",
+    "isError": false,
+    "name": "unit_digits_clamp_low",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km",
+      "digits": 20,
+      "to": "mi",
+      "value": 1
+    },
+    "output": "1 千米 (km) = 0.621371192237 英里 (mi)\n换算因子：1 千米 (km) = 0.621371192237 英里 (mi)\n步骤：统一到国际基准单位 → 1 千米 (km) = 1000（基准单位）；换算到目标单位 → 1 千米 (km) = 0.621371192237 英里 (mi)\n说明：1 千米 (km) = 0.621371192237 英里 (mi)。\n校验：正向换算：1 千米 (km) = 0.621371192237 英里 (mi)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"1 千米 (km) = 0.621371192237 英里 (mi)\",\"data\":{\"input\":1,\"formatted\":\"0.621371192237\",\"formula\":\"1 千米 (km) = 0.621371192237 英里 (mi)\",\"from\":\"km\",\"to\":\"mi\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千米 (km) = 0.621371192237 英里 (mi)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1 千米 (km) = 1000（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1609.344\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1 千米 (km) = 0.621371192237 英里 (mi)\"}],\"latex\":\"1 千米 (km) = 0.621371192237 英里 (mi)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千米 (km) = 0.621371192237 英里 (mi)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_digits_clamp_high",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km",
+      "to": "m",
+      "value": 0
+    },
+    "output": "0 千米 (km) = 0 米 (m)\n换算因子：1 千米 (km) = 1000 米 (m)\n步骤：统一到国际基准单位 → 0 千米 (km) = 0（基准单位）；换算到目标单位 → 0 千米 (km) = 0 米 (m)\n说明：1 千米 (km) = 1000 米 (m)。\n校验：正向换算：1 千米 (km) = 1000 米 (m)；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"0 千米 (km) = 0 米 (m)\",\"data\":{\"input\":0,\"formatted\":\"0\",\"formula\":\"1 千米 (km) = 1000 米 (m)\",\"from\":\"km\",\"to\":\"m\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 千米 (km) = 1000 米 (m)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 1000\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"0 千米 (km) = 0（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"0 千米 (km) = 0 米 (m)\"}],\"latex\":\"1 千米 (km) = 1000 米 (m)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 千米 (km) = 1000 米 (m)；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_zero",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "℃",
+      "to": "℉",
+      "value": -2.5
+    },
+    "output": "-2.5 摄氏度 (°C) = 27.5 华氏度 (°F)，公式：-2.5 °C → 27.5 华氏度 (°F)\n换算因子：仿射公式\n步骤：换算到基准单位（摄氏度） → t_{°C} = -2.5；换算到目标单位 → -2.5 摄氏度 (°C) = 27.5 华氏度 (°F)\n说明：温度换算为仿射变换，不能直接乘以比例因子。\n校验：正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）",
+    "artifact": "{\"summary\":\"-2.5 摄氏度 (°C) = 27.5 华氏度 (°F)，公式：-2.5 °C → 27.5 华氏度 (°F)\",\"data\":{\"input\":-2.5,\"formatted\":\"27.5\",\"formula\":\"仿射公式\",\"from\":\"℃\",\"to\":\"℉\",\"category\":\"temperature\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"温度换算为仿射变换，不能直接乘以比例因子。\"],\"steps\":[{\"verified\":true,\"rule\":\"温度仿射换算\",\"detail\":\"\",\"title\":\"换算到基准单位（摄氏度）\",\"latex\":\"t_{°C} = -2.5\"},{\"verified\":true,\"rule\":\"温度的零点不同，不能只用比例因子\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"-2.5 摄氏度 (°C) = 27.5 华氏度 (°F)\"}],\"latex\":\"仿射公式\",\"assumptions\":\"温度为仿射换算，零点不同\",\"verification\":\"正向换算：仿射公式；反向换算回原值的相对误差 = 0（一致）\"}",
+    "isError": false,
+    "name": "unit_negative",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "ly",
+      "to": "m",
+      "value": 1E+308
+    },
+    "output": "1.0000000000e+308 光年 (ly) = Infinity 米 (m)\n换算因子：1 光年 (ly) = 9.4607304726e+15 米 (m)\n步骤：统一到国际基准单位 → 1.0000000000e+308 光年 (ly) = Infinity（基准单位）；换算到目标单位 → 1.0000000000e+308 光年 (ly) = Infinity 米 (m)\n说明：1 光年 (ly) = 9.4607304726e+15 米 (m)。\n校验：正向换算：1 光年 (ly) = 9.4607304726e+15 米 (m)；反向换算未能验证。",
+    "artifact": "{\"summary\":\"1.0000000000e+308 光年 (ly) = Infinity 米 (m)\",\"data\":{\"input\":1.0E308,\"formatted\":\"Infinity\",\"formula\":\"1 光年 (ly) = 9.4607304726e+15 米 (m)\",\"from\":\"ly\",\"to\":\"m\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 光年 (ly) = 9.4607304726e+15 米 (m)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 9.4607304726e+15\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1.0000000000e+308 光年 (ly) = Infinity（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1.0000000000e+308 光年 (ly) = Infinity 米 (m)\"}],\"latex\":\"1 光年 (ly) = 9.4607304726e+15 米 (m)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 光年 (ly) = 9.4607304726e+15 米 (m)；反向换算未能验证。\"}",
+    "isError": false,
+    "name": "unit_inf_overflow",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {},
+    "output": "单位换算 失败：convert 需要有限数值 value。",
+    "artifact": "",
+    "isError": true,
+    "name": "unit_default_action",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {"action": "bogus"},
+    "output": "单位换算 失败：action 只能是 convert 或 list。",
+    "artifact": "",
+    "isError": true,
+    "name": "unit_error_action",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km",
+      "to": "m",
+      "value": "abc"
+    },
+    "output": "单位换算 失败：convert 需要有限数值 value。",
+    "artifact": "",
+    "isError": true,
+    "name": "unit_error_value",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "to": "m",
+      "value": 1
+    },
+    "output": "单位换算 失败：convert 需要 from 单位。",
+    "artifact": "",
+    "isError": true,
+    "name": "unit_error_from",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "foo",
+      "to": "m",
+      "value": 1
+    },
+    "output": "单位换算 失败：不认识单位「foo」。可用的常见单位如 m、km、cm、kg、g、℃、℉、L、km/h、Pa、J、W、°、GB；可用 action=list 查看全部分类。",
+    "artifact": "",
+    "isError": true,
+    "name": "unit_error_unknown_from",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "m",
+      "to": "foo",
+      "value": 1
+    },
+    "output": "单位换算 失败：不认识单位「foo」。可用的常见单位如 m、km、cm、kg、g、℃、℉、L、km/h、Pa、J、W、°、GB；可用 action=list 查看全部分类。",
+    "artifact": "",
+    "isError": true,
+    "name": "unit_error_unknown_to",
+    "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "action": "convert",
+      "from": "km",
+      "to": "kg",
+      "value": 1
+    },
+    "output": "单位换算 失败：量纲不匹配：千米 (km) 属于长度，千克 (kg) 属于质量，不能直接换算。",
+    "artifact": "",
+    "isError": true,
+    "name": "unit_error_dimension",
+    "tool": "unit_convert"
+  }
+]

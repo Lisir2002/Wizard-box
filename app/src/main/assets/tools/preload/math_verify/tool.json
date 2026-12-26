@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "name": "math_verify",
+  "version": "1.0.0",
+  "title": "可证伪校验",
+  "description": "对已有结论做独立校验并给出通过/不通过、反例或误差，不负责首次求解或讲解。\n适用 action：solution（把赋值代入方程/不等式验根）、identity（验证左右表达式恒等）、truth（验证带赋值的等式/不等式）、derivative（验证声称的导数是否正确）、integral（用高精度数值积分验证定积分声称值）、limit（用数值邻近采样验证极限声称值）。\n不适用：第一次求方程根 → math_solve；化简 → math_algebra；符号求导/积分本身 → math_calculus。\n校验失败会给出反例或误差；数值方法会明确标注置信度，不把数值抽样说成严格证明。",
+  "group": "数学",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "验证",
+    "校验",
+    "核对答案",
+    "验根",
+    "检验",
+    "恒等式",
+    "反例",
+    "verify",
+    "check",
+    "validate"
+  ],
+  "aliases": [
+    "验证答案",
+    "检验答案",
+    "验算",
+    "核对",
+    "检查对不对"
+  ],
+  "notFor": [
+    "求根",
+    "化简",
+    "因式分解",
+    "作图"
+  ],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 90,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "solution",
+          "identity",
+          "truth",
+          "derivative",
+          "integral",
+          "limit"
+        ],
+        "description": "校验类型"
+      },
+      "equation": {
+        "type": "string",
+        "description": "solution/truth 时的方程或关系式；identity 时也可写成 \"左边=右边\""
+      },
+      "assignments": {
+        "type": "string",
+        "description": "solution/truth 时必填：形如 \"x=2,y=-1\" 的赋值列表"
+      },
+      "left": {
+        "type": "string",
+        "description": "identity 时：左表达式"
+      },
+      "right": {
+        "type": "string",
+        "description": "identity 时：右表达式"
+      },
+      "expression": {
+        "type": "string",
+        "description": "derivative/integral/limit 时：原函数或被积函数表达式"
+      },
+      "variable": {
+        "type": "string",
+        "description": "可选，变量名，默认 x"
+      },
+      "claimed": {
+        "type": "string",
+        "description": "derivative/integral/limit 时的声称结论：derivative 为导数表达式，integral 为数值，limit 为数值或 inf/-inf"
+      },
+      "lower": {
+        "type": "string",
+        "description": "integral 时：积分下限（常数表达式）"
+      },
+      "upper": {
+        "type": "string",
+        "description": "integral 时：积分上限（常数表达式）"
+      },
+      "point": {
+        "type": "string",
+        "description": "limit 时：趋近点（常数表达式或 inf/-inf）"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "both",
+          "left",
+          "right"
+        ],
+        "description": "limit 时：both（默认）、left、right"
+      },
+      "tolerance": {
+        "type": "number",
+        "description": "integral 时可选的相对容差，默认 1e-4"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "examples": []
+}

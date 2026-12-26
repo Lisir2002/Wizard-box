@@ -17,9 +17,7 @@ import com.wizard.wmb.core.math.MathSolidEngine
 import com.wizard.wmb.core.math.MathStatsEngine
 import com.wizard.wmb.core.math.MathStep
 import com.wizard.wmb.core.math.MathText
-import com.wizard.wmb.core.math.MathUnitEngine
 import com.wizard.wmb.core.math.MathVerifyEngine
-import com.wizard.wmb.core.math.MathVerifyResult
 import com.wizard.wmb.core.math.PlotCurve
 import com.wizard.wmb.core.math.PlotSegment
 import com.wizard.wmb.core.math.PlotSlider
@@ -233,83 +231,6 @@ private fun mathTool(
     },
 )
 
-// ———————————————————— 1. math_calc ————————————————————
-
-private fun mathCalcTool(): AgentTool = mathTool(
-    name = "math_calc",
-    title = "数值与精确计算",
-    description = "对已经给出的数学表达式做求值，不做符号化简、求导、解方程或作图。\n" +
-        "适用：四则运算、幂与开方、三角函数、对数、阶乘、百分比、取整、组合函数、带参数赋值后的表达式求值；" +
-        "支持精确模式（exact=true）给出有理数分数与小数。\n" +
-        "不适用：解方程 → math_solve；化简/因式分解/展开 → math_algebra；求导/积分 → math_calculus；画图 → math_plot。\n" +
-        "表达式用 * 表示乘法，^ 表示乘方，函数如 sin(x)、cos(x)、tan(x)、sqrt(x)、ln(x)、log(x, base)、abs(x)、floor(x)、ceil(x)；" +
-        "角度制请自行乘 pi/180，或先在 math_calculus/math_plot 中用弧度。结果不是有限实数时返回错误，不编造。",
-    parameters = schema(
-        listOf("expression"),
-        "expression" to pString("要求值的数学表达式，例如 \"2^10 + sin(pi/3)\" 或 \"a*x + b\"（配合 variables）"),
-        "variables" to pObject("可选，变量赋值对象，例如 {\"x\": 2, \"a\": 1.5}；表达式里的变量必须全部赋值"),
-        "exact" to pBool("可选，true 时尽量给出精确有理数结果（如 1/3 而不是 0.333333）；默认 false"),
-    ),
-) { args ->
-    val text = args.optString("expression").trim()
-    if (text.isEmpty()) throw MathFailure("expression 不能为空。")
-    val expr = MathParser.parse(text)
-    val envObj = args.optJSONObject("variables")
-    val env = LinkedHashMap<String, Double>()
-    val exactParts = mutableListOf<String>()
-    envObj?.keys()?.forEach { key ->
-        val raw = envObj.opt(key)
-        val valueText = if (raw is String) raw.trim() else raw.toString()
-        val valueExpr = MathParser.parse(valueText)
-        if (valueExpr.variables().isNotEmpty()) throw MathFailure("variables.$key 必须是常数表达式，不能引用变量。")
-        env[key] = valueExpr.eval()
-        exactParts += "$key=${MathText.number(env[key]!!)}"
-    }
-    val vars = expr.variables()
-    val missing = vars.filter { it !in env.keys }
-    if (missing.isNotEmpty()) {
-        throw MathFailure("表达式含有未赋值的变量：${missing.joinToString()}。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。")
-    }
-    val value = expr.eval(env)
-    if (!value.isFinite()) throw MathFailure("结果不是有限实数（可能出现除以 0、负数开偶次方或溢出）。")
-    val exactRequested = args.optBoolean("exact", false)
-    val exactFrac = if (exactRequested && vars.isEmpty()) runCatching { com.wizard.wmb.core.math.exactEval(expr) }.getOrNull() else null
-    val exactText = exactFrac?.toString()
-    val exactLatex = exactFrac?.latex()
-    val plainValue = exactText?.takeIf { exactRequested && exactFrac != null && !exactFrac.isInteger() } ?: MathText.number(value)
-    val display = if (exactFrac != null && !exactFrac.isInteger()) "$exactText ≈ ${MathText.number(value)}" else plainValue
-    val latex = if (exactFrac != null && !exactFrac.isInteger()) "${exactLatex} \\approx ${MathText.numberLatex(value)}" else MathText.numberLatex(value)
-    val data = JSONObject()
-        .put("value", value)
-        .put("value_text", display)
-        .put("expression", text)
-        .put("variables", JSONObject(env as Map<*, *>))
-    if (exactText != null) data.put("exact", exactText)
-    val verification = buildString {
-        append("双精度求值结果：${MathText.number(value)}")
-        if (exactFrac != null) {
-            val diff = abs(exactFrac.toDouble() - value)
-            append("；精确有理数 ${exactFrac} 与浮点结果之差 = ${MathText.number(diff)}")
-        }
-    }
-    val envelope = mathEnvelope(
-        kind = "value",
-        summary = "$text = $display",
-        latex = latex,
-        data = data,
-        steps = listOf(MathStep("代入求值", "${expr.toLatex()}$latex", "按运算符优先级与函数定义求值")),
-        verification = verification,
-    )
-    val out = buildString {
-        append("$text = $display")
-        if (vars.isNotEmpty()) append("（代入 ${exactParts.joinToString("，")}）")
-        append("\n表达式：${expr.toPlain()}")
-        if (exactText != null) append("\n精确值：$exactText")
-        append("\n近似值：${MathText.number(value)}")
-    }
-    mathOutcome(out, envelope)
-}
-
 // ———————————————————— 2. math_algebra ————————————————————
 
 private fun mathAlgebraTool(): AgentTool = mathTool(
@@ -484,104 +405,6 @@ private fun mathSolveTool(): AgentTool = mathTool(
         }
         if (outcome.verification.isNotBlank()) append("\n验根：${outcome.verification}")
         if (outcome.warnings.isNotEmpty()) append("\n注意：${outcome.warnings.joinToString("；")}")
-    }
-    mathOutcome(out, envelope)
-}
-
-// ———————————————————— 4. math_verify ————————————————————
-
-private fun mathVerifyTool(): AgentTool = mathTool(
-    name = "math_verify",
-    title = "可证伪校验",
-    description = "对已有结论做独立校验并给出通过/不通过、反例或误差，不负责首次求解或讲解。\n" +
-        "适用 action：solution（把赋值代入方程/不等式验根）、identity（验证左右表达式恒等）、truth（验证带赋值的等式/不等式）、" +
-        "derivative（验证声称的导数是否正确）、integral（用高精度数值积分验证定积分声称值）、limit（用数值邻近采样验证极限声称值）。\n" +
-        "不适用：第一次求方程根 → math_solve；化简 → math_algebra；符号求导/积分本身 → math_calculus。\n" +
-        "校验失败会给出反例或误差；数值方法会明确标注置信度，不把数值抽样说成严格证明。",
-    parameters = schema(
-        listOf("action"),
-        "action" to pString("校验类型", "solution", "identity", "truth", "derivative", "integral", "limit"),
-        "equation" to pString("solution/truth 时的方程或关系式；identity 时也可写成 \"左边=右边\""),
-        "assignments" to pString("solution/truth 时必填：形如 \"x=2,y=-1\" 的赋值列表"),
-        "left" to pString("identity 时：左表达式"),
-        "right" to pString("identity 时：右表达式"),
-        "expression" to pString("derivative/integral/limit 时：原函数或被积函数表达式"),
-        "variable" to pString("可选，变量名，默认 x"),
-        "claimed" to pString("derivative/integral/limit 时的声称结论：derivative 为导数表达式，integral 为数值，limit 为数值或 inf/-inf"),
-        "lower" to pString("integral 时：积分下限（常数表达式）"),
-        "upper" to pString("integral 时：积分上限（常数表达式）"),
-        "point" to pString("limit 时：趋近点（常数表达式或 inf/-inf）"),
-        "direction" to pString("limit 时：both（默认）、left、right", "both", "left", "right"),
-        "tolerance" to pNumber("integral 时可选的相对容差，默认 1e-4"),
-    ),
-) { args ->
-    val action = args.optString("action").trim().lowercase()
-    val result: MathVerifyResult = when (action) {
-        "solution" -> {
-            val eq = args.optString("equation").trim().ifEmpty { args.optString("relation").trim() }
-            if (eq.isEmpty()) throw MathFailure("solution 需要 equation。")
-            MathVerifyEngine.solution(eq, args.optString("assignments").trim().ifEmpty { throw MathFailure("solution 需要 assignments，例如 x=2。") })
-        }
-        "identity" -> {
-            var left = args.optString("left").trim()
-            var right = args.optString("right").trim()
-            if (left.isEmpty() || right.isEmpty()) {
-                val eq = args.optString("equation").trim()
-                if (eq.isEmpty()) throw MathFailure("identity 需要 left/right 或 equation。")
-                val rel = MathText.relation(eq)
-                if (rel.op != "=") throw MathFailure("identity 需要等式。")
-                left = rel.lhs.toPlain(); right = rel.rhs.toPlain()
-            }
-            MathVerifyEngine.identity(left, right)
-        }
-        "truth" -> {
-            val rel = args.optString("equation").trim().ifEmpty { throw MathFailure("truth 需要 equation。") }
-            MathVerifyEngine.truth(rel, args.optString("assignments").trim().ifEmpty { throw MathFailure("truth 需要 assignments。") })
-        }
-        "derivative" -> {
-            val expr = args.optString("expression").trim().ifEmpty { throw MathFailure("derivative 需要 expression。") }
-            val claimed = args.optString("claimed").trim().ifEmpty { throw MathFailure("derivative 需要 claimed 导数表达式。") }
-            MathVerifyEngine.derivative(expr, args.optString("variable", "x"), claimed)
-        }
-        "integral" -> {
-            val expr = args.optString("expression").trim().ifEmpty { throw MathFailure("integral 需要 expression。") }
-            val claimedText = args.optString("claimed").trim().ifEmpty { throw MathFailure("integral 需要 claimed 数值。") }
-            val claimed = MathParser.parse(claimedText).eval()
-            MathVerifyEngine.integral(
-                expr, args.optString("variable", "x"),
-                args.optString("lower").trim().ifEmpty { throw MathFailure("integral 需要 lower。") },
-                args.optString("upper").trim().ifEmpty { throw MathFailure("integral 需要 upper。") },
-                claimed, args.optDouble("tolerance", 1e-4),
-            )
-        }
-        "limit" -> {
-            val expr = args.optString("expression").trim().ifEmpty { throw MathFailure("limit 需要 expression。") }
-            MathVerifyEngine.limit(
-                expr, args.optString("variable", "x"),
-                args.optString("point").trim().ifEmpty { throw MathFailure("limit 需要 point。") },
-                args.optString("direction", "both"),
-                args.optString("claimed").trim().ifEmpty { throw MathFailure("limit 需要 claimed。") },
-            )
-        }
-        else -> throw MathFailure("不支持的 action：$action。可用 solution、identity、truth、derivative、integral、limit。")
-    }
-    val data = JSONObject()
-        .put("passed", result.passed)
-        .put("method", result.method)
-        .put("confidence", result.confidence)
-        .put("details", JSONArray(result.details))
-        .put("counterexample", result.counterexample ?: JSONObject.NULL)
-    val envelope = mathEnvelope(
-        kind = "verify",
-        summary = (if (result.passed) "✓ 校验通过：" else "✗ 校验未通过：") + result.summary,
-        data = data,
-        verification = "${result.method}（置信度：${result.confidence}）",
-    )
-    val out = buildString {
-        append(if (result.passed) "✓ 通过：" else "✗ 未通过：").append(result.summary)
-        if (result.details.isNotEmpty()) append("\n依据：").append(result.details.joinToString("；"))
-        if (result.counterexample != null) append("\n反例/差异：").append(result.counterexample)
-        append("\n方法：").append(result.method).append("；置信度：").append(result.confidence)
     }
     mathOutcome(out, envelope)
 }
@@ -2141,91 +1964,14 @@ private fun mathChartTool(): AgentTool = mathTool(
     mathOutcome(out, envelope)
 }
 
-// ———————————————————— 14. unit_convert ————————————————————
-
-private fun mathUnitTool(): AgentTool = mathTool(
-    name = "unit_convert",
-    title = "单位换算",
-    description = "在同类物理量单位之间做精确换算，并给出换算因子与步骤；也支持列出所有可用单位分类。\n" +
-        "支持分类：长度、质量、时间、温度（仿射换算）、面积、体积、速度、压强、能量、功率、角度、数据量、频率、力、密度。\n" +
-        "适用：日常生活与物理/工程题的单位换算（m、km、cm、kg、g、℃、℉、K、L、mL、km/h、mph、Pa、atm、J、kWh、W、hp、°、rad、GB、KiB 等）。\n" +
-        "不适用：不同量纲之间的换算（如米换千克）会直接报错，不做物理公式推导；汇率、货币不包含；复合单位请先化为支持的形式。\n" +
-        "换算结果附带反向换算回原值的校验；数据量区分十进制（KB=1000B）与二进制（KiB=1024B）；月/年按平均 30/365.25 天并明确提示。",
-    parameters = schema(
-        listOf("action"),
-        "action" to pString("操作：convert 换算（默认）；list 列出可用单位", "convert", "list"),
-        "value" to pNumber("convert 时必填：待换算的数值"),
-        "from" to pString("convert 时必填：源单位，例如 \"km\"、\"℃\"、\"km/h\"、\"GB\"（大小写不敏感，支持常见中文单位名）"),
-        "to" to pString("convert 时必填：目标单位，例如 \"m\"、\"℉\"、\"m/s\"、\"MiB\""),
-        "category" to pString("list 时可选：只列出某个分类（length、mass、time、temperature、area、volume、speed、pressure、energy、power、angle、data、frequency、force、density）"),
-        "digits" to pInt("convert 时可选：小数保留位数，默认 10，范围 2-12"),
-    ),
-) { args ->
-    val action = args.optString("action", "convert").trim().lowercase()
-    if (action == "list") {
-        val category = args.optString("category").trim().lowercase()
-        val categoryNames = mapOf(
-            "length" to "长度", "mass" to "质量", "time" to "时间", "temperature" to "温度", "area" to "面积",
-            "volume" to "体积", "speed" to "速度", "pressure" to "压强", "energy" to "能量", "power" to "功率",
-            "angle" to "角度", "data" to "数据量", "frequency" to "频率", "force" to "力", "density" to "密度",
-        )
-        val all = MathUnitEngine.categories()
-        val selected = if (category.isBlank()) all else all.filter {
-            it.first == category || categoryNames[it.first] == category || it.first.contains(category)
-        }
-        if (selected.isEmpty()) throw MathFailure("没有分类「$category」，可用：" + all.joinToString("、") { "${categoryNames[it.first] ?: it.first}(${it.first})" })
-        val data = JSONObject()
-        val text = buildString {
-            append("单位分类（共 ${selected.size} 类）：")
-            selected.forEach { (cat, units) ->
-                val cn = categoryNames[cat] ?: cat
-                data.put(cat, JSONArray(units))
-                append("\n【").append(cn).append("】").append(units.joinToString("、"))
-            }
-        }
-        val envelope = mathEnvelope("value", "列出 ${selected.size} 个单位分类", "", data, null, emptyList(), "", emptyList(), "直接读取内置换算表。")
-        return@mathTool mathOutcome(text, envelope)
-    }
-    if (action != "convert") throw MathFailure("action 只能是 convert 或 list。")
-    val value = args.optDouble("value", Double.NaN)
-    if (!value.isFinite()) throw MathFailure("convert 需要有限数值 value。")
-    val from = args.optString("from").trim().ifEmpty { throw MathFailure("convert 需要 from 单位。") }
-    val to = args.optString("to").trim().ifEmpty { throw MathFailure("convert 需要 to 单位。") }
-    val digits = args.optInt("digits", 10).coerceIn(2, 12)
-    val result = MathUnitEngine.convert(value, from, to, digits)
-    val parsed = result.formatted.toDoubleOrNull()
-    val reverseCheck = if (parsed != null) runCatching {
-        val back = MathUnitEngine.convert(parsed, to, from, digits + 2)
-        val backValue = back.formatted.toDoubleOrNull()
-        if (backValue != null) abs(backValue - value) / max(1.0, abs(value)) else Double.NaN
-    }.getOrNull() else null
-    val verification = "正向换算：${result.formula}；" + if (reverseCheck != null && reverseCheck.isFinite()) {
-        "反向换算回原值的相对误差 = ${MathText.number(reverseCheck)}" + if (reverseCheck < 1e-8) "（一致）" else "（请检查精度）"
-    } else "反向换算未能验证。"
-    val data = JSONObject()
-        .put("category", result.category).put("formatted", result.formatted)
-        .put("from", from).put("to", to).put("input", value)
-        .put("formula", result.formula)
-    val envelope = mathEnvelope("value", result.valueText, result.formula, data, null, result.steps,
-        if (result.category == "temperature") "温度为仿射换算，零点不同" else "", result.notes, verification)
-    val out = buildString {
-        append(result.valueText)
-        append("\n换算因子：").append(result.formula)
-        append("\n步骤：").append(result.steps.joinToString("；") { it.title + " → " + it.latex })
-        if (result.notes.isNotEmpty()) append("\n说明：").append(result.notes.joinToString("；"))
-        append("\n校验：").append(verification)
-    }
-    mathOutcome(out, envelope)
-}
-
 // ———————————————————— 工具清单 ————————————————————
 
 object MathTools {
     const val GROUP = "数学"
 
     val names: List<String> = listOf(
-        "math_calc", "math_algebra", "math_solve", "math_verify", "math_calculus", "math_linalg", "math_stats", "math_discrete",
-        "math_optimize", "math_plot", "math_geometry2d", "math_solid", "data_chart", "unit_convert",
+        "math_algebra", "math_solve", "math_calculus", "math_linalg", "math_stats", "math_discrete",
+        "math_optimize", "math_plot", "math_geometry2d", "math_solid", "data_chart",
     )
 
     /** 供内置演示对话生成与真实工具完全一致的卡片信封（纯同步计算，不访问网络或文件） */
@@ -2234,10 +1980,8 @@ object MathTools {
     }
 
     fun tools(): List<AgentTool> = listOf(
-        mathCalcTool(),
         mathAlgebraTool(),
         mathSolveTool(),
-        mathVerifyTool(),
         mathCalculusTool(),
         mathLinalgTool(),
         mathStatsTool(),
@@ -2247,6 +1991,5 @@ object MathTools {
         mathGeometry2dTool(),
         mathSolidTool(),
         mathChartTool(),
-        mathUnitTool(),
     )
 }

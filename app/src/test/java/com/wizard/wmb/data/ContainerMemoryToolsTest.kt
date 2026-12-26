@@ -44,7 +44,7 @@ class ContainerMemoryToolsTest {
     @Test
     fun 记忆工具移出静态注册表并进入三十个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(memoryTools))
-        assertEquals(30, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(33, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         memoryTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
