@@ -21,6 +21,7 @@ object TestToolFixtures {
         "extract_data", "http_request", "download_file", "web_fetch", "web_search",
         "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
         "find_files", "stat_path", "chmod_path", "diff_file",
+        "todo", "scratch", "task_memory",
     )
 
     fun preloadDir(): File = listOf(

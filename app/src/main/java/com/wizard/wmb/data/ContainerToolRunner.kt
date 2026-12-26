@@ -2,9 +2,12 @@ package com.wizard.wmb.data
 
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.ToolOutcome
+import com.wizard.wmb.core.model.WorkspaceDefaults
 import com.wizard.wmb.linux.LinuxEnv
 import com.wizard.wmb.linux.RunResult
+import com.wizard.wmb.linux.WorkspaceContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import org.json.JSONObject
 import java.util.UUID
 
@@ -37,6 +40,10 @@ class ContainerToolRunner internal constructor(
         val dir = WORK_DIR + "/invoke-" + token
         val argsPath = "$dir/args.json"
         val timeoutMs = tool.timeoutSec.coerceIn(1, 3600) * 1000L + 5_000L
+        // 当前任务/工作区只作为非敏感环境变量传给工具包；缺失或空白时与宿主 currentTaskId/currentWorkspaceId 回退一致
+        val workspace = currentCoroutineContext()[WorkspaceContext]
+        val taskId = workspace?.taskId?.takeIf { it.isNotBlank() } ?: "default"
+        val workspaceId = workspace?.workspaceId?.takeIf { it.isNotBlank() } ?: WorkspaceDefaults.DEFAULT_ID
         try {
             // 1) 写参数文件：按 base64 分块写入，避免大段正文/特殊字符进入命令行或损坏编码
             for (command in ContainerFiles.writeCommands(argsPath, args.toString(), append = false)) {
@@ -50,6 +57,8 @@ class ContainerToolRunner internal constructor(
             }
             // 2) 执行 wmb-tool：stdin 来自参数文件，stdout/stderr 落盘后用标记分段输出，避免互相污染
             val script = buildString {
+                append("export WMB_TASK_ID=").append(ContainerFiles.quote(taskId)).append("; ")
+                append("export WMB_WORKSPACE_ID=").append(ContainerFiles.quote(workspaceId)).append("; ")
                 append("d=").append(ContainerFiles.quote(dir)).append("; ")
                 append("/usr/local/bin/wmb-tool run ").append(ContainerFiles.quote(tool.name))
                 append(" < ").append(ContainerFiles.quote(argsPath))

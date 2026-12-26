@@ -364,7 +364,8 @@ class CodeModeTest {
         assertTrue(CodeModePolicy.isStateChange("memory_save"))
         assertTrue(CodeModePolicy.isStateChange("memory_review"))
         assertFalse(CodeModePolicy.isStateChange("workspace_status"))
-        assertTrue(CodeModePolicy.isStateChange("task_memory"))
+        assertFalse("静态表不再硬编码已迁移的 task_memory", CodeModePolicy.isStateChange("task_memory"))
+        assertTrue("task_memory 状态变更由 tool.json 声明", CodeModePolicy.isStateChange("task_memory", registry.tool("task_memory")))
 
         var approvals = 0
         val executed = mutableListOf<String>()
@@ -436,16 +437,11 @@ class CodeModeTest {
         tools.tool("memory_search")!!.run(JSONObject().put("action", "search").put("query", "偏好"))
         tools.tool("memory_save")!!.run(JSONObject().put("content", "记住偏好").put("scope", "workspace"))
         tools.tool("memory_review")!!.run(JSONObject().put("action", "pending"))
-        tools.tool("task_memory")!!.run(JSONObject().put("action", "write").put("goal", "完成审计"))
-        tools.tool("task_memory")!!.run(JSONObject().put("action", "read"))
-        tools.tool("scratch")!!.run(JSONObject().put("action", "status"))
         tools.tool("workspace_status")!!.run(JSONObject())
+        assertTrue(tools.tool("todo") == null && tools.tool("scratch") == null && tools.tool("task_memory") == null)
         assertTrue(calls.contains("memoryTool:search"))
         assertTrue(calls.contains("memoryTool:store"))
         assertTrue(calls.contains("memoryTool:pending"))
-        assertTrue(calls.contains("scratchTool:write_memory"))
-        assertTrue(calls.contains("scratchTool:read_memory"))
-        assertTrue(calls.contains("scratchTool:status"))
         assertTrue(calls.any { it.startsWith("workspaceStatus:") })
     }
 

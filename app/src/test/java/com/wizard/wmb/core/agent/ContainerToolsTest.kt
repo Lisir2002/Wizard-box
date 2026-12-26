@@ -147,9 +147,7 @@ class ContainerToolsTest {
             override suspend fun videoFrames(id: String, intervalSeconds: Int, startSeconds: Int, endSeconds: Int, cursor: Int, limit: Int) = ToolOutcome("")
             override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int) = ToolOutcome("")
             override suspend fun checkpointTool(action: String, id: String, note: String) = ToolOutcome("")
-            override suspend fun todoTool(action: String, items: List<TodoItem>, explanation: String) = ToolOutcome("")
             override suspend fun workspaceStatus() = ToolOutcome("")
-            override suspend fun scratchTool(action: String, memory: ScratchMemory) = ToolOutcome("")
         }
         val tools = AgentTools.registry(host).associateBy { it.spec.name }
         // 已迁出的容器原生工具由 wmb-tool 预置包提供（见 ContainerToolSystemTest）
@@ -158,6 +156,7 @@ class ContainerToolsTest {
             "extract_data", "http_request", "download_file", "web_fetch", "web_search",
             "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
             "find_files", "stat_path", "chmod_path", "diff_file",
+            "todo", "scratch", "task_memory",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val job = tools["job"]!!
         val jobProps = job.spec.parameters.getJSONObject("properties")
@@ -173,23 +172,6 @@ class ContainerToolsTest {
         }
         assertTrue("checkpoint restore 需要审批", checkpoint.requiresApproval(JSONObject("{\"action\":\"restore\"}")))
         assertFalse("checkpoint create 不应需要审批", checkpoint.requiresApproval(JSONObject("{\"action\":\"create\"}")))
-        val todo = tools["todo"]!!
-        val todoProps = todo.spec.parameters.getJSONObject("properties")
-        listOf("action", "items", "explanation").forEach { key ->
-            assertTrue("todo 缺少参数 $key", todoProps.has(key))
-        }
-        assertFalse("todo 不应需要审批", todo.requiresApproval(JSONObject("{\"action\":\"write\"}")))
-        val scratch = tools["scratch"]!!
-        val scratchProps = scratch.spec.parameters.getJSONObject("properties")
-        assertEquals(setOf("action"), scratchProps.keyNames())
-        assertFalse("scratch status 不应需要审批", scratch.requiresApproval(JSONObject("{\"action\":\"status\"}")))
-        assertTrue("scratch clear 需要审批", scratch.requiresApproval(JSONObject("{\"action\":\"clear\"}")))
-        val taskMemory = tools["task_memory"]!!
-        val taskMemoryProps = taskMemory.spec.parameters.getJSONObject("properties")
-        listOf("action", "goal", "status", "notes", "facts", "next", "artifacts").forEach { key ->
-            assertTrue("task_memory 缺少参数 $key", taskMemoryProps.has(key))
-        }
-        assertFalse("task_memory 不应需要审批", taskMemory.requiresApproval(JSONObject("{\"action\":\"write\"}")))
         val workspace = tools["workspace_status"]!!
         assertEquals(setOf("type", "properties"), workspace.spec.parameters.keyNames())
         assertFalse("workspace_status 不应需要审批", workspace.requiresApproval(JSONObject()))

@@ -17,7 +17,7 @@ object CodeModePolicy {
      */
     private val STATE_CHANGE_TOOLS = setOf(
         "apk_tool", "job",
-        "memory_save", "memory_review", "todo", "scratch", "task_memory", "checkpoint",
+        "memory_save", "memory_review", "checkpoint",
         "attachment_import",
     )
 

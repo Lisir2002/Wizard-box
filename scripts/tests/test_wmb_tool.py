@@ -28,6 +28,7 @@ PRELOAD_TOOLS = [
     "extract_data", "http_request", "download_file", "web_fetch", "web_search",
     "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
     "find_files", "stat_path", "chmod_path", "diff_file",
+    "todo", "scratch", "task_memory",
 ]
 
 
@@ -586,6 +587,13 @@ class PreloadSmokeTests(unittest.TestCase):
                                group="文件", timeoutSec=60),
             "diff_file": dict(readOnly=True, stateChange=False, approval="never",
                               group="文件", timeoutSec=90),
+            "todo": dict(readOnly=False, stateChange=True, approval="never",
+                         group="记忆与任务", timeoutSec=60),
+            "scratch": dict(readOnly=False, stateChange=True,
+                            approval={"mode": "action", "param": "action", "values": ["clear"]},
+                            group="记忆与任务", timeoutSec=60),
+            "task_memory": dict(readOnly=False, stateChange=True, approval="never",
+                                group="记忆与任务", timeoutSec=60),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:

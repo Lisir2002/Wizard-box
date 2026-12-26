@@ -14,7 +14,6 @@ import com.wizard.wmb.core.agent.Checkpoints
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.GitHubSearchPage
 import com.wizard.wmb.core.agent.JobLogBuffer
-import com.wizard.wmb.core.agent.TodoItem
 import com.wizard.wmb.core.agent.TodoList
 import com.wizard.wmb.core.agent.rethrowIfCancellation
 import com.wizard.wmb.core.agent.runCatchingCancellable
@@ -27,7 +26,6 @@ import com.wizard.wmb.core.agent.MemorySql
 import com.wizard.wmb.core.agent.MemoryTierPolicy
 import com.wizard.wmb.core.agent.SearchFailureClassifier
 import com.wizard.wmb.core.agent.SearchProviderConfig
-import com.wizard.wmb.core.agent.ScratchMemory
 import com.wizard.wmb.core.agent.ScratchWorkspace
 import com.wizard.wmb.core.agent.ArchiveExtractor
 import com.wizard.wmb.core.agent.multimodal.AndroidFrameResult
@@ -3077,122 +3075,23 @@ class AgentToolHost(
         )
     }
 
-    override suspend fun todoTool(action: String, items: List<TodoItem>, explanation: String): ToolOutcome {
-        return when (action.trim().lowercase(Locale.ROOT)) {
-            "read" -> {
-                val path = ContainerFiles.quote(TODO_FILE)
-                val result = linux.run(
-                    "if [ -f $path ]; then cat -- $path; else echo '__WIZARD_TODO_EMPTY__'; fi",
-                    30_000L,
-                )
-                if (result.exitCode != 0) {
-                    return ToolOutcome("读取任务清单失败：" + result.output.trim().take(600), true)
-                }
-                val raw = result.output.trim()
-                if (raw.isEmpty() || raw == "__WIZARD_TODO_EMPTY__") {
-                    return ToolOutcome("当前没有任务清单。可以用 action=write 写入清单。")
-                }
-                val (state, error) = TodoList.decode(raw)
-                if (state == null) return ToolOutcome(error ?: "读取任务清单失败", true)
-                ToolOutcome(TodoList.render(state.items, state.explanation))
-            }
-
-            "write" -> {
-                val json = TodoList.encode(items, explanation, System.currentTimeMillis())
-                val commands = "set -e\n" + ContainerFiles.writeCommands(TODO_FILE, json).joinToString("\n")
-                val result = linux.run(commands, 30_000L)
-                if (result.exitCode != 0) {
-                    return ToolOutcome("写入任务清单失败：" + result.output.trim().take(600), true)
-                }
-                if (items.isEmpty()) {
-                    ToolOutcome("任务清单已清空。")
-                } else {
-                    ToolOutcome("任务清单已更新。\n" + TodoList.render(items, explanation))
-                }
-            }
-
-            else -> ToolOutcome("action 只能是 read 或 write。", true)
+    /** workspace_status 等只读场景直接读取容器任务清单，不再经过已迁出到容器工具包的 ToolHost 业务入口 */
+    private suspend fun readTodoSummary(): ToolOutcome {
+        val path = ContainerFiles.quote(TODO_FILE)
+        val result = linux.run(
+            "if [ -f $path ]; then cat -- $path; else echo '__WIZARD_TODO_EMPTY__'; fi",
+            30_000L,
+        )
+        if (result.exitCode != 0) {
+            return ToolOutcome("读取任务清单失败：" + result.output.trim().take(600), true)
         }
-    }
-
-    override suspend fun scratchTool(action: String, memory: ScratchMemory): ToolOutcome = withContext(Dispatchers.IO) {
-        val workspaceId = currentWorkspaceId()
-        val taskId = currentTaskId()
-        val workDir = linux.workDir(workspaceId)
-        val path = ScratchWorkspace.containerPath(taskId)
-        try {
-            when (action.trim().lowercase(Locale.ROOT)) {
-                "status" -> {
-                    val dir = ScratchWorkspace.ensureTask(workDir, taskId)
-                    val stats = ScratchWorkspace.stats(dir)
-                    val saved = ScratchWorkspace.readMemory(workDir, taskId)
-                    val builder = StringBuilder()
-                    builder.append("临时目录：").append(path).append("（不进入项目文件统计和检查点）\n")
-                    builder.append("当前占用：").append(stats.files).append(" 个文件，")
-                        .append(formatByteSize(stats.bytes)).append('\n')
-                    builder.append("目录结构：scripts/ 测试脚本、screenshots/ 临时截图、logs/ 临时日志、memory.md、memory.json\n")
-                    builder.append("临时记忆：\n")
-                    if (saved == null) {
-                        builder.append("尚未记录。多步骤任务可用 task_memory(action=write) 保存目标、已验证结论、下一步和产物。\n")
-                    } else {
-                        builder.append(ScratchWorkspace.formatSummary(saved)).append('\n')
-                    }
-                    builder.append("清理当前任务临时目录用 scratch(action=clear)，需要用户审批；清理前先把要交付的文件复制到工作区正式目录。")
-                    ToolOutcome(builder.toString().take(outputLimit))
-                }
-
-                "read_memory" -> {
-                    val saved = ScratchWorkspace.readMemory(workDir, taskId)
-                    if (saved == null) {
-                        ToolOutcome("临时记忆尚未记录。多步骤任务可用 task_memory(action=write, goal=...) 保存目标、已验证结论、下一步和产物。")
-                    } else {
-                        ToolOutcome(
-                            "临时记忆（memory.md / memory.json）：\n" +
-                                ScratchWorkspace.formatSummary(saved) +
-                                "\n临时目录：" + path,
-                        )
-                    }
-                }
-
-                "write_memory" -> {
-                    val existing = ScratchWorkspace.readMemory(workDir, taskId)
-                    val now = System.currentTimeMillis()
-                    val merged = ScratchWorkspace.normalizeMemory(
-                        goal = memory.goal.ifBlank { existing?.goal.orEmpty() },
-                        status = memory.status.ifBlank { existing?.status ?: ScratchMemory.STATUS_IN_PROGRESS },
-                        notes = memory.notes.ifBlank { existing?.notes.orEmpty() },
-                        facts = memory.facts.ifEmpty { existing?.facts.orEmpty() },
-                        next = memory.next.ifEmpty { existing?.next.orEmpty() },
-                        artifacts = memory.artifacts.ifEmpty { existing?.artifacts.orEmpty() },
-                        updatedAt = now,
-                    )
-                    val saved = ScratchWorkspace.writeMemory(workDir, taskId, merged)
-                    ToolOutcome(
-                        "临时记忆已更新（memory.md / memory.json）：\n" +
-                            ScratchWorkspace.formatSummary(saved) +
-                            "\n临时目录：" + path,
-                    )
-                }
-
-                "clear" -> {
-                    val result = ScratchWorkspace.clearTask(workDir, taskId)
-                    if (!result.existed) {
-                        ToolOutcome("当前任务临时目录已经是空的，无需清理。")
-                    } else {
-                        ToolOutcome(
-                            "已清理当前任务临时目录 " + path + "：删除 " + result.removedFiles +
-                                " 个文件，释放 " + formatByteSize(result.freedBytes) +
-                                "。目录会在后续需要时重新创建；需要交付的产物请确认已经复制到工作区正式目录。",
-                        )
-                    }
-                }
-
-                else -> ToolOutcome("action 只能是 status、read_memory、write_memory 或 clear。", true)
-            }
-        } catch (error: Throwable) {
-            error.rethrowIfCancellation()
-            ToolOutcome("临时目录操作失败：" + (error.message ?: "未知原因"), true)
+        val raw = result.output.trim()
+        if (raw.isEmpty() || raw == "__WIZARD_TODO_EMPTY__") {
+            return ToolOutcome("当前没有任务清单。可以用 action=write 写入清单。")
         }
+        val (state, error) = TodoList.decode(raw)
+        if (state == null) return ToolOutcome(error ?: "读取任务清单失败", true)
+        return ToolOutcome(TodoList.render(state.items, state.explanation))
     }
 
     override suspend fun workspaceStatus(): ToolOutcome {
@@ -3223,7 +3122,7 @@ class AgentToolHost(
             entries.forEach { builder.append("- ").append(it).append('\n') }
         }
 
-        val todo = todoTool("read", emptyList(), "")
+        val todo = readTodoSummary()
         builder.append("任务清单：\n")
         if (todo.isError) {
             builder.append(todo.output.take(600)).append('\n')

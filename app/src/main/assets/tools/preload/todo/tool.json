@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "name": "todo",
+  "version": "1.0.0",
+  "title": "任务清单",
+  "description": "维护当前任务的清单，跨轮次和上下文压缩后仍然保留，保存在容器 /root/.wizard/todo.json。action=write 用 items 整表替换清单：每项包含 content 和 status，status 只能是 pending、in_progress、completed、cancelled，同一时间最多一项 in_progress，最多 20 项；action=read 读取当前清单。多步骤任务开始时先写清单，完成一步立刻更新状态，不要攒到最后一起改；上下文被压缩或隔了很久继续任务前，先用 action=read 恢复进度。",
+  "group": "记忆与任务",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["任务", "计划", "待办", "清单", "todo", "plan"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": "never",
+  "timeoutSec": 60,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["read", "write"],
+        "description": "要执行的操作：read 读取，write 整表写入"
+      },
+      "items": {
+        "type": "array",
+        "description": "action=write 时的完整任务清单",
+        "items": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "string",
+              "description": "任务内容，单行，最多 200 字"
+            },
+            "status": {
+              "type": "string",
+              "enum": ["pending", "in_progress", "completed", "cancelled"],
+              "description": "任务状态"
+            }
+          },
+          "required": ["content", "status"]
+        }
+      },
+      "explanation": {
+        "type": "string",
+        "description": "可选，action=write 时说明本次调整计划的原因"
+      }
+    },
+    "required": ["action"]
+  },
+  "examples": []
+}

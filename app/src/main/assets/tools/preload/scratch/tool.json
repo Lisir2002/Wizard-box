@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "name": "scratch",
+  "version": "1.0.0",
+  "title": "临时目录",
+  "description": "管理当前任务专属的临时目录（位于工作区 .wizard/scratch/<任务>，不进入项目文件统计和检查点）。临时测试脚本放 scripts/、临时截图放 screenshots/、临时日志放 logs/，避免污染项目根目录。action=status 查看临时目录路径、文件占用和临时记忆摘要；action=clear 清理当前任务的临时目录，需要用户审批；清理前把需要交付的文件复制到工作区正式位置。读写任务临时记忆请用 task_memory；不要用 shell 执行 rm -rf 清理临时目录。",
+  "group": "记忆与任务",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["临时目录", "草稿", "清理", "scratch", "tmp"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": {
+    "mode": "action",
+    "param": "action",
+    "values": ["clear"]
+  },
+  "timeoutSec": 60,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["status", "clear"],
+        "description": "要执行的操作：status 查看临时目录，clear 清理临时目录"
+      }
+    },
+    "required": ["action"]
+  },
+  "examples": []
+}
