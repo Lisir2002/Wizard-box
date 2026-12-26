@@ -22,6 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URI
@@ -46,11 +49,29 @@ internal class WebSearchHost(
     private val workspaceId: suspend () -> String,
     private val taskId: suspend () -> String,
     private val resolvePins: suspend (String) -> List<String>,
-    private val fetchTextRetry: suspend (String, Map<String, String>, String, String?, Int) -> String,
+    private val fetchTextRetry: suspend (String, Map<String, String>, String, String?, Int, String?) -> String,
 ) {
 
     private val searchCacheLimit = 16_000
     private val searchCacheDir = "/root/.cache/wizard-search"
+
+    /** 必应会话 Cookie Jar：首次预热首页写入，后续搜索请求沿用同一文件复用会话 */
+    private val bingCookieJarPath = searchCacheDir + "/bing.cookies"
+
+    /** 串行保护必应预热，避免多个搜索同时去抢首页会话 Cookie */
+    private val bingWarmMutex = Mutex()
+
+    @Volatile
+    private var bingWarmedAt = 0L
+
+    @Volatile
+    private var bingWarmFailedAt = 0L
+
+    @Volatile
+    private var bingLastRequestAt = 0L
+
+    /** 串行保护必应页面请求，保持适度间隔降低被风控降级的概率 */
+    private val bingRequestMutex = Mutex()
 
 
     private data class SearchRequest(
@@ -224,7 +245,7 @@ internal class WebSearchHost(
 
     private fun queryNote(req: SearchRequest): String =
         if (req.queries.size > 1) {
-            "（并行 " + req.queries.size + " 组查询：" + req.queries.joinToString(" | ").take(240) + "）"
+            "（查询 " + req.queries.size + " 组：" + req.queries.joinToString(" | ").take(240) + "）"
         } else {
             ""
         }
@@ -264,6 +285,17 @@ internal class WebSearchHost(
         return if (parts.isEmpty()) "" else "；当前过滤条件 — " + parts.joinToString("；")
     }
 
+    /**
+     * 必应搜索：查询规划 + 先评估候选再选主力 + first 翻页补量 + 词面重排。
+     *
+     * 与本地验证接口的实测结论保持一致：
+     * - 先预热必应首页拿完整会话 Cookie，再用同一 Cookie Jar 发搜索请求；
+     * - 只请求移动 Safari HTML 结果页且绝不带 count 参数（带 count 会返回降级实体结果），
+     *   RSS 通道实测始终降级，不再作为通道；
+     * - 少量候选查询先各取第 1 页，按最高词面覆盖率挑出主力查询，再沿 first=1,6,11... 翻页补量；
+     * - 所有页面的结果合并为单一有序列表后再交给 rank，避免每页 RRF 分数各自重置；
+     * - 总请求数按深度控制（fast 1 次、balanced 最多 4 次、deep 最多 6 次），串行请求并带适度间隔。
+     */
     private suspend fun searchBing(req: SearchRequest): ToolOutcome {
         // 时间范围只做本地过滤与排序加权，不再把“最近一年”之类的词拼进查询：
         // 中文多词查询追加这类提示后，必应反而更容易只召回含“最近”二字的无关新闻。
@@ -271,25 +303,21 @@ internal class WebSearchHost(
         val queries = expanded.map { item ->
             WebSearchOptimizer.applySiteFilters(item, req.allowedSites, req.excludeSites)
         }.distinct()
-        val limit = candidateLimit(req)
-        val attempts = coroutineScope {
-            queries.map { item ->
-                async { runCatchingCancellable { bingSearch(item, limit) } }
-            }.awaitAll()
-        }
-        val lists = attempts.mapNotNull { it.getOrNull() }
-        if (lists.isEmpty() && attempts.any { it.isFailure }) {
-            val error = attempts.firstNotNullOfOrNull { it.exceptionOrNull() }
+        if (queries.isEmpty()) return ToolOutcome("搜索关键词不能为空", true)
+        val collection = collectBingHits(queries, candidateLimit(req), bingRequestPlan(req.depth))
+        if (collection.hits.isEmpty() && collection.lastError != null) {
             return ToolOutcome(
-                "必应搜索失败：" + (error?.message ?: "未知原因") + "；可以稍后重试，或改用 github / douyin 引擎。",
+                "必应搜索失败：" + (collection.lastError.message ?: "未知原因") +
+                    "；可以稍后重试，或改用 github / douyin 引擎。",
                 true,
             )
         }
         val rankOptions = req.rankOptions.copy(
             alternateQueries = expanded,
             minTermCoverage = MIN_BING_TERM_COVERAGE,
+            minMatchedTerms = MIN_BING_MATCHED_TERMS,
         )
-        val hits = WebSearchOptimizer.rank(req.query, lists, req.count, options = rankOptions)
+        val hits = WebSearchOptimizer.rank(req.query, listOf(collection.hits), req.count, options = rankOptions)
         if (hits.isEmpty()) {
             val detail = filterHints(req)
             return ToolOutcome(
@@ -297,12 +325,159 @@ internal class WebSearchHost(
                     "。可以换个关键词、放宽站点/时间过滤或稍后重试。",
             )
         }
+        WizardLogger.d(
+            "WebSearchHost",
+            "必应搜索「" + req.query.take(60) + "」深度 " + req.depth + "：请求 " + collection.requestCount +
+                " 次，候选 " + collection.hits.size + " 条，执行查询 " + collection.executedQueries.joinToString(" | ").take(240),
+        )
         val excerpts = fetchExcerpts(hits, req)
         return renderSearchOutput(
             "必应搜索「" + req.query + "」" + queryNote(req) + filterNote(req) +
                 "共 " + hits.size + " 条结果（深度 " + req.depth + "，已去重并重排）：",
             hits, excerpts, req,
         )
+    }
+
+    /** 一次必应搜索的请求预算：候选查询数（各取第 1 页评估）与总请求次数上限 */
+    private data class BingRequestPlan(val evalCandidates: Int, val maxRequests: Int)
+
+    private fun bingRequestPlan(depth: String): BingRequestPlan = when (depth) {
+        "fast" -> BingRequestPlan(evalCandidates = 1, maxRequests = 1)
+        "deep" -> BingRequestPlan(evalCandidates = 3, maxRequests = 6)
+        else -> BingRequestPlan(evalCandidates = 2, maxRequests = 4)
+    }
+
+    private class BingCollection(
+        val hits: List<WebSearchHit>,
+        val executedQueries: List<String>,
+        val requestCount: Int,
+        val lastError: Throwable?,
+    )
+
+    /**
+     * 按请求预算采集必应移动 HTML 结果页。
+     *
+     * 第一阶段：少量候选查询各取第 1 页，按 [WebSearchOptimizer.bingQueryQualityOk] 筛选达标查询，
+     * 并以最高词面覆盖率选出主力查询。
+     * 第二阶段：沿主力查询 first=6,11,16... 翻页补量，直到去重候选达到 candidateTarget + 5；
+     * 主力翻完仍不够时改用其余达标查询继续翻页。
+     * 所有页面结果按首次出现顺序合并为单一列表（按规范化 URL 去重），再统一重排。
+     */
+    private suspend fun collectBingHits(
+        queries: List<String>,
+        candidateTarget: Int,
+        plan: BingRequestPlan,
+    ): BingCollection {
+        val rawTarget = candidateTarget + BING_TARGET_SLACK
+        val seen = HashSet<String>()
+        val merged = ArrayList<WebSearchHit>()
+        val executed = ArrayList<String>()
+        var requests = 0
+        var lastError: Throwable? = null
+
+        suspend fun fetchPage(query: String, first: Int): List<WebSearchHit>? {
+            if (query !in executed) executed += query
+            requests++
+            val page = try {
+                bingRequestMutex.withLock {
+                    val wait = BING_REQUEST_INTERVAL_MS - (System.currentTimeMillis() - bingLastRequestAt)
+                    if (bingLastRequestAt > 0L && wait > 0L) delay(wait)
+                    try {
+                        fetchBingHtmlPage(query, first, BING_PAGE_RESULT_LIMIT)
+                    } finally {
+                        bingLastRequestAt = System.currentTimeMillis()
+                    }
+                }
+            } catch (error: Throwable) {
+                error.rethrowIfCancellation()
+                lastError = error
+                return null
+            }
+            for (hit in page) {
+                if (seen.add(WebSearchOptimizer.canonicalUrl(hit.url))) merged += hit
+            }
+            return page
+        }
+
+        // 第一阶段：候选查询各取第 1 页，按最高词面覆盖率评估召回质量
+        val goodQueries = ArrayList<Pair<Double, Int>>() // (confidence, candidate index)
+        val candidates = queries.take(plan.evalCandidates)
+        candidates.forEachIndexed { index, query ->
+            if (requests >= plan.maxRequests) return@forEachIndexed
+            val page = fetchPage(query, 1) ?: return@forEachIndexed
+            if (page.isNotEmpty() && WebSearchOptimizer.bingQueryQualityOk(query, page)) {
+                goodQueries += WebSearchOptimizer.bingPageConfidence(query, page) to index
+            }
+        }
+
+        // 第二阶段：覆盖率最高的达标查询作为主力，覆盖率相同保留计划顺序靠前的
+        if (goodQueries.isNotEmpty()) {
+            goodQueries.sortWith(compareByDescending<Pair<Double, Int>> { it.first }.thenBy { it.second })
+            val ordered = goodQueries.map { candidates[it.second] }
+            for (lead in ordered) {
+                if (requests >= plan.maxRequests || seen.size >= rawTarget) break
+                var pagesDone = 1 // 第 1 页已在评估阶段取过，翻页从 first=6 开始
+                while (requests < plan.maxRequests && seen.size < rawTarget) {
+                    val first = 1 + pagesDone * BING_PAGE_STEP
+                    val before = seen.size
+                    val page = fetchPage(lead, first) ?: break
+                    pagesDone++
+                    if (page.isEmpty() || seen.size == before) break
+                }
+            }
+        }
+        return BingCollection(merged, executed, requests, lastError)
+    }
+
+    /** 预热必应首页：拿到 MUID/_SS/SRCHHPGUSR 等完整会话 Cookie 并写入 Cookie Jar */
+    private suspend fun ensureBingWarmed() {
+        if (bingWarmedAt > 0L && System.currentTimeMillis() - bingWarmedAt < BING_WARM_TTL_MS) return
+        if (bingWarmFailedAt > 0L && System.currentTimeMillis() - bingWarmFailedAt < BING_WARM_RETRY_MS) return
+        bingWarmMutex.withLock {
+            val now = System.currentTimeMillis()
+            if (bingWarmedAt > 0L && now - bingWarmedAt < BING_WARM_TTL_MS) return
+            if (bingWarmFailedAt > 0L && now - bingWarmFailedAt < BING_WARM_RETRY_MS) return
+            try {
+                val page = fetchTextRetry(
+                    BING_HOME_WARM_URL,
+                    mapOf(
+                        "User-Agent" to BING_MOBILE_SAFARI_UA,
+                        "Accept" to "text/html,application/xhtml+xml",
+                        "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+                    ),
+                    "GET",
+                    null,
+                    1,
+                    bingCookieJarPath,
+                )
+                if (page.isNotBlank()) {
+                    bingWarmedAt = System.currentTimeMillis()
+                } else {
+                    bingWarmFailedAt = System.currentTimeMillis()
+                }
+            } catch (error: Throwable) {
+                error.rethrowIfCancellation()
+                bingWarmFailedAt = System.currentTimeMillis()
+            }
+        }
+    }
+
+    /** 抓取一页必应移动 HTML 结果页；不带 count 参数，Cookie 由 Cookie Jar 统一携带 */
+    private suspend fun fetchBingHtmlPage(query: String, first: Int, limit: Int): List<WebSearchHit> {
+        ensureBingWarmed()
+        val html = fetchTextRetry(
+            WebSearchOptimizer.buildBingSearchUrl(query, first),
+            mapOf(
+                "User-Agent" to BING_MOBILE_SAFARI_UA,
+                "Accept" to "text/html,application/xhtml+xml",
+                "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+            ),
+            "GET",
+            null,
+            2,
+            bingCookieJarPath,
+        )
+        return WebSearchParser.parseBingHtml(html, limit)
     }
 
     private suspend fun searchGithub(req: SearchRequest): ToolOutcome {
@@ -345,6 +520,7 @@ internal class WebSearchHost(
                 "GET",
                 null,
                 2,
+                null,
             )
             val parsed = WebSearchParser.parseGitHubHtmlPage(html, candidateLimit)
             if (parsed.parsed) {
@@ -377,6 +553,7 @@ internal class WebSearchHost(
                     "GET",
                     null,
                     2,
+                    null,
                 )
                 val parsed = WebSearchParser.parseGitHubPage(json, candidateLimit)
                 if (parsed.parsed) {
@@ -403,7 +580,7 @@ internal class WebSearchHost(
         val needsFallback = page?.hits.isNullOrEmpty()
         if (needsFallback && fallbackQuery.isNotBlank()) {
             try {
-                val raw = bingSearch(fallbackQuery, candidateLimit)
+                val raw = bingSearch(fallbackQuery, candidateLimit, req.depth)
                 val githubOnly = raw.filter { isGithubResult(it.url) }
                 fallbackHits = WebSearchOptimizer.rank(
                     text,
@@ -536,7 +713,7 @@ internal class WebSearchHost(
         }
         val fallbackSite = req.allowedSites.firstOrNull()?.substringBefore('/').orEmpty().ifBlank { "douyin.com" }
         val fallbackQuery = "site:" + fallbackSite + " " + text
-        val fallback = runCatchingCancellable { bingSearch(fallbackQuery, candidateLimit) }.getOrElse { emptyList() }
+        val fallback = runCatchingCancellable { bingSearch(fallbackQuery, candidateLimit, req.depth) }.getOrElse { emptyList() }
         val hits = WebSearchOptimizer.rank(text, listOf(fallback), req.count, options = req.rankOptions)
         if (hits.isEmpty()) {
             return ToolOutcome(
@@ -641,63 +818,11 @@ internal class WebSearchHost(
     }
 
     /**
-     * 必应免密钥通道。
-     *
-     * 不携带会话语言 Cookie 时，必应会把中文长查询的首词当成词典释义返回（例如搜博客却给“最近”歌曲）；
-     * 带上 SRCHHPGUSR 后再分别尝试 RSS 与移动 HTML：RSS 命中相关性足够就提前返回，
-     * 否则再取 HTML 并选相关性更好的一份，减少单通道抽风导致的整页噪声。
+     * GitHub / 抖音通道的必应站内兜底：与主必应通道共用同一套移动 HTML + Cookie Jar + 翻页采集流程。
+     * 不抛出未命中异常，失败时返回空列表由调用方决定是否回退。
      */
-    private suspend fun bingSearch(query: String, limit: Int): List<WebSearchHit> {
-        var lastError: Throwable? = null
-        val fromRss = try {
-            val xml = fetchTextRetry(
-                "https://www.bing.com/search?q=" + encode(query) + "&format=rss&count=" + limit +
-                    "&setmkt=zh-CN&setlang=zh-CN",
-                mapOf(
-                    "User-Agent" to mobileUserAgent,
-                    "Accept" to "application/rss+xml, application/xml, text/xml, */*",
-                    "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-                    "Cookie" to BING_LANGUAGE_COOKIE,
-                ),
-                "GET",
-                null,
-                2,
-            )
-            WebSearchParser.parseBingRss(xml, limit)
-        } catch (error: Throwable) {
-            error.rethrowIfCancellation()
-            lastError = error
-            emptyList()
-        }
-        if (fromRss.isNotEmpty() && WebSearchOptimizer.topicality(query, fromRss) >= BING_GOOD_TOPICALITY) {
-            return fromRss
-        }
-        val fromHtml = try {
-            val html = fetchTextRetry(
-                "https://www.bing.com/search?q=" + encode(query) + "&count=" + limit +
-                    "&setmkt=zh-CN&setlang=zh-CN",
-                mapOf(
-                    "User-Agent" to BING_MOBILE_SAFARI_UA,
-                    "Accept" to "text/html,application/xhtml+xml",
-                    "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-                    "Cookie" to BING_LANGUAGE_COOKIE,
-                ),
-                "GET",
-                null,
-                2,
-            )
-            WebSearchParser.parseBingHtml(html, limit)
-        } catch (error: Throwable) {
-            error.rethrowIfCancellation()
-            lastError = error
-            emptyList()
-        }
-        if (fromRss.isEmpty() && fromHtml.isEmpty() && lastError != null) throw lastError!!
-        return if (WebSearchOptimizer.topicality(query, fromHtml) > WebSearchOptimizer.topicality(query, fromRss)) {
-            fromHtml
-        } else {
-            fromRss.ifEmpty { fromHtml }
-        }
+    private suspend fun bingSearch(query: String, limit: Int, depth: String = "balanced"): List<WebSearchHit> {
+        return collectBingHits(listOf(query), limit, bingRequestPlan(depth)).hits
     }
 
     /** 抓取排在前面的结果网页，并只提取与查询/目标相关的少量正文 */
@@ -727,6 +852,7 @@ internal class WebSearchHost(
                             "GET",
                             null,
                             1,
+                            null,
                         )
                         WebPageExtractor.extract(html, focus, maxPassages = passages, maxChars = chars)
                     }.getOrDefault("")
@@ -778,14 +904,24 @@ internal class WebSearchHost(
             SearchProviderConfig.PRIMARY_DOUYIN,
         )
 
-        /** 让必应按中文站点语境返回正常网页结果，而不是把首词当词典释义 */
-        const val BING_LANGUAGE_COOKIE = "SRCHHPGUSR=SRCHLANG=zh-Hans"
+        /** 预热必应首页：取得完整会话 Cookie 后，中文长查询才不会退化成首词词典释义或官网首页 */
+        const val BING_HOME_WARM_URL = "https://www.bing.com/?setlang=zh-CN&cc=CN"
         const val BING_MOBILE_SAFARI_UA =
             "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 " +
                 "(KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1"
-        /** 一条结果对查询词项覆盖达到该比例就视为本次通道召回正常，无需再兜底 */
-        const val BING_GOOD_TOPICALITY = 0.5
+        /** 预热会话有效期与失败后的重试间隔 */
+        const val BING_WARM_TTL_MS = 30L * 60L * 1000L
+        const val BING_WARM_RETRY_MS = 30L * 1000L
+        /** 必应翻页步长：移动结果页每页约 5 条有机结果，翻页用 first=1,6,11,16... */
+        const val BING_PAGE_STEP = 5
+        const val BING_PAGE_RESULT_LIMIT = 20
+        /** 翻页补量目标 = 候选目标 + 余量，达到后停止翻页 */
+        const val BING_TARGET_SLACK = 5
+        /** 串行请求之间的适度间隔，降低同一 IP 高频请求被降级召回的概率 */
+        const val BING_REQUEST_INTERVAL_MS = 350L
         /** 重排时要求的最低词面覆盖率：过滤只擦到“最近”等单个常见词的无关新闻 */
         const val MIN_BING_TERM_COVERAGE = 0.12
+        /** 同时要求至少命中 2 个不同查询词项，避免只擦到“深圳”“小米”这类常见词的结果混入 */
+        const val MIN_BING_MATCHED_TERMS = 2
     }
 }

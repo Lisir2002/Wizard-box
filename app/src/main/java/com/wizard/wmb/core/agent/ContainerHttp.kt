@@ -29,6 +29,15 @@ object ContainerHttp {
     private const val ERROR_MARKER = "__WIZARD_ERROR__"
 
     private val HEADER_NAME = Regex("^[A-Za-z0-9-]+$")
+    private val COOKIE_JAR_PATH = Regex("^/[A-Za-z0-9._/-]+$")
+
+    /** 校验可选的 Cookie Jar 文件路径；返回错误说明，合法返回 null */
+    fun validateCookieJarPath(path: String): String? {
+        if (path.length > 240 || !COOKIE_JAR_PATH.matches(path) || path.contains("..") || path.contains("//")) {
+            return "Cookie Jar 路径不合法：" + path
+        }
+        return null
+    }
 
     /** 校验请求头，返回错误说明；合法返回 null */
     fun validateHeaders(headers: Map<String, String>): String? {
@@ -48,6 +57,7 @@ object ContainerHttp {
         body: String?,
         headers: Map<String, String>,
         pinnedAddresses: List<InetAddress>,
+        cookieJarPath: String? = null,
     ): String {
         val uri = runCatching { URI(url) }.getOrNull()
             ?: throw IllegalArgumentException("地址不合法")
@@ -59,6 +69,22 @@ object ContainerHttp {
             throw IllegalArgumentException("目标域名缺少解析校验结果")
         }
         val resolvePart = if (resolveArg != null) "--resolve " + ContainerFiles.quote(resolveArg) + " " else ""
+        val cookieJar = cookieJarPath?.takeIf { it.isNotBlank() }
+        if (cookieJar != null) {
+            validateCookieJarPath(cookieJar)?.let { throw IllegalArgumentException(it) }
+        }
+        val cookieInit = if (cookieJar != null) {
+            val dir = cookieJar.substringBeforeLast('/').ifEmpty { "/" }
+            "/bin/mkdir -p -- " + ContainerFiles.quote(dir) + " || exit 1\n"
+        } else {
+            ""
+        }
+        // curl --cookie 读入已有会话并随响应更新，--cookie-jar 在请求结束时写回同一文件，实现跨请求会话复用
+        val cookiePart = if (cookieJar != null) {
+            "--cookie " + ContainerFiles.quote(cookieJar) + " --cookie-jar " + ContainerFiles.quote(cookieJar) + " "
+        } else {
+            ""
+        }
         val verb = method.trim().uppercase()
         val headerArgs = headers.entries.joinToString(" ") { (name, value) ->
             "--header " + ContainerFiles.quote("$name: $value")
@@ -76,8 +102,8 @@ object ContainerHttp {
             set +e
             d=${'$'}(mktemp -d /tmp/wizard-http.XXXXXX 2>/dev/null) || exit 1
             trap 'rm -rf "${'$'}d"' EXIT
-            $bodyInit
-            /usr/bin/curl -sS --connect-timeout 10 --max-time 25 --proto '=http,https' --max-redirs 0 --max-filesize 2097152 $resolvePart-D "${'$'}d/headers" -o "${'$'}d/out" $headerPart$curlBody${ContainerFiles.quote(url)}
+            $cookieInit$bodyInit
+            /usr/bin/curl -sS --connect-timeout 10 --max-time 25 --proto '=http,https' --max-redirs 0 --max-filesize 2097152 $cookiePart$resolvePart-D "${'$'}d/headers" -o "${'$'}d/out" $headerPart$curlBody${ContainerFiles.quote(url)}
             rc=${'$'}?
             status=${'$'}(sed -n 's/^[[:space:]]*HTTP\/[0-9.]*[[:space:]]*\([0-9][0-9][0-9]\).*/\1/p' "${'$'}d/headers" | tail -n 1)
             location=${'$'}(sed -n 's/^[[:space:]]*[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*//p' "${'$'}d/headers" | tail -n 1 | tr -d '\r')

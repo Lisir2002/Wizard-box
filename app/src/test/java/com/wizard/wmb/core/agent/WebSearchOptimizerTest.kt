@@ -239,6 +239,70 @@ class WebSearchOptimizerTest {
     }
 
     @Test
+    fun 口语长句压缩为关键词并加入必应查询规划() {
+        assertEquals("深圳周末公园", WebSearchOptimizer.compactNaturalQuery("深圳周末适合带孩子去的公园"))
+        assertEquals("", WebSearchOptimizer.compactNaturalQuery("最近很火爆的个人博客"))
+        assertEquals("", WebSearchOptimizer.compactNaturalQuery("小米 17 评测"))
+        assertEquals("", WebSearchOptimizer.compactNaturalQuery("Alpine PostgreSQL"))
+        val expanded = WebSearchOptimizer.expandBingQueries(listOf("深圳周末适合带孩子去的公园"))
+        assertEquals("深圳周末适合带孩子去的公园", expanded.first())
+        assertTrue(expanded.contains("深圳周末公园"))
+        val planned = WebSearchOptimizer.planQueries("深圳周末适合带孩子去的公园", emptyList(), "balanced")
+        assertTrue(planned.contains("深圳周末公园"))
+        // 压缩变体与短语改写只差引号时按签名去重
+        assertEquals(
+            listOf("2026 值得关注的个人博客 推荐", "\"个人博客\" 推荐"),
+            WebSearchOptimizer.expandBingQueries(listOf("2026 值得关注的个人博客 推荐")),
+        )
+    }
+
+    @Test
+    fun 必应翻页地址不带count参数并追加first() {
+        val firstPage = WebSearchOptimizer.buildBingSearchUrl("小米 17 评测", 1)
+        assertTrue(firstPage.startsWith("https://www.bing.com/search?"))
+        assertFalse(firstPage.contains("count="))
+        assertFalse(firstPage.contains("first="))
+        assertTrue(firstPage.contains("q=%E5%B0%8F%E7%B1%B3+17+%E8%AF%84%E6%B5%8B"))
+        assertTrue(firstPage.contains("setmkt=zh-CN"))
+        assertTrue(firstPage.contains("setlang=zh-CN"))
+        val secondPage = WebSearchOptimizer.buildBingSearchUrl("小米 17 评测", 6)
+        assertTrue(secondPage.contains("first=6"))
+        assertFalse(secondPage.contains("count="))
+    }
+
+    @Test
+    fun 必应候选查询按词面覆盖评估召回质量() {
+        val good = listOf(
+            WebSearchHit("小米17评测：性价比超高的标准版手机", "https://news.qq.com/a", "小米17评测体验", source = "bing"),
+        )
+        val bad = listOf(WebSearchHit("小米官网", "https://mi.com", "小米手机官网", source = "bing"))
+        assertTrue(WebSearchOptimizer.bingQueryQualityOk("小米 17 评测", good))
+        assertFalse(WebSearchOptimizer.bingQueryQualityOk("小米 17 评测", bad))
+        assertEquals(1.0, WebSearchOptimizer.bingPageConfidence("小米 17 评测", good), 0.0001)
+        assertFalse(WebSearchOptimizer.bingQueryQualityOk("小米 17 评测", emptyList()))
+    }
+
+    @Test
+    fun 命中词数不足的结果被过滤且无达标结果时回退原排序() {
+        val noise = WebSearchHit("深圳旅游网", "https://travel.example.com/sz", "深圳欢迎你", source = "bing")
+        val park = WebSearchHit("深圳公园周末好去处", "https://news.example.com/parks", "深圳地铁直达的公园推荐", source = "bing")
+        val strict = WebSearchRankOptions(minTermCoverage = 0.12, minMatchedTerms = 2)
+        val ranked = WebSearchOptimizer.rank("深圳 公园", listOf(listOf(noise, park)), 10, options = strict)
+        assertEquals(listOf("https://news.example.com/parks"), ranked.map { it.url })
+        // 仅按覆盖率过滤时只命中“深圳”的噪声仍会混入，说明命中词数门槛生效
+        val coverageOnly = WebSearchOptimizer.rank(
+            "深圳 公园",
+            listOf(listOf(noise, park)),
+            10,
+            options = WebSearchRankOptions(minTermCoverage = 0.12),
+        )
+        assertTrue(coverageOnly.any { it.url.contains("travel.example.com") })
+        // 没有任何结果满足词数门槛时保留原排序，避免静默返回空列表
+        val fallback = WebSearchOptimizer.rank("深圳 公园", listOf(listOf(noise)), 10, options = strict)
+        assertEquals(1, fallback.size)
+    }
+
+    @Test
     fun 必应移动页锚点包裹标题也能解析() {
         val html = """
             <ol>

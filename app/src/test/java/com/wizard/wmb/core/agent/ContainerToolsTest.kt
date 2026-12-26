@@ -75,6 +75,50 @@ class ContainerToolsTest {
     }
 
     @Test
+    fun 容器HTTP命令支持CookieJar读写并校验路径() {
+        val jar = "/root/.cache/wizard-search/bing.cookies"
+        val pinned = listOf(InetAddress.getByName("93.184.216.34"))
+        val script = ContainerHttp.buildCommand(
+            url = "https://www.bing.com/search?q=test",
+            method = "GET",
+            body = null,
+            headers = mapOf("User-Agent" to "Wizard MagicBox"),
+            pinnedAddresses = pinned,
+            cookieJarPath = jar,
+        )
+        assertTrue(script.contains("--cookie '/root/.cache/wizard-search/bing.cookies'"))
+        assertTrue(script.contains("--cookie-jar '/root/.cache/wizard-search/bing.cookies'"))
+        assertTrue(script.contains("/bin/mkdir -p -- '/root/.cache/wizard-search'"))
+        assertNull(ContainerHttp.validateCookieJarPath(jar))
+        assertNotNull(ContainerHttp.validateCookieJarPath("relative/path.cookies"))
+        assertNotNull(ContainerHttp.validateCookieJarPath("/root/../etc/cookies"))
+        assertNotNull(ContainerHttp.validateCookieJarPath("/root/a b.cookies"))
+        var rejected = false
+        try {
+            ContainerHttp.buildCommand(
+                url = "https://www.bing.com/",
+                method = "GET",
+                body = null,
+                headers = emptyMap(),
+                pinnedAddresses = pinned,
+                cookieJarPath = "/root/../etc/cookies",
+            )
+        } catch (error: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        val withoutJar = ContainerHttp.buildCommand(
+            url = "https://example.com/",
+            method = "GET",
+            body = null,
+            headers = emptyMap(),
+            pinnedAddresses = pinned,
+        )
+        assertFalse(withoutJar.contains("--cookie-jar"))
+        assertFalse(withoutJar.contains("--cookie "))
+    }
+
+    @Test
     fun 解析容器HTTP输出与错误标记() {
         val raw = "__WIZARD_STATUS__302\n__WIZARD_LOCATION__https://example.com/next\n__WIZARD_BODY__\nhello"
         val parsed = ContainerHttp.parseOutput(raw)

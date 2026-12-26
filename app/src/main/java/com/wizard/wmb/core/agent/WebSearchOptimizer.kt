@@ -22,6 +22,8 @@ data class WebSearchRankOptions(
     val alternateQueries: List<String> = emptyList(),
     /** 最低词面覆盖率；大于 0 时，若存在达到门槛的结果则剔除只擦到停用词的噪声 */
     val minTermCoverage: Double = 0.0,
+    /** 至少命中的不同查询词项数；配合 minTermCoverage 过滤只擦到“深圳”“小米”等单个常见词的结果 */
+    val minMatchedTerms: Int = 0,
 )
 
 /**
@@ -269,6 +271,12 @@ object WebSearchOptimizer {
                 result += keyword
             }
         }
+        if (result.size < autoMax) {
+            val compact = compactNaturalQuery(original)
+            if (compact.isNotEmpty() && result.none { it == compact }) {
+                result += compact
+            }
+        }
         return result.take(autoMax)
     }
 
@@ -287,8 +295,16 @@ object WebSearchOptimizer {
         return value.takeIf { it.length >= 2 && it.length < raw.length } ?: ""
     }
 
+    private val BING_LEADING_POLITE = Regex(
+        "^(?:请问|请|麻烦|帮我|帮忙|我想知道|想了解一下|想了解|想查一下|想找|找一下|搜一下|搜索一下|搜索|查一下|给我|推荐一下)\\s*",
+    )
     private val BING_LEADING_TIME = Regex(
         "^(?:(?:最近|近期|目前|当前|现在|如今|今年|去年|明年|20\\d{2}年?)(?:\\s+|(?=[\\u4e00-\\u9fff]))?)+",
+    )
+    private val BING_QUESTION_TAIL = Regex("(?:(?:有哪些|是什么|为什么|怎么样|怎么|如何|哪些|哪个|是否|吗|呢|？|\\?)\\s*)+$")
+    private val BING_NATURAL_HINT = Regex("适合|带孩子|带娃|去哪|哪里|有哪些|怎么|如何|可以|帮我|求推荐|想找|值得")
+    private val BING_COMPACT_FILLER = Regex(
+        "(?:适合|带孩子|带娃|去哪里|去哪|哪里|有哪些|怎么|如何|可以|比较好|好玩|值得关注|值得一看|值得推荐|值得|的|去)",
     )
     private val BING_SCOPE_PREFIX = Regex("^(?:国内|中国|中文|全球|国外|海外)(?=\\s|[\\u4e00-\\u9fff])")
     private val BING_OPINION_PREFIX = Regex(
@@ -329,18 +345,86 @@ object WebSearchOptimizer {
         }
     }
 
-    /** 为必应构建原始查询 + 短语化改写查询的请求列表，保持顺序并去重 */
+    /**
+     * 把“深圳周末适合带孩子去的公园”这类长口语压成“深圳周末公园”。
+     *
+     * 只在查询带有明显口语诉求词时启用：去掉礼貌前缀、时间前缀、疑问尾巴与“适合/带孩子/的/去”等填充词，
+     * 保留地点、时间和核心名词，作为一条独立的候选查询参与召回评估。
+     */
+    fun compactNaturalQuery(raw: String): String {
+        val normalized = normalizeQueryText(raw)
+        if (normalized.isEmpty() || !BING_NATURAL_HINT.containsMatchIn(normalized)) return ""
+        var core = BING_LEADING_POLITE.replace(normalized, "").trim()
+        core = BING_LEADING_TIME.replace(core, "").trim()
+        core = BING_QUESTION_TAIL.replace(core, "").trim()
+        core = BING_COMPACT_FILLER.replace(core, "")
+        core = core.replace(Regex("\\s+"), " ").trim()
+        return if (core.length >= 2 && core != normalized) core else ""
+    }
+
+    /** 查询去重签名：只忽略引号差异，保留空格差异作为独立变体补充结果 */
+    fun bingQuerySignature(query: String): String =
+        query.lowercase(Locale.ROOT).replace(Regex("[\"'“”]"), "").trim()
+
+    /** 为必应构建原始查询 + 短语化改写 + 口语长句压缩的请求列表，保持顺序并去重 */
     fun expandBingQueries(queries: List<String>, maxQueries: Int = 8): List<String> {
-        val result = linkedSetOf<String>()
+        val result = LinkedHashSet<String>()
+        val seenSignatures = HashSet<String>()
+        fun add(candidate: String) {
+            // 候选变体本身可能带必需的引号（如 "个人博客" 推荐），这里只压空格，不做引号裁剪
+            val cleaned = candidate.replace(Regex("\\s+"), " ").trim()
+            if (cleaned.isEmpty() || result.size >= maxQueries) return
+            val signature = bingQuerySignature(cleaned)
+            if (signature.isNotEmpty() && seenSignatures.add(signature)) result += cleaned
+        }
         for (query in queries) {
             val cleaned = normalizeQueryText(query)
             if (cleaned.isEmpty()) continue
-            result += cleaned
-            val friendly = bingFriendlyQuery(cleaned)
-            if (friendly.isNotEmpty() && friendly != cleaned) result += friendly
+            add(cleaned)
+            add(bingFriendlyQuery(cleaned))
+            add(compactNaturalQuery(cleaned))
             if (result.size >= maxQueries) break
         }
         return result.take(maxQueries)
+    }
+
+    /**
+     * 必应搜索页地址：只带 q/setmkt/setlang，翻页时追加 first。
+     *
+     * 实测移动 HTML 结果页一旦带上 count 参数就会返回降级版（只剩官网/实体结果），
+     * 因此这里绝不拼接 count，条数只靠 first=1,6,11... 翻页补足。
+     */
+    fun buildBingSearchUrl(query: String, first: Int = 1): String {
+        val cleaned = normalizeQueryText(query)
+        val params = ArrayList<String>()
+        params += "q=" + java.net.URLEncoder.encode(cleaned, "UTF-8")
+        params += "setmkt=zh-CN"
+        params += "setlang=zh-CN"
+        if (first > 1) params += "first=" + first
+        return "https://www.bing.com/search?" + params.joinToString("&")
+    }
+
+    /** 一页必应结果里最高的查询词项覆盖率，用来评估该候选查询的召回质量 */
+    fun bingPageConfidence(query: String, hits: List<WebSearchHit>): Double {
+        if (hits.isEmpty()) return 0.0
+        return hits.maxOfOrNull { termCoverage(query, it) } ?: 0.0
+    }
+
+    /**
+     * 粗判一次召回是否抓住查询重点，而不是只命中“小米”“深圳”这类常见词。
+     * 短查询（≤6 个词项）要求头部结果覆盖至少 60% 且有结果达到 45%；
+     * 长查询要求最高覆盖至少 25% 且至少两条结果达到 15%。
+     */
+    fun bingQueryQualityOk(query: String, hits: List<WebSearchHit>): Boolean {
+        val terms = queryTerms(query)
+        if (hits.isEmpty() || terms.isEmpty()) return false
+        val coverages = hits.map { termCoverage(query, it) }
+        val best = coverages.max()
+        return if (terms.size <= 6) {
+            best >= 0.6 && coverages.any { it >= 0.45 }
+        } else {
+            best >= 0.25 && coverages.count { it >= 0.15 } >= 2
+        }
     }
 
     /** 统一 URL 形态用于去重：去片段、去追踪参数、排参数顺序、去末尾斜杠 */
@@ -434,6 +518,14 @@ object WebSearchOptimizer {
         val text = (hit.title + " " + hit.snippet + " " + hit.url).lowercase(Locale.ROOT)
         val matched = terms.count { text.contains(it) }
         return matched.toDouble() / terms.size.toDouble()
+    }
+
+    /** 命中不同查询词项的个数；与覆盖率一起用来过滤只擦到一个常见词的结果 */
+    fun matchedTermCount(query: String, hit: WebSearchHit): Int {
+        val terms = queryTerms(query)
+        if (terms.isEmpty()) return 0
+        val text = (hit.title + " " + hit.snippet + " " + hit.url).lowercase(Locale.ROOT)
+        return terms.count { text.contains(it) }
     }
 
     /** 取前几条里最高的查询词项覆盖率，用来判断某次发动机召回是否正常 */
@@ -618,7 +710,7 @@ object WebSearchOptimizer {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-        data class Scored(val hit: WebSearchHit, val score: Double, val coverage: Double)
+        data class Scored(val hit: WebSearchHit, val score: Double, val coverage: Double, val matched: Int)
         val scored = byUrl.map { (_, acc) ->
             val base = acc.hit.copy(
                 snippet = acc.snippets.joinToString(" … ").ifBlank { acc.hit.snippet }.take(400),
@@ -626,7 +718,17 @@ object WebSearchOptimizer {
                 published = if (acc.published.isNotBlank()) formatPublished(acc.published) else acc.published,
             )
             val lexical = relevanceQueries.maxOfOrNull { lexicalScore(it, base) } ?: 0.0
-            val coverage = relevanceQueries.maxOfOrNull { termCoverage(it, base) } ?: 0.0
+            // 覆盖率与命中词数取同一条查询下的最佳结果（覆盖率相同再比命中词数），与召回评估口径一致
+            var coverage = 0.0
+            var matched = 0
+            for (candidate in relevanceQueries) {
+                val candidateCoverage = termCoverage(candidate, base)
+                val candidateMatched = matchedTermCount(candidate, base)
+                if (candidateCoverage > coverage || (candidateCoverage == coverage && candidateMatched > matched)) {
+                    coverage = candidateCoverage
+                    matched = candidateMatched
+                }
+            }
             // 召回排序只决定基础分；相关性权重远高于时效与来源加成，
             // 避免一两条刚发布但只擦到“最近”等字眼的新闻把整页结果顶掉。
             val score = acc.rrf * 5.0 +
@@ -634,11 +736,16 @@ object WebSearchOptimizer {
                 (if (objective.isNotEmpty()) lexicalScore(objective, base) * 0.25 else 0.0) +
                 freshnessScore(acc.publishedMs, options, startMs, endMs) * 0.25 +
                 authorityBoost(base.url) * 0.35
-            Scored(base.copy(score = score), score, coverage)
+            Scored(base.copy(score = score), score, coverage, matched)
         }.sortedWith(compareByDescending<Scored> { it.score }
             .thenByDescending { it.hit.title.length })
-        val relevant = if (options.minTermCoverage > 0.0) {
-            val passing = scored.filter { it.coverage >= options.minTermCoverage }
+        val filterActive = options.minTermCoverage > 0.0 || options.minMatchedTerms > 0
+        val relevant = if (filterActive) {
+            // 覆盖率 ≥ 最低门槛且命中不同词项数 ≥ 下限，避免只擦到“深圳”“小米”一个常见词的结果混入；
+            // 若没有任何结果达标则保留原排序，避免静默返回空列表
+            val passing = scored.filter {
+                it.coverage >= options.minTermCoverage && it.matched >= options.minMatchedTerms
+            }
             if (passing.isNotEmpty()) passing else scored
         } else {
             scored

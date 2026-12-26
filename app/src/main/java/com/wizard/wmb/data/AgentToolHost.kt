@@ -195,8 +195,8 @@ class AgentToolHost(
         workspaceId = { currentWorkspaceId() },
         taskId = { currentTaskId() },
         resolvePins = { raw -> resolveCurlPins(raw) },
-        fetchTextRetry = { url, headers, method, body, attempts ->
-            fetchPublicTextRetry(url, headers, method, body, attempts)
+        fetchTextRetry = { url, headers, method, body, attempts, cookieJarPath ->
+            fetchPublicTextRetry(url, headers, method, body, attempts, cookieJarPath)
         },
     )
 
@@ -1125,10 +1125,12 @@ class AgentToolHost(
         body: String?,
         headers: Map<String, String>,
         pinnedAddresses: List<InetAddress>,
+        cookieJarPath: String? = null,
     ): Pair<ContainerHttpResponse?, String> {
         if (!linux.ensureCurl()) return null to "容器内缺少 curl 且安装失败，无法校验目标地址"
-        val script = runCatching { ContainerHttp.buildCommand(url, method, body, headers, pinnedAddresses) }
-            .getOrElse { error -> return null to (error.message ?: "请求命令构造失败") }
+        val script = runCatching {
+            ContainerHttp.buildCommand(url, method, body, headers, pinnedAddresses, cookieJarPath)
+        }.getOrElse { error -> return null to (error.message ?: "请求命令构造失败") }
         val result = linux.run(script, 60_000L)
         val parsed = ContainerHttp.parseOutput(result.output)
         if (parsed != null) return parsed to ""
@@ -4380,12 +4382,13 @@ class AgentToolHost(
         method: String = "GET",
         body: String? = null,
         attempts: Int = 2,
+        cookieJarPath: String? = null,
     ): String {
         var last: Throwable? = null
         val total = attempts.coerceAtLeast(1)
         for (index in 0 until total) {
             try {
-                return fetchPublicText(url, headers, method, body)
+                return fetchPublicText(url, headers, method, body, cookieJarPath)
             } catch (error: Throwable) {
                 error.rethrowIfCancellation()
                 last = error
@@ -4404,8 +4407,12 @@ class AgentToolHost(
         headers: Map<String, String>,
         method: String = "GET",
         body: String? = null,
+        cookieJarPath: String? = null,
     ): String {
         ContainerHttp.validateHeaders(headers)?.let { throw IllegalArgumentException(it) }
+        cookieJarPath?.takeIf { it.isNotBlank() }?.let { path ->
+            ContainerHttp.validateCookieJarPath(path)?.let { throw IllegalArgumentException(it) }
+        }
         val bodyBytes = body?.toByteArray(Charsets.UTF_8)?.size ?: 0
         if (bodyBytes > ContainerHttp.MAX_REQUEST_BODY_BYTES) throw IllegalArgumentException("请求正文过大")
         var current = parseHttpUri(url) ?: throw IllegalArgumentException("地址不合法")
@@ -4415,7 +4422,7 @@ class AgentToolHost(
         var hops = 0
         while (true) {
             val addresses = resolvePublicAddresses(current)
-            val (response, error) = containerHttpOnce(current.toString(), currentMethod, currentBody, headers, addresses)
+            val (response, error) = containerHttpOnce(current.toString(), currentMethod, currentBody, headers, addresses, cookieJarPath)
             if (response == null) throw IllegalStateException(error.ifEmpty { "请求失败" })
             val location = response.location
             if (response.status in redirectCodes && !location.isNullOrBlank()) {
