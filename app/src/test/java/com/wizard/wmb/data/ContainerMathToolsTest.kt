@@ -19,31 +19,31 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 
 /**
- * 第九、十、十一阶段：math_calc / math_verify / unit_convert / math_algebra / math_solve /
- * math_calculus / math_discrete / math_optimize 迁到容器预置包。
+ * 第九至十二阶段：math_calc / math_verify / unit_convert / math_algebra / math_solve /
+ * math_calculus / math_discrete / math_optimize / math_linalg / math_stats 迁到容器预置包。
  * 校验静态注册清理、tool.json 元信息与审批、只读/stateChange、提示词能力判断。
  */
 class ContainerMathToolsTest {
 
     private val mathTools = listOf(
         "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
-        "math_calculus", "math_discrete", "math_optimize",
+        "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
     )
     private val executor = ContainerToolExecutor { _, _ -> ToolOutcome("ok") }
 
     @Test
-    fun 数学工具移出静态注册表并进入三十八个容器工具() {
+    fun 数学工具移出静态注册表并进入四十个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(mathTools))
-        assertEquals(38, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(40, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         mathTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("$name 不应再出现在 MathTools.names", name in MathTools.names)
             assertFalse("$name 不应再出现在 MathTools.tools()", MathTools.tools().any { it.spec.name == name })
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
         }
-        assertEquals(6, MathTools.tools().size)
-        assertTrue(MathTools.names.containsAll(listOf("math_linalg", "math_stats", "math_plot", "math_geometry2d", "math_solid", "data_chart")))
-        assertFalse("阶段九/十/十一数学工具已迁出", mathTools.any { it in MathTools.names })
+        assertEquals(4, MathTools.tools().size)
+        assertTrue(MathTools.names.containsAll(listOf("math_plot", "math_geometry2d", "math_solid", "data_chart")))
+        assertFalse("阶段九至十二数学工具已迁出", mathTools.any { it in MathTools.names })
         val staticTools = AgentTools.registry(fakeHost()).map { it.spec.name }.toSet()
         mathTools.forEach { name -> assertFalse("$name 应已移出 Kotlin 注册表", name in staticTools) }
         assertTrue("job 等非数学工具仍保留", "job" in staticTools && "apk_tool" in staticTools)
@@ -304,11 +304,79 @@ class ContainerMathToolsTest {
     }
 
     @Test
+    fun 阶段十二线性代数与概率统计工具元信息来自tool_json() {
+        val linalg = TestToolFixtures.descriptor("math_linalg")
+        assertEquals("线性代数", linalg.title)
+        assertEquals("数学", linalg.group)
+        assertEquals("python3", linalg.runtime)
+        assertEquals("json", linalg.output)
+        assertEquals(60, linalg.timeoutSec)
+        assertTrue(linalg.readOnly)
+        assertFalse(linalg.stateChange)
+        assertEquals("never", linalg.approvalMode)
+        assertEquals("root", linalg.runAs)
+        assertTrue(linalg.description.contains("行列式") && linalg.description.contains("特征值"))
+        assertTrue(linalg.keywords.contains("矩阵") && linalg.keywords.contains("determinant"))
+        assertTrue(linalg.aliases.contains("矩阵运算") && linalg.aliases.contains("特征值"))
+        assertTrue(linalg.notFor.contains("单位换算"))
+        val laProps = linalg.parameters.getJSONObject("properties")
+        assertEquals(setOf("action", "matrix", "matrix_b", "vector", "vector_b"), laProps.keys().asSequence().toSet())
+        assertEquals(listOf("action"), required(linalg))
+        assertEquals(
+            listOf("determinant", "inverse", "rref", "rank", "solve", "eigen", "least_squares", "transpose", "trace", "multiply", "dot", "cross", "norm"),
+            enumStrings(laProps.getJSONObject("action")),
+        )
+        assertEquals("array", laProps.getJSONObject("matrix").getString("type"))
+        assertEquals("number", laProps.getJSONObject("vector").getJSONObject("items").getString("type"))
+
+        val stats = TestToolFixtures.descriptor("math_stats")
+        assertEquals("概率统计", stats.title)
+        assertEquals("数学", stats.group)
+        assertEquals("python3", stats.runtime)
+        assertEquals("json", stats.output)
+        assertEquals(60, stats.timeoutSec)
+        assertTrue(stats.readOnly)
+        assertFalse(stats.stateChange)
+        assertEquals("never", stats.approvalMode)
+        assertEquals("root", stats.runAs)
+        assertTrue(stats.description.contains("描述统计") && stats.description.contains("置信区间"))
+        assertTrue(stats.keywords.contains("统计") && stats.keywords.contains("probability"))
+        assertTrue(stats.aliases.contains("算均值") && stats.aliases.contains("回归分析"))
+        assertTrue(stats.notFor.contains("画图"))
+        val stProps = stats.parameters.getJSONObject("properties")
+        assertEquals(
+            setOf("action", "data", "data2", "q", "distribution", "dist_params", "mode", "x", "p", "lower", "upper", "confidence", "sigma", "test", "mu", "degree"),
+            stProps.keys().asSequence().toSet(),
+        )
+        assertEquals(listOf("action"), required(stats))
+        assertEquals(
+            listOf("describe", "quantile", "distribution", "interval", "t_test", "correlation", "regression"),
+            enumStrings(stProps.getJSONObject("action")),
+        )
+        assertEquals(listOf("pdf", "cdf", "quantile", "probability_between"), enumStrings(stProps.getJSONObject("mode")))
+        assertEquals(listOf("one_sample", "two_sample", "paired"), enumStrings(stProps.getJSONObject("test")))
+        assertEquals("integer", stProps.getJSONObject("degree").getString("type"))
+
+        listOf(linalg, stats).forEach { desc ->
+            val tool = desc.toAgentTool(executor, trusted = true)
+            assertNull("${desc.name} 免审批回调", tool.approvalCheck)
+            assertFalse("${desc.name} 不应需要审批", tool.requiresApproval(JSONObject()))
+            assertEquals("只读，无需审批", tool.approvalSummary)
+            assertEquals("只读", tool.riskSummary)
+            assertEquals(false, tool.stateChange)
+            assertFalse(CodeModePolicy.needsApproval(tool, JSONObject(), emptySet()))
+            assertFalse(CodeModePolicy.isStateChange(desc.name, tool))
+            assertEquals("json", desc.output)
+            assertEquals("python3", desc.runtime)
+        }
+    }
+
+    @Test
     fun 提示词按数学能力判断并覆盖容器化数学工具() {
         fun promptFor(vararg names: String): String = AgentPromptBuilder().build(
             AgentPromptContext(model = "test-model", toolNames = names.toSet()),
         ).text
-        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_plot").forEach { name ->
+        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats", "math_plot").forEach { name ->
             val text = promptFor(name)
             assertTrue("$name 应触发数学任务提示", text.contains("数学任务"))
             assertTrue("$name 应提示检索 math_* / data_chart / unit_convert", text.contains("code_search 检索对应 math_* / data_chart / unit_convert"))

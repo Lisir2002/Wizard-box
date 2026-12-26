@@ -4,8 +4,8 @@
 
 运行：python3 -B scripts/tests/test_container_math_tools.py
 覆盖三工具正常/边界/错误、artifact 结构、output=json 信封、标准库依赖，
-阶段十一：扩展 math_calculus / math_discrete / math_optimize；
-并将 Python 输出与真实 Kotlin 生成的 490 条 golden 逐项比对。
+阶段十一至十二：扩展 math_calculus / math_discrete / math_optimize / math_linalg / math_stats；
+并将 Python 输出与真实 Kotlin 生成的 800 条 golden 逐项比对。
 """
 import ast
 import json
@@ -24,7 +24,7 @@ GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "math_golden_kotlin
 PY = sys.executable
 TOOLS = [
     "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
-    "math_calculus", "math_discrete", "math_optimize",
+    "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
 ]
 
 
@@ -107,6 +107,7 @@ class ManifestAndProtocolTests(unittest.TestCase):
         expected_timeout = {
             "math_calc": 60, "math_verify": 90, "unit_convert": 30, "math_algebra": 60, "math_solve": 90,
             "math_calculus": 90, "math_discrete": 60, "math_optimize": 60,
+            "math_linalg": 60, "math_stats": 60,
         }
         for name in TOOLS:
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
@@ -226,13 +227,38 @@ class ManifestAndProtocolTests(unittest.TestCase):
             self.assertTrue(opt_bad_payload["isError"])
             self.assertEqual(opt_bad_payload["artifact"], "")
             self.assertIn("数学优化 失败：numeric 需要 expression", opt_bad_payload["output"])
+
+            lin = env.run_wmb("run", "math_linalg", stdin=json.dumps({"action": "determinant", "matrix": [[2, 1], [1, 3]]}))
+            self.assertEqual(lin.returncode, 0, lin.stderr)
+            lin_payload = json.loads(lin.stdout)
+            self.assertTrue(lin_payload["ok"])
+            self.assertEqual(json.loads(lin_payload["artifact"])["data"]["determinant"], 5)
+
+            lin_bad = env.run_wmb("run", "math_linalg", stdin=json.dumps({"action": "inverse", "matrix": [[1, 2], [2, 4]]}))
+            self.assertNotEqual(lin_bad.returncode, 0)
+            lin_bad_payload = json.loads(lin_bad.stdout)
+            self.assertTrue(lin_bad_payload["isError"])
+            self.assertEqual(lin_bad_payload["artifact"], "")
+            self.assertIn("线性代数 失败：矩阵不可逆", lin_bad_payload["output"])
+
+            st = env.run_wmb("run", "math_stats", stdin=json.dumps({"action": "describe", "data": [1, 2, 3, 4, 5]}))
+            self.assertEqual(st.returncode, 0, st.stderr)
+            st_payload = json.loads(st.stdout)
+            self.assertEqual(json.loads(st_payload["artifact"])["data"]["mean"], 3)
+
+            st_bad = env.run_wmb("run", "math_stats", stdin=json.dumps({"action": "describe", "data": []}))
+            self.assertNotEqual(st_bad.returncode, 0)
+            st_bad_payload = json.loads(st_bad.stdout)
+            self.assertTrue(st_bad_payload["isError"])
+            self.assertEqual(st_bad_payload["artifact"], "")
+            self.assertIn("概率统计 失败：data 不能为空数组", st_bad_payload["output"])
         finally:
             env.cleanup()
 
-    def test_golden_matches_kotlin_490_cases(self):
+    def test_golden_matches_kotlin_800_cases(self):
         with open(GOLDEN, encoding="utf-8") as f:
             cases = json.load(f)
-        self.assertEqual(len(cases), 490)
+        self.assertEqual(len(cases), 800)
         for case in cases:
             env = run_tool(case["tool"], case["args"])
             msg = case["name"] + " (" + case["tool"] + ")"
@@ -942,6 +968,260 @@ class MathOptimizeTests(unittest.TestCase):
             self.assertTrue(env["isError"], args)
             self.assertEqual(env["artifact"], "")
             self.assertIn(needle, env["output"])
+
+
+class MathLinalgTests(unittest.TestCase):
+    def test_determinant_inverse_and_artifact(self):
+        env = run_tool("math_linalg", {"action": "determinant", "matrix": [[2, 1], [1, 3]]})
+        self.assertFalse(env["isError"])
+        self.assertEqual(env["output"], "行列式 det(A) = 5\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。")
+        art = artifact(env)
+        self.assertEqual(art["kind"], "steps")
+        self.assertEqual(art["latex"], "\\det A = 5")
+        self.assertEqual(art["data"], {"determinant": 5})
+        self.assertEqual(
+            list(art.keys()),
+            ["v", "kind", "summary", "data", "steps", "warnings", "assumptions", "verification", "latex"],
+        )
+
+        inv = run_tool("math_linalg", {"action": "inverse", "matrix": [[2, 1], [1, 3]]})
+        self.assertFalse(inv["isError"])
+        self.assertEqual(inv["output"], "逆矩阵 A⁻¹ 已求出\n[0.6, -0.2]\n[-0.2, 0.4]\n校验：A·A⁻¹ 与单位矩阵的最大元素误差 = 0。")
+        inv_art = artifact(inv)
+        self.assertEqual(inv_art["data"]["inverse"], [[0.6, -0.2], [-0.2, 0.4]])
+        self.assertEqual(inv_art["latex"], "\\left[\\begin{matrix}0.6 & -0.2 \\\\ -0.2 & 0.4\\end{matrix}\\right]")
+
+        bad = run_tool("math_linalg", {"action": "inverse", "matrix": [[1, 2], [2, 4]]})
+        self.assertTrue(bad["isError"])
+        self.assertEqual(bad["artifact"], "")
+        self.assertEqual(bad["output"], "线性代数 失败：矩阵不可逆（行列式为 0 或数值奇异）。")
+
+    def test_solve_three_statuses_and_output(self):
+        unique = run_tool("math_linalg", {"action": "solve", "matrix": [[2, 1], [1, 3]], "vector": [1, 2]})
+        self.assertFalse(unique["isError"])
+        self.assertEqual(unique["output"], "线性方程组有唯一解：x = (0.2, 0.6)\n解向量：[0.2, 0.6]\n校验：残差 max_i |(Ax-b)_i| = 0。")
+        self.assertEqual(artifact(unique)["data"], {"status": "unique", "solution": [0.2, 0.6]})
+
+        infinite = run_tool("math_linalg", {"action": "solve", "matrix": [[1, 2], [2, 4]], "vector": [3, 6]})
+        self.assertFalse(infinite["isError"])
+        self.assertIn("无穷多解", infinite["output"])
+        self.assertIn("特解：[3, 0]", infinite["output"])
+        inf_art = artifact(infinite)
+        self.assertEqual(inf_art["data"]["status"], "infinite")
+        self.assertEqual(inf_art["data"]["particular"], [3, 0])
+        self.assertEqual(inf_art["data"]["nullspace"], [[-2, 1]])
+        self.assertEqual(inf_art["data"]["free_variables"], [2])
+
+        inconsistent = run_tool("math_linalg", {"action": "solve", "matrix": [[1, 1], [2, 2]], "vector": [1, 3]})
+        self.assertFalse(inconsistent["isError"])
+        self.assertEqual(inconsistent["output"], "线性方程组无解（RREF 中出现 0 = 非零 的行）\n校验：增广矩阵 RREF：\\left[\\begin{matrix}1 & 1 & 1.5 \\\\ 0 & 0 & -0.5\\end{matrix}\\right]")
+        self.assertEqual(artifact(inconsistent)["data"], {"status": "inconsistent"})
+        self.assertEqual(artifact(inconsistent)["latex"], "\\text{无解}")
+
+    def test_eigen_least_squares_and_matrix_actions(self):
+        eig = run_tool("math_linalg", {"action": "eigen", "matrix": [[0, -1], [1, 0]]})
+        self.assertFalse(eig["isError"])
+        self.assertIn("0 ± 1i", eig["output"])
+        eig_art = artifact(eig)
+        self.assertEqual(eig_art["data"]["eigenvalues"], ["0 ± 1i", "0 ± 1i"])
+        self.assertEqual(eig_art["data"]["pairs"][1]["eigenvalue"], "0+-1i")
+        self.assertEqual(eig_art["latex"], "\\lambda^{2} + 1 = 0")
+
+        fit = run_tool("math_linalg", {"action": "least_squares", "matrix": [[1, 1], [1, 2], [1, 3]], "vector": [3, 5, 7]})
+        self.assertFalse(fit["isError"])
+        self.assertEqual(fit["output"], "最小二乘解：x = (1, 2)，残差范数 = 0\n系数：1, 2\n校验：正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0。")
+        self.assertEqual(artifact(fit)["data"], {"coefficients": [1, 2], "residual_norm": 0})
+
+        mul = run_tool("math_linalg", {"action": "multiply", "matrix": [[1, 2], [3, 4]], "matrix_b": [[5, 6], [7, 8]]})
+        self.assertEqual(mul["output"], "矩阵乘积 C = A·B 已求出（2×2）\n[19, 22]\n[43, 50]\n校验：逐元素按行列内积计算。")
+        self.assertEqual(artifact(mul)["data"]["product"], [[19, 22], [43, 50]])
+        rref = run_tool("math_linalg", {"action": "rref", "matrix": [[1, 2, -1, 1], [2, 4, -2, 2], [3, 6, -3, 3]]})
+        self.assertFalse(rref["isError"])
+        self.assertIn("秩 = 1，主元列 = 1", rref["output"])
+        self.assertEqual(artifact(rref)["data"]["pivots"], [1])
+        rank = run_tool("math_linalg", {"action": "rank", "matrix": [[1, 2, 3], [2, 4, 6]]})
+        self.assertIn("rank(A) = 1", rank["output"])
+        trace = run_tool("math_linalg", {"action": "trace", "matrix": [[1, 2, 3], [4, 5, 6]]})
+        self.assertEqual(trace["output"], "迹 tr(A) = 6\n校验：主对角线元素之和。")
+        trans = run_tool("math_linalg", {"action": "transpose", "matrix": [[1, 2, 3], [4, 5, 6]]})
+        self.assertEqual(trans["output"], "转置矩阵已求出（3×2）\n[1, 4]\n[2, 5]\n[3, 6]\n校验：转置两次恢复原矩阵。")
+
+    def test_vectors_and_errors(self):
+        dot = run_tool("math_linalg", {"action": "dot", "vector": [1, 2, 3], "vector_b": [4, 5, 6]})
+        self.assertEqual(dot["output"], "点积 a·b = 32\n校验：Σa_i b_i 直接求和。")
+        self.assertEqual(artifact(dot)["data"], {"dot": 32})
+        cross = run_tool("math_linalg", {"action": "cross", "vector": [1, 0, 0], "vector_b": [0, 1, 0]})
+        self.assertEqual(cross["output"], "叉积 a×b = (0, 0, 1)\n校验：与 a、b 的正交性：a·c = 0，b·c = 0。")
+        self.assertEqual(artifact(cross)["data"], {"cross": [0, 0, 1]})
+        norm = run_tool("math_linalg", {"action": "norm", "vector": [3, 4]})
+        self.assertEqual(norm["output"], "向量范数 ‖v‖ = 5；向量 = (3, 4)\n校验：欧几里得范数 √(Σv_i²)。")
+
+        cases = [
+            ({"action": "determinant"}, "matrix 需要二维矩阵"),
+            ({"action": "determinant", "matrix": [[1, 2], [3]]}, "矩阵各行列数必须一致。"),
+            ({"action": "determinant", "matrix": [[1, "x"]]}, "第 1 行第 2 列不是有效数字"),
+            ({"action": "inverse", "matrix": [[1, 2, 3], [4, 5, 6]]}, "逆矩阵只适用于方阵。"),
+            ({"action": "eigen", "matrix": [[1 if i == j else 0 for j in range(7)] for i in range(7)]}, "支持 6 阶以内矩阵"),
+            ({"action": "solve", "matrix": [[1, 2]], "vector": ["x", 2]}, "数组第 1 项不是有效数字。"),
+            ({"action": "multiply", "matrix": [[1, 2], [3, 4]], "matrix_b": [[1, 2, 3], [4, 5, 6], [7, 8, 9]]}, "矩阵乘法维度不匹配：左矩阵列数 2，右矩阵行数 3。"),
+            ({"action": "cross", "vector": [1, 2], "vector_b": [3, 4]}, "叉积仅适用于三维向量。"),
+            ({"action": "least_squares", "matrix": [[1, 1], [2, 2], [3, 3]], "vector": [1, 2, 3]}, "正规方程奇异或欠定"),
+            ({"action": "bogus"}, "不支持的 action：bogus。可用 determinant"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_linalg", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "", args)
+            self.assertIn("线性代数 失败：", env["output"], args)
+            self.assertIn(needle, env["output"], args)
+
+
+class MathStatsTests(unittest.TestCase):
+    def test_describe_quantile_and_single_sample_null_fields(self):
+        env = run_tool("math_stats", {"action": "describe", "data": [1, 2, 3, 4, 5]})
+        self.assertFalse(env["isError"])
+        self.assertEqual(env["output"], "样本量 n=5，均值 3，中位数 3，标准差 1.5811388，极差 4\n校验：Σx = 15 = mean×n = 15；Q1=2，Q3=4，IQR=2。")
+        art = artifact(env)
+        self.assertEqual(art["data"]["mean"], 3)
+        self.assertEqual(art["data"]["std_sample"], 1.58113883)
+        self.assertEqual(art["data"]["variance_population"], 2)
+        self.assertEqual(art["latex"], "\\bar{x}=3,\\quad s=1.5811388")
+        self.assertEqual(art["assumptions"], "")
+
+        single = run_tool("math_stats", {"action": "describe", "data": [7]})
+        self.assertFalse(single["isError"])
+        self.assertIn("标准差 —", single["output"])
+        single_data = artifact(single)["data"]
+        self.assertNotIn("variance_sample", single_data)
+        self.assertNotIn("std_sample", single_data)
+        self.assertEqual(single_data["count"], 1)
+        self.assertEqual(artifact(single)["latex"], "\\bar{x}=7,\\quad s=\\text{—")
+
+        quant = run_tool("math_stats", {"action": "quantile", "data": [1, 10, 100, 1000], "q": 0.4})
+        self.assertEqual(quant["output"], "0.4 分位数 = 28\n校验：位于排序后第 1.2000000000000002 个插值位置（0 起始），共 4 个数据。")
+        self.assertEqual(artifact(quant)["data"], {"quantile": 0.4, "value": 28})
+        self.assertNotIn("latex", artifact(quant))
+
+    def test_distribution_modes_and_errors(self):
+        normal = run_tool("math_stats", {"action": "distribution", "distribution": "normal", "mode": "cdf", "x": 1})
+        self.assertEqual(normal["output"], "NORMAL 分布：累积概率 F(1.0) = 0.84134474\n校验：CDF 值应在 [0,1] 内：实际 0.84134474，满足。")
+        self.assertEqual(artifact(normal)["data"]["value"], 0.8413447362)
+        self.assertEqual(artifact(normal)["latex"], "normal\\text{ 分布},\\ cdf = 0.84134474")
+        q = run_tool("math_stats", {"action": "distribution", "distribution": "normal", "mode": "quantile", "p": 0.975})
+        self.assertFalse(q["isError"])
+        self.assertAlmostEqual(artifact(q)["data"]["value"], 1.9599628033, places=9)
+        between = run_tool("math_stats", {"action": "distribution", "distribution": "normal", "mode": "probability_between", "lower": -1, "upper": 1})
+        self.assertFalse(between["isError"])
+        self.assertEqual(artifact(between)["data"]["lower"], -1)
+        self.assertIn("概率 P(-1.0 ≤ X ≤ 1.0)", between["output"])
+
+        binom = run_tool("math_stats", {"action": "distribution", "distribution": "binomial", "mode": "pdf", "x": 2, "dist_params": {"n": 5, "p": 0.5}})
+        self.assertEqual(artifact(binom)["data"]["value"], 0.3125)
+        poisson = run_tool("math_stats", {"action": "distribution", "distribution": "poisson", "mode": "cdf", "x": 2, "dist_params": {"lambda": 2}})
+        self.assertFalse(poisson["isError"])
+        self.assertEqual(artifact(poisson)["data"]["value"], 0.6766764162)
+        uniform = run_tool("math_stats", {"action": "distribution", "distribution": "uniform", "mode": "quantile", "p": 0.25, "dist_params": {"a": 2, "b": 10}})
+        self.assertEqual(artifact(uniform)["data"]["value"], 4)
+        exp = run_tool("math_stats", {"action": "distribution", "distribution": "exponential", "mode": "cdf", "x": 1, "dist_params": {"lambda": 2}})
+        self.assertFalse(exp["isError"])
+        self.assertIn("EXPONENTIAL 分布", exp["output"])
+        t = run_tool("math_stats", {"action": "distribution", "distribution": "t", "mode": "quantile", "p": 0.975, "dist_params": {"df": 10}})
+        self.assertFalse(t["isError"])
+        self.assertGreater(artifact(t)["data"]["value"], 2.0)
+        chi = run_tool("math_stats", {"action": "distribution", "distribution": "chi2", "mode": "cdf", "x": 5, "dist_params": {"df": 3}})
+        self.assertFalse(chi["isError"])
+        self.assertIn("CHI2 分布", chi["output"])
+
+        # 原 Kotlin inverseNormal 在 p<=0.02425 或 p>=0.97575 时越界，Python 保持一致错误文案
+        tail = run_tool("math_stats", {"action": "distribution", "distribution": "normal", "mode": "quantile", "p": 0.99})
+        self.assertTrue(tail["isError"])
+        self.assertEqual(tail["output"], "概率统计 内部错误：Index 4 out of bounds for length 4")
+        self.assertEqual(tail["artifact"], "")
+
+        cases = [
+            ({"action": "distribution", "mode": "cdf", "x": 0}, "distribution 需要 distribution 名称。"),
+            ({"action": "distribution", "distribution": "beta", "mode": "cdf", "x": 0.5}, "不支持的分布：beta。"),
+            ({"action": "distribution", "distribution": "normal", "mode": "median", "x": 0}, "不支持的 mode：median。"),
+            ({"action": "distribution", "distribution": "normal", "mode": "pdf"}, "pdf 需要 x。"),
+            ({"action": "distribution", "distribution": "normal", "mode": "probability_between", "lower": 2, "upper": 1}, "upper 必须不小于 lower。"),
+            ({"action": "distribution", "distribution": "normal", "mode": "cdf", "x": 0, "dist_params": {"sigma": 0}}, "正态分布的标准差必须为正。"),
+            ({"action": "distribution", "distribution": "binomial", "mode": "pdf", "x": 2, "dist_params": {"n": 5, "p": 1.5}}, "二项分布的 p 必须在 [0, 1]。"),
+            ({"action": "distribution", "distribution": "poisson", "mode": "cdf", "x": 1, "dist_params": {"lambda": 0}}, "泊松分布的 λ 必须为正。"),
+            ({"action": "distribution", "distribution": "t", "mode": "pdf", "x": 0, "dist_params": {"df": 0}}, "t 分布自由度必须为正。"),
+            ({"action": "distribution", "distribution": "chi2", "mode": "cdf", "x": 1, "dist_params": {"df": 0}}, "卡方分布自由度必须为正。"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_stats", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "", args)
+            self.assertIn("概率统计 失败：", env["output"], args)
+            self.assertIn(needle, env["output"], args)
+
+    def test_interval_and_t_tests(self):
+        interval = run_tool("math_stats", {"action": "interval", "data": [10, 12, 13, 11, 14]})
+        self.assertEqual(interval["output"], "95% 置信区间：[10.036757, 13.963243]\n校验：样本均值 12 位于区间中点；使用样本标准差与 t 分布（df=4）。")
+        art = artifact(interval)
+        self.assertEqual(art["data"]["confidence"], 0.95)
+        self.assertEqual(art["data"]["margin"], 1.96324316)
+        self.assertEqual(art["assumptions"], "默认使用双侧检验/样本统计量；请结合数据来源判断显著性。")
+        known = run_tool("math_stats", {"action": "interval", "data": [10, 12, 13, 11, 14], "sigma": 2})
+        self.assertFalse(known["isError"])
+        self.assertIn("已知 σ=2，使用正态分位数", known["output"])
+
+        one = run_tool("math_stats", {"action": "t_test", "test": "one_sample", "data": [10, 11, 12, 10.5, 11.5], "mu": 10})
+        self.assertEqual(one["output"], "单样本 t 检验（H0: μ = 10）：t = 2.8284271，df = 4，p = 0.047420656；p < 0.05，在 0.05 水平下拒绝原假设\n· 样本均值 = 11\n· 样本标准差 = 0.79056942\n· 样本量 n = 5\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.047420656。")
+        one_art = artifact(one)
+        self.assertEqual(one_art["steps"][0], {"title": "检验细节", "latex": "样本均值 = 11", "rule": "统计检验", "verified": True, "detail": ""})
+        self.assertEqual(len(one_art["steps"]), 3)
+        two = run_tool("math_stats", {"action": "t_test", "test": "two_sample", "data": [1, 2, 3, 4, 5], "data2": [2, 4, 6, 8, 10]})
+        self.assertFalse(two["isError"])
+        self.assertIn("Welch 两独立样本 t 检验", two["output"])
+        paired = run_tool("math_stats", {"action": "t_test", "test": "paired", "data": [10, 12, 14, 16, 18], "data2": [8, 11, 12, 13, 15]})
+        self.assertEqual(paired["output"], "配对样本 t 检验（H0: 差值均值 = 0）：t = 5.8797473，df = 4，p = 0.0041810721；p < 0.01，在 0.01 水平下显著拒绝原假设\n· 平均差值 = 2.2\n· 配对数 = 5\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.0041810721。")
+
+        cases = [
+            ({"action": "interval", "data": [1]}, "置信区间至少需要 2 个样本点。"),
+            ({"action": "interval", "data": [1, 2, 3], "confidence": 1}, "置信水平必须在 (0, 1) 内"),
+            ({"action": "t_test", "test": "anova", "data": [1, 2, 3]}, "test 需为 one_sample、two_sample 或 paired。"),
+            ({"action": "t_test", "test": "one_sample", "data": [2, 2, 2]}, "样本标准差为 0，无法进行 t 检验。"),
+            ({"action": "t_test", "test": "paired", "data": [1, 2, 3], "data2": [1, 2]}, "配对 t 检验要求两组数据长度相同且至少 2 对。"),
+            ({"action": "t_test", "test": "two_sample", "data": [1, 1, 1], "data2": [2, 2, 2]}, "两组样本方差都为 0，无法进行 t 检验。"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_stats", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "", args)
+            self.assertIn(needle, env["output"], args)
+
+    def test_correlation_regression_and_errors(self):
+        corr = run_tool("math_stats", {"action": "correlation", "data": [1, 2, 3, 4, 5], "data2": [2, 4, 6, 8, 10]})
+        self.assertEqual(corr["output"], "Pearson 相关系数 r = 1（正强相关），样本协方差 = 5\n校验：|r| ≤ 1 检查：|r|=1；协方差用 n-1 分母。")
+        self.assertEqual(artifact(corr)["data"], {"r": 1, "covariance": 5, "n": 5})
+        negative = run_tool("math_stats", {"action": "correlation", "data": [1, 2, 3, 4, 5], "data2": [5, 4, 3, 2, 1]})
+        self.assertIn("r = -1（负强相关）", negative["output"])
+
+        reg = run_tool("math_stats", {"action": "regression", "data": [0, 1, 2, 3], "data2": [1, 3, 7, 13], "degree": 2})
+        self.assertEqual(reg["output"], "2 次多项式回归：y ≈ 1 + 1x + 1x^2；R² = 1，RMSE = 0\n校验：R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=4）。")
+        reg_art = artifact(reg)
+        self.assertEqual(reg_art["data"], {"coefficients": [1, 1, 1], "r_squared": 1, "rmse": 0, "polynomial": "1 + 1x + 1x^2"})
+        self.assertEqual(reg_art["latex"], "1 + 1x + 1x^2")
+
+        cases = [
+            ({"action": "correlation", "data": [1, 2, 3], "data2": [1, 2]}, "correlation 要求 data 与 data2 长度相同。"),
+            ({"action": "correlation", "data": [1, 1, 1], "data2": [1, 2, 3]}, "存在常数序列，相关系数无定义。"),
+            ({"action": "regression", "data": [1, 2, 3], "data2": [1, 2], "degree": 1}, "regression 要求 data(x) 与 data2(y) 长度相同。"),
+            ({"action": "regression", "data": [1, 2, 3], "data2": [1, 2, 3], "degree": 0}, "多项式回归次数必须在 1 到 8 之间。"),
+            ({"action": "regression", "data": [1, 2, 3], "data2": [1, 2, 3], "degree": 3}, "样本点数必须大于多项式次数"),
+            ({"action": "regression", "data": [1, 1, 1], "data2": [1, 2, 3], "degree": 1}, "正规方程奇异或欠定"),
+            ({"action": "describe", "data": []}, "data 不能为空数组。"),
+            ({"action": "bogus"}, "不支持的 action：bogus。可用 describe"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_stats", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "", args)
+            self.assertIn("概率统计 失败：", env["output"], args)
+            self.assertIn(needle, env["output"], args)
 
 
 if __name__ == "__main__":

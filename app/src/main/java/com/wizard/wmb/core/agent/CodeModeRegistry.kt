@@ -252,6 +252,7 @@ class CodeModeRegistry(
             "checkpoint", "workspace_status",
             "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
             "math_calculus", "math_discrete", "math_optimize",
+            "math_linalg", "math_stats",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
@@ -268,20 +269,6 @@ class CodeModeRegistry(
             CodeToolMeta("video_frames", "附件与文件", "按时间间隔从视频均匀抽帧，返回帧 id、时间戳与尺寸，并把帧图像直接随工具结果送给多模态模型查看；附帧台账与内容通道状态。当前模型不支持多模态看图时直接返回失败并提示用户换模型。", listOf("视频", "抽帧", "帧", "画面", "时间戳", "视频帧", "video", "frame", "frames", "thumbnail", "多模态"), true),
             CodeToolMeta("ask_user", "会话控制", "向用户展示结构化选择题并等待回答，一次最多 4 题。", listOf("询问用户", "向用户提问", "提问", "询问", "用户", "选择", "澄清", "ask", "question"), false),
             CodeToolMeta("context_compress", "会话控制", "主动把更早的对话上下文压缩成摘要，释放上下文空间。", listOf("压缩上下文", "压缩", "上下文", "摘要", "context", "compress", "token"), false),
-            CodeToolMeta(
-                "math_linalg", MathTools.GROUP, "线性代数：行列式、逆矩阵、RREF、秩、线性方程组、特征值/特征向量、最小二乘、矩阵乘法、点积/叉积/范数。",
-                listOf("矩阵", "行列式", "逆矩阵", "秩", "特征值", "特征向量", "线性方程组", "最小二乘", "转置", "点积", "叉积", "向量范数", "linear algebra", "matrix", "determinant", "inverse", "eigen", "rank"),
-                true,
-                notFor = listOf("解一元方程", "化简", "求导", "画图", "单位换算"),
-                aliases = listOf("矩阵运算", "算行列式", "求逆矩阵", "特征值", "线性代数", "解矩阵", "矩阵乘法"),
-            ),
-            CodeToolMeta(
-                "math_stats", MathTools.GROUP, "概率统计：描述统计、分位数、概率分布（正态/t/卡方/二项/泊松等）、置信区间、t 检验、相关与多项式回归。",
-                listOf("统计", "平均值", "均值", "标准差", "方差", "中位数", "分位数", "概率", "正态分布", "置信区间", "t检验", "相关系数", "回归", "stats", "statistics", "probability", "distribution", "regression"),
-                true,
-                notFor = listOf("画图", "画图表", "矩阵", "解方程", "单位换算"),
-                aliases = listOf("统计", "算均值", "算方差", "标准差", "正态分布", "概率计算", "置信区间", "回归分析"),
-            ),
             CodeToolMeta(
                 "math_plot", MathTools.GROUP, "生成可交互二维函数图象：显式/分段/参数/极坐标/隐函数/不等式区域，特征点、切线、积分阴影与参数滑杆。",
                 listOf("画函数", "函数图像", "绘图", "作图", "曲线", "切线", "极坐标", "参数曲线", "隐函数", "积分阴影", "plot", "graph", "function plot", "curve", "tangent", "polar"),

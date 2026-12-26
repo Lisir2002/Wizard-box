@@ -6621,5 +6621,5687 @@
     "isError": false,
     "name": "opt_numeric_bounds_inside",
     "tool": "math_optimize"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = 5\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = 5\",\"data\":{\"determinant\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = 5\",\"assumptions\":\"\",\"verification\":\"det(A)·det(A\\u207b¹) 与 A·A\\u207b¹=I 校验通过（最大误差 0）。\"}",
+    "isError": false,
+    "name": "det_2x2",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          6,
+          1,
+          1
+        ],
+        [
+          4,
+          -2,
+          5
+        ],
+        [
+          2,
+          8,
+          7
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = -306\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = -306\",\"data\":{\"determinant\":-306},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = -306\",\"assumptions\":\"\",\"verification\":\"det(A)·det(A\\u207b¹) 与 A·A\\u207b¹=I 校验通过（最大误差 0）。\"}",
+    "isError": false,
+    "name": "det_3x3",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = 1\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = 1\",\"data\":{\"determinant\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = 1\",\"assumptions\":\"\",\"verification\":\"det(A)·det(A\\u207b¹) 与 A·A\\u207b¹=I 校验通过（最大误差 0）。\"}",
+    "isError": false,
+    "name": "det_identity3",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          4
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = 0\n校验：行列式接近 0，判定矩阵奇异（不可逆）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = 0\",\"data\":{\"determinant\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = 0\",\"assumptions\":\"\",\"verification\":\"行列式接近 0，判定矩阵奇异（不可逆）。\"}",
+    "isError": false,
+    "name": "det_singular",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    "output": "线性代数 失败：行列式只适用于方阵。",
+    "artifact": "",
+    "isError": true,
+    "name": "det_rectangular",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = 0\n校验：行列式接近 0，判定矩阵奇异（不可逆）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = 0\",\"data\":{\"determinant\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = 0\",\"assumptions\":\"\",\"verification\":\"行列式接近 0，判定矩阵奇异（不可逆）。\"}",
+    "isError": false,
+    "name": "det_zero_row",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          -2,
+          1
+        ],
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = -7\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = -7\",\"data\":{\"determinant\":-7},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = -7\",\"assumptions\":\"\",\"verification\":\"det(A)·det(A\\u207b¹) 与 A·A\\u207b¹=I 校验通过（最大误差 0）。\"}",
+    "isError": false,
+    "name": "det_negative",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7,
+          8
+        ],
+        [
+          2,
+          6,
+          4,
+          8
+        ],
+        [
+          3,
+          1,
+          1,
+          2
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = 72\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = 72\",\"data\":{\"determinant\":72},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = 72\",\"assumptions\":\"\",\"verification\":\"det(A)·det(A\\u207b¹) 与 A·A\\u207b¹=I 校验通过（最大误差 0）。\"}",
+    "isError": false,
+    "name": "det_large_4",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          -3,
+          0
+        ],
+        [
+          0,
+          0,
+          4
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = -24\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = -24\",\"data\":{\"determinant\":-24},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = -24\",\"assumptions\":\"\",\"verification\":\"det(A)·det(A\\u207b¹) 与 A·A\\u207b¹=I 校验通过（最大误差 0）。\"}",
+    "isError": false,
+    "name": "det_diag",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          0.5,
+          0.25
+        ],
+        [
+          0.75,
+          1.5
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = 0.5625\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = 0.5625\",\"data\":{\"determinant\":0.5625},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = 0.5625\",\"assumptions\":\"\",\"verification\":\"det(A)·det(A\\u207b¹) 与 A·A\\u207b¹=I 校验通过（最大误差 0）。\"}",
+    "isError": false,
+    "name": "det_fraction",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": []
+    },
+    "output": "线性代数 失败：matrix 不能为空矩阵。",
+    "artifact": "",
+    "isError": true,
+    "name": "det_empty",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        []
+      ]
+    },
+    "output": "线性代数 失败：matrix 第 1 行不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "det_empty_row",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ]
+      ]
+    },
+    "output": "线性代数 失败：矩阵各行列数必须一致。",
+    "artifact": "",
+    "isError": true,
+    "name": "det_ragged",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": [
+        [
+          1,
+          "x"
+        ]
+      ]
+    },
+    "output": "线性代数 失败：matrix 第 1 行第 2 列不是有效数字。",
+    "artifact": "",
+    "isError": true,
+    "name": "det_bad_value",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant"
+    },
+    "output": "线性代数 失败：matrix 需要二维矩阵，例如 [[1,2],[3,4]]。",
+    "artifact": "",
+    "isError": true,
+    "name": "det_missing",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "determinant",
+      "matrix": 123
+    },
+    "output": "线性代数 失败：matrix 需要二维矩阵，例如 [[1,2],[3,4]]。",
+    "artifact": "",
+    "isError": true,
+    "name": "det_non_array",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "output": "逆矩阵 A⁻¹ 已求出\n[0.6, -0.2]\n[-0.2, 0.4]\n校验：A·A⁻¹ 与单位矩阵的最大元素误差 = 0。",
+    "artifact": "{\"summary\":\"逆矩阵 A\\u207b¹ 已求出\",\"data\":{\"inverse\":[[0.6,-0.2],[-0.2,0.4]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}0.6 & -0.2 \\\\\\\\ -0.2 & 0.4\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"A·A\\u207b¹ 与单位矩阵的最大元素误差 = 0。\"}",
+    "isError": false,
+    "name": "inv_2x2",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          0,
+          1,
+          4
+        ],
+        [
+          5,
+          6,
+          0
+        ]
+      ]
+    },
+    "output": "逆矩阵 A⁻¹ 已求出\n[-24, 18, 5]\n[20, -15, -4]\n[-5, 4, 1]\n校验：A·A⁻¹ 与单位矩阵的最大元素误差 = 0。",
+    "artifact": "{\"summary\":\"逆矩阵 A\\u207b¹ 已求出\",\"data\":{\"inverse\":[[-24,18,5],[20,-15,-4],[-5,4,1]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}-24 & 18 & 5 \\\\\\\\ 20 & -15 & -4 \\\\\\\\ -5 & 4 & 1\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"A·A\\u207b¹ 与单位矩阵的最大元素误差 = 0。\"}",
+    "isError": false,
+    "name": "inv_3x3",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    "output": "逆矩阵 A⁻¹ 已求出\n[1, 0, 0]\n[0, 1, 0]\n[0, 0, 1]\n校验：A·A⁻¹ 与单位矩阵的最大元素误差 = 0。",
+    "artifact": "{\"summary\":\"逆矩阵 A\\u207b¹ 已求出\",\"data\":{\"inverse\":[[1,0,0],[0,1,0],[0,0,1]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 & 0 & 0 \\\\\\\\ 0 & 1 & 0 \\\\\\\\ 0 & 0 & 1\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"A·A\\u207b¹ 与单位矩阵的最大元素误差 = 0。\"}",
+    "isError": false,
+    "name": "inv_identity",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          2,
+          0
+        ],
+        [
+          0,
+          4
+        ]
+      ]
+    },
+    "output": "逆矩阵 A⁻¹ 已求出\n[0.5, 0]\n[0, 0.25]\n校验：A·A⁻¹ 与单位矩阵的最大元素误差 = 0。",
+    "artifact": "{\"summary\":\"逆矩阵 A\\u207b¹ 已求出\",\"data\":{\"inverse\":[[0.5,0],[0,0.25]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}0.5 & 0 \\\\\\\\ 0 & 0.25\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"A·A\\u207b¹ 与单位矩阵的最大元素误差 = 0。\"}",
+    "isError": false,
+    "name": "inv_diag",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          0.5,
+          0
+        ],
+        [
+          0,
+          2
+        ]
+      ]
+    },
+    "output": "逆矩阵 A⁻¹ 已求出\n[2, 0]\n[0, 0.5]\n校验：A·A⁻¹ 与单位矩阵的最大元素误差 = 0。",
+    "artifact": "{\"summary\":\"逆矩阵 A\\u207b¹ 已求出\",\"data\":{\"inverse\":[[2,0],[0,0.5]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}2 & 0 \\\\\\\\ 0 & 0.5\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"A·A\\u207b¹ 与单位矩阵的最大元素误差 = 0。\"}",
+    "isError": false,
+    "name": "inv_fraction",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          -1,
+          2
+        ],
+        [
+          3,
+          -4
+        ]
+      ]
+    },
+    "output": "逆矩阵 A⁻¹ 已求出\n[2, 1]\n[1.5, 0.5]\n校验：A·A⁻¹ 与单位矩阵的最大元素误差 = 0。",
+    "artifact": "{\"summary\":\"逆矩阵 A\\u207b¹ 已求出\",\"data\":{\"inverse\":[[2,1],[1.5,0.5]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}2 & 1 \\\\\\\\ 1.5 & 0.5\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"A·A\\u207b¹ 与单位矩阵的最大元素误差 = 0。\"}",
+    "isError": false,
+    "name": "inv_negative",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          4
+        ]
+      ]
+    },
+    "output": "线性代数 失败：矩阵不可逆（行列式为 0 或数值奇异）。",
+    "artifact": "",
+    "isError": true,
+    "name": "inv_singular",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "output": "线性代数 失败：矩阵不可逆（行列式为 0 或数值奇异）。",
+    "artifact": "",
+    "isError": true,
+    "name": "inv_zero",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    "output": "线性代数 失败：逆矩阵只适用于方阵。",
+    "artifact": "",
+    "isError": true,
+    "name": "inv_non_square",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": []
+    },
+    "output": "线性代数 失败：matrix 不能为空矩阵。",
+    "artifact": "",
+    "isError": true,
+    "name": "inv_empty",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ]
+      ]
+    },
+    "output": "线性代数 失败：矩阵各行列数必须一致。",
+    "artifact": "",
+    "isError": true,
+    "name": "inv_ragged",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "inverse",
+      "matrix": [
+        [
+          1,
+          "a"
+        ]
+      ]
+    },
+    "output": "线性代数 失败：matrix 第 1 行第 2 列不是有效数字。",
+    "artifact": "",
+    "isError": true,
+    "name": "inv_nan",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rref",
+      "matrix": [
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "output": "行简化阶梯形（秩 = 2，主元列 = 1,2）\n[1, 0]\n[0, 1]\n校验：行变换不改变秩；非零行数 = 2，主元个数 = 2。",
+    "artifact": "{\"summary\":\"行简化阶梯形（秩 = 2，主元列 = 1,2）\",\"data\":{\"rref\":[[1,0],[0,1]],\"pivots\":[1,2]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 & 0 \\\\\\\\ 0 & 1\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"行变换不改变秩；非零行数 = 2，主元个数 = 2。\"}",
+    "isError": false,
+    "name": "rref_2x2",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rref",
+      "matrix": [
+        [
+          1,
+          2,
+          -1,
+          1
+        ],
+        [
+          2,
+          4,
+          -2,
+          2
+        ],
+        [
+          3,
+          6,
+          -3,
+          3
+        ]
+      ]
+    },
+    "output": "行简化阶梯形（秩 = 1，主元列 = 1）\n[1, 2, -1, 1]\n[0, 0, 0, 0]\n[0, 0, 0, 0]\n校验：行变换不改变秩；非零行数 = 1，主元个数 = 1。",
+    "artifact": "{\"summary\":\"行简化阶梯形（秩 = 1，主元列 = 1）\",\"data\":{\"rref\":[[1,2,-1,1],[0,0,0,0],[0,0,0,0]],\"pivots\":[1]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 & 2 & -1 & 1 \\\\\\\\ 0 & 0 & 0 & 0 \\\\\\\\ 0 & 0 & 0 & 0\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"行变换不改变秩；非零行数 = 1，主元个数 = 1。\"}",
+    "isError": false,
+    "name": "rref_3x4",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rref",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    "output": "行简化阶梯形（秩 = 2，主元列 = 1,2）\n[1, 0, -1]\n[0, 1, 2]\n校验：行变换不改变秩；非零行数 = 2，主元个数 = 2。",
+    "artifact": "{\"summary\":\"行简化阶梯形（秩 = 2，主元列 = 1,2）\",\"data\":{\"rref\":[[1,0,-1],[0,1,2]],\"pivots\":[1,2]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 & 0 & -1 \\\\\\\\ 0 & 1 & 2\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"行变换不改变秩；非零行数 = 2，主元个数 = 2。\"}",
+    "isError": false,
+    "name": "rref_aug",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rref",
+      "matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "output": "行简化阶梯形（秩 = 0，主元列 = ）\n[0, 0]\n[0, 0]\n校验：行变换不改变秩；非零行数 = 0，主元个数 = 0。",
+    "artifact": "{\"summary\":\"行简化阶梯形（秩 = 0，主元列 = ）\",\"data\":{\"rref\":[[0,0],[0,0]],\"pivots\":[]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}0 & 0 \\\\\\\\ 0 & 0\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"行变换不改变秩；非零行数 = 0，主元个数 = 0。\"}",
+    "isError": false,
+    "name": "rref_zero",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rref",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          4
+        ],
+        [
+          3,
+          6
+        ]
+      ]
+    },
+    "output": "行简化阶梯形（秩 = 1，主元列 = 1）\n[1, 2]\n[0, 0]\n[0, 0]\n校验：行变换不改变秩；非零行数 = 1，主元个数 = 1。",
+    "artifact": "{\"summary\":\"行简化阶梯形（秩 = 1，主元列 = 1）\",\"data\":{\"rref\":[[1,2],[0,0],[0,0]],\"pivots\":[1]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 & 2 \\\\\\\\ 0 & 0 \\\\\\\\ 0 & 0\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"行变换不改变秩；非零行数 = 1，主元个数 = 1。\"}",
+    "isError": false,
+    "name": "rref_tall",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rref",
+      "matrix": [
+        [
+          5
+        ]
+      ]
+    },
+    "output": "行简化阶梯形（秩 = 1，主元列 = 1）\n[1]\n校验：行变换不改变秩；非零行数 = 1，主元个数 = 1。",
+    "artifact": "{\"summary\":\"行简化阶梯形（秩 = 1，主元列 = 1）\",\"data\":{\"rref\":[[1]],\"pivots\":[1]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"行变换不改变秩；非零行数 = 1，主元个数 = 1。\"}",
+    "isError": false,
+    "name": "rref_single",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rank",
+      "matrix": [
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "output": "矩阵的秩 rank(A) = 2\n校验：秩不超过 min(行数,列数) = 2，满足。",
+    "artifact": "{\"summary\":\"矩阵的秩 rank(A) = 2\",\"data\":{\"rank\":2},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{rank}(A) = 2\",\"assumptions\":\"\",\"verification\":\"秩不超过 min(行数,列数) = 2，满足。\"}",
+    "isError": false,
+    "name": "rank_2x2",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rank",
+      "matrix": [
+        [
+          1,
+          2,
+          -1,
+          1
+        ],
+        [
+          2,
+          4,
+          -2,
+          2
+        ],
+        [
+          3,
+          6,
+          -3,
+          3
+        ]
+      ]
+    },
+    "output": "矩阵的秩 rank(A) = 1\n校验：秩不超过 min(行数,列数) = 3，满足。",
+    "artifact": "{\"summary\":\"矩阵的秩 rank(A) = 1\",\"data\":{\"rank\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{rank}(A) = 1\",\"assumptions\":\"\",\"verification\":\"秩不超过 min(行数,列数) = 3，满足。\"}",
+    "isError": false,
+    "name": "rank_3x4",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rank",
+      "matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "output": "矩阵的秩 rank(A) = 0\n校验：秩不超过 min(行数,列数) = 2，满足。",
+    "artifact": "{\"summary\":\"矩阵的秩 rank(A) = 0\",\"data\":{\"rank\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{rank}(A) = 0\",\"assumptions\":\"\",\"verification\":\"秩不超过 min(行数,列数) = 2，满足。\"}",
+    "isError": false,
+    "name": "rank_zero",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rank",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          2,
+          4,
+          6
+        ]
+      ]
+    },
+    "output": "矩阵的秩 rank(A) = 1\n校验：秩不超过 min(行数,列数) = 2，满足。",
+    "artifact": "{\"summary\":\"矩阵的秩 rank(A) = 1\",\"data\":{\"rank\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{rank}(A) = 1\",\"assumptions\":\"\",\"verification\":\"秩不超过 min(行数,列数) = 2，满足。\"}",
+    "isError": false,
+    "name": "rank_rect",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rank",
+      "matrix": [
+        [
+          0
+        ]
+      ]
+    },
+    "output": "矩阵的秩 rank(A) = 0\n校验：秩不超过 min(行数,列数) = 1，满足。",
+    "artifact": "{\"summary\":\"矩阵的秩 rank(A) = 0\",\"data\":{\"rank\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{rank}(A) = 0\",\"assumptions\":\"\",\"verification\":\"秩不超过 min(行数,列数) = 1，满足。\"}",
+    "isError": false,
+    "name": "rank_single",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rref",
+      "matrix": []
+    },
+    "output": "线性代数 失败：matrix 不能为空矩阵。",
+    "artifact": "",
+    "isError": true,
+    "name": "rref_empty",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "rank",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ]
+      ]
+    },
+    "output": "线性代数 失败：矩阵各行列数必须一致。",
+    "artifact": "",
+    "isError": true,
+    "name": "rank_bad",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        1,
+        2
+      ],
+      "matrix": [
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "output": "线性方程组有唯一解：x = (0.2, 0.6)\n解向量：[0.2, 0.6]\n校验：残差 max_i |(Ax-b)_i| = 0。",
+    "artifact": "{\"summary\":\"线性方程组有唯一解：x = (0.2, 0.6)\",\"data\":{\"solution\":[0.2,0.6],\"status\":\"unique\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = \\\\begin{bmatrix}0.2 \\\\\\\\ 0.6\\\\end{bmatrix}\",\"assumptions\":\"\",\"verification\":\"残差 max_i |(Ax-b)_i| = 0。\"}",
+    "isError": false,
+    "name": "solve_unique_2",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        6,
+        3,
+        2
+      ],
+      "matrix": [
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          2,
+          -1,
+          1
+        ],
+        [
+          1,
+          2,
+          -1
+        ]
+      ]
+    },
+    "output": "线性方程组有唯一解：x = (1, 2, 3)\n解向量：[1, 2, 3]\n校验：残差 max_i |(Ax-b)_i| = 0。",
+    "artifact": "{\"summary\":\"线性方程组有唯一解：x = (1, 2, 3)\",\"data\":{\"solution\":[1,2,3],\"status\":\"unique\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = \\\\begin{bmatrix}1 \\\\\\\\ 2 \\\\\\\\ 3\\\\end{bmatrix}\",\"assumptions\":\"\",\"verification\":\"残差 max_i |(Ax-b)_i| = 0。\"}",
+    "isError": false,
+    "name": "solve_unique_3",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        3,
+        6
+      ],
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          4
+        ]
+      ]
+    },
+    "output": "线性方程组有无穷多解；特解 (3, 0)，自由变量列 2\n特解：[3, 0]\n校验：特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。",
+    "artifact": "{\"summary\":\"线性方程组有无穷多解；特解 (3, 0)，自由变量列 2\",\"data\":{\"nullspace\":[[-2,1]],\"particular\":[3,0],\"free_variables\":[2],\"status\":\"infinite\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = x_p + \\\\sum c_k v_k\",\"assumptions\":\"\",\"verification\":\"特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。\"}",
+    "isError": false,
+    "name": "solve_infinite_1",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        3,
+        6
+      ],
+      "matrix": [
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          2,
+          2,
+          2
+        ]
+      ]
+    },
+    "output": "线性方程组有无穷多解；特解 (3, 0, 0)，自由变量列 2,3\n特解：[3, 0, 0]\n校验：特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。",
+    "artifact": "{\"summary\":\"线性方程组有无穷多解；特解 (3, 0, 0)，自由变量列 2,3\",\"data\":{\"nullspace\":[[-1,1,0],[-1,0,1]],\"particular\":[3,0,0],\"free_variables\":[2,3],\"status\":\"infinite\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = x_p + \\\\sum c_k v_k\",\"assumptions\":\"\",\"verification\":\"特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。\"}",
+    "isError": false,
+    "name": "solve_infinite_2",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        2
+      ],
+      "matrix": [
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    "output": "线性方程组有无穷多解；特解 (0, 2)，自由变量列 1\n特解：[0, 2]\n校验：特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。",
+    "artifact": "{\"summary\":\"线性方程组有无穷多解；特解 (0, 2)，自由变量列 1\",\"data\":{\"nullspace\":[[1,0]],\"particular\":[0,2],\"free_variables\":[1],\"status\":\"infinite\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = x_p + \\\\sum c_k v_k\",\"assumptions\":\"\",\"verification\":\"特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。\"}",
+    "isError": false,
+    "name": "solve_infinite_zero",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        5
+      ],
+      "matrix": [
+        [
+          2
+        ]
+      ]
+    },
+    "output": "线性方程组有唯一解：x = (2.5)\n解向量：[2.5]\n校验：残差 max_i |(Ax-b)_i| = 0。",
+    "artifact": "{\"summary\":\"线性方程组有唯一解：x = (2.5)\",\"data\":{\"solution\":[2.5],\"status\":\"unique\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = \\\\begin{bmatrix}2.5\\\\end{bmatrix}\",\"assumptions\":\"\",\"verification\":\"残差 max_i |(Ax-b)_i| = 0。\"}",
+    "isError": false,
+    "name": "solve_unique_1",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        6
+      ],
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ]
+      ]
+    },
+    "output": "线性方程组有无穷多解；特解 (6, 0, 0)，自由变量列 2,3\n特解：[6, 0, 0]\n校验：特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。",
+    "artifact": "{\"summary\":\"线性方程组有无穷多解；特解 (6, 0, 0)，自由变量列 2,3\",\"data\":{\"nullspace\":[[-2,1,0],[-3,0,1]],\"particular\":[6,0,0],\"free_variables\":[2,3],\"status\":\"infinite\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = x_p + \\\\sum c_k v_k\",\"assumptions\":\"\",\"verification\":\"特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。\"}",
+    "isError": false,
+    "name": "solve_under_1x3",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        2,
+        4,
+        6
+      ],
+      "matrix": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          3
+        ]
+      ]
+    },
+    "output": "线性方程组有无穷多解；特解 (2, 0)，自由变量列 2\n特解：[2, 0]\n校验：特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。",
+    "artifact": "{\"summary\":\"线性方程组有无穷多解；特解 (2, 0)，自由变量列 2\",\"data\":{\"nullspace\":[[-1,1]],\"particular\":[2,0],\"free_variables\":[2],\"status\":\"infinite\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = x_p + \\\\sum c_k v_k\",\"assumptions\":\"\",\"verification\":\"特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。\"}",
+    "isError": false,
+    "name": "solve_over_consistent",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        1,
+        3
+      ],
+      "matrix": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ]
+      ]
+    },
+    "output": "线性方程组无解（RREF 中出现 0 = 非零 的行）\n校验：增广矩阵 RREF：\\left[\\begin{matrix}1 & 1 & 1.5 \\\\ 0 & 0 & -0.5\\end{matrix}\\right]",
+    "artifact": "{\"summary\":\"线性方程组无解（RREF 中出现 0 = 非零 的行）\",\"data\":{\"status\":\"inconsistent\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\text{无解}\",\"assumptions\":\"\",\"verification\":\"增广矩阵 RREF：\\\\left[\\\\begin{matrix}1 & 1 & 1.5 \\\\\\\\ 0 & 0 & -0.5\\\\end{matrix}\\\\right]\"}",
+    "isError": false,
+    "name": "solve_inconsistent_2",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        2
+      ],
+      "matrix": [
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    "output": "线性方程组有无穷多解；特解 (0, 2)，自由变量列 1\n特解：[0, 2]\n校验：特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。",
+    "artifact": "{\"summary\":\"线性方程组有无穷多解；特解 (0, 2)，自由变量列 1\",\"data\":{\"nullspace\":[[1,0]],\"particular\":[0,2],\"free_variables\":[1],\"status\":\"infinite\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = x_p + \\\\sum c_k v_k\",\"assumptions\":\"\",\"verification\":\"特解残差 = 0；零空间基满足 A·v≈0 最大残差 = 0。\"}",
+    "isError": false,
+    "name": "solve_inconsistent_1",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        1
+      ],
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    "output": "线性代数 失败：线性方程组 A 的行数（2）必须等于 b 的长度（1）。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_dims_mismatch",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        1
+      ],
+      "matrix": []
+    },
+    "output": "线性代数 失败：matrix 不能为空矩阵。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_empty_matrix",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "vector": [
+        "x",
+        2
+      ],
+      "matrix": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    "output": "线性代数 失败：数组第 1 项不是有效数字。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_bad_vector",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "solve",
+      "matrix": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    "output": "线性代数 失败：vector 需要一维向量，例如 [1,2,3]。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_missing_vector",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          2,
+          0
+        ],
+        [
+          0,
+          3
+        ]
+      ]
+    },
+    "output": "特征值：3，2；特征方程 \\lambda^{2} - 5\\lambda + 6 = 0\n特征值：3，2\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。",
+    "artifact": "{\"summary\":\"特征值：3，2；特征方程 \\\\lambda^{2} - 5\\\\lambda + 6 = 0\",\"data\":{\"eigenvalues\":[\"3\",\"2\"],\"pairs\":[{\"eigenvectors\":[\"[0, 1]\"],\"eigenvalue\":\"3\"},{\"eigenvectors\":[\"[1, 0]\"],\"eigenvalue\":\"2\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{2} - 5\\\\lambda + 6 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。\"}",
+    "isError": false,
+    "name": "eigen_2x2_distinct",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    "output": "特征值：3，1；特征方程 \\lambda^{2} - 4\\lambda + 3 = 0\n特征值：3，1\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。",
+    "artifact": "{\"summary\":\"特征值：3，1；特征方程 \\\\lambda^{2} - 4\\\\lambda + 3 = 0\",\"data\":{\"eigenvalues\":[\"3\",\"1\"],\"pairs\":[{\"eigenvectors\":[\"[1, 1]\"],\"eigenvalue\":\"3\"},{\"eigenvectors\":[\"[-1, 1]\"],\"eigenvalue\":\"1\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{2} - 4\\\\lambda + 3 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。\"}",
+    "isError": false,
+    "name": "eigen_2x2_general",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          5
+        ]
+      ]
+    },
+    "output": "特征值：5；特征方程 \\lambda - 5 = 0\n特征值：5\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。",
+    "artifact": "{\"summary\":\"特征值：5；特征方程 \\\\lambda - 5 = 0\",\"data\":{\"eigenvalues\":[\"5\"],\"pairs\":[{\"eigenvectors\":[\"[1]\"],\"eigenvalue\":\"5\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda - 5 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。\"}",
+    "isError": false,
+    "name": "eigen_1x1",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          0,
+          -1
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    "output": "特征值：0 ± 1i，0 ± 1i；特征方程 \\lambda^{2} + 1 = 0\n特征值：0 ± 1i，0 ± 1i\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。复特征值与特征向量按数值结果给出；重根可能使特征向量数量少于代数重数。",
+    "artifact": "{\"summary\":\"特征值：0 ± 1i，0 ± 1i；特征方程 \\\\lambda^{2} + 1 = 0\",\"data\":{\"eigenvalues\":[\"0 ± 1i\",\"0 ± 1i\"],\"pairs\":[{\"eigenvectors\":[\"[0+1i, 1]\"],\"eigenvalue\":\"0+1i\"},{\"eigenvectors\":[\"[0-1i, 1]\"],\"eigenvalue\":\"0+-1i\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{2} + 1 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。复特征值与特征向量按数值结果给出；重根可能使特征向量数量少于代数重数。\"}",
+    "isError": false,
+    "name": "eigen_2x2_complex",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    "output": "特征值：1，1；特征方程 \\lambda^{2} - 2\\lambda + 1 = 0\n特征值：1，1\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。",
+    "artifact": "{\"summary\":\"特征值：1，1；特征方程 \\\\lambda^{2} - 2\\\\lambda + 1 = 0\",\"data\":{\"eigenvalues\":[\"1\",\"1\"],\"pairs\":[{\"eigenvectors\":[\"[1, 0]\"],\"eigenvalue\":\"1\"},{\"eigenvectors\":[\"[1, 0]\"],\"eigenvalue\":\"1\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{2} - 2\\\\lambda + 1 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。\"}",
+    "isError": false,
+    "name": "eigen_2x2_repeated",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          0
+        ],
+        [
+          0,
+          0,
+          3
+        ]
+      ]
+    },
+    "output": "特征值：1，2，3；特征方程 \\lambda^{3} - 6\\lambda^{2} + 11\\lambda - 6 = 0\n特征值：1，2，3\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。",
+    "artifact": "{\"summary\":\"特征值：1，2，3；特征方程 \\\\lambda^{3} - 6\\\\lambda^{2} + 11\\\\lambda - 6 = 0\",\"data\":{\"eigenvalues\":[\"1\",\"2\",\"3\"],\"pairs\":[{\"eigenvectors\":[\"[1, 0, 0]\"],\"eigenvalue\":\"1\"},{\"eigenvectors\":[\"[0, 1, 0]\"],\"eigenvalue\":\"2\"},{\"eigenvectors\":[\"[0, 0, 1]\"],\"eigenvalue\":\"3\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{3} - 6\\\\lambda^{2} + 11\\\\lambda - 6 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。\"}",
+    "isError": false,
+    "name": "eigen_3x3_diag",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          0,
+          2,
+          1
+        ],
+        [
+          0,
+          0,
+          2
+        ]
+      ]
+    },
+    "output": "特征值：1.9999946，2.0000026，2.0000479；特征方程 \\lambda^{3} - 6\\lambda^{2} + 12\\lambda - 8 = 0\n特征值：1.9999946，2.0000026，2.0000479\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。特征值 1.9999946 的特征向量数值求解失败。；特征值 2.0000026 的特征向量数值求解失败。；特征值 2.0000479 的特征向量数值求解失败。",
+    "artifact": "{\"summary\":\"特征值：1.9999946，2.0000026，2.0000479；特征方程 \\\\lambda^{3} - 6\\\\lambda^{2} + 12\\\\lambda - 8 = 0\",\"data\":{\"eigenvalues\":[\"1.9999946\",\"2.0000026\",\"2.0000479\"],\"pairs\":[{\"eigenvectors\":[],\"eigenvalue\":\"1.9999946\"},{\"eigenvectors\":[],\"eigenvalue\":\"2.0000026\"},{\"eigenvectors\":[],\"eigenvalue\":\"2.0000479\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{3} - 6\\\\lambda^{2} + 12\\\\lambda - 8 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。特征值 1.9999946 的特征向量数值求解失败。；特征值 2.0000026 的特征向量数值求解失败。；特征值 2.0000479 的特征向量数值求解失败。\"}",
+    "isError": false,
+    "name": "eigen_3x3_tri",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          4,
+          1,
+          2
+        ],
+        [
+          0,
+          3,
+          0
+        ],
+        [
+          2,
+          1,
+          4
+        ]
+      ]
+    },
+    "output": "特征值：2，3，6；特征方程 \\lambda^{3} - 11\\lambda^{2} + 36\\lambda - 36 = 0\n特征值：2，3，6\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。",
+    "artifact": "{\"summary\":\"特征值：2，3，6；特征方程 \\\\lambda^{3} - 11\\\\lambda^{2} + 36\\\\lambda - 36 = 0\",\"data\":{\"eigenvalues\":[\"2\",\"3\",\"6\"],\"pairs\":[{\"eigenvectors\":[\"[-1, 0, 1]\"],\"eigenvalue\":\"2\"},{\"eigenvectors\":[\"[1, -3, 1]\"],\"eigenvalue\":\"3\"},{\"eigenvectors\":[\"[1, 0, 1]\"],\"eigenvalue\":\"6\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{3} - 11\\\\lambda^{2} + 36\\\\lambda - 36 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。\"}",
+    "isError": false,
+    "name": "eigen_3x3_general",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ]
+      ]
+    },
+    "output": "特征值：0，0 ± 1i，0 ± 1i；特征方程 \\lambda^{3} + \\lambda = 0\n特征值：0，0 ± 1i，0 ± 1i\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。复特征值与特征向量按数值结果给出；重根可能使特征向量数量少于代数重数。",
+    "artifact": "{\"summary\":\"特征值：0，0 ± 1i，0 ± 1i；特征方程 \\\\lambda^{3} + \\\\lambda = 0\",\"data\":{\"eigenvalues\":[\"0\",\"0 ± 1i\",\"0 ± 1i\"],\"pairs\":[{\"eigenvectors\":[\"[0, 1, 0]\"],\"eigenvalue\":\"0\"},{\"eigenvectors\":[\"[0+1i, 0, 1]\"],\"eigenvalue\":\"0+-1i\"},{\"eigenvectors\":[\"[0-1i, 0, 1]\"],\"eigenvalue\":\"0+1i\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{3} + \\\\lambda = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。复特征值与特征向量按数值结果给出；重根可能使特征向量数量少于代数重数。\"}",
+    "isError": false,
+    "name": "eigen_3x3_complex",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "output": "特征值：0，0；特征方程 \\lambda^{2} = 0\n特征值：0，0\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。",
+    "artifact": "{\"summary\":\"特征值：0，0；特征方程 \\\\lambda^{2} = 0\",\"data\":{\"eigenvalues\":[\"0\",\"0\"],\"pairs\":[{\"eigenvectors\":[\"[1, 0]\",\"[0, 1]\"],\"eigenvalue\":\"0\"},{\"eigenvectors\":[\"[1, 0]\",\"[0, 1]\"],\"eigenvalue\":\"0\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{2} = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。\"}",
+    "isError": false,
+    "name": "eigen_zero",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          3,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          4,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          5,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          6
+        ]
+      ]
+    },
+    "output": "特征值：1，2，3，4，5，6；特征方程 \\lambda^{6} - 21\\lambda^{5} + 175\\lambda^{4} - 735\\lambda^{3} + 1624\\lambda^{2} - 1764\\lambda + 720 = 0\n特征值：1，2，3，4，5，6\n校验：特征多项式由 Faddeev–LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。",
+    "artifact": "{\"summary\":\"特征值：1，2，3，4，5，6；特征方程 \\\\lambda^{6} - 21\\\\lambda^{5} + 175\\\\lambda^{4} - 735\\\\lambda^{3} + 1624\\\\lambda^{2} - 1764\\\\lambda + 720 = 0\",\"data\":{\"eigenvalues\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"],\"pairs\":[{\"eigenvectors\":[\"[1, 0, 0, 0, 0, 0]\"],\"eigenvalue\":\"1\"},{\"eigenvectors\":[\"[0, 1, 0, 0, 0, 0]\"],\"eigenvalue\":\"2\"},{\"eigenvectors\":[\"[0, 0, 1, 0, 0, 0]\"],\"eigenvalue\":\"3\"},{\"eigenvectors\":[\"[0, 0, 0, 1, 0, 0]\"],\"eigenvalue\":\"4\"},{\"eigenvectors\":[\"[0, 0, 0, 0, 1, 0]\"],\"eigenvalue\":\"5\"},{\"eigenvectors\":[\"[0, 0, 0, 0, 0, 1]\"],\"eigenvalue\":\"6\"}]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\lambda^{6} - 21\\\\lambda^{5} + 175\\\\lambda^{4} - 735\\\\lambda^{3} + 1624\\\\lambda^{2} - 1764\\\\lambda + 720 = 0\",\"assumptions\":\"\",\"verification\":\"特征多项式由 Faddeev\\u2013LeVerrier 算法给出；特征值代回 det(A-λI) 数值近似为 0。\"}",
+    "isError": false,
+    "name": "eigen_6x6",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    "output": "线性代数 失败：当前特征值求解支持 6 阶以内矩阵（数值方法），更高阶请分块或使用数值软件。",
+    "artifact": "",
+    "isError": true,
+    "name": "eigen_7x7",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    "output": "线性代数 失败：特征值只适用于方阵。",
+    "artifact": "",
+    "isError": true,
+    "name": "eigen_nonsquare",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "eigen",
+      "matrix": []
+    },
+    "output": "线性代数 失败：matrix 不能为空矩阵。",
+    "artifact": "",
+    "isError": true,
+    "name": "eigen_empty",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "least_squares",
+      "vector": [
+        3,
+        5,
+        7
+      ],
+      "matrix": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "output": "最小二乘解：x = (1, 2)，残差范数 = 0\n系数：1, 2\n校验：正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0。",
+    "artifact": "{\"summary\":\"最小二乘解：x = (1, 2)，残差范数 = 0\",\"data\":{\"residual_norm\":0,\"coefficients\":[1,2]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = \\\\begin{bmatrix}1 \\\\\\\\ 2\\\\end{bmatrix}\",\"assumptions\":\"\",\"verification\":\"正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0。\"}",
+    "isError": false,
+    "name": "ls_line",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "least_squares",
+      "vector": [
+        1,
+        2,
+        2.5,
+        4.5
+      ],
+      "matrix": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ]
+      ]
+    },
+    "output": "最小二乘解：x = (1.1666667, 1.8333333)，残差范数 = 0.64549722\n系数：1.1666667, 1.8333333\n校验：正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0.64549722。",
+    "artifact": "{\"summary\":\"最小二乘解：x = (1.1666667, 1.8333333)，残差范数 = 0.64549722\",\"data\":{\"residual_norm\":0.64549722,\"coefficients\":[1.16666667,1.83333333]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = \\\\begin{bmatrix}1.1666667 \\\\\\\\ 1.8333333\\\\end{bmatrix}\",\"assumptions\":\"\",\"verification\":\"正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0.64549722。\"}",
+    "isError": false,
+    "name": "ls_2vars",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "least_squares",
+      "vector": [
+        2,
+        4,
+        6
+      ],
+      "matrix": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "output": "最小二乘解：x = (0, 2)，残差范数 = 0\n系数：0, 2\n校验：正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0。",
+    "artifact": "{\"summary\":\"最小二乘解：x = (0, 2)，残差范数 = 0\",\"data\":{\"residual_norm\":0,\"coefficients\":[0,2]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = \\\\begin{bmatrix}0 \\\\\\\\ 2\\\\end{bmatrix}\",\"assumptions\":\"\",\"verification\":\"正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0。\"}",
+    "isError": false,
+    "name": "ls_exact",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "least_squares",
+      "vector": [
+        5
+      ],
+      "matrix": [
+        [
+          2
+        ]
+      ]
+    },
+    "output": "最小二乘解：x = (2.5)，残差范数 = 0\n系数：2.5\n校验：正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0。",
+    "artifact": "{\"summary\":\"最小二乘解：x = (2.5)，残差范数 = 0\",\"data\":{\"residual_norm\":0,\"coefficients\":[2.5]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = \\\\begin{bmatrix}2.5\\\\end{bmatrix}\",\"assumptions\":\"\",\"verification\":\"正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0。\"}",
+    "isError": false,
+    "name": "ls_single",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "least_squares",
+      "vector": [
+        2.1,
+        3.9,
+        6.2,
+        8,
+        10.1
+      ],
+      "matrix": [
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ]
+      ]
+    },
+    "output": "最小二乘解：x = (2.04, 2.01)，残差范数 = 0.2258318\n系数：2.04, 2.01\n校验：正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0.2258318。",
+    "artifact": "{\"summary\":\"最小二乘解：x = (2.04, 2.01)，残差范数 = 0.2258318\",\"data\":{\"residual_norm\":0.2258318,\"coefficients\":[2.04,2.01]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = \\\\begin{bmatrix}2.04 \\\\\\\\ 2.01\\\\end{bmatrix}\",\"assumptions\":\"\",\"verification\":\"正规方程残差 max|Aᵀ(Ax-b)| = 0；残差范数 = 0.2258318。\"}",
+    "isError": false,
+    "name": "ls_over",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "least_squares",
+      "vector": [
+        1,
+        2,
+        3
+      ],
+      "matrix": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          3
+        ]
+      ]
+    },
+    "output": "线性代数 失败：正规方程奇异或欠定，无法给出唯一最小二乘解。",
+    "artifact": "",
+    "isError": true,
+    "name": "ls_rank_def",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "least_squares",
+      "vector": [
+        1
+      ],
+      "matrix": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    "output": "线性代数 失败：最小二乘要求 A 的行数等于 b 的长度。",
+    "artifact": "",
+    "isError": true,
+    "name": "ls_dims_mismatch",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "least_squares",
+      "matrix": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    "output": "线性代数 失败：vector 需要一维向量，例如 [1,2,3]。",
+    "artifact": "",
+    "isError": true,
+    "name": "ls_missing_vector",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "transpose",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    "output": "转置矩阵已求出（3×2）\n[1, 4]\n[2, 5]\n[3, 6]\n校验：转置两次恢复原矩阵。",
+    "artifact": "{\"summary\":\"转置矩阵已求出（3×2）\",\"data\":{\"transpose\":[[1,4],[2,5],[3,6]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 & 4 \\\\\\\\ 2 & 5 \\\\\\\\ 3 & 6\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"转置两次恢复原矩阵。\"}",
+    "isError": false,
+    "name": "transpose_rect",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "transpose",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    "output": "转置矩阵已求出（2×2）\n[1, 3]\n[2, 4]\n校验：转置两次恢复原矩阵。",
+    "artifact": "{\"summary\":\"转置矩阵已求出（2×2）\",\"data\":{\"transpose\":[[1,3],[2,4]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 & 3 \\\\\\\\ 2 & 4\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"转置两次恢复原矩阵。\"}",
+    "isError": false,
+    "name": "transpose_square",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "transpose",
+      "matrix": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ]
+      ]
+    },
+    "output": "转置矩阵已求出（1×3）\n[1, 2, 3]\n校验：转置两次恢复原矩阵。",
+    "artifact": "{\"summary\":\"转置矩阵已求出（1×3）\",\"data\":{\"transpose\":[[1,2,3]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 & 2 & 3\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"转置两次恢复原矩阵。\"}",
+    "isError": false,
+    "name": "transpose_col",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "transpose",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ]
+      ]
+    },
+    "output": "转置矩阵已求出（3×1）\n[1]\n[2]\n[3]\n校验：转置两次恢复原矩阵。",
+    "artifact": "{\"summary\":\"转置矩阵已求出（3×1）\",\"data\":{\"transpose\":[[1],[2],[3]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}1 \\\\\\\\ 2 \\\\\\\\ 3\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"转置两次恢复原矩阵。\"}",
+    "isError": false,
+    "name": "transpose_row",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "trace",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    "output": "迹 tr(A) = 5\n校验：主对角线元素之和。",
+    "artifact": "{\"summary\":\"迹 tr(A) = 5\",\"data\":{\"trace\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{tr}(A) = 5\",\"assumptions\":\"\",\"verification\":\"主对角线元素之和。\"}",
+    "isError": false,
+    "name": "trace_square",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "trace",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    "output": "迹 tr(A) = 6\n校验：主对角线元素之和。",
+    "artifact": "{\"summary\":\"迹 tr(A) = 6\",\"data\":{\"trace\":6},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{tr}(A) = 6\",\"assumptions\":\"\",\"verification\":\"主对角线元素之和。\"}",
+    "isError": false,
+    "name": "trace_rect",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "trace",
+      "matrix": [
+        [
+          7
+        ]
+      ]
+    },
+    "output": "迹 tr(A) = 7\n校验：主对角线元素之和。",
+    "artifact": "{\"summary\":\"迹 tr(A) = 7\",\"data\":{\"trace\":7},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{tr}(A) = 7\",\"assumptions\":\"\",\"verification\":\"主对角线元素之和。\"}",
+    "isError": false,
+    "name": "trace_single",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "trace",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8,
+          9
+        ]
+      ]
+    },
+    "output": "迹 tr(A) = 15\n校验：主对角线元素之和。",
+    "artifact": "{\"summary\":\"迹 tr(A) = 15\",\"data\":{\"trace\":15},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\operatorname{tr}(A) = 15\",\"assumptions\":\"\",\"verification\":\"主对角线元素之和。\"}",
+    "isError": false,
+    "name": "trace_3x3",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "matrix_b": [
+        [
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ],
+      "action": "multiply",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    "output": "矩阵乘积 C = A·B 已求出（2×2）\n[19, 22]\n[43, 50]\n校验：逐元素按行列内积计算。",
+    "artifact": "{\"summary\":\"矩阵乘积 C = A·B 已求出（2×2）\",\"data\":{\"product\":[[19,22],[43,50]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}19 & 22 \\\\\\\\ 43 & 50\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"逐元素按行列内积计算。\"}",
+    "isError": false,
+    "name": "mul_2x2",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "matrix_b": [
+        [
+          7,
+          8
+        ],
+        [
+          9,
+          10
+        ],
+        [
+          11,
+          12
+        ]
+      ],
+      "action": "multiply",
+      "matrix": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    "output": "矩阵乘积 C = A·B 已求出（2×2）\n[58, 64]\n[139, 154]\n校验：逐元素按行列内积计算。",
+    "artifact": "{\"summary\":\"矩阵乘积 C = A·B 已求出（2×2）\",\"data\":{\"product\":[[58,64],[139,154]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}58 & 64 \\\\\\\\ 139 & 154\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"逐元素按行列内积计算。\"}",
+    "isError": false,
+    "name": "mul_rect",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "matrix_b": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "action": "multiply",
+      "matrix": [
+        [
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ]
+      ]
+    },
+    "output": "矩阵乘积 C = A·B 已求出（2×2）\n[2, 3]\n[4, 5]\n校验：逐元素按行列内积计算。",
+    "artifact": "{\"summary\":\"矩阵乘积 C = A·B 已求出（2×2）\",\"data\":{\"product\":[[2,3],[4,5]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}2 & 3 \\\\\\\\ 4 & 5\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"逐元素按行列内积计算。\"}",
+    "isError": false,
+    "name": "mul_identity",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "matrix_b": [
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ],
+      "action": "multiply",
+      "matrix": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    "output": "矩阵乘积 C = A·B 已求出（1×1）\n[11]\n校验：逐元素按行列内积计算。",
+    "artifact": "{\"summary\":\"矩阵乘积 C = A·B 已求出（1×1）\",\"data\":{\"product\":[[11]]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[\\\\begin{matrix}11\\\\end{matrix}\\\\right]\",\"assumptions\":\"\",\"verification\":\"逐元素按行列内积计算。\"}",
+    "isError": false,
+    "name": "mul_row_col",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "matrix_b": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8,
+          9
+        ]
+      ],
+      "action": "multiply",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    "output": "线性代数 失败：矩阵乘法维度不匹配：左矩阵列数 2，右矩阵行数 3。",
+    "artifact": "",
+    "isError": true,
+    "name": "mul_mismatch",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "multiply",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    "output": "线性代数 失败：matrix_b 需要二维矩阵，例如 [[1,2],[3,4]]。",
+    "artifact": "",
+    "isError": true,
+    "name": "mul_missing_b",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "matrix_b": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ]
+      ],
+      "action": "multiply",
+      "matrix": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    "output": "线性代数 失败：矩阵各行列数必须一致。",
+    "artifact": "",
+    "isError": true,
+    "name": "mul_bad_b",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        4,
+        5,
+        6
+      ],
+      "action": "dot",
+      "vector": [
+        1,
+        2,
+        3
+      ]
+    },
+    "output": "点积 a·b = 32\n校验：Σa_i b_i 直接求和。",
+    "artifact": "{\"summary\":\"点积 a·b = 32\",\"data\":{\"dot\":32},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"32\",\"assumptions\":\"\",\"verification\":\"Σa_i b_i 直接求和。\"}",
+    "isError": false,
+    "name": "dot_basic",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        3,
+        4
+      ],
+      "action": "dot",
+      "vector": [
+        1,
+        -2
+      ]
+    },
+    "output": "点积 a·b = -5\n校验：Σa_i b_i 直接求和。",
+    "artifact": "{\"summary\":\"点积 a·b = -5\",\"data\":{\"dot\":-5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"-5\",\"assumptions\":\"\",\"verification\":\"Σa_i b_i 直接求和。\"}",
+    "isError": false,
+    "name": "dot_negative",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        2,
+        4
+      ],
+      "action": "dot",
+      "vector": [
+        0.5,
+        1.5
+      ]
+    },
+    "output": "点积 a·b = 7\n校验：Σa_i b_i 直接求和。",
+    "artifact": "{\"summary\":\"点积 a·b = 7\",\"data\":{\"dot\":7},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"7\",\"assumptions\":\"\",\"verification\":\"Σa_i b_i 直接求和。\"}",
+    "isError": false,
+    "name": "dot_frac",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        4
+      ],
+      "action": "dot",
+      "vector": [
+        3
+      ]
+    },
+    "output": "点积 a·b = 12\n校验：Σa_i b_i 直接求和。",
+    "artifact": "{\"summary\":\"点积 a·b = 12\",\"data\":{\"dot\":12},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"12\",\"assumptions\":\"\",\"verification\":\"Σa_i b_i 直接求和。\"}",
+    "isError": false,
+    "name": "dot_single",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        1,
+        2,
+        3
+      ],
+      "action": "dot",
+      "vector": [
+        1,
+        2
+      ]
+    },
+    "output": "线性代数 失败：点积要求两向量长度相同。",
+    "artifact": "",
+    "isError": true,
+    "name": "dot_mismatch",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "dot",
+      "vector": [
+        1,
+        2
+      ]
+    },
+    "output": "线性代数 失败：vector_b 需要一维向量，例如 [1,2,3]。",
+    "artifact": "",
+    "isError": true,
+    "name": "dot_missing_b",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        0,
+        1,
+        0
+      ],
+      "action": "cross",
+      "vector": [
+        1,
+        0,
+        0
+      ]
+    },
+    "output": "叉积 a×b = (0, 0, 1)\n校验：与 a、b 的正交性：a·c = 0，b·c = 0。",
+    "artifact": "{\"summary\":\"叉积 a×b = (0, 0, 1)\",\"data\":{\"cross\":[0,0,1]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"与 a、b 的正交性：a·c = 0，b·c = 0。\"}",
+    "isError": false,
+    "name": "cross_basic",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        4,
+        5,
+        6
+      ],
+      "action": "cross",
+      "vector": [
+        1,
+        2,
+        3
+      ]
+    },
+    "output": "叉积 a×b = (-3, 6, -3)\n校验：与 a、b 的正交性：a·c = 0，b·c = 0。",
+    "artifact": "{\"summary\":\"叉积 a×b = (-3, 6, -3)\",\"data\":{\"cross\":[-3,6,-3]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"与 a、b 的正交性：a·c = 0，b·c = 0。\"}",
+    "isError": false,
+    "name": "cross_general",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        2,
+        4,
+        6
+      ],
+      "action": "cross",
+      "vector": [
+        1,
+        2,
+        3
+      ]
+    },
+    "output": "叉积 a×b = (0, 0, 0)\n校验：与 a、b 的正交性：a·c = 0，b·c = 0。",
+    "artifact": "{\"summary\":\"叉积 a×b = (0, 0, 0)\",\"data\":{\"cross\":[0,0,0]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"与 a、b 的正交性：a·c = 0，b·c = 0。\"}",
+    "isError": false,
+    "name": "cross_parallel",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        0,
+        -1,
+        2
+      ],
+      "action": "cross",
+      "vector": [
+        -1,
+        2,
+        -3
+      ]
+    },
+    "output": "叉积 a×b = (1, 2, 1)\n校验：与 a、b 的正交性：a·c = 0，b·c = 0。",
+    "artifact": "{\"summary\":\"叉积 a×b = (1, 2, 1)\",\"data\":{\"cross\":[1,2,1]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"与 a、b 的正交性：a·c = 0，b·c = 0。\"}",
+    "isError": false,
+    "name": "cross_neg",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        3,
+        4
+      ],
+      "action": "cross",
+      "vector": [
+        1,
+        2
+      ]
+    },
+    "output": "线性代数 失败：叉积仅适用于三维向量。",
+    "artifact": "",
+    "isError": true,
+    "name": "cross_2d",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "vector_b": [
+        1,
+        2
+      ],
+      "action": "cross",
+      "vector": [
+        1,
+        2,
+        3
+      ]
+    },
+    "output": "线性代数 失败：叉积仅适用于三维向量。",
+    "artifact": "",
+    "isError": true,
+    "name": "cross_mismatch",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "norm",
+      "vector": [
+        3,
+        4
+      ]
+    },
+    "output": "向量范数 ‖v‖ = 5；向量 = (3, 4)\n校验：欧几里得范数 √(Σv_i²)。",
+    "artifact": "{\"summary\":\"向量范数 \\u2016v\\u2016 = 5；向量 = (3, 4)\",\"data\":{\"norm\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"欧几里得范数 √(Σv_i²)。\"}",
+    "isError": false,
+    "name": "norm_basic",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "norm",
+      "vector": [
+        1,
+        2,
+        3
+      ]
+    },
+    "output": "向量范数 ‖v‖ = 3.7416574；向量 = (1, 2, 3)\n校验：欧几里得范数 √(Σv_i²)。",
+    "artifact": "{\"summary\":\"向量范数 \\u2016v\\u2016 = 3.7416574；向量 = (1, 2, 3)\",\"data\":{\"norm\":3.74165739},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"欧几里得范数 √(Σv_i²)。\"}",
+    "isError": false,
+    "name": "norm_3d",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "norm",
+      "vector": [
+        0,
+        0,
+        0
+      ]
+    },
+    "output": "向量范数 ‖v‖ = 0；向量 = (0, 0, 0)\n校验：欧几里得范数 √(Σv_i²)。",
+    "artifact": "{\"summary\":\"向量范数 \\u2016v\\u2016 = 0；向量 = (0, 0, 0)\",\"data\":{\"norm\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"欧几里得范数 √(Σv_i²)。\"}",
+    "isError": false,
+    "name": "norm_zero",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "norm",
+      "vector": [
+        -3,
+        4
+      ]
+    },
+    "output": "向量范数 ‖v‖ = 5；向量 = (-3, 4)\n校验：欧几里得范数 √(Σv_i²)。",
+    "artifact": "{\"summary\":\"向量范数 \\u2016v\\u2016 = 5；向量 = (-3, 4)\",\"data\":{\"norm\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"欧几里得范数 √(Σv_i²)。\"}",
+    "isError": false,
+    "name": "norm_negative",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "norm",
+      "vector": [
+        0.5,
+        0.25,
+        0.75
+      ]
+    },
+    "output": "向量范数 ‖v‖ = 0.93541435；向量 = (0.5, 0.25, 0.75)\n校验：欧几里得范数 √(Σv_i²)。",
+    "artifact": "{\"summary\":\"向量范数 \\u2016v\\u2016 = 0.93541435；向量 = (0.5, 0.25, 0.75)\",\"data\":{\"norm\":0.93541435},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"欧几里得范数 √(Σv_i²)。\"}",
+    "isError": false,
+    "name": "norm_frac",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "norm",
+      "vector": [
+        1,
+        "a"
+      ]
+    },
+    "output": "线性代数 失败：数组第 2 项不是有效数字。",
+    "artifact": "",
+    "isError": true,
+    "name": "norm_bad",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "norm",
+      "vector": []
+    },
+    "output": "向量范数 ‖v‖ = 0；向量 = ()\n校验：欧几里得范数 √(Σv_i²)。",
+    "artifact": "{\"summary\":\"向量范数 \\u2016v\\u2016 = 0；向量 = ()\",\"data\":{\"norm\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"欧几里得范数 √(Σv_i²)。\"}",
+    "isError": false,
+    "name": "norm_empty",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "bogus",
+      "matrix": [
+        [
+          1
+        ]
+      ]
+    },
+    "output": "线性代数 失败：不支持的 action：bogus。可用 determinant、inverse、rref、rank、solve、eigen、least_squares、transpose、trace、multiply、dot、cross、norm。",
+    "artifact": "",
+    "isError": true,
+    "name": "unsupported_action",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "matrix": [
+        [
+          1
+        ]
+      ]
+    },
+    "output": "线性代数 失败：不支持的 action：。可用 determinant、inverse、rref、rank、solve、eigen、least_squares、transpose、trace、multiply、dot、cross、norm。",
+    "artifact": "",
+    "isError": true,
+    "name": "empty_action",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "action": "  DETERMINANT ",
+      "matrix": [
+        [
+          2,
+          0
+        ],
+        [
+          0,
+          3
+        ]
+      ]
+    },
+    "output": "行列式 det(A) = 6\n校验：det(A)·det(A⁻¹) 与 A·A⁻¹=I 校验通过（最大误差 0）。",
+    "artifact": "{\"summary\":\"行列式 det(A) = 6\",\"data\":{\"determinant\":6},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\det A = 6\",\"assumptions\":\"\",\"verification\":\"det(A)·det(A\\u207b¹) 与 A·A\\u207b¹=I 校验通过（最大误差 0）。\"}",
+    "isError": false,
+    "name": "action_case_spaces",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {},
+    "output": "线性代数 失败：不支持的 action：。可用 determinant、inverse、rref、rank、solve、eigen、least_squares、transpose、trace、multiply、dot、cross、norm。",
+    "artifact": "",
+    "isError": true,
+    "name": "missing_action",
+    "tool": "math_linalg"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "action": "describe"
+    },
+    "output": "样本量 n=5，均值 3，中位数 3，标准差 1.5811388，极差 4\n校验：Σx = 15 = mean×n = 15；Q1=2，Q3=4，IQR=2。",
+    "artifact": "{\"summary\":\"样本量 n=5，均值 3，中位数 3，标准差 1.5811388，极差 4\",\"data\":{\"variance_population\":2,\"q1\":2,\"q3\":4,\"max\":5,\"variance_sample\":2.5,\"count\":5,\"sum\":15,\"std_sample\":1.58113883,\"iqr\":2,\"std_population\":1.41421356,\"min\":1,\"median\":3,\"mean\":3},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=3,\\\\quad s=1.5811388\",\"assumptions\":\"\",\"verification\":\"Σx = 15 = mean×n = 15；Q1=2，Q3=4，IQR=2。\"}",
+    "isError": false,
+    "name": "desc_basic",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "action": "describe"
+    },
+    "output": "样本量 n=4，均值 2.5，中位数 2.5，标准差 1.2909944，极差 3\n校验：Σx = 10 = mean×n = 10；Q1=1.75，Q3=3.25，IQR=1.5。",
+    "artifact": "{\"summary\":\"样本量 n=4，均值 2.5，中位数 2.5，标准差 1.2909944，极差 3\",\"data\":{\"variance_population\":1.25,\"q1\":1.75,\"q3\":3.25,\"max\":4,\"variance_sample\":1.66666667,\"count\":4,\"sum\":10,\"std_sample\":1.29099445,\"iqr\":1.5,\"std_population\":1.11803399,\"min\":1,\"median\":2.5,\"mean\":2.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=2.5,\\\\quad s=1.2909944\",\"assumptions\":\"\",\"verification\":\"Σx = 10 = mean×n = 10；Q1=1.75，Q3=3.25，IQR=1.5。\"}",
+    "isError": false,
+    "name": "desc_even",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        7
+      ],
+      "action": "describe"
+    },
+    "output": "样本量 n=1，均值 7，中位数 7，标准差 —，极差 0\n校验：Σx = 7 = mean×n = 7；Q1=7，Q3=7，IQR=0。",
+    "artifact": "{\"summary\":\"样本量 n=1，均值 7，中位数 7，标准差 \\u2014，极差 0\",\"data\":{\"variance_population\":0,\"q1\":7,\"q3\":7,\"min\":7,\"median\":7,\"max\":7,\"mean\":7,\"count\":1,\"sum\":7,\"iqr\":0,\"std_population\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=7,\\\\quad s=\\\\text{\\u2014\",\"assumptions\":\"\",\"verification\":\"Σx = 7 = mean×n = 7；Q1=7，Q3=7，IQR=0。\"}",
+    "isError": false,
+    "name": "desc_single",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        -3,
+        -1,
+        0,
+        2,
+        10
+      ],
+      "action": "describe"
+    },
+    "output": "样本量 n=5，均值 1.6，中位数 0，标准差 5.0299105，极差 13\n校验：Σx = 8 = mean×n = 8；Q1=-1，Q3=2，IQR=3。",
+    "artifact": "{\"summary\":\"样本量 n=5，均值 1.6，中位数 0，标准差 5.0299105，极差 13\",\"data\":{\"variance_population\":20.24,\"q1\":-1,\"q3\":2,\"max\":10,\"variance_sample\":25.3,\"count\":5,\"sum\":8,\"std_sample\":5.02991054,\"iqr\":3,\"std_population\":4.49888875,\"min\":-3,\"median\":0,\"mean\":1.6},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=1.6,\\\\quad s=5.0299105\",\"assumptions\":\"\",\"verification\":\"Σx = 8 = mean×n = 8；Q1=-1，Q3=2，IQR=3。\"}",
+    "isError": false,
+    "name": "desc_negative",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1.5,
+        2.25,
+        3.75,
+        4,
+        5.5
+      ],
+      "action": "describe"
+    },
+    "output": "样本量 n=5，均值 3.4，中位数 3.75，标准差 1.5672428，极差 4\n校验：Σx = 17 = mean×n = 17；Q1=2.25，Q3=4，IQR=1.75。",
+    "artifact": "{\"summary\":\"样本量 n=5，均值 3.4，中位数 3.75，标准差 1.5672428，极差 4\",\"data\":{\"variance_population\":1.965,\"q1\":2.25,\"q3\":4,\"max\":5.5,\"variance_sample\":2.45625,\"count\":5,\"sum\":17,\"std_sample\":1.5672428,\"iqr\":1.75,\"std_population\":1.40178458,\"min\":1.5,\"median\":3.75,\"mean\":3.4},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=3.4,\\\\quad s=1.5672428\",\"assumptions\":\"\",\"verification\":\"Σx = 17 = mean×n = 17；Q1=2.25，Q3=4，IQR=1.75。\"}",
+    "isError": false,
+    "name": "desc_decimals",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        2,
+        2,
+        2
+      ],
+      "action": "describe"
+    },
+    "output": "样本量 n=3，均值 2，中位数 2，标准差 0，极差 0\n校验：Σx = 6 = mean×n = 6；Q1=2，Q3=2，IQR=0。",
+    "artifact": "{\"summary\":\"样本量 n=3，均值 2，中位数 2，标准差 0，极差 0\",\"data\":{\"variance_population\":0,\"q1\":2,\"q3\":2,\"max\":2,\"variance_sample\":0,\"count\":3,\"sum\":6,\"std_sample\":0,\"iqr\":0,\"std_population\":0,\"min\":2,\"median\":2,\"mean\":2},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=2,\\\\quad s=0\",\"assumptions\":\"\",\"verification\":\"Σx = 6 = mean×n = 6；Q1=2，Q3=2，IQR=0。\"}",
+    "isError": false,
+    "name": "desc_same",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2
+      ],
+      "action": "describe"
+    },
+    "output": "样本量 n=2，均值 1.5，中位数 1.5，标准差 0.70710678，极差 1\n校验：Σx = 3 = mean×n = 3；Q1=1.25，Q3=1.75，IQR=0.5。",
+    "artifact": "{\"summary\":\"样本量 n=2，均值 1.5，中位数 1.5，标准差 0.70710678，极差 1\",\"data\":{\"variance_population\":0.25,\"q1\":1.25,\"q3\":1.75,\"max\":2,\"variance_sample\":0.5,\"count\":2,\"sum\":3,\"std_sample\":0.70710678,\"iqr\":0.5,\"std_population\":0.5,\"min\":1,\"median\":1.5,\"mean\":1.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=1.5,\\\\quad s=0.70710678\",\"assumptions\":\"\",\"verification\":\"Σx = 3 = mean×n = 3；Q1=1.25，Q3=1.75，IQR=0.5。\"}",
+    "isError": false,
+    "name": "desc_two",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1000000,
+        2000000,
+        3000000
+      ],
+      "action": "describe"
+    },
+    "output": "样本量 n=3，均值 2000000，中位数 2000000，标准差 1000000，极差 2000000\n校验：Σx = 6000000 = mean×n = 6000000；Q1=1500000，Q3=2500000，IQR=1000000。",
+    "artifact": "{\"summary\":\"样本量 n=3，均值 2000000，中位数 2000000，标准差 1000000，极差 2000000\",\"data\":{\"variance_population\":9.223372036854776E10,\"q1\":1500000,\"q3\":2500000,\"max\":3000000,\"variance_sample\":9.223372036854776E10,\"count\":3,\"sum\":6000000,\"std_sample\":1000000,\"iqr\":1000000,\"std_population\":816496.58092773,\"min\":1000000,\"median\":2000000,\"mean\":2000000},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=2000000,\\\\quad s=1000000\",\"assumptions\":\"\",\"verification\":\"Σx = 6000000 = mean×n = 6000000；Q1=1500000，Q3=2500000，IQR=1000000。\"}",
+    "isError": false,
+    "name": "desc_large",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [],
+      "action": "describe"
+    },
+    "output": "概率统计 失败：data 不能为空数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "desc_empty",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "action": "describe"
+    },
+    "output": "概率统计 失败：data 需要数字数组，例如 [1.2, 3.4, 5.6]。",
+    "artifact": "",
+    "isError": true,
+    "name": "desc_missing",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        "a",
+        3
+      ],
+      "action": "describe"
+    },
+    "output": "概率统计 失败：数组第 2 项不是有效数字。",
+    "artifact": "",
+    "isError": true,
+    "name": "desc_bad_item",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        true,
+        3
+      ],
+      "action": "describe"
+    },
+    "output": "概率统计 失败：数组第 2 项不是有效数字。",
+    "artifact": "",
+    "isError": true,
+    "name": "desc_bool_item",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0.5,
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "action": "quantile"
+    },
+    "output": "0.5 分位数 = 3\n校验：位于排序后第 2.0 个插值位置（0 起始），共 5 个数据。",
+    "artifact": "{\"summary\":\"0.5 分位数 = 3\",\"data\":{\"quantile\":0.5,\"value\":3},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 2.0 个插值位置（0 起始），共 5 个数据。\"}",
+    "isError": false,
+    "name": "quant_median_odd",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0.5,
+      "data": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "action": "quantile"
+    },
+    "output": "0.5 分位数 = 2.5\n校验：位于排序后第 1.5 个插值位置（0 起始），共 4 个数据。",
+    "artifact": "{\"summary\":\"0.5 分位数 = 2.5\",\"data\":{\"quantile\":0.5,\"value\":2.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 1.5 个插值位置（0 起始），共 4 个数据。\"}",
+    "isError": false,
+    "name": "quant_median_even",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0.75,
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "action": "quantile"
+    },
+    "output": "0.75 分位数 = 4\n校验：位于排序后第 3.0 个插值位置（0 起始），共 5 个数据。",
+    "artifact": "{\"summary\":\"0.75 分位数 = 4\",\"data\":{\"quantile\":0.75,\"value\":4},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 3.0 个插值位置（0 起始），共 5 个数据。\"}",
+    "isError": false,
+    "name": "quant_q75",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0.25,
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "action": "quantile"
+    },
+    "output": "0.25 分位数 = 2\n校验：位于排序后第 1.0 个插值位置（0 起始），共 5 个数据。",
+    "artifact": "{\"summary\":\"0.25 分位数 = 2\",\"data\":{\"quantile\":0.25,\"value\":2},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 1.0 个插值位置（0 起始），共 5 个数据。\"}",
+    "isError": false,
+    "name": "quant_q25",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0,
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "quantile"
+    },
+    "output": "0.0 分位数 = 1\n校验：位于排序后第 0.0 个插值位置（0 起始），共 3 个数据。",
+    "artifact": "{\"summary\":\"0.0 分位数 = 1\",\"data\":{\"quantile\":0,\"value\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 0.0 个插值位置（0 起始），共 3 个数据。\"}",
+    "isError": false,
+    "name": "quant_q0",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 1,
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "quantile"
+    },
+    "output": "1.0 分位数 = 3\n校验：位于排序后第 2.0 个插值位置（0 起始），共 3 个数据。",
+    "artifact": "{\"summary\":\"1.0 分位数 = 3\",\"data\":{\"quantile\":1,\"value\":3},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 2.0 个插值位置（0 起始），共 3 个数据。\"}",
+    "isError": false,
+    "name": "quant_q1",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0.4,
+      "data": [
+        1,
+        10,
+        100,
+        1000
+      ],
+      "action": "quantile"
+    },
+    "output": "0.4 分位数 = 28\n校验：位于排序后第 1.2000000000000002 个插值位置（0 起始），共 4 个数据。",
+    "artifact": "{\"summary\":\"0.4 分位数 = 28\",\"data\":{\"quantile\":0.4,\"value\":28},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 1.2000000000000002 个插值位置（0 起始），共 4 个数据。\"}",
+    "isError": false,
+    "name": "quant_interp",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0.3,
+      "data": [
+        7
+      ],
+      "action": "quantile"
+    },
+    "output": "0.3 分位数 = 7\n校验：位于排序后第 0.0 个插值位置（0 起始），共 1 个数据。",
+    "artifact": "{\"summary\":\"0.3 分位数 = 7\",\"data\":{\"quantile\":0.3,\"value\":7},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 0.0 个插值位置（0 起始），共 1 个数据。\"}",
+    "isError": false,
+    "name": "quant_single",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0.9,
+      "data": [
+        5,
+        1,
+        3,
+        2,
+        4
+      ],
+      "action": "quantile"
+    },
+    "output": "0.9 分位数 = 4.6\n校验：位于排序后第 3.6 个插值位置（0 起始），共 5 个数据。",
+    "artifact": "{\"summary\":\"0.9 分位数 = 4.6\",\"data\":{\"quantile\":0.9,\"value\":4.6},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 3.6 个插值位置（0 起始），共 5 个数据。\"}",
+    "isError": false,
+    "name": "quant_unsorted",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "action": "quantile"
+    },
+    "output": "0.5 分位数 = 2.5\n校验：位于排序后第 1.5 个插值位置（0 起始），共 4 个数据。",
+    "artifact": "{\"summary\":\"0.5 分位数 = 2.5\",\"data\":{\"quantile\":0.5,\"value\":2.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"位于排序后第 1.5 个插值位置（0 起始），共 4 个数据。\"}",
+    "isError": false,
+    "name": "quant_default_q",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": -0.1,
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "quantile"
+    },
+    "output": "概率统计 失败：分位数 q 必须在 [0,1]。",
+    "artifact": "",
+    "isError": true,
+    "name": "quant_bad_q_low",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 1.1,
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "quantile"
+    },
+    "output": "概率统计 失败：分位数 q 必须在 [0,1]。",
+    "artifact": "",
+    "isError": true,
+    "name": "quant_bad_q_high",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "q": 0.5,
+      "data": [],
+      "action": "quantile"
+    },
+    "output": "概率统计 失败：data 不能为空数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "quant_empty",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "action": "quantile"
+    },
+    "output": "概率统计 失败：data 需要数字数组，例如 [1.2, 3.4, 5.6]。",
+    "artifact": "",
+    "isError": true,
+    "name": "quant_missing",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：密度/概率质量 f(0.0) = 0.39894228\n校验：非负性检查：f=0.39894228，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：密度/概率质量 f(0.0) = 0.39894228\",\"data\":{\"mode\":\"pdf\",\"x\":0,\"distribution\":\"normal\",\"value\":0.3989422804},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ pdf = 0.39894228\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.39894228，满足。\"}",
+    "isError": false,
+    "name": "normal_pdf_default",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1.5,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": 2,
+        "mu": 1
+      },
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：密度/概率质量 f(1.5) = 0.19333406\n校验：非负性检查：f=0.19333406，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：密度/概率质量 f(1.5) = 0.19333406\",\"data\":{\"mode\":\"pdf\",\"x\":1.5,\"distribution\":\"normal\",\"value\":0.1933340584},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ pdf = 0.19333406\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.19333406，满足。\"}",
+    "isError": false,
+    "name": "normal_pdf_mu_sigma",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "std": 2,
+        "mean": 1
+      },
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：密度/概率质量 f(2.0) = 0.17603266\n校验：非负性检查：f=0.17603266，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：密度/概率质量 f(2.0) = 0.17603266\",\"data\":{\"mode\":\"pdf\",\"x\":2,\"distribution\":\"normal\",\"value\":0.1760326634},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ pdf = 0.17603266\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.17603266，满足。\"}",
+    "isError": false,
+    "name": "normal_pdf_aliases",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：累积概率 F(0.0) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：累积概率 F(0.0) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":0,\"distribution\":\"normal\",\"value\":0.5000000005},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "normal_cdf_0",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 1,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：累积概率 F(1.0) = 0.84134474\n校验：CDF 值应在 [0,1] 内：实际 0.84134474，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：累积概率 F(1.0) = 0.84134474\",\"data\":{\"mode\":\"cdf\",\"x\":1,\"distribution\":\"normal\",\"value\":0.8413447362},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ cdf = 0.84134474\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.84134474，满足。\"}",
+    "isError": false,
+    "name": "normal_cdf_1",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": -1.96,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": 1,
+        "mu": 0
+      },
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：累积概率 F(-1.96) = 0.024997826\n校验：CDF 值应在 [0,1] 内：实际 0.024997826，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：累积概率 F(-1.96) = 0.024997826\",\"data\":{\"mode\":\"cdf\",\"x\":-1.96,\"distribution\":\"normal\",\"value\":0.0249978261},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ cdf = 0.024997826\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.024997826，满足。\"}",
+    "isError": false,
+    "name": "normal_cdf_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 70,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": 10,
+        "mu": 60
+      },
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：累积概率 F(70.0) = 0.84134474\n校验：CDF 值应在 [0,1] 内：实际 0.84134474，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：累积概率 F(70.0) = 0.84134474\",\"data\":{\"mode\":\"cdf\",\"x\":70,\"distribution\":\"normal\",\"value\":0.8413447362},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ cdf = 0.84134474\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.84134474，满足。\"}",
+    "isError": false,
+    "name": "normal_cdf_mu_sigma",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.975,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：分位点 Q(0.975) = 1.9599628\n校验：由分位点反算 CDF = 0.975（目标 p=0.975），误差 0。",
+    "artifact": "{\"summary\":\"NORMAL 分布：分位点 Q(0.975) = 1.9599628\",\"data\":{\"p\":0.975,\"mode\":\"quantile\",\"distribution\":\"normal\",\"value\":1.9599628033},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ quantile = 1.9599628\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.975（目标 p=0.975），误差 0。\"}",
+    "isError": false,
+    "name": "normal_quantile_975",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.5,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：分位点 Q(0.5) = 0.0000000012533141\n校验：由分位点反算 CDF = 0.5（目标 p=0.5），误差 0.000000001000003。",
+    "artifact": "{\"summary\":\"NORMAL 分布：分位点 Q(0.5) = 0.0000000012533141\",\"data\":{\"p\":0.5,\"mode\":\"quantile\",\"distribution\":\"normal\",\"value\":1.3E-9},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ quantile = 0.0000000012533141\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.5（目标 p=0.5），误差 0.000000001000003。\"}",
+    "isError": false,
+    "name": "normal_quantile_05",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.01,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 内部错误：Index 4 out of bounds for length 4",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_quantile_low",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.99,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 内部错误：Index 4 out of bounds for length 4",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_quantile_high",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.9,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": 2,
+        "mu": 10
+      },
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：分位点 Q(0.9) = 12.563104\n校验：由分位点反算 CDF = 0.9（目标 p=0.9），误差 0。",
+    "artifact": "{\"summary\":\"NORMAL 分布：分位点 Q(0.9) = 12.563104\",\"data\":{\"p\":0.9,\"mode\":\"quantile\",\"distribution\":\"normal\",\"value\":12.5631039128},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ quantile = 12.563104\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.9（目标 p=0.9），误差 0。\"}",
+    "isError": false,
+    "name": "normal_quantile_params",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": -1,
+      "upper": 1,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：概率 P(-1.0 ≤ X ≤ 1.0) = 0.68268947\n校验：概率值应在 [0,1] 内：实际 0.68268947。",
+    "artifact": "{\"summary\":\"NORMAL 分布：概率 P(-1.0 ≤ X ≤ 1.0) = 0.68268947\",\"data\":{\"mode\":\"probability_between\",\"lower\":-1,\"upper\":1,\"distribution\":\"normal\",\"value\":0.6826894723},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ probability_between = 0.68268947\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.68268947。\"}",
+    "isError": false,
+    "name": "normal_prob_between",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 5,
+      "upper": 15,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": 3,
+        "mu": 10
+      },
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：概率 P(5.0 ≤ X ≤ 15.0) = 0.90441934\n校验：概率值应在 [0,1] 内：实际 0.90441934。",
+    "artifact": "{\"summary\":\"NORMAL 分布：概率 P(5.0 ≤ X ≤ 15.0) = 0.90441934\",\"data\":{\"mode\":\"probability_between\",\"lower\":5,\"upper\":15,\"distribution\":\"normal\",\"value\":0.9044193359},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ probability_between = 0.90441934\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.90441934。\"}",
+    "isError": false,
+    "name": "normal_prob_between_params",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 1,
+      "upper": 1,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：概率 P(1.0 ≤ X ≤ 1.0) = 0\n校验：概率值应在 [0,1] 内：实际 0。",
+    "artifact": "{\"summary\":\"NORMAL 分布：概率 P(1.0 ≤ X ≤ 1.0) = 0\",\"data\":{\"mode\":\"probability_between\",\"lower\":1,\"upper\":1,\"distribution\":\"normal\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ probability_between = 0\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0。\"}",
+    "isError": false,
+    "name": "normal_prob_between_same",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": 1,
+        "mu": 0
+      },
+      "distribution": "正态"
+    },
+    "output": "正态 分布：累积概率 F(0.0) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"正态 分布：累积概率 F(0.0) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":0,\"distribution\":\"正态\",\"value\":0.5000000005},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"正态\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "normal_cn_name",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：pdf 需要 x。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_missing_x_pdf",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：cdf 需要 x。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_missing_x_cdf",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：quantile 需要 p。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_missing_p_quant",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：概率 p 必须在 (0, 1) 内。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_bad_p_0",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 1,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：概率 p 必须在 (0, 1) 内。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_bad_p_1",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": 0
+      },
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：正态分布的标准差必须为正。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_bad_sigma",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": -1
+      },
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：正态分布的标准差必须为正。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_neg_sigma",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 0,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：probability_between 需要 lower 与 upper。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_missing_bounds",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 2,
+      "upper": 1,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：upper 必须不小于 lower。",
+    "artifact": "",
+    "isError": true,
+    "name": "normal_bad_bounds",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution",
+      "distribution": "normal",
+      "params": {
+        "sigma": 1,
+        "mu": 0
+      }
+    },
+    "output": "NORMAL 分布：累积概率 F(0.0) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：累积概率 F(0.0) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":0,\"distribution\":\"normal\",\"value\":0.5000000005},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "normal_params_alias",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：密度/概率质量 f(2.0) = 0.3125\n校验：非负性检查：f=0.3125，满足。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：密度/概率质量 f(2.0) = 0.3125\",\"data\":{\"mode\":\"pdf\",\"x\":2,\"distribution\":\"binomial\",\"value\":0.3125},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ pdf = 0.3125\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.3125，满足。\"}",
+    "isError": false,
+    "name": "binom_pmf_2",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.3,
+        "n": 10
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：密度/概率质量 f(0.0) = 0.028247525\n校验：非负性检查：f=0.028247525，满足。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：密度/概率质量 f(0.0) = 0.028247525\",\"data\":{\"mode\":\"pdf\",\"x\":0,\"distribution\":\"binomial\",\"value\":0.0282475249},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ pdf = 0.028247525\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.028247525，满足。\"}",
+    "isError": false,
+    "name": "binom_pmf_0",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 5,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.8,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：密度/概率质量 f(5.0) = 0.32768\n校验：非负性检查：f=0.32768，满足。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：密度/概率质量 f(5.0) = 0.32768\",\"data\":{\"mode\":\"pdf\",\"x\":5,\"distribution\":\"binomial\",\"value\":0.32768},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ pdf = 0.32768\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.32768，满足。\"}",
+    "isError": false,
+    "name": "binom_pmf_n",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 6,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：密度/概率质量 f(6.0) = 0\n校验：非负性检查：f=0，满足。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：密度/概率质量 f(6.0) = 0\",\"data\":{\"mode\":\"pdf\",\"x\":6,\"distribution\":\"binomial\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ pdf = 0\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0，满足。\"}",
+    "isError": false,
+    "name": "binom_pmf_out",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：累积概率 F(2.0) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：累积概率 F(2.0) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":2,\"distribution\":\"binomial\",\"value\":0.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "binom_cdf_2",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 2.5,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：累积概率 F(2.5) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：累积概率 F(2.5) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":2.5,\"distribution\":\"binomial\",\"value\":0.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "binom_cdf_25_floor",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": -1,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：累积概率 F(-1.0) = 0\n校验：CDF 值应在 [0,1] 内：实际 0，满足。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：累积概率 F(-1.0) = 0\",\"data\":{\"mode\":\"cdf\",\"x\":-1,\"distribution\":\"binomial\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ cdf = 0\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0，满足。\"}",
+    "isError": false,
+    "name": "binom_cdf_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.5,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：分位点 Q(0.5) = 2\n校验：由分位点反算 CDF = 0.5（目标 p=0.5），误差 0。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：分位点 Q(0.5) = 2\",\"data\":{\"p\":0.5,\"mode\":\"quantile\",\"distribution\":\"binomial\",\"value\":2},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ quantile = 2\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.5（目标 p=0.5），误差 0。\"}",
+    "isError": false,
+    "name": "binom_quantile_05",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.9,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.3,
+        "n": 10
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：分位点 Q(0.9) = 5\n校验：由分位点反算 CDF = 0.95265101（目标 p=0.9），误差 0.052651013。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：分位点 Q(0.9) = 5\",\"data\":{\"p\":0.9,\"mode\":\"quantile\",\"distribution\":\"binomial\",\"value\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ quantile = 5\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.95265101（目标 p=0.9），误差 0.052651013。\"}",
+    "isError": false,
+    "name": "binom_quantile_09",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 1,
+      "upper": 3,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "BINOMIAL 分布：概率 P(1.0 ≤ X ≤ 3.0) = 0.625\n校验：概率值应在 [0,1] 内：实际 0.625。",
+    "artifact": "{\"summary\":\"BINOMIAL 分布：概率 P(1.0 ≤ X ≤ 3.0) = 0.625\",\"data\":{\"mode\":\"probability_between\",\"lower\":1,\"upper\":3,\"distribution\":\"binomial\",\"value\":0.625},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"binomial\\\\text{ 分布},\\\\ probability_between = 0.625\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.625。\"}",
+    "isError": false,
+    "name": "binom_prob_between",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5
+      },
+      "distribution": "binomial"
+    },
+    "output": "概率统计 失败：二项分布需要参数 n。",
+    "artifact": "",
+    "isError": true,
+    "name": "binom_missing_n",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "概率统计 失败：二项分布需要 p。",
+    "artifact": "",
+    "isError": true,
+    "name": "binom_missing_p",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "p": 1.5,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "概率统计 失败：二项分布的 p 必须在 [0, 1]。",
+    "artifact": "",
+    "isError": true,
+    "name": "binom_bad_p",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "p": -0.1,
+        "n": 5
+      },
+      "distribution": "binomial"
+    },
+    "output": "概率统计 失败：二项分布的 p 必须在 [0, 1]。",
+    "artifact": "",
+    "isError": true,
+    "name": "binom_bad_p_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "p": 0.5,
+        "n": 3
+      },
+      "distribution": "二项"
+    },
+    "output": "二项 分布：密度/概率质量 f(1.0) = 0.375\n校验：非负性检查：f=0.375，满足。",
+    "artifact": "{\"summary\":\"二项 分布：密度/概率质量 f(1.0) = 0.375\",\"data\":{\"mode\":\"pdf\",\"x\":1,\"distribution\":\"二项\",\"value\":0.375},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"二项\\\\text{ 分布},\\\\ pdf = 0.375\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.375，满足。\"}",
+    "isError": false,
+    "name": "binom_cn",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：密度/概率质量 f(0.0) = 0.13533528\n校验：非负性检查：f=0.13533528，满足。",
+    "artifact": "{\"summary\":\"POISSON 分布：密度/概率质量 f(0.0) = 0.13533528\",\"data\":{\"mode\":\"pdf\",\"x\":0,\"distribution\":\"poisson\",\"value\":0.1353352832},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ pdf = 0.13533528\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.13533528，满足。\"}",
+    "isError": false,
+    "name": "poisson_pmf_0",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 3,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：密度/概率质量 f(3.0) = 0.18044704\n校验：非负性检查：f=0.18044704，满足。",
+    "artifact": "{\"summary\":\"POISSON 分布：密度/概率质量 f(3.0) = 0.18044704\",\"data\":{\"mode\":\"pdf\",\"x\":3,\"distribution\":\"poisson\",\"value\":0.1804470443},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ pdf = 0.18044704\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.18044704，满足。\"}",
+    "isError": false,
+    "name": "poisson_pmf_3",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 2.6,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：密度/概率质量 f(2.6) = 0.18044704\n校验：非负性检查：f=0.18044704，满足。",
+    "artifact": "{\"summary\":\"POISSON 分布：密度/概率质量 f(2.6) = 0.18044704\",\"data\":{\"mode\":\"pdf\",\"x\":2.6,\"distribution\":\"poisson\",\"value\":0.1804470443},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ pdf = 0.18044704\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.18044704，满足。\"}",
+    "isError": false,
+    "name": "poisson_pmf_float",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": -1,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：密度/概率质量 f(-1.0) = 0\n校验：非负性检查：f=0，满足。",
+    "artifact": "{\"summary\":\"POISSON 分布：密度/概率质量 f(-1.0) = 0\",\"data\":{\"mode\":\"pdf\",\"x\":-1,\"distribution\":\"poisson\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ pdf = 0\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0，满足。\"}",
+    "isError": false,
+    "name": "poisson_pmf_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：累积概率 F(2.0) = 0.67667642\n校验：CDF 值应在 [0,1] 内：实际 0.67667642，满足。",
+    "artifact": "{\"summary\":\"POISSON 分布：累积概率 F(2.0) = 0.67667642\",\"data\":{\"mode\":\"cdf\",\"x\":2,\"distribution\":\"poisson\",\"value\":0.6766764162},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ cdf = 0.67667642\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.67667642，满足。\"}",
+    "isError": false,
+    "name": "poisson_cdf_2",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 2.5,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：累积概率 F(2.5) = 0.67667642\n校验：CDF 值应在 [0,1] 内：实际 0.67667642，满足。",
+    "artifact": "{\"summary\":\"POISSON 分布：累积概率 F(2.5) = 0.67667642\",\"data\":{\"mode\":\"cdf\",\"x\":2.5,\"distribution\":\"poisson\",\"value\":0.6766764162},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ cdf = 0.67667642\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.67667642，满足。\"}",
+    "isError": false,
+    "name": "poisson_cdf_25",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.5,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：分位点 Q(0.5) = 2\n校验：由分位点反算 CDF = 0.67667642（目标 p=0.5），误差 0.17667642。",
+    "artifact": "{\"summary\":\"POISSON 分布：分位点 Q(0.5) = 2\",\"data\":{\"p\":0.5,\"mode\":\"quantile\",\"distribution\":\"poisson\",\"value\":2},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ quantile = 2\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.67667642（目标 p=0.5），误差 0.17667642。\"}",
+    "isError": false,
+    "name": "poisson_quantile_05",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.9,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 4
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：分位点 Q(0.9) = 7\n校验：由分位点反算 CDF = 0.94886638（目标 p=0.9），误差 0.048866384。",
+    "artifact": "{\"summary\":\"POISSON 分布：分位点 Q(0.9) = 7\",\"data\":{\"p\":0.9,\"mode\":\"quantile\",\"distribution\":\"poisson\",\"value\":7},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ quantile = 7\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.94886638（目标 p=0.9），误差 0.048866384。\"}",
+    "isError": false,
+    "name": "poisson_quantile_09",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 1,
+      "upper": 3,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "poisson"
+    },
+    "output": "POISSON 分布：概率 P(1.0 ≤ X ≤ 3.0) = 0.45111761\n校验：概率值应在 [0,1] 内：实际 0.45111761。",
+    "artifact": "{\"summary\":\"POISSON 分布：概率 P(1.0 ≤ X ≤ 3.0) = 0.45111761\",\"data\":{\"mode\":\"probability_between\",\"lower\":1,\"upper\":3,\"distribution\":\"poisson\",\"value\":0.4511176108},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"poisson\\\\text{ 分布},\\\\ probability_between = 0.45111761\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.45111761。\"}",
+    "isError": false,
+    "name": "poisson_prob_between",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "distribution": "poisson"
+    },
+    "output": "概率统计 失败：泊松分布需要参数 lambda。",
+    "artifact": "",
+    "isError": true,
+    "name": "poisson_missing_lambda",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 0
+      },
+      "distribution": "poisson"
+    },
+    "output": "概率统计 失败：泊松分布的 λ 必须为正。",
+    "artifact": "",
+    "isError": true,
+    "name": "poisson_bad_lambda",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 1
+      },
+      "distribution": "泊松"
+    },
+    "output": "泊松 分布：密度/概率质量 f(1.0) = 0.36787944\n校验：非负性检查：f=0.36787944，满足。",
+    "artifact": "{\"summary\":\"泊松 分布：密度/概率质量 f(1.0) = 0.36787944\",\"data\":{\"mode\":\"pdf\",\"x\":1,\"distribution\":\"泊松\",\"value\":0.3678794412},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"泊松\\\\text{ 分布},\\\\ pdf = 0.36787944\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.36787944，满足。\"}",
+    "isError": false,
+    "name": "poisson_cn",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0.5,
+      "action": "distribution",
+      "dist_params": {
+        "a": 0,
+        "b": 1
+      },
+      "distribution": "uniform"
+    },
+    "output": "UNIFORM 分布：密度/概率质量 f(0.5) = 1\n校验：非负性检查：f=1，满足。",
+    "artifact": "{\"summary\":\"UNIFORM 分布：密度/概率质量 f(0.5) = 1\",\"data\":{\"mode\":\"pdf\",\"x\":0.5,\"distribution\":\"uniform\",\"value\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"uniform\\\\text{ 分布},\\\\ pdf = 1\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=1，满足。\"}",
+    "isError": false,
+    "name": "uniform_pdf_inside",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "a": 0,
+        "b": 2
+      },
+      "distribution": "uniform"
+    },
+    "output": "UNIFORM 分布：密度/概率质量 f(2.0) = 0.5\n校验：非负性检查：f=0.5，满足。",
+    "artifact": "{\"summary\":\"UNIFORM 分布：密度/概率质量 f(2.0) = 0.5\",\"data\":{\"mode\":\"pdf\",\"x\":2,\"distribution\":\"uniform\",\"value\":0.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"uniform\\\\text{ 分布},\\\\ pdf = 0.5\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.5，满足。\"}",
+    "isError": false,
+    "name": "uniform_pdf_edge",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 3,
+      "action": "distribution",
+      "dist_params": {
+        "a": 0,
+        "b": 2
+      },
+      "distribution": "uniform"
+    },
+    "output": "UNIFORM 分布：密度/概率质量 f(3.0) = 0\n校验：非负性检查：f=0，满足。",
+    "artifact": "{\"summary\":\"UNIFORM 分布：密度/概率质量 f(3.0) = 0\",\"data\":{\"mode\":\"pdf\",\"x\":3,\"distribution\":\"uniform\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"uniform\\\\text{ 分布},\\\\ pdf = 0\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0，满足。\"}",
+    "isError": false,
+    "name": "uniform_pdf_out",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0.25,
+      "action": "distribution",
+      "dist_params": {
+        "a": 0,
+        "b": 2
+      },
+      "distribution": "uniform"
+    },
+    "output": "UNIFORM 分布：累积概率 F(0.25) = 0.125\n校验：CDF 值应在 [0,1] 内：实际 0.125，满足。",
+    "artifact": "{\"summary\":\"UNIFORM 分布：累积概率 F(0.25) = 0.125\",\"data\":{\"mode\":\"cdf\",\"x\":0.25,\"distribution\":\"uniform\",\"value\":0.125},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"uniform\\\\text{ 分布},\\\\ cdf = 0.125\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.125，满足。\"}",
+    "isError": false,
+    "name": "uniform_cdf",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": -1,
+      "action": "distribution",
+      "dist_params": {
+        "a": 0,
+        "b": 2
+      },
+      "distribution": "uniform"
+    },
+    "output": "UNIFORM 分布：累积概率 F(-1.0) = 0\n校验：CDF 值应在 [0,1] 内：实际 0，满足。",
+    "artifact": "{\"summary\":\"UNIFORM 分布：累积概率 F(-1.0) = 0\",\"data\":{\"mode\":\"cdf\",\"x\":-1,\"distribution\":\"uniform\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"uniform\\\\text{ 分布},\\\\ cdf = 0\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0，满足。\"}",
+    "isError": false,
+    "name": "uniform_cdf_below",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.25,
+      "action": "distribution",
+      "dist_params": {
+        "a": 2,
+        "b": 10
+      },
+      "distribution": "uniform"
+    },
+    "output": "UNIFORM 分布：分位点 Q(0.25) = 4\n校验：由分位点反算 CDF = 0.25（目标 p=0.25），误差 0。",
+    "artifact": "{\"summary\":\"UNIFORM 分布：分位点 Q(0.25) = 4\",\"data\":{\"p\":0.25,\"mode\":\"quantile\",\"distribution\":\"uniform\",\"value\":4},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"uniform\\\\text{ 分布},\\\\ quantile = 4\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.25（目标 p=0.25），误差 0。\"}",
+    "isError": false,
+    "name": "uniform_quantile",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 0.2,
+      "upper": 0.8,
+      "action": "distribution",
+      "dist_params": {
+        "a": 0,
+        "b": 1
+      },
+      "distribution": "uniform"
+    },
+    "output": "UNIFORM 分布：概率 P(0.2 ≤ X ≤ 0.8) = 0.6\n校验：概率值应在 [0,1] 内：实际 0.6。",
+    "artifact": "{\"summary\":\"UNIFORM 分布：概率 P(0.2 ≤ X ≤ 0.8) = 0.6\",\"data\":{\"mode\":\"probability_between\",\"lower\":0.2,\"upper\":0.8,\"distribution\":\"uniform\",\"value\":0.6},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"uniform\\\\text{ 分布},\\\\ probability_between = 0.6\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.6。\"}",
+    "isError": false,
+    "name": "uniform_prob_between",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0.5,
+      "action": "distribution",
+      "distribution": "uniform"
+    },
+    "output": "UNIFORM 分布：密度/概率质量 f(0.5) = 1\n校验：非负性检查：f=1，满足。",
+    "artifact": "{\"summary\":\"UNIFORM 分布：密度/概率质量 f(0.5) = 1\",\"data\":{\"mode\":\"pdf\",\"x\":0.5,\"distribution\":\"uniform\",\"value\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"uniform\\\\text{ 分布},\\\\ pdf = 1\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=1，满足。\"}",
+    "isError": false,
+    "name": "uniform_default_params",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0.5,
+      "action": "distribution",
+      "dist_params": {
+        "a": 1,
+        "b": 1
+      },
+      "distribution": "uniform"
+    },
+    "output": "概率统计 失败：均匀分布需要 a < b。",
+    "artifact": "",
+    "isError": true,
+    "name": "uniform_bad_params",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0.5,
+      "action": "distribution",
+      "distribution": "均匀"
+    },
+    "output": "均匀 分布：累积概率 F(0.5) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"均匀 分布：累积概率 F(0.5) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":0.5,\"distribution\":\"均匀\",\"value\":0.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"均匀\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "uniform_cn",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 1
+      },
+      "distribution": "exponential"
+    },
+    "output": "EXPONENTIAL 分布：密度/概率质量 f(1.0) = 0.36787944\n校验：非负性检查：f=0.36787944，满足。",
+    "artifact": "{\"summary\":\"EXPONENTIAL 分布：密度/概率质量 f(1.0) = 0.36787944\",\"data\":{\"mode\":\"pdf\",\"x\":1,\"distribution\":\"exponential\",\"value\":0.3678794412},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"exponential\\\\text{ 分布},\\\\ pdf = 0.36787944\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.36787944，满足。\"}",
+    "isError": false,
+    "name": "exp_pdf_1",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": -1,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 1
+      },
+      "distribution": "exponential"
+    },
+    "output": "EXPONENTIAL 分布：密度/概率质量 f(-1.0) = 0\n校验：非负性检查：f=0，满足。",
+    "artifact": "{\"summary\":\"EXPONENTIAL 分布：密度/概率质量 f(-1.0) = 0\",\"data\":{\"mode\":\"pdf\",\"x\":-1,\"distribution\":\"exponential\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"exponential\\\\text{ 分布},\\\\ pdf = 0\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0，满足。\"}",
+    "isError": false,
+    "name": "exp_pdf_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "exponential"
+    },
+    "output": "EXPONENTIAL 分布：累积概率 F(1.0) = 0.86466472\n校验：CDF 值应在 [0,1] 内：实际 0.86466472，满足。",
+    "artifact": "{\"summary\":\"EXPONENTIAL 分布：累积概率 F(1.0) = 0.86466472\",\"data\":{\"mode\":\"cdf\",\"x\":1,\"distribution\":\"exponential\",\"value\":0.8646647168},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"exponential\\\\text{ 分布},\\\\ cdf = 0.86466472\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.86466472，满足。\"}",
+    "isError": false,
+    "name": "exp_cdf_1",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": -1,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "exponential"
+    },
+    "output": "EXPONENTIAL 分布：累积概率 F(-1.0) = 0\n校验：CDF 值应在 [0,1] 内：实际 0，满足。",
+    "artifact": "{\"summary\":\"EXPONENTIAL 分布：累积概率 F(-1.0) = 0\",\"data\":{\"mode\":\"cdf\",\"x\":-1,\"distribution\":\"exponential\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"exponential\\\\text{ 分布},\\\\ cdf = 0\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0，满足。\"}",
+    "isError": false,
+    "name": "exp_cdf_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.5,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 2
+      },
+      "distribution": "exponential"
+    },
+    "output": "EXPONENTIAL 分布：分位点 Q(0.5) = 0.34657359\n校验：由分位点反算 CDF = 0.5（目标 p=0.5），误差 0。",
+    "artifact": "{\"summary\":\"EXPONENTIAL 分布：分位点 Q(0.5) = 0.34657359\",\"data\":{\"p\":0.5,\"mode\":\"quantile\",\"distribution\":\"exponential\",\"value\":0.3465735903},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"exponential\\\\text{ 分布},\\\\ quantile = 0.34657359\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.5（目标 p=0.5），误差 0。\"}",
+    "isError": false,
+    "name": "exp_quantile",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.9,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 1
+      },
+      "distribution": "exponential"
+    },
+    "output": "EXPONENTIAL 分布：分位点 Q(0.9) = 2.3025851\n校验：由分位点反算 CDF = 0.9（目标 p=0.9），误差 0。",
+    "artifact": "{\"summary\":\"EXPONENTIAL 分布：分位点 Q(0.9) = 2.3025851\",\"data\":{\"p\":0.9,\"mode\":\"quantile\",\"distribution\":\"exponential\",\"value\":2.302585093},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"exponential\\\\text{ 分布},\\\\ quantile = 2.3025851\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.9（目标 p=0.9），误差 0。\"}",
+    "isError": false,
+    "name": "exp_quantile_09",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 1,
+      "upper": 2,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 1
+      },
+      "distribution": "exponential"
+    },
+    "output": "EXPONENTIAL 分布：概率 P(1.0 ≤ X ≤ 2.0) = 0.23254416\n校验：概率值应在 [0,1] 内：实际 0.23254416。",
+    "artifact": "{\"summary\":\"EXPONENTIAL 分布：概率 P(1.0 ≤ X ≤ 2.0) = 0.23254416\",\"data\":{\"mode\":\"probability_between\",\"lower\":1,\"upper\":2,\"distribution\":\"exponential\",\"value\":0.2325441579},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"exponential\\\\text{ 分布},\\\\ probability_between = 0.23254416\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.23254416。\"}",
+    "isError": false,
+    "name": "exp_prob_between",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "distribution": "exponential"
+    },
+    "output": "EXPONENTIAL 分布：密度/概率质量 f(1.0) = 0.36787944\n校验：非负性检查：f=0.36787944，满足。",
+    "artifact": "{\"summary\":\"EXPONENTIAL 分布：密度/概率质量 f(1.0) = 0.36787944\",\"data\":{\"mode\":\"pdf\",\"x\":1,\"distribution\":\"exponential\",\"value\":0.3678794412},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"exponential\\\\text{ 分布},\\\\ pdf = 0.36787944\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.36787944，满足。\"}",
+    "isError": false,
+    "name": "exp_default_lambda",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "lambda": 0
+      },
+      "distribution": "exponential"
+    },
+    "output": "概率统计 失败：指数分布的 lambda 必须为正。",
+    "artifact": "",
+    "isError": true,
+    "name": "exp_bad_lambda",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "distribution": "指数"
+    },
+    "output": "指数 分布：密度/概率质量 f(1.0) = 0.36787944\n校验：非负性检查：f=0.36787944，满足。",
+    "artifact": "{\"summary\":\"指数 分布：密度/概率质量 f(1.0) = 0.36787944\",\"data\":{\"mode\":\"pdf\",\"x\":1,\"distribution\":\"指数\",\"value\":0.3678794412},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"指数\\\\text{ 分布},\\\\ pdf = 0.36787944\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.36787944，满足。\"}",
+    "isError": false,
+    "name": "exp_cn",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "df": 10
+      },
+      "distribution": "t"
+    },
+    "output": "T 分布：密度/概率质量 f(0.0) = 0.38910838\n校验：非负性检查：f=0.38910838，满足。",
+    "artifact": "{\"summary\":\"T 分布：密度/概率质量 f(0.0) = 0.38910838\",\"data\":{\"mode\":\"pdf\",\"x\":0,\"distribution\":\"t\",\"value\":0.389108384},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"t\\\\text{ 分布},\\\\ pdf = 0.38910838\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.38910838，满足。\"}",
+    "isError": false,
+    "name": "t_pdf_0_df10",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "df": 5
+      },
+      "distribution": "t"
+    },
+    "output": "T 分布：密度/概率质量 f(1.0) = 0.2196798\n校验：非负性检查：f=0.2196798，满足。",
+    "artifact": "{\"summary\":\"T 分布：密度/概率质量 f(1.0) = 0.2196798\",\"data\":{\"mode\":\"pdf\",\"x\":1,\"distribution\":\"t\",\"value\":0.2196797974},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"t\\\\text{ 分布},\\\\ pdf = 0.2196798\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.2196798，满足。\"}",
+    "isError": false,
+    "name": "t_pdf_1_df5",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "df": 10
+      },
+      "distribution": "t"
+    },
+    "output": "T 分布：累积概率 F(0.0) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"T 分布：累积概率 F(0.0) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":0,\"distribution\":\"t\",\"value\":0.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"t\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "t_cdf_0",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "df": 10
+      },
+      "distribution": "t"
+    },
+    "output": "T 分布：累积概率 F(2.0) = 0.96330598\n校验：CDF 值应在 [0,1] 内：实际 0.96330598，满足。",
+    "artifact": "{\"summary\":\"T 分布：累积概率 F(2.0) = 0.96330598\",\"data\":{\"mode\":\"cdf\",\"x\":2,\"distribution\":\"t\",\"value\":0.9633059826},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"t\\\\text{ 分布},\\\\ cdf = 0.96330598\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.96330598，满足。\"}",
+    "isError": false,
+    "name": "t_cdf_2",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": -2,
+      "action": "distribution",
+      "dist_params": {
+        "df": 10
+      },
+      "distribution": "t"
+    },
+    "output": "T 分布：累积概率 F(-2.0) = 0.036694017\n校验：CDF 值应在 [0,1] 内：实际 0.036694017，满足。",
+    "artifact": "{\"summary\":\"T 分布：累积概率 F(-2.0) = 0.036694017\",\"data\":{\"mode\":\"cdf\",\"x\":-2,\"distribution\":\"t\",\"value\":0.0366940174},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"t\\\\text{ 分布},\\\\ cdf = 0.036694017\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.036694017，满足。\"}",
+    "isError": false,
+    "name": "t_cdf_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.975,
+      "action": "distribution",
+      "dist_params": {
+        "df": 10
+      },
+      "distribution": "t"
+    },
+    "output": "T 分布：分位点 Q(0.975) = 2.2281389\n校验：由分位点反算 CDF = 0.975（目标 p=0.975），误差 0。",
+    "artifact": "{\"summary\":\"T 分布：分位点 Q(0.975) = 2.2281389\",\"data\":{\"p\":0.975,\"mode\":\"quantile\",\"distribution\":\"t\",\"value\":2.228138852},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"t\\\\text{ 分布},\\\\ quantile = 2.2281389\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.975（目标 p=0.975），误差 0。\"}",
+    "isError": false,
+    "name": "t_quantile_975",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.5,
+      "action": "distribution",
+      "dist_params": {
+        "df": 5
+      },
+      "distribution": "t"
+    },
+    "output": "T 分布：分位点 Q(0.5) = -0.000000021073424\n校验：由分位点反算 CDF = 0.5（目标 p=0.5），误差 0。",
+    "artifact": "{\"summary\":\"T 分布：分位点 Q(0.5) = -0.000000021073424\",\"data\":{\"p\":0.5,\"mode\":\"quantile\",\"distribution\":\"t\",\"value\":-2.11E-8},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"t\\\\text{ 分布},\\\\ quantile = -0.000000021073424\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.5（目标 p=0.5），误差 0。\"}",
+    "isError": false,
+    "name": "t_quantile_05",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": -2,
+      "upper": 2,
+      "action": "distribution",
+      "dist_params": {
+        "df": 10
+      },
+      "distribution": "t"
+    },
+    "output": "T 分布：概率 P(-2.0 ≤ X ≤ 2.0) = 0.92661197\n校验：概率值应在 [0,1] 内：实际 0.92661197。",
+    "artifact": "{\"summary\":\"T 分布：概率 P(-2.0 ≤ X ≤ 2.0) = 0.92661197\",\"data\":{\"mode\":\"probability_between\",\"lower\":-2,\"upper\":2,\"distribution\":\"t\",\"value\":0.9266119652},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"t\\\\text{ 分布},\\\\ probability_between = 0.92661197\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.92661197。\"}",
+    "isError": false,
+    "name": "t_prob_between",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "distribution": "t"
+    },
+    "output": "概率统计 失败：t 分布需要 df。",
+    "artifact": "",
+    "isError": true,
+    "name": "t_missing_df",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "df": 0
+      },
+      "distribution": "t"
+    },
+    "output": "概率统计 失败：t 分布自由度必须为正。",
+    "artifact": "",
+    "isError": true,
+    "name": "t_bad_df",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "df": -1
+      },
+      "distribution": "t"
+    },
+    "output": "概率统计 失败：t 分布自由度必须为正。",
+    "artifact": "",
+    "isError": true,
+    "name": "t_neg_df",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "df": 2
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：密度/概率质量 f(1.0) = 0.30326533\n校验：非负性检查：f=0.30326533，满足。",
+    "artifact": "{\"summary\":\"CHI2 分布：密度/概率质量 f(1.0) = 0.30326533\",\"data\":{\"mode\":\"pdf\",\"x\":1,\"distribution\":\"chi2\",\"value\":0.3032653299},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ pdf = 0.30326533\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.30326533，满足。\"}",
+    "isError": false,
+    "name": "chi2_pdf_1",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "df": 5
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：密度/概率质量 f(2.0) = 0.13836917\n校验：非负性检查：f=0.13836917，满足。",
+    "artifact": "{\"summary\":\"CHI2 分布：密度/概率质量 f(2.0) = 0.13836917\",\"data\":{\"mode\":\"pdf\",\"x\":2,\"distribution\":\"chi2\",\"value\":0.1383691658},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ pdf = 0.13836917\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.13836917，满足。\"}",
+    "isError": false,
+    "name": "chi2_pdf_df5",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "df": 1
+      },
+      "distribution": "chi2"
+    },
+    "output": "概率统计 失败：分布计算得到非有限值，请检查参数（如 sigma>0、df>0、0≤p≤1）。",
+    "artifact": "",
+    "isError": true,
+    "name": "chi2_pdf_zero_df1",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "df": 2
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：密度/概率质量 f(0.0) = 0.5\n校验：非负性检查：f=0.5，满足。",
+    "artifact": "{\"summary\":\"CHI2 分布：密度/概率质量 f(0.0) = 0.5\",\"data\":{\"mode\":\"pdf\",\"x\":0,\"distribution\":\"chi2\",\"value\":0.5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ pdf = 0.5\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.5，满足。\"}",
+    "isError": false,
+    "name": "chi2_pdf_zero_df2",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "df": 3
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：密度/概率质量 f(0.0) = 0\n校验：非负性检查：f=0，满足。",
+    "artifact": "{\"summary\":\"CHI2 分布：密度/概率质量 f(0.0) = 0\",\"data\":{\"mode\":\"pdf\",\"x\":0,\"distribution\":\"chi2\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ pdf = 0\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0，满足。\"}",
+    "isError": false,
+    "name": "chi2_pdf_zero_df3",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": -1,
+      "action": "distribution",
+      "dist_params": {
+        "df": 2
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：密度/概率质量 f(-1.0) = 0\n校验：非负性检查：f=0，满足。",
+    "artifact": "{\"summary\":\"CHI2 分布：密度/概率质量 f(-1.0) = 0\",\"data\":{\"mode\":\"pdf\",\"x\":-1,\"distribution\":\"chi2\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ pdf = 0\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0，满足。\"}",
+    "isError": false,
+    "name": "chi2_pdf_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "df": 2
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：累积概率 F(1.0) = 0.39346934\n校验：CDF 值应在 [0,1] 内：实际 0.39346934，满足。",
+    "artifact": "{\"summary\":\"CHI2 分布：累积概率 F(1.0) = 0.39346934\",\"data\":{\"mode\":\"cdf\",\"x\":1,\"distribution\":\"chi2\",\"value\":0.3934693403},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ cdf = 0.39346934\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.39346934，满足。\"}",
+    "isError": false,
+    "name": "chi2_cdf_1",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 5,
+      "action": "distribution",
+      "dist_params": {
+        "df": 3
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：累积概率 F(5.0) = 0.82820286\n校验：CDF 值应在 [0,1] 内：实际 0.82820286，满足。",
+    "artifact": "{\"summary\":\"CHI2 分布：累积概率 F(5.0) = 0.82820286\",\"data\":{\"mode\":\"cdf\",\"x\":5,\"distribution\":\"chi2\",\"value\":0.8282028557},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ cdf = 0.82820286\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.82820286，满足。\"}",
+    "isError": false,
+    "name": "chi2_cdf_5",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "df": 2
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：累积概率 F(0.0) = 0\n校验：CDF 值应在 [0,1] 内：实际 0，满足。",
+    "artifact": "{\"summary\":\"CHI2 分布：累积概率 F(0.0) = 0\",\"data\":{\"mode\":\"cdf\",\"x\":0,\"distribution\":\"chi2\",\"value\":0},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ cdf = 0\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0，满足。\"}",
+    "isError": false,
+    "name": "chi2_cdf_0",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.95,
+      "action": "distribution",
+      "dist_params": {
+        "df": 5
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：分位点 Q(0.95) = 11.070498\n校验：由分位点反算 CDF = 0.95（目标 p=0.95），误差 0。",
+    "artifact": "{\"summary\":\"CHI2 分布：分位点 Q(0.95) = 11.070498\",\"data\":{\"p\":0.95,\"mode\":\"quantile\",\"distribution\":\"chi2\",\"value\":11.0704976935},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ quantile = 11.070498\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.95（目标 p=0.95），误差 0。\"}",
+    "isError": false,
+    "name": "chi2_quantile_95",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.5,
+      "action": "distribution",
+      "dist_params": {
+        "df": 1
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：分位点 Q(0.5) = 0.45493642\n校验：由分位点反算 CDF = 0.5（目标 p=0.5），误差 0。",
+    "artifact": "{\"summary\":\"CHI2 分布：分位点 Q(0.5) = 0.45493642\",\"data\":{\"p\":0.5,\"mode\":\"quantile\",\"distribution\":\"chi2\",\"value\":0.4549364231},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ quantile = 0.45493642\",\"assumptions\":\"\",\"verification\":\"由分位点反算 CDF = 0.5（目标 p=0.5），误差 0。\"}",
+    "isError": false,
+    "name": "chi2_quantile_05",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "probability_between",
+      "lower": 1,
+      "upper": 5,
+      "action": "distribution",
+      "dist_params": {
+        "df": 3
+      },
+      "distribution": "chi2"
+    },
+    "output": "CHI2 分布：概率 P(1.0 ≤ X ≤ 5.0) = 0.62945481\n校验：概率值应在 [0,1] 内：实际 0.62945481。",
+    "artifact": "{\"summary\":\"CHI2 分布：概率 P(1.0 ≤ X ≤ 5.0) = 0.62945481\",\"data\":{\"mode\":\"probability_between\",\"lower\":1,\"upper\":5,\"distribution\":\"chi2\",\"value\":0.6294548126},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chi2\\\\text{ 分布},\\\\ probability_between = 0.62945481\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.62945481。\"}",
+    "isError": false,
+    "name": "chi2_prob_between",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "df": 3
+      },
+      "distribution": "chisquare"
+    },
+    "output": "CHISQUARE 分布：密度/概率质量 f(2.0) = 0.20755375\n校验：非负性检查：f=0.20755375，满足。",
+    "artifact": "{\"summary\":\"CHISQUARE 分布：密度/概率质量 f(2.0) = 0.20755375\",\"data\":{\"mode\":\"pdf\",\"x\":2,\"distribution\":\"chisquare\",\"value\":0.2075537487},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"chisquare\\\\text{ 分布},\\\\ pdf = 0.20755375\",\"assumptions\":\"\",\"verification\":\"非负性检查：f=0.20755375，满足。\"}",
+    "isError": false,
+    "name": "chi2_alias_chisquare",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 2,
+      "action": "distribution",
+      "dist_params": {
+        "df": 3
+      },
+      "distribution": "卡方"
+    },
+    "output": "卡方 分布：累积概率 F(2.0) = 0.4275933\n校验：CDF 值应在 [0,1] 内：实际 0.4275933，满足。",
+    "artifact": "{\"summary\":\"卡方 分布：累积概率 F(2.0) = 0.4275933\",\"data\":{\"mode\":\"cdf\",\"x\":2,\"distribution\":\"卡方\",\"value\":0.4275932955},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"卡方\\\\text{ 分布},\\\\ cdf = 0.4275933\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.4275933，满足。\"}",
+    "isError": false,
+    "name": "chi2_cn",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "distribution": "chi2"
+    },
+    "output": "概率统计 失败：卡方分布需要 df。",
+    "artifact": "",
+    "isError": true,
+    "name": "chi2_missing_df",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "df": 0
+      },
+      "distribution": "chi2"
+    },
+    "output": "概率统计 失败：卡方分布自由度必须为正。",
+    "artifact": "",
+    "isError": true,
+    "name": "chi2_bad_df",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution"
+    },
+    "output": "概率统计 失败：distribution 需要 distribution 名称。",
+    "artifact": "",
+    "isError": true,
+    "name": "dist_missing_name",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0.5,
+      "action": "distribution",
+      "distribution": "beta"
+    },
+    "output": "概率统计 失败：不支持的分布：beta。",
+    "artifact": "",
+    "isError": true,
+    "name": "dist_unknown",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pdf",
+      "x": 1,
+      "action": "distribution",
+      "distribution": "伽马"
+    },
+    "output": "概率统计 失败：不支持的分布：伽马。支持 normal、binomial、poisson、uniform、exponential、t、chi2。",
+    "artifact": "",
+    "isError": true,
+    "name": "dist_unknown_cn",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "median",
+      "x": 0,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "概率统计 失败：不支持的 mode：median。可用 pdf、cdf、quantile、probability_between。",
+    "artifact": "",
+    "isError": true,
+    "name": "dist_bad_mode",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "pmf",
+      "x": 0,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：密度/概率质量 f(0.0) = 0.39894228\n校验：概率值应在 [0,1] 内：实际 0.39894228。",
+    "artifact": "{\"summary\":\"NORMAL 分布：密度/概率质量 f(0.0) = 0.39894228\",\"data\":{\"mode\":\"pmf\",\"x\":0,\"distribution\":\"normal\",\"value\":0.3989422804},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ pmf = 0.39894228\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.39894228。\"}",
+    "isError": false,
+    "name": "dist_pmf_alias",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "density",
+      "x": 0,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：密度/概率质量 f(0.0) = 0.39894228\n校验：概率值应在 [0,1] 内：实际 0.39894228。",
+    "artifact": "{\"summary\":\"NORMAL 分布：密度/概率质量 f(0.0) = 0.39894228\",\"data\":{\"mode\":\"density\",\"x\":0,\"distribution\":\"normal\",\"value\":0.3989422804},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ density = 0.39894228\",\"assumptions\":\"\",\"verification\":\"概率值应在 [0,1] 内：实际 0.39894228。\"}",
+    "isError": false,
+    "name": "dist_density_alias",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "x": 0,
+      "action": "distribution",
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：累积概率 F(0.0) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：累积概率 F(0.0) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":0,\"distribution\":\"normal\",\"value\":0.5000000005},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "dist_cdf_default_mode",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "quantile",
+      "p": 0.5,
+      "action": "distribution",
+      "distribution": "beta"
+    },
+    "output": "概率统计 失败：不支持的分布：beta。",
+    "artifact": "",
+    "isError": true,
+    "name": "dist_unknown_quantile",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 1,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": 1e-320
+      },
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：累积概率 F(1.0) = 1\n校验：CDF 值应在 [0,1] 内：实际 1，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：累积概率 F(1.0) = 1\",\"data\":{\"mode\":\"cdf\",\"x\":1,\"distribution\":\"normal\",\"value\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ cdf = 1\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 1，满足。\"}",
+    "isError": false,
+    "name": "dist_nonfinite",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        10,
+        12,
+        13,
+        11,
+        14
+      ],
+      "action": "interval"
+    },
+    "output": "95% 置信区间：[10.036757, 13.963243]\n校验：样本均值 12 位于区间中点；使用样本标准差与 t 分布（df=4）。",
+    "artifact": "{\"summary\":\"95% 置信区间：[10.036757, 13.963243]\",\"data\":{\"margin\":1.96324316,\"lower\":10.03675684,\"upper\":13.96324316,\"confidence\":0.95},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[10.036757,\\\\ 13.963243\\\\right]\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"样本均值 12 位于区间中点；使用样本标准差与 t 分布（df=4）。\"}",
+    "isError": false,
+    "name": "interval_t_default",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "sigma": 2,
+      "data": [
+        10,
+        12,
+        13,
+        11,
+        14
+      ],
+      "action": "interval"
+    },
+    "output": "95% 置信区间：[10.246956, 13.753044]\n校验：样本均值 12 位于区间中点；已知 σ=2，使用正态分位数。",
+    "artifact": "{\"summary\":\"95% 置信区间：[10.246956, 13.753044]\",\"data\":{\"margin\":1.75304402,\"lower\":10.24695598,\"upper\":13.75304402,\"confidence\":0.95},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[10.246956,\\\\ 13.753044\\\\right]\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"样本均值 12 位于区间中点；已知 σ=2，使用正态分位数。\"}",
+    "isError": false,
+    "name": "interval_known_sigma",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1.2,
+        1.5,
+        1.4,
+        1.3,
+        1.6
+      ],
+      "confidence": 0.9,
+      "action": "interval"
+    },
+    "output": "90% 置信区间：[1.2492557, 1.5507443]\n校验：样本均值 1.4 位于区间中点；使用样本标准差与 t 分布（df=4）。",
+    "artifact": "{\"summary\":\"90% 置信区间：[1.2492557, 1.5507443]\",\"data\":{\"margin\":0.15074433,\"lower\":1.24925567,\"upper\":1.55074433,\"confidence\":0.9},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[1.2492557,\\\\ 1.5507443\\\\right]\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"样本均值 1.4 位于区间中点；使用样本标准差与 t 分布（df=4）。\"}",
+    "isError": false,
+    "name": "interval_90",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2
+      ],
+      "confidence": 0.95,
+      "action": "interval"
+    },
+    "output": "95% 置信区间：[-4.8531024, 7.8531024]\n校验：样本均值 1.5 位于区间中点；使用样本标准差与 t 分布（df=1）。",
+    "artifact": "{\"summary\":\"95% 置信区间：[-4.8531024, 7.8531024]\",\"data\":{\"margin\":6.35310237,\"lower\":-4.85310237,\"upper\":7.85310237,\"confidence\":0.95},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[-4.8531024,\\\\ 7.8531024\\\\right]\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"样本均值 1.5 位于区间中点；使用样本标准差与 t 分布（df=1）。\"}",
+    "isError": false,
+    "name": "interval_small",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "sigma": "1.5",
+      "data": [
+        5,
+        6,
+        7
+      ],
+      "confidence": 0.99,
+      "action": "interval"
+    },
+    "output": "概率统计 内部错误：Index 4 out of bounds for length 4",
+    "artifact": "",
+    "isError": true,
+    "name": "interval_known_sigma_custom_conf",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1
+      ],
+      "action": "interval"
+    },
+    "output": "概率统计 失败：置信区间至少需要 2 个样本点。",
+    "artifact": "",
+    "isError": true,
+    "name": "interval_one_sample",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [],
+      "action": "interval"
+    },
+    "output": "概率统计 失败：data 不能为空数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "interval_empty",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "confidence": 1,
+      "action": "interval"
+    },
+    "output": "概率统计 失败：置信水平必须在 (0, 1) 内，例如 0.95。",
+    "artifact": "",
+    "isError": true,
+    "name": "interval_bad_conf",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "confidence": 0,
+      "action": "interval"
+    },
+    "output": "概率统计 失败：置信水平必须在 (0, 1) 内，例如 0.95。",
+    "artifact": "",
+    "isError": true,
+    "name": "interval_bad_conf_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "sigma": 0,
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "interval"
+    },
+    "output": "95% 置信区间：[-0.48413771, 4.4841377]\n校验：样本均值 2 位于区间中点；已知 σ=0，使用正态分位数。",
+    "artifact": "{\"summary\":\"95% 置信区间：[-0.48413771, 4.4841377]\",\"data\":{\"margin\":2.48413771,\"lower\":-0.48413771,\"upper\":4.48413771,\"confidence\":0.95},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[-0.48413771,\\\\ 4.4841377\\\\right]\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"样本均值 2 位于区间中点；已知 σ=0，使用正态分位数。\"}",
+    "isError": false,
+    "name": "interval_sigma_zero_uses_t",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "sigma": null,
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "interval"
+    },
+    "output": "95% 置信区间：[-0.48413771, 4.4841377]\n校验：样本均值 2 位于区间中点；使用样本标准差与 t 分布（df=2）。",
+    "artifact": "{\"summary\":\"95% 置信区间：[-0.48413771, 4.4841377]\",\"data\":{\"margin\":2.48413771,\"lower\":-0.48413771,\"upper\":4.48413771,\"confidence\":0.95},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left[-0.48413771,\\\\ 4.4841377\\\\right]\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"样本均值 2 位于区间中点；使用样本标准差与 t 分布（df=2）。\"}",
+    "isError": false,
+    "name": "interval_sigma_null",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "one_sample",
+      "data": [
+        10,
+        11,
+        12,
+        10.5,
+        11.5
+      ],
+      "mu": 10,
+      "action": "t_test"
+    },
+    "output": "单样本 t 检验（H0: μ = 10）：t = 2.8284271，df = 4，p = 0.047420656；p < 0.05，在 0.05 水平下拒绝原假设\n· 样本均值 = 11\n· 样本标准差 = 0.79056942\n· 样本量 n = 5\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.047420656。",
+    "artifact": "{\"summary\":\"单样本 t 检验（H0: μ = 10）：t = 2.8284271，df = 4，p = 0.047420656；p < 0.05，在 0.05 水平下拒绝原假设\",\"data\":{\"p_value\":0.0474206556,\"conclusion\":\"p < 0.05，在 0.05 水平下拒绝原假设\",\"statistic\":2.82842712,\"df\":4,\"test\":\"one_sample\",\"details\":[\"样本均值 = 11\",\"样本标准差 = 0.79056942\",\"样本量 n = 5\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本均值 = 11\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本标准差 = 0.79056942\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本量 n = 5\"}],\"latex\":\"t=2.8284271,\\\\quad df=4,\\\\quad p=0.047420656\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.047420656。\"}",
+    "isError": false,
+    "name": "ttest_one",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "one_sample",
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "action": "t_test"
+    },
+    "output": "单样本 t 检验（H0: μ = 0）：t = 4.2426407，df = 4，p = 0.0132356；p < 0.05，在 0.05 水平下拒绝原假设\n· 样本均值 = 3\n· 样本标准差 = 1.5811388\n· 样本量 n = 5\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.0132356。",
+    "artifact": "{\"summary\":\"单样本 t 检验（H0: μ = 0）：t = 4.2426407，df = 4，p = 0.0132356；p < 0.05，在 0.05 水平下拒绝原假设\",\"data\":{\"p_value\":0.0132355996,\"conclusion\":\"p < 0.05，在 0.05 水平下拒绝原假设\",\"statistic\":4.24264069,\"df\":4,\"test\":\"one_sample\",\"details\":[\"样本均值 = 3\",\"样本标准差 = 1.5811388\",\"样本量 n = 5\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本均值 = 3\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本标准差 = 1.5811388\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本量 n = 5\"}],\"latex\":\"t=4.2426407,\\\\quad df=4,\\\\quad p=0.0132356\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.0132356。\"}",
+    "isError": false,
+    "name": "ttest_one_default_mu",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "one_sample",
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "mu": 5,
+      "action": "t_test"
+    },
+    "output": "单样本 t 检验（H0: μ = 5）：t = -5.1961524，df = 2，p = 0.035098719；p < 0.05，在 0.05 水平下拒绝原假设\n· 样本均值 = 2\n· 样本标准差 = 1\n· 样本量 n = 3\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.035098719。",
+    "artifact": "{\"summary\":\"单样本 t 检验（H0: μ = 5）：t = -5.1961524，df = 2，p = 0.035098719；p < 0.05，在 0.05 水平下拒绝原假设\",\"data\":{\"p_value\":0.0350987186,\"conclusion\":\"p < 0.05，在 0.05 水平下拒绝原假设\",\"statistic\":-5.19615242,\"df\":2,\"test\":\"one_sample\",\"details\":[\"样本均值 = 2\",\"样本标准差 = 1\",\"样本量 n = 3\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本均值 = 2\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本标准差 = 1\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本量 n = 3\"}],\"latex\":\"t=-5.1961524,\\\\quad df=2,\\\\quad p=0.035098719\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.035098719。\"}",
+    "isError": false,
+    "name": "ttest_one_neg_mu",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "two_sample",
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "data2": [
+        2,
+        4,
+        6,
+        8,
+        10
+      ],
+      "action": "t_test"
+    },
+    "output": "Welch 两独立样本 t 检验（H0: μ1 = μ2）：t = -1.8973666，df = 5.8823529，p = 0.10753119；p ≥ 0.10，没有足够证据拒绝原假设\n· 样本1：均值 3，方差 2.5，n=5\n· 样本2：均值 6，方差 10，n=5\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.10753119。",
+    "artifact": "{\"summary\":\"Welch 两独立样本 t 检验（H0: μ1 = μ2）：t = -1.8973666，df = 5.8823529，p = 0.10753119；p ≥ 0.10，没有足够证据拒绝原假设\",\"data\":{\"p_value\":0.1075311949,\"conclusion\":\"p ≥ 0.10，没有足够证据拒绝原假设\",\"statistic\":-1.8973666,\"df\":5.88235294,\"test\":\"two_sample\",\"details\":[\"样本1：均值 3，方差 2.5，n=5\",\"样本2：均值 6，方差 10，n=5\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本1：均值 3，方差 2.5，n=5\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本2：均值 6，方差 10，n=5\"}],\"latex\":\"t=-1.8973666,\\\\quad df=5.8823529,\\\\quad p=0.10753119\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.10753119。\"}",
+    "isError": false,
+    "name": "ttest_two",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "two_sample",
+      "data": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "data2": [
+        2,
+        3,
+        3,
+        4,
+        5,
+        6
+      ],
+      "action": "t_test"
+    },
+    "output": "Welch 两独立样本 t 检验（H0: μ1 = μ2）：t = -1.5118579，df = 7.2058824，p = 0.17311837；p ≥ 0.10，没有足够证据拒绝原假设\n· 样本1：均值 2.5，方差 1.6666667，n=4\n· 样本2：均值 3.8333333，方差 2.1666667，n=6\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.17311837。",
+    "artifact": "{\"summary\":\"Welch 两独立样本 t 检验（H0: μ1 = μ2）：t = -1.5118579，df = 7.2058824，p = 0.17311837；p ≥ 0.10，没有足够证据拒绝原假设\",\"data\":{\"p_value\":0.1731183668,\"conclusion\":\"p ≥ 0.10，没有足够证据拒绝原假设\",\"statistic\":-1.51185789,\"df\":7.20588235,\"test\":\"two_sample\",\"details\":[\"样本1：均值 2.5，方差 1.6666667，n=4\",\"样本2：均值 3.8333333，方差 2.1666667，n=6\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本1：均值 2.5，方差 1.6666667，n=4\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本2：均值 3.8333333，方差 2.1666667，n=6\"}],\"latex\":\"t=-1.5118579,\\\\quad df=7.2058824,\\\\quad p=0.17311837\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.17311837。\"}",
+    "isError": false,
+    "name": "ttest_two_diff_sizes",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "two_sample",
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        4,
+        5,
+        6
+      ],
+      "action": "t_test"
+    },
+    "output": "Welch 两独立样本 t 检验（H0: μ1 = μ2）：t = -3.6742346，df = 4，p = 0.021311641；p < 0.05，在 0.05 水平下拒绝原假设\n· 样本1：均值 2，方差 1，n=3\n· 样本2：均值 5，方差 1，n=3\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.021311641。",
+    "artifact": "{\"summary\":\"Welch 两独立样本 t 检验（H0: μ1 = μ2）：t = -3.6742346，df = 4，p = 0.021311641；p < 0.05，在 0.05 水平下拒绝原假设\",\"data\":{\"p_value\":0.0213116411,\"conclusion\":\"p < 0.05，在 0.05 水平下拒绝原假设\",\"statistic\":-3.67423461,\"df\":4,\"test\":\"two_sample\",\"details\":[\"样本1：均值 2，方差 1，n=3\",\"样本2：均值 5，方差 1，n=3\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本1：均值 2，方差 1，n=3\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本2：均值 5，方差 1，n=3\"}],\"latex\":\"t=-3.6742346,\\\\quad df=4,\\\\quad p=0.021311641\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.021311641。\"}",
+    "isError": false,
+    "name": "ttest_two_same",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "paired",
+      "data": [
+        10,
+        12,
+        14,
+        16,
+        18
+      ],
+      "data2": [
+        8,
+        11,
+        12,
+        13,
+        15
+      ],
+      "action": "t_test"
+    },
+    "output": "配对样本 t 检验（H0: 差值均值 = 0）：t = 5.8797473，df = 4，p = 0.0041810721；p < 0.01，在 0.01 水平下显著拒绝原假设\n· 平均差值 = 2.2\n· 配对数 = 5\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.0041810721。",
+    "artifact": "{\"summary\":\"配对样本 t 检验（H0: 差值均值 = 0）：t = 5.8797473，df = 4，p = 0.0041810721；p < 0.01，在 0.01 水平下显著拒绝原假设\",\"data\":{\"p_value\":0.0041810721,\"conclusion\":\"p < 0.01，在 0.01 水平下显著拒绝原假设\",\"statistic\":5.87974732,\"df\":4,\"test\":\"paired\",\"details\":[\"平均差值 = 2.2\",\"配对数 = 5\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"平均差值 = 2.2\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"配对数 = 5\"}],\"latex\":\"t=5.8797473,\\\\quad df=4,\\\\quad p=0.0041810721\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.0041810721。\"}",
+    "isError": false,
+    "name": "ttest_paired",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "paired",
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        5,
+        4,
+        6
+      ],
+      "action": "t_test"
+    },
+    "output": "配对样本 t 检验（H0: 差值均值 = 0）：t = -5.1961524，df = 2，p = 0.035098719；p < 0.05，在 0.05 水平下拒绝原假设\n· 平均差值 = -3\n· 配对数 = 3\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.035098719。",
+    "artifact": "{\"summary\":\"配对样本 t 检验（H0: 差值均值 = 0）：t = -5.1961524，df = 2，p = 0.035098719；p < 0.05，在 0.05 水平下拒绝原假设\",\"data\":{\"p_value\":0.0350987186,\"conclusion\":\"p < 0.05，在 0.05 水平下拒绝原假设\",\"statistic\":-5.19615242,\"df\":2,\"test\":\"paired\",\"details\":[\"平均差值 = -3\",\"配对数 = 3\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"平均差值 = -3\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"配对数 = 3\"}],\"latex\":\"t=-5.1961524,\\\\quad df=2,\\\\quad p=0.035098719\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.035098719。\"}",
+    "isError": false,
+    "name": "ttest_paired_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "action": "t_test"
+    },
+    "output": "单样本 t 检验（H0: μ = 0）：t = 3.8729833，df = 3，p = 0.030466292；p < 0.05，在 0.05 水平下拒绝原假设\n· 样本均值 = 2.5\n· 样本标准差 = 1.2909944\n· 样本量 n = 4\n校验：p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.030466292。",
+    "artifact": "{\"summary\":\"单样本 t 检验（H0: μ = 0）：t = 3.8729833，df = 3，p = 0.030466292；p < 0.05，在 0.05 水平下拒绝原假设\",\"data\":{\"p_value\":0.0304662917,\"conclusion\":\"p < 0.05，在 0.05 水平下拒绝原假设\",\"statistic\":3.87298335,\"df\":3,\"test\":\"one_sample\",\"details\":[\"样本均值 = 2.5\",\"样本标准差 = 1.2909944\",\"样本量 n = 4\"]},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本均值 = 2.5\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本标准差 = 1.2909944\"},{\"verified\":true,\"rule\":\"统计检验\",\"detail\":\"\",\"title\":\"检验细节\",\"latex\":\"样本量 n = 4\"}],\"latex\":\"t=3.8729833,\\\\quad df=3,\\\\quad p=0.030466292\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"p 值由 t 分布双侧尾部概率计算：2(1-F_t(|t|,df))；p∈[0,1]，实际 p=0.030466292。\"}",
+    "isError": false,
+    "name": "ttest_default_test",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "anova",
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：test 需为 one_sample、two_sample 或 paired。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_bad_test",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "one_sample",
+      "data": [
+        1
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：单样本 t 检验至少需要 2 个样本。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_one_too_small",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "one_sample",
+      "data": [
+        2,
+        2,
+        2
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：样本标准差为 0，无法进行 t 检验。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_one_sd_zero",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "paired",
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        1,
+        2
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：配对 t 检验要求两组数据长度相同且至少 2 对。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_paired_len",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "paired",
+      "data": [
+        1
+      ],
+      "data2": [
+        2
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：配对 t 检验要求两组数据长度相同且至少 2 对。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_paired_one",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "paired",
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        0,
+        1,
+        2
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：样本标准差为 0，无法进行 t 检验。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_paired_const_diff",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "two_sample",
+      "data": [
+        1
+      ],
+      "data2": [
+        1,
+        2,
+        3
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：两独立样本 t 检验每组至少需要 2 个样本。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_two_small",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "two_sample",
+      "data": [
+        1,
+        1,
+        1
+      ],
+      "data2": [
+        2,
+        2,
+        2
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：两组样本方差都为 0，无法进行 t 检验。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_two_var_zero",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "test": "two_sample",
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "t_test"
+    },
+    "output": "概率统计 失败：data2 需要数字数组，例如 [1.2, 3.4, 5.6]。",
+    "artifact": "",
+    "isError": true,
+    "name": "ttest_two_missing_data2",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "data2": [
+        2,
+        4,
+        6,
+        8,
+        10
+      ],
+      "action": "correlation"
+    },
+    "output": "Pearson 相关系数 r = 1（正强相关），样本协方差 = 5\n校验：|r| ≤ 1 检查：|r|=1；协方差用 n-1 分母。",
+    "artifact": "{\"summary\":\"Pearson 相关系数 r = 1（正强相关），样本协方差 = 5\",\"data\":{\"r\":1,\"covariance\":5,\"n\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"r = 1\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"|r| ≤ 1 检查：|r|=1；协方差用 n-1 分母。\"}",
+    "isError": false,
+    "name": "corr_pos",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "data2": [
+        5,
+        4,
+        3,
+        2,
+        1
+      ],
+      "action": "correlation"
+    },
+    "output": "Pearson 相关系数 r = -1（负强相关），样本协方差 = -2.5\n校验：|r| ≤ 1 检查：|r|=1；协方差用 n-1 分母。",
+    "artifact": "{\"summary\":\"Pearson 相关系数 r = -1（负强相关），样本协方差 = -2.5\",\"data\":{\"r\":-1,\"covariance\":-2.5,\"n\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"r = -1\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"|r| ≤ 1 检查：|r|=1；协方差用 n-1 分母。\"}",
+    "isError": false,
+    "name": "corr_neg",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "data2": [
+        1,
+        3,
+        2,
+        5,
+        4
+      ],
+      "action": "correlation"
+    },
+    "output": "Pearson 相关系数 r = 0.8（正强相关），样本协方差 = 2\n校验：|r| ≤ 1 检查：|r|=0.8；协方差用 n-1 分母。",
+    "artifact": "{\"summary\":\"Pearson 相关系数 r = 0.8（正强相关），样本协方差 = 2\",\"data\":{\"r\":0.8,\"covariance\":2,\"n\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"r = 0.8\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"|r| ≤ 1 检查：|r|=0.8；协方差用 n-1 分母。\"}",
+    "isError": false,
+    "name": "corr_weak",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2
+      ],
+      "data2": [
+        2,
+        4
+      ],
+      "action": "correlation"
+    },
+    "output": "Pearson 相关系数 r = 1（正强相关），样本协方差 = 1\n校验：|r| ≤ 1 检查：|r|=1；协方差用 n-1 分母。",
+    "artifact": "{\"summary\":\"Pearson 相关系数 r = 1（正强相关），样本协方差 = 1\",\"data\":{\"r\":1,\"covariance\":1,\"n\":2},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"r = 1\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"|r| ≤ 1 检查：|r|=1；协方差用 n-1 分母。\"}",
+    "isError": false,
+    "name": "corr_two",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        2,
+        3,
+        4
+      ],
+      "data2": [
+        2,
+        1,
+        4,
+        3,
+        5
+      ],
+      "action": "correlation"
+    },
+    "output": "Pearson 相关系数 r = 0.69337525（正中等相关），样本协方差 = 1.25\n校验：|r| ≤ 1 检查：|r|=0.69337525；协方差用 n-1 分母。",
+    "artifact": "{\"summary\":\"Pearson 相关系数 r = 0.69337525（正中等相关），样本协方差 = 1.25\",\"data\":{\"r\":0.6933752453,\"covariance\":1.25,\"n\":5},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"r = 0.69337525\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"|r| ≤ 1 检查：|r|=0.69337525；协方差用 n-1 分母。\"}",
+    "isError": false,
+    "name": "corr_nonsense",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        1,
+        2
+      ],
+      "action": "correlation"
+    },
+    "output": "概率统计 失败：correlation 要求 data 与 data2 长度相同。",
+    "artifact": "",
+    "isError": true,
+    "name": "corr_len_mismatch",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1
+      ],
+      "data2": [
+        2
+      ],
+      "action": "correlation"
+    },
+    "output": "概率统计 失败：相关系数要求两组数据长度相同且至少 2 对。",
+    "artifact": "",
+    "isError": true,
+    "name": "corr_too_small",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        1,
+        1
+      ],
+      "data2": [
+        1,
+        2,
+        3
+      ],
+      "action": "correlation"
+    },
+    "output": "概率统计 失败：存在常数序列，相关系数无定义。",
+    "artifact": "",
+    "isError": true,
+    "name": "corr_constant",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        3,
+        5,
+        7
+      ],
+      "degree": 1,
+      "action": "regression"
+    },
+    "output": "1 次多项式回归：y ≈ 1 + 2x；R² = 1，RMSE = 0\n校验：R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=3）。",
+    "artifact": "{\"summary\":\"1 次多项式回归：y ≈ 1 + 2x；R² = 1，RMSE = 0\",\"data\":{\"polynomial\":\"1 + 2x\",\"rmse\":0,\"coefficients\":[1,2],\"r_squared\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"1 + 2x\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=3）。\"}",
+    "isError": false,
+    "name": "reg_linear",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "data2": [
+        2,
+        4,
+        6,
+        8
+      ],
+      "action": "regression"
+    },
+    "output": "1 次多项式回归：y ≈ 0 + 2x；R² = 1，RMSE = 0\n校验：R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=4）。",
+    "artifact": "{\"summary\":\"1 次多项式回归：y ≈ 0 + 2x；R² = 1，RMSE = 0\",\"data\":{\"polynomial\":\"0 + 2x\",\"rmse\":0,\"coefficients\":[0,2],\"r_squared\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"0 + 2x\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=4）。\"}",
+    "isError": false,
+    "name": "reg_linear_exact",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        1,
+        3,
+        7,
+        13
+      ],
+      "degree": 2,
+      "action": "regression"
+    },
+    "output": "2 次多项式回归：y ≈ 1 + 1x + 1x^2；R² = 1，RMSE = 0\n校验：R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=4）。",
+    "artifact": "{\"summary\":\"2 次多项式回归：y ≈ 1 + 1x + 1x^2；R² = 1，RMSE = 0\",\"data\":{\"polynomial\":\"1 + 1x + 1x^2\",\"rmse\":0,\"coefficients\":[1,1,1],\"r_squared\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"1 + 1x + 1x^2\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=4）。\"}",
+    "isError": false,
+    "name": "reg_quadratic",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        -1,
+        0,
+        1,
+        2
+      ],
+      "data2": [
+        0,
+        1,
+        0,
+        9
+      ],
+      "degree": 3,
+      "action": "regression"
+    },
+    "output": "3 次多项式回归：y ≈ 1 - 2x - 1x^2 + 2x^3；R² = 1，RMSE = 0\n校验：R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=4）。",
+    "artifact": "{\"summary\":\"3 次多项式回归：y ≈ 1 - 2x - 1x^2 + 2x^3；R² = 1，RMSE = 0\",\"data\":{\"polynomial\":\"1 - 2x - 1x^2 + 2x^3\",\"rmse\":0,\"coefficients\":[1,-2,-1,2],\"r_squared\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"1 - 2x - 1x^2 + 2x^3\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=4）。\"}",
+    "isError": false,
+    "name": "reg_cubic",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "data2": [
+        2.1,
+        3.9,
+        6.2,
+        8,
+        10.1
+      ],
+      "degree": 1,
+      "action": "regression"
+    },
+    "output": "1 次多项式回归：y ≈ 0.03 + 2.01x；R² = 0.99873925，RMSE = 0.10099505\n校验：R² = 1 - SSE/SST = 0.99873925；残差均方根 RMSE = 0.10099505（样本 n=5）。",
+    "artifact": "{\"summary\":\"1 次多项式回归：y ≈ 0.03 + 2.01x；R² = 0.99873925，RMSE = 0.10099505\",\"data\":{\"polynomial\":\"0.03 + 2.01x\",\"rmse\":0.10099505,\"coefficients\":[0.03,2.01],\"r_squared\":0.9987392465},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"0.03 + 2.01x\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"R² = 1 - SSE/SST = 0.99873925；残差均方根 RMSE = 0.10099505（样本 n=5）。\"}",
+    "isError": false,
+    "name": "reg_noisy",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        5,
+        5,
+        5
+      ],
+      "degree": 1,
+      "action": "regression"
+    },
+    "output": "1 次多项式回归：y ≈ 5 + 0x；R² = 1，RMSE = 0\n校验：R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=3）。",
+    "artifact": "{\"summary\":\"1 次多项式回归：y ≈ 5 + 0x；R² = 1，RMSE = 0\",\"data\":{\"polynomial\":\"5 + 0x\",\"rmse\":0,\"coefficients\":[5,0],\"r_squared\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"5 + 0x\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=3）。\"}",
+    "isError": false,
+    "name": "reg_constant_y",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "data2": [
+        1,
+        4,
+        9,
+        16,
+        25
+      ],
+      "degree": 2,
+      "action": "regression"
+    },
+    "output": "2 次多项式回归：y ≈ 0 + 0x + 1x^2；R² = 1，RMSE = 0\n校验：R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=5）。",
+    "artifact": "{\"summary\":\"2 次多项式回归：y ≈ 0 + 0x + 1x^2；R² = 1，RMSE = 0\",\"data\":{\"polynomial\":\"0 + 0x + 1x^2\",\"rmse\":0,\"coefficients\":[0,0,1],\"r_squared\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"0 + 0x + 1x^2\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=5）。\"}",
+    "isError": false,
+    "name": "reg_degree4",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        1,
+        2
+      ],
+      "action": "regression"
+    },
+    "output": "概率统计 失败：regression 要求 data(x) 与 data2(y) 长度相同。",
+    "artifact": "",
+    "isError": true,
+    "name": "reg_len_mismatch",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1
+      ],
+      "data2": [
+        2
+      ],
+      "action": "regression"
+    },
+    "output": "概率统计 失败：回归要求 x、y 长度相同且至少 2 个点。",
+    "artifact": "",
+    "isError": true,
+    "name": "reg_too_small",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        1,
+        2,
+        3
+      ],
+      "degree": 0,
+      "action": "regression"
+    },
+    "output": "概率统计 失败：多项式回归次数必须在 1 到 8 之间。",
+    "artifact": "",
+    "isError": true,
+    "name": "reg_degree0",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        1,
+        2,
+        3
+      ],
+      "degree": 9,
+      "action": "regression"
+    },
+    "output": "概率统计 失败：多项式回归次数必须在 1 到 8 之间。",
+    "artifact": "",
+    "isError": true,
+    "name": "reg_degree9",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        1,
+        2,
+        3
+      ],
+      "degree": 3,
+      "action": "regression"
+    },
+    "output": "概率统计 失败：样本点数必须大于多项式次数，否则会过拟合且矩阵奇异。",
+    "artifact": "",
+    "isError": true,
+    "name": "reg_insufficient_points",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        1,
+        1
+      ],
+      "data2": [
+        1,
+        2,
+        3
+      ],
+      "degree": 1,
+      "action": "regression"
+    },
+    "output": "概率统计 失败：正规方程奇异或欠定，无法给出唯一最小二乘解。",
+    "artifact": "",
+    "isError": true,
+    "name": "reg_singular",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "data2": [
+        1,
+        2,
+        3
+      ],
+      "action": "regression"
+    },
+    "output": "1 次多项式回归：y ≈ 0 + 1x；R² = 1，RMSE = 0\n校验：R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=3）。",
+    "artifact": "{\"summary\":\"1 次多项式回归：y ≈ 0 + 1x；R² = 1，RMSE = 0\",\"data\":{\"polynomial\":\"0 + 1x\",\"rmse\":0,\"coefficients\":[0,1],\"r_squared\":1},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"0 + 1x\",\"assumptions\":\"默认使用双侧检验/样本统计量；请结合数据来源判断显著性。\",\"verification\":\"R² = 1 - SSE/SST = 1；残差均方根 RMSE = 0（样本 n=3）。\"}",
+    "isError": false,
+    "name": "reg_default_degree",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1
+      ],
+      "action": "bogus"
+    },
+    "output": "概率统计 失败：不支持的 action：bogus。可用 describe、quantile、distribution、interval、t_test、correlation、regression。",
+    "artifact": "",
+    "isError": true,
+    "name": "unsupported_action",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1
+      ]
+    },
+    "output": "概率统计 失败：不支持的 action：。可用 describe、quantile、distribution、interval、t_test、correlation、regression。",
+    "artifact": "",
+    "isError": true,
+    "name": "empty_action",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "  DESCRIBE "
+    },
+    "output": "样本量 n=3，均值 2，中位数 2，标准差 1，极差 2\n校验：Σx = 6 = mean×n = 6；Q1=1.5，Q3=2.5，IQR=1。",
+    "artifact": "{\"summary\":\"样本量 n=3，均值 2，中位数 2，标准差 1，极差 2\",\"data\":{\"variance_population\":0.66666667,\"q1\":1.5,\"q3\":2.5,\"max\":3,\"variance_sample\":1,\"count\":3,\"sum\":6,\"std_sample\":1,\"iqr\":1,\"std_population\":0.81649658,\"min\":1,\"median\":2,\"mean\":2},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\bar{x}=2,\\\\quad s=1\",\"assumptions\":\"\",\"verification\":\"Σx = 6 = mean×n = 6；Q1=1.5，Q3=2.5，IQR=1。\"}",
+    "isError": false,
+    "name": "action_case_spaces",
+    "tool": "math_stats"
+  },
+  {
+    "args": {},
+    "output": "概率统计 失败：不支持的 action：。可用 describe、quantile、distribution、interval、t_test、correlation、regression。",
+    "artifact": "",
+    "isError": true,
+    "name": "missing_action",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": "abc",
+      "action": "describe"
+    },
+    "output": "概率统计 失败：data 需要数字数组，例如 [1.2, 3.4, 5.6]。",
+    "artifact": "",
+    "isError": true,
+    "name": "desc_not_array",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": null,
+      "action": "describe"
+    },
+    "output": "概率统计 失败：data 需要数字数组，例如 [1.2, 3.4, 5.6]。",
+    "artifact": "",
+    "isError": true,
+    "name": "desc_null",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "mode": "cdf",
+      "x": 0,
+      "action": "distribution",
+      "dist_params": {
+        "sigma": "abc"
+      },
+      "distribution": "normal"
+    },
+    "output": "NORMAL 分布：累积概率 F(0.0) = 0.5\n校验：CDF 值应在 [0,1] 内：实际 0.5，满足。",
+    "artifact": "{\"summary\":\"NORMAL 分布：累积概率 F(0.0) = 0.5\",\"data\":{\"mode\":\"cdf\",\"x\":0,\"distribution\":\"normal\",\"value\":0.5000000005},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"normal\\\\text{ 分布},\\\\ cdf = 0.5\",\"assumptions\":\"\",\"verification\":\"CDF 值应在 [0,1] 内：实际 0.5，满足。\"}",
+    "isError": false,
+    "name": "dist_params_bad",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "correlation"
+    },
+    "output": "概率统计 失败：data2 需要数字数组，例如 [1.2, 3.4, 5.6]。",
+    "artifact": "",
+    "isError": true,
+    "name": "corr_default_missing_data2",
+    "tool": "math_stats"
+  },
+  {
+    "args": {
+      "data": [
+        1,
+        2,
+        3
+      ],
+      "action": "regression"
+    },
+    "output": "概率统计 失败：data2 需要数字数组，例如 [1.2, 3.4, 5.6]。",
+    "artifact": "",
+    "isError": true,
+    "name": "reg_missing_data2",
+    "tool": "math_stats"
   }
 ]

@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "name": "math_linalg",
+  "version": "1.0.0",
+  "title": "线性代数",
+  "description": "做矩阵与向量计算：行列式、逆矩阵、行简化阶梯形、秩、线性方程组求解、转置、矩阵乘法、迹、特征值与特征向量、最小二乘、点积、叉积、向量范数。\n适用：数值矩阵（元素为实数）；线性方程组会自动判断唯一解 / 无穷多解（给特解与零空间基）/ 无解。\n不适用：符号矩阵求导/特征多项式证明；统计回归 → math_stats（action=regression）；纯数值加减 → math_calc。\n特征值限 6 阶以内，求根为数值结果并明确提示；所有结果给出残差/范数校验。",
+  "group": "数学",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "矩阵",
+    "行列式",
+    "逆矩阵",
+    "秩",
+    "特征值",
+    "特征向量",
+    "线性方程组",
+    "最小二乘",
+    "转置",
+    "点积",
+    "叉积",
+    "向量范数",
+    "linear algebra",
+    "matrix",
+    "determinant",
+    "inverse",
+    "eigen",
+    "rank"
+  ],
+  "aliases": [
+    "矩阵运算",
+    "算行列式",
+    "求逆矩阵",
+    "特征值",
+    "线性代数",
+    "解矩阵",
+    "矩阵乘法"
+  ],
+  "notFor": [
+    "解一元方程",
+    "化简",
+    "求导",
+    "画图",
+    "单位换算"
+  ],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 60,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "线性代数操作",
+        "enum": [
+          "determinant",
+          "inverse",
+          "rref",
+          "rank",
+          "solve",
+          "eigen",
+          "least_squares",
+          "transpose",
+          "trace",
+          "multiply",
+          "dot",
+          "cross",
+          "norm"
+        ]
+      },
+      "matrix": {
+        "type": "array",
+        "description": "主矩阵：二维数组，例如 [[2,1],[1,3]]",
+        "items": {
+          "type": "array",
+          "description": "矩阵行"
+        }
+      },
+      "matrix_b": {
+        "type": "array",
+        "description": "multiply 时的第二个矩阵：二维数组，例如 [[1,0],[0,1]]",
+        "items": {
+          "type": "array",
+          "description": "矩阵行"
+        }
+      },
+      "vector": {
+        "type": "array",
+        "description": "向量：一维数组，例如 [1,2,3]；solve/least_squares 时为常数向量 b，dot/cross/norm 时为向量 a",
+        "items": {
+          "type": "number",
+          "description": "分量"
+        }
+      },
+      "vector_b": {
+        "type": "array",
+        "description": "dot/cross 时的第二个向量，例如 [4,5,6]",
+        "items": {
+          "type": "number",
+          "description": "分量"
+        }
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "examples": []
+}
