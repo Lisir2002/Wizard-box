@@ -1,0 +1,1035 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Wizard MagicBox 容器侧工具包管理工具（Python 3 标准库实现）。
+
+工具包是包含 tool.json 的目录（或含单个顶层工具目录的 .tar.gz/.tgz/.zip 包）：
+  全局：/var/lib/wizard/tools/<name>/   （可用 WIZARD_GLOBAL_TOOLS 覆盖）
+  工作区：/root/.wizard/tools/<name>/    （可用 WIZARD_WORKSPACE_TOOLS 覆盖）
+同名时工作区工具覆盖全局工具。
+
+子命令：
+  list [--json] [--scope all|global|workspace] [--all]
+  show <name> [--json] [--scope global|workspace]
+  validate <目录|压缩包>
+  install <目录|压缩包> [--scope global|workspace] [--force]
+  remove <name> [--scope global|workspace]
+  pack <name> [输出文件] [--scope global|workspace]
+  reindex
+  run <name>
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+import tarfile
+import tempfile
+import zipfile
+
+# ---------------------------------------------------------------------------
+# 路径与常量
+# ---------------------------------------------------------------------------
+
+GLOBAL_ROOT = os.environ.get("WIZARD_GLOBAL_TOOLS", "/var/lib/wizard/tools")
+WORKSPACE_ROOT = os.environ.get("WIZARD_WORKSPACE_TOOLS", "/root/.wizard/tools")
+
+MAX_PACK_FILES = 200
+MAX_PACK_TOTAL_BYTES = 4 * 1024 * 1024
+MAX_PACK_FILE_BYTES = 1 * 1024 * 1024
+
+TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+ALLOWED_RUNTIMES = ("sh", "python3")
+ALLOWED_OUTPUTS = ("text", "json")
+ALLOWED_APPROVAL_MODES = ("never", "always", "action")
+ALLOWED_PARAM_TYPES = ("object", "array", "string", "integer", "number", "boolean")
+
+INDEX_HEADER = ["name", "scope", "version", "title", "path", "hash"]
+
+
+class ToolError(Exception):
+    """校验/管理阶段的可预期错误，消息直接写入 stderr。"""
+
+
+# ---------------------------------------------------------------------------
+# 通用工具
+# ---------------------------------------------------------------------------
+
+def die(message, code=1):
+    sys.stderr.write("wmb-tool: %s\n" % message)
+    sys.exit(code)
+
+
+def err(message):
+    sys.stderr.write("wmb-tool: %s\n" % message)
+
+
+def utf8(data):
+    return data.decode("utf-8", errors="replace")
+
+
+def walk_regular_files(root):
+    """yield (绝对路径, 相对路径)，仅普通文件（不含目录本身）。"""
+    for dirpath, dirnames, filenames in os.walk(root):
+        for fname in filenames:
+            abspath = os.path.join(dirpath, fname)
+            relpath = os.path.relpath(abspath, root)
+            yield abspath, relpath
+
+
+def package_hash(root):
+    """对工具包内容计算确定性 SHA-256：按相对路径排序，逐文件混入路径与字节。"""
+    h = hashlib.sha256()
+    entries = []
+    for abspath, relpath in walk_regular_files(root):
+        entries.append((relpath.replace(os.sep, "/"), abspath))
+    entries.sort(key=lambda item: item[0])
+    for relpath, abspath in entries:
+        with open(abspath, "rb") as f:
+            data = f.read()
+        h.update(relpath.encode("utf-8"))
+        h.update(b"\0")
+        h.update(str(len(data)).encode("ascii"))
+        h.update(b"\0")
+        h.update(data)
+    return h.hexdigest()
+
+
+def _is_special_mode(mode):
+    return (stat.S_ISCHR(mode) or stat.S_ISBLK(mode) or stat.S_ISFIFO(mode)
+            or stat.S_ISSOCK(mode) or stat.S_ISDOOR(mode) or stat.S_ISLNK(mode))
+
+
+def scan_package_safety(root):
+    """拒绝符号链接、特殊文件、硬链接、越界路径；返回 (文件数, 总字节数)。"""
+    file_count = 0
+    total_bytes = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            abspath = os.path.join(dirpath, name)
+            relpath = os.path.relpath(abspath, root).replace(os.sep, "/")
+            parts = relpath.split("/")
+            if ".." in parts or relpath.startswith("/") or "\\" in relpath:
+                raise ToolError("包内路径不安全：%s" % relpath)
+            if os.path.islink(abspath):
+                raise ToolError("包内包含符号链接：%s" % relpath)
+            st = os.lstat(abspath)
+            if _is_special_mode(st.st_mode):
+                raise ToolError("包内包含特殊文件：%s" % relpath)
+            if stat.S_ISDIR(st.st_mode):
+                continue
+            if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+                raise ToolError("包内包含硬链接：%s" % relpath)
+            if st.st_size > MAX_PACK_FILE_BYTES:
+                raise ToolError("单文件超过 %d 字节：%s" % (MAX_PACK_FILE_BYTES, relpath))
+            file_count += 1
+            total_bytes += st.st_size
+    if file_count > MAX_PACK_FILES:
+        raise ToolError("工具包文件数超过上限 %d：%d" % (MAX_PACK_FILES, file_count))
+    if total_bytes > MAX_PACK_TOTAL_BYTES:
+        raise ToolError("工具包体积超过上限 %d 字节：%d" % (MAX_PACK_TOTAL_BYTES, total_bytes))
+    return file_count, total_bytes
+
+
+# ---------------------------------------------------------------------------
+# tool.json 校验
+# ---------------------------------------------------------------------------
+
+def _require_str(value, field, errors, allow_empty=False):
+    if not isinstance(value, str):
+        errors.append("%s 必须是字符串" % field)
+        return False
+    if not allow_empty and not value.strip():
+        errors.append("%s 不能为空字符串" % field)
+        return False
+    return True
+
+
+def _check_string_array(value, field, errors):
+    if value is None:
+        return
+    if not isinstance(value, list):
+        errors.append("%s 必须是字符串数组" % field)
+        return
+    for item in value:
+        if not isinstance(item, str) or not item:
+            errors.append("%s 数组元素必须是非空字符串" % field)
+            return
+
+
+def validate_approval(value, errors):
+    if isinstance(value, str):
+        if value not in ("never", "always"):
+            errors.append("approval 字符串只能是 never / always")
+        return
+    if not isinstance(value, dict):
+        errors.append("approval 必须是 never / always 或对象")
+        return
+    mode = value.get("mode")
+    param = value.get("param")
+    values = value.get("values")
+    if mode is None:
+        # 兼容省略 mode：有 param + values 视为 action
+        if isinstance(param, str) and param and isinstance(values, list) and values:
+            mode = "action"
+        else:
+            mode = "never"
+    if mode not in ALLOWED_APPROVAL_MODES:
+        errors.append("approval.mode 只能是 never / always / action")
+        return
+    if mode == "action":
+        if not isinstance(param, str) or not param:
+            errors.append("approval.mode=action 时 param 必须是非空字符串")
+        if not isinstance(values, list) or not values or not all(
+                isinstance(v, str) and v for v in values):
+            errors.append("approval.mode=action 时 values 必须是非空字符串数组")
+
+
+def validate_parameters(value, errors):
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        errors.append("parameters 必须是 JSON 对象")
+        return
+    if value.get("type") not in (None, "object"):
+        errors.append("parameters.type 必须是 object")
+    props = value.get("properties")
+    if props is not None and not isinstance(props, dict):
+        errors.append("parameters.properties 必须是对象")
+    required = value.get("required")
+    if required is not None and (not isinstance(required, list)
+                                  or not all(isinstance(r, str) and r for r in required)):
+        errors.append("parameters.required 必须是非空字符串数组")
+
+
+def validate_manifest(manifest, root_dir, expected_name):
+    """校验 tool.json 内容；错误抛 ToolError。返回 (name, version, title)。"""
+    errors = []
+    if not isinstance(manifest, dict):
+        raise ToolError("tool.json 必须是 JSON 对象")
+
+    schema = manifest.get("schema")
+    if not isinstance(schema, int) or isinstance(schema, bool) or schema != 1:
+        errors.append("schema 必须为整数 1")
+
+    name = manifest.get("name")
+    _require_str(name, "name", errors)
+    if isinstance(name, str) and not TOOL_NAME_RE.match(name):
+        errors.append("name 不合法（小写字母/数字/下划线/连字符，首字符字母或数字，1-64 字符）：%s" % name)
+    if isinstance(name, str) and expected_name and name != expected_name:
+        errors.append("name（%s）必须与工具目录名（%s）一致" % (name, expected_name))
+
+    _require_str(manifest.get("version"), "version", errors)
+    _require_str(manifest.get("title"), "title", errors)
+    _require_str(manifest.get("description"), "description", errors)
+    _require_str(manifest.get("group"), "group", errors)
+
+    runtime = manifest.get("runtime")
+    if runtime not in ALLOWED_RUNTIMES:
+        errors.append("runtime 只能是 %s" % "/".join(ALLOWED_RUNTIMES))
+
+    entry = manifest.get("entry")
+    if not isinstance(entry, str) or not entry:
+        errors.append("entry 必须是非空相对路径")
+    else:
+        if entry.startswith("/") or "\\" in entry:
+            errors.append("entry 不能是绝对路径或包含反斜杠：%s" % entry)
+        entry_parts = entry.replace("\\", "/").split("/")
+        if ".." in entry_parts:
+            errors.append("entry 不能包含 .. 段：%s" % entry)
+        entry_abs = os.path.normpath(os.path.join(root_dir, entry))
+        if os.path.commonpath([entry_abs, os.path.normpath(root_dir)]) != os.path.normpath(root_dir):
+            errors.append("entry 越出工具目录：%s" % entry)
+        elif os.path.islink(entry_abs):
+            errors.append("entry 不能是符号链接：%s" % entry)
+        elif not os.path.isfile(entry_abs):
+            errors.append("entry 必须指向包内普通文件：%s" % entry)
+
+    _check_string_array(manifest.get("keywords"), "keywords", errors)
+    _check_string_array(manifest.get("aliases"), "aliases", errors)
+    _check_string_array(manifest.get("notFor"), "notFor", errors)
+
+    read_only = manifest.get("readOnly")
+    state_change = manifest.get("stateChange")
+    if not isinstance(read_only, bool):
+        errors.append("readOnly 必须是布尔值")
+    if not isinstance(state_change, bool):
+        errors.append("stateChange 必须是布尔值")
+
+    validate_approval(manifest.get("approval"), errors)
+
+    timeout = manifest.get("timeoutSec")
+    if timeout is not None:
+        if (not isinstance(timeout, int) or isinstance(timeout, bool)
+                or timeout <= 0 or timeout > 3600):
+            errors.append("timeoutSec 必须是 1-3600 的正整数")
+
+    validate_parameters(manifest.get("parameters"), errors)
+
+    examples = manifest.get("examples")
+    if examples is not None and not isinstance(examples, list):
+        errors.append("examples 必须是数组")
+
+    output = manifest.get("output")
+    if output is not None and output not in ALLOWED_OUTPUTS:
+        errors.append("output 只能是 text / json")
+
+    if errors:
+        raise ToolError("；".join(errors))
+
+    return name, manifest["version"], manifest["title"]
+
+
+# ---------------------------------------------------------------------------
+# 来源解析：目录 / 压缩包
+# ---------------------------------------------------------------------------
+
+def _read_manifest_file(root_dir):
+    manifest_path = os.path.join(root_dir, "tool.json")
+    if not os.path.isfile(manifest_path) or os.path.islink(manifest_path):
+        raise ToolError("缺少 tool.json：%s" % root_dir)
+    try:
+        with open(manifest_path, "rb") as f:
+            manifest = json.loads(f.read().decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ToolError("tool.json 解析失败：%s" % exc)
+    return manifest
+
+
+def _extract_tar(archive, dest):
+    try:
+        with tarfile.open(archive, "r:gz") as tf:
+            members = tf.getmembers()
+            regular = 0
+            total = 0
+            for member in members:
+                name = member.name
+                if name.startswith("/") or "\\" in name:
+                    raise ToolError("压缩包路径不安全（绝对路径或反斜杠）：%s" % name)
+                if ".." in name.split("/"):
+                    raise ToolError("压缩包路径包含 ..：%s" % name)
+                if member.issym() or member.islnk():
+                    raise ToolError("压缩包包含符号链接/硬链接：%s" % name)
+                if not (member.isfile() or member.isdir()):
+                    raise ToolError("压缩包包含特殊文件：%s" % name)
+                if member.isfile():
+                    if member.size > MAX_PACK_FILE_BYTES:
+                        raise ToolError("单文件超过 %d 字节：%s" % (MAX_PACK_FILE_BYTES, name))
+                    regular += 1
+                    total += member.size
+            if regular > MAX_PACK_FILES:
+                raise ToolError("工具包文件数超过上限 %d：%d" % (MAX_PACK_FILES, regular))
+            if total > MAX_PACK_TOTAL_BYTES:
+                raise ToolError("工具包体积超过上限 %d 字节：%d" % (MAX_PACK_TOTAL_BYTES, total))
+            tf.extractall(dest, filter="data")
+    except tarfile.TarError as exc:
+        raise ToolError("无法解开 tar 包：%s" % exc)
+
+
+def _extract_zip(archive, dest):
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            infos = zf.infolist()
+            regular = 0
+            total = 0
+            for info in infos:
+                name = info.filename
+                if name.startswith("/") or "\\" in name:
+                    raise ToolError("压缩包路径不安全（绝对路径或反斜杠）：%s" % name)
+                if ".." in name.split("/"):
+                    raise ToolError("压缩包路径包含 ..：%s" % name)
+                if info.is_dir():
+                    continue
+                if info.file_size > MAX_PACK_FILE_BYTES:
+                    raise ToolError("单文件超过 %d 字节：%s" % (MAX_PACK_FILE_BYTES, name))
+                regular += 1
+                total += info.file_size
+            if regular > MAX_PACK_FILES:
+                raise ToolError("工具包文件数超过上限 %d：%d" % (MAX_PACK_FILES, regular))
+            if total > MAX_PACK_TOTAL_BYTES:
+                raise ToolError("工具包体积超过上限 %d 字节：%d" % (MAX_PACK_TOTAL_BYTES, total))
+            zf.extractall(dest)
+    except zipfile.BadZipFile as exc:
+        raise ToolError("无法解开 zip 包：%s" % exc)
+
+
+def prepare_source(source):
+    """解析目录或压缩包，返回 (解包后的工具目录绝对路径, manifest, 临时目录或 None)。"""
+    source = os.path.abspath(source)
+    if os.path.isdir(source):
+        manifest = _read_manifest_file(source)
+        scan_package_safety(source)
+        validate_manifest(manifest, source, os.path.basename(source))
+        return source, manifest, None
+
+    if not os.path.isfile(source):
+        raise ToolError("来源不存在：%s" % source)
+
+    tmp_dir = tempfile.mkdtemp(prefix="wmb-tool.")
+    try:
+        lower = source.lower()
+        if lower.endswith((".tar.gz", ".tgz")):
+            _extract_tar(source, tmp_dir)
+        elif lower.endswith(".zip"):
+            _extract_zip(source, tmp_dir)
+        else:
+            raise ToolError("不支持的包格式（支持目录、.tar.gz/.tgz、.zip）：%s" % source)
+
+        direct = os.path.join(tmp_dir, "tool.json")
+        if os.path.isfile(direct):
+            root_dir = tmp_dir
+        else:
+            top_entries = [entry for entry in os.listdir(tmp_dir)
+                           if not entry.startswith(".")]
+            if len(top_entries) != 1:
+                raise ToolError("压缩包根目录必须直接包含 tool.json，或只包含一个带 tool.json 的顶层目录")
+            top = os.path.join(tmp_dir, top_entries[0])
+            if not os.path.isdir(top):
+                raise ToolError("压缩包顶层条目不是目录：%s" % top_entries[0])
+            root_dir = top
+
+        manifest = _read_manifest_file(root_dir)
+        scan_package_safety(root_dir)
+        validate_manifest(manifest, root_dir, os.path.basename(root_dir))
+        return root_dir, manifest, tmp_dir
+    except ToolError:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+    except OSError as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise ToolError("解包失败：%s" % exc)
+
+
+# ---------------------------------------------------------------------------
+# 扫描与索引
+# ---------------------------------------------------------------------------
+
+def scan_root(root, scope):
+    """扫描某作用域，返回 {name: entry}。entry 含 path/version/title/hash/manifest。"""
+    found = {}
+    if not os.path.isdir(root):
+        return found
+    for base in os.listdir(root):
+        if base.startswith("."):
+            continue
+        dir_path = os.path.join(root, base)
+        if not os.path.isdir(dir_path) or os.path.islink(dir_path):
+            continue
+        manifest_path = os.path.join(dir_path, "tool.json")
+        if not os.path.isfile(manifest_path) or os.path.islink(manifest_path):
+            continue
+        try:
+            with open(manifest_path, "rb") as f:
+                manifest = json.loads(f.read().decode("utf-8"))
+            name = manifest.get("name")
+            if not isinstance(name, str) or not TOOL_NAME_RE.match(name) or name != base:
+                continue
+            version = manifest.get("version")
+            title = manifest.get("title")
+            if not isinstance(version, str) or not version or not isinstance(title, str):
+                continue
+            found[name] = {
+                "name": name,
+                "scope": scope,
+                "version": version,
+                "title": title,
+                "path": dir_path,
+                "hash": package_hash(dir_path),
+                "manifest": manifest,
+            }
+        except (OSError, ValueError):
+            continue
+    return found
+
+
+def effective_tools(scope="all"):
+    """返回生效工具列表（工作区覆盖全局），按 name 升序。"""
+    entries = {}
+    if scope in ("all", "workspace"):
+        entries.update(scan_root(WORKSPACE_ROOT, "workspace"))
+    if scope in ("all", "global"):
+        global_entries = scan_root(GLOBAL_ROOT, "global")
+        # 工作区已存在的同名条目保持覆盖
+        for name, entry in global_entries.items():
+            entries.setdefault(name, entry)
+    return [entries[name] for name in sorted(entries)]
+
+
+def all_entries_with_state():
+    """返回全部条目（含被遮蔽项），每条带 effective 标记。"""
+    workspace = scan_root(WORKSPACE_ROOT, "workspace")
+    global_entries = scan_root(GLOBAL_ROOT, "global")
+    shadowed = set(workspace)
+    rows = []
+    for name, entry in global_entries.items():
+        rows.append((name, entry, name not in shadowed))
+    for name, entry in workspace.items():
+        rows.append((name, entry, True))
+    rows.sort(key=lambda item: (item[0], item[1]["scope"]))
+    return rows
+
+
+def write_index(index_path, roots):
+    """roots: [(root, scope)]；写入生效视角的索引（工作区覆盖全局）。"""
+    merged = {}
+    for root, scope in roots:
+        for name, entry in scan_root(root, scope).items():
+            merged.setdefault(name, entry)
+    lines = ["\t".join(INDEX_HEADER)]
+    for name in sorted(merged):
+        entry = merged[name]
+        lines.append("\t".join([
+            entry["name"], entry["scope"], entry["version"], entry["title"],
+            entry["path"], entry["hash"],
+        ]))
+    tmp_path = index_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp_path, index_path)
+
+
+def reindex_all():
+    os.makedirs(GLOBAL_ROOT, exist_ok=True)
+    os.makedirs(WORKSPACE_ROOT, exist_ok=True)
+    write_index(os.path.join(GLOBAL_ROOT, ".index.tsv"),
+                [(GLOBAL_ROOT, "global")])
+    write_index(os.path.join(WORKSPACE_ROOT, ".index.tsv"),
+                 [(WORKSPACE_ROOT, "workspace"), (GLOBAL_ROOT, "global")])
+
+
+def count_index(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return max(0, sum(1 for _ in f) - 1)
+    except OSError:
+        return 0
+
+
+# ---------------------------------------------------------------------------
+# 命令：list / show
+# ---------------------------------------------------------------------------
+
+def cmd_list(args):
+    scope = "all"
+    as_json = False
+    show_all = False
+    positional = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--scope":
+            scope = args[i + 1]
+            i += 2
+        elif arg.startswith("--scope="):
+            scope = arg.split("=", 1)[1]
+            i += 1
+        elif arg == "--json":
+            as_json = True
+            i += 1
+        elif arg == "--all":
+            show_all = True
+            i += 1
+        else:
+            positional.append(arg)
+            i += 1
+    if scope not in ("all", "global", "workspace"):
+        die("无效作用域：%s" % scope, 2)
+
+    if show_all:
+        rows = all_entries_with_state()
+        if as_json:
+            out = []
+            for _, entry, effective in rows:
+                item = dict(entry)
+                item["effective"] = effective
+                out.append(item)
+            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+        else:
+            sys.stdout.write("name\tscope\tversion\teffective\tpath\n")
+            for _, entry, effective in rows:
+                sys.stdout.write("\t".join([
+                    entry["name"], entry["scope"], entry["version"],
+                    "yes" if effective else "no", entry["path"],
+                ]) + "\n")
+        return
+
+    entries = effective_tools(scope)
+    if as_json:
+        sys.stdout.write(json.dumps(entries, ensure_ascii=False) + "\n")
+    else:
+        sys.stdout.write("name\tscope\tversion\tpath\n")
+        for entry in entries:
+            sys.stdout.write("\t".join([
+                entry["name"], entry["scope"], entry["version"], entry["path"],
+            ]) + "\n")
+
+
+def find_tool(name, scope=""):
+    if scope == "global":
+        entry = scan_root(GLOBAL_ROOT, "global").get(name)
+    elif scope == "workspace":
+        entry = scan_root(WORKSPACE_ROOT, "workspace").get(name)
+    else:
+        entry = scan_root(WORKSPACE_ROOT, "workspace").get(name)
+        if entry is None:
+            entry = scan_root(GLOBAL_ROOT, "global").get(name)
+    return entry
+
+
+def cmd_show(args):
+    name = ""
+    scope = ""
+    as_json = False
+    positional = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--scope":
+            scope = args[i + 1]
+            i += 2
+        elif arg.startswith("--scope="):
+            scope = arg.split("=", 1)[1]
+            i += 1
+        elif arg == "--json":
+            as_json = True
+            i += 1
+        else:
+            positional.append(arg)
+            i += 1
+    if not positional:
+        die("用法：wmb-tool show <name> [--scope global|workspace] [--json]", 2)
+    name = positional[0]
+    if scope and scope not in ("global", "workspace"):
+        die("无效作用域：%s" % scope, 2)
+    entry = find_tool(name, scope)
+    if entry is None:
+        die("找不到工具：%s" % name)
+    if as_json:
+        sys.stdout.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    else:
+        sys.stdout.write("path: %s\n" % entry["path"])
+        sys.stdout.write("name: %s\n" % entry["name"])
+        sys.stdout.write("version: %s\n" % entry["version"])
+        sys.stdout.write("scope: %s\n" % entry["scope"])
+        sys.stdout.write("hash: %s\n" % entry["hash"])
+        sys.stdout.write("\n")
+        sys.stdout.write(json.dumps(entry["manifest"], ensure_ascii=False, indent=2))
+        sys.stdout.write("\n")
+
+
+# ---------------------------------------------------------------------------
+# 命令：validate / install / remove / pack / reindex
+# ---------------------------------------------------------------------------
+
+def cmd_validate(args):
+    if not args or args[0].startswith("-"):
+        die("用法：wmb-tool validate <目录|压缩包>", 2)
+    try:
+        _, manifest, _ = prepare_source(args[0])
+    except ToolError as exc:
+        die(str(exc))
+    sys.stdout.write("OK\t%s\t%s\t%s\n" % (
+        manifest["name"], manifest["version"], manifest["title"]))
+
+
+def _staging_dir(name):
+    staging_root = os.path.join(WORKSPACE_ROOT, ".staging")
+    return os.path.join(staging_root, name)
+
+
+def cmd_install(args):
+    source = ""
+    scope = "global"
+    force = False
+    positional = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--scope":
+            scope = args[i + 1]
+            i += 2
+        elif arg.startswith("--scope="):
+            scope = arg.split("=", 1)[1]
+            i += 1
+        elif arg == "--force":
+            force = True
+            i += 1
+        else:
+            positional.append(arg)
+            i += 1
+    if not positional:
+        die("用法：wmb-tool install <目录|压缩包> [--scope global|workspace] [--force]", 2)
+    source = positional[0]
+    if scope not in ("global", "workspace"):
+        die("install 只支持 --scope global 或 workspace", 2)
+
+    try:
+        src_root, manifest, tmp_dir = prepare_source(source)
+    except ToolError as exc:
+        die(str(exc))
+    name = manifest["name"]
+    target_root = GLOBAL_ROOT if scope == "global" else WORKSPACE_ROOT
+    target = os.path.join(target_root, name)
+
+    if os.path.exists(target):
+        if not force:
+            shutil.rmtree(tmp_dir, ignore_errors=True) if tmp_dir else None
+            die("工具已存在：%s（使用 --force 覆盖）" % target)
+    elif scope == "workspace" and os.path.exists(os.path.join(GLOBAL_ROOT, name)):
+        if not force:
+            shutil.rmtree(tmp_dir, ignore_errors=True) if tmp_dir else None
+            die("工作区工具 %s 会遮蔽同名全局工具（使用 --force 确认）" % name)
+
+    if os.path.abspath(src_root) == os.path.abspath(target):
+        shutil.rmtree(tmp_dir, ignore_errors=True) if tmp_dir else None
+        die("来源与安装目标相同：%s" % target)
+
+    staging = _staging_dir(name)
+    shutil.rmtree(staging, ignore_errors=True)
+    os.makedirs(staging, exist_ok=True)
+    try:
+        for abspath, relpath in walk_regular_files(src_root):
+            dest = os.path.join(staging, relpath)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copy2(abspath, dest)
+    except OSError as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(tmp_dir, ignore_errors=True) if tmp_dir else None
+        die("复制工具文件失败：%s" % exc)
+
+    backup = target + ".old"
+    shutil.rmtree(backup, ignore_errors=True)
+    try:
+        if os.path.exists(target):
+            shutil.move(target, backup)
+            try:
+                shutil.move(staging, target)
+            except OSError:
+                shutil.rmtree(target, ignore_errors=True)
+                shutil.move(backup, target)
+                raise
+            shutil.rmtree(backup, ignore_errors=True)
+        else:
+            shutil.move(staging, target)
+    except OSError as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(tmp_dir, ignore_errors=True) if tmp_dir else None
+        die("替换工具失败：%s" % exc)
+
+    try:
+        reindex_all()
+    except OSError as exc:
+        err("工具已安装，但重建索引失败：%s；可运行 wmb-tool reindex" % exc)
+
+    shutil.rmtree(tmp_dir, ignore_errors=True) if tmp_dir else None
+    sys.stdout.write("已安装 %s（scope=%s）\n%s\n" % (name, scope, target))
+
+
+def cmd_remove(args):
+    name = ""
+    scope = ""
+    positional = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--scope":
+            scope = args[i + 1]
+            i += 2
+        elif arg.startswith("--scope="):
+            scope = arg.split("=", 1)[1]
+            i += 1
+        else:
+            positional.append(arg)
+            i += 1
+    if not positional:
+        die("用法：wmb-tool remove <name> [--scope global|workspace]", 2)
+    name = positional[0]
+    if not TOOL_NAME_RE.match(name):
+        die("工具名不合法：%s" % name)
+
+    if scope == "global":
+        target = os.path.join(GLOBAL_ROOT, name)
+    elif scope == "workspace":
+        target = os.path.join(WORKSPACE_ROOT, name)
+    else:
+        ws = os.path.join(WORKSPACE_ROOT, name)
+        target = ws if os.path.isdir(ws) else os.path.join(GLOBAL_ROOT, name)
+
+    if not os.path.isdir(target):
+        die("找不到工具：%s" % name)
+    try:
+        shutil.rmtree(target)
+    except OSError as exc:
+        die("删除工具失败：%s" % exc)
+    try:
+        reindex_all()
+    except OSError as exc:
+        err("工具已删除，但重建索引失败：%s；可运行 wmb-tool reindex" % exc)
+    sys.stdout.write("已删除 %s\n%s\n" % (name, target))
+
+
+def cmd_pack(args):
+    name = ""
+    scope = ""
+    out = ""
+    positional = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--scope":
+            scope = args[i + 1]
+            i += 2
+        elif arg.startswith("--scope="):
+            scope = arg.split("=", 1)[1]
+            i += 1
+        else:
+            positional.append(arg)
+            i += 1
+    if not positional:
+        die("用法：wmb-tool pack <name> [输出文件] [--scope global|workspace]", 2)
+    name = positional[0]
+    out = positional[1] if len(positional) > 1 else ""
+    entry = find_tool(name, scope)
+    if entry is None:
+        die("找不到工具：%s" % name)
+    if not out:
+        out = "./%s.tar.gz" % name
+    out_abs = os.path.abspath(out)
+    os.makedirs(os.path.dirname(out_abs) or ".", exist_ok=True)
+    if os.path.exists(out_abs):
+        os.remove(out_abs)
+    parent = os.path.dirname(entry["path"])
+    with tarfile.open(out_abs, "w:gz") as tf:
+        tf.add(entry["path"], arcname=name)
+    sys.stdout.write("已打包 %s\n%s\n" % (name, out_abs))
+
+
+def cmd_reindex(_args):
+    try:
+        reindex_all()
+    except OSError as exc:
+        die("重建索引失败：%s" % exc)
+    g = count_index(os.path.join(GLOBAL_ROOT, ".index.tsv"))
+    w = count_index(os.path.join(WORKSPACE_ROOT, ".index.tsv"))
+    sys.stdout.write("已重建索引：global=%d workspace=%d\n" % (g, w))
+
+
+# ---------------------------------------------------------------------------
+# 命令：run
+# ---------------------------------------------------------------------------
+
+def _check_param_type(value, type_name):
+    if type_name == "object":
+        return isinstance(value, dict)
+    if type_name == "array":
+        return isinstance(value, list)
+    if type_name == "string":
+        return isinstance(value, str)
+    if type_name == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if type_name == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if type_name == "boolean":
+        return isinstance(value, bool)
+    return True
+
+
+def validate_call(manifest, args):
+    """轻量 JSON Schema 校验；返回错误消息列表（空列表表示通过）。"""
+    errors = []
+    params = manifest.get("parameters") or {}
+    properties = params.get("properties") or {}
+    required = params.get("required") or []
+
+    for field in required:
+        if field not in args or args[field] is None:
+            errors.append("缺少必填参数：%s" % field)
+
+    for field, spec in properties.items():
+        if field not in args:
+            continue
+        value = args[field]
+        if not isinstance(spec, dict):
+            continue
+        type_name = spec.get("type")
+        if type_name in ALLOWED_PARAM_TYPES and not _check_param_type(value, type_name):
+            errors.append("参数 %s 类型错误：期望 %s，实际 %s"
+                          % (field, type_name, type(value).__name__))
+            continue
+        if "enum" in spec and value not in spec["enum"]:
+            errors.append("参数 %s 取值不在枚举内：%r" % (field, value))
+        if type_name in ("integer", "number"):
+            if isinstance(spec.get("minimum"), (int, float)) and not isinstance(spec.get("minimum"), bool):
+                if value < spec["minimum"]:
+                    errors.append("参数 %s 小于最小值 %s" % (field, spec["minimum"]))
+            if isinstance(spec.get("maximum"), (int, float)) and not isinstance(spec.get("maximum"), bool):
+                if value > spec["maximum"]:
+                    errors.append("参数 %s 大于最大值 %s" % (field, spec["maximum"]))
+    return errors
+
+
+def cmd_run(args):
+    if not args or args[0].startswith("-"):
+        die("用法：wmb-tool run <name>", 2)
+    name = args[0]
+
+    raw_stdin = sys.stdin.read()
+    if raw_stdin.strip() == "":
+        tool_args = {}
+    else:
+        try:
+            tool_args = json.loads(raw_stdin)
+        except ValueError as exc:
+            die("stdin 不是合法 JSON：%s" % exc, 2)
+        if not isinstance(tool_args, dict):
+            die("stdin 必须是 JSON 对象参数", 2)
+
+    entry = find_tool(name)
+    if entry is None:
+        die("找不到工具：%s" % name)
+    manifest = entry["manifest"]
+
+    errors = validate_call(manifest, tool_args)
+    if errors:
+        die("参数校验失败：" + "；".join(errors), 2)
+
+    runtime = manifest.get("runtime")
+    entry_rel = manifest.get("entry")
+    entry_abs = os.path.normpath(os.path.join(entry["path"], entry_rel))
+    if (entry_rel.startswith("/") or "\\" in entry_rel
+            or ".." in entry_rel.replace("\\", "/").split("/")
+            or os.path.commonpath([entry_abs, os.path.normpath(entry["path"])])
+            != os.path.normpath(entry["path"])
+            or os.path.islink(entry_abs) or not os.path.isfile(entry_abs)):
+        die("entry 不合法：%s" % entry_rel)
+
+    cwd = os.environ.get("WIZARD_TOOL_CWD", "/root")
+    try:
+        if not os.path.isdir(cwd):
+            os.makedirs(cwd, exist_ok=True)
+    except OSError as exc:
+        die("无法创建工作目录 %s：%s" % (cwd, exc))
+
+    env = dict(os.environ)
+    env["WMB_TOOL_NAME"] = name
+    env["WMB_TOOL_DIR"] = entry["path"]
+    env["WMB_TOOL_SCOPE"] = entry["scope"]
+
+    if runtime == "python3":
+        argv = ["python3", "-B", entry_abs]
+    else:
+        argv = ["sh", entry_abs]
+
+    timeout = manifest.get("timeoutSec", 60)
+    if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0:
+        timeout = 60
+
+    import subprocess
+    try:
+        proc = subprocess.Popen(
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, cwd=cwd, env=env,
+        )
+        try:
+            stdout_bytes, stderr_bytes = proc.communicate(
+                input=json.dumps(tool_args, ensure_ascii=False).encode("utf-8"),
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            die("工具执行超时（%ds）：%s" % (timeout, name), 124)
+    except OSError as exc:
+        die("无法启动工具：%s" % exc)
+
+    stdout_text = utf8(stdout_bytes)
+    stderr_text = utf8(stderr_bytes)
+    output_mode = manifest.get("output", "text")
+
+    def child_failure(reason):
+        if stderr_text:
+            sys.stderr.write(stderr_text)
+        sys.stderr.write("wmb-tool: %s\n" % reason)
+        sys.exit(1)
+
+    if output_mode == "json":
+        if proc.returncode != 0:
+            code = 1 if proc.returncode >= 0 else 1
+            child_failure("工具进程退出码 %d：%s" % (proc.returncode, name))
+        try:
+            envelope = json.loads(stdout_text)
+        except ValueError:
+            child_failure("工具 stdout 不是合法 JSON 信封：%s" % name)
+        if not isinstance(envelope, dict):
+            child_failure("工具 stdout 信封必须是 JSON 对象：%s" % name)
+        envelope.setdefault("ok", False)
+        envelope.setdefault("output", "")
+        envelope.setdefault("isError", False)
+        envelope.setdefault("media", [])
+        envelope.setdefault("artifact", "")
+        if not isinstance(envelope["output"], str):
+            envelope["output"] = str(envelope["output"])
+        if not isinstance(envelope["media"], list):
+            envelope["media"] = []
+        if not isinstance(envelope["artifact"], str):
+            envelope["artifact"] = str(envelope["artifact"])
+        if envelope["ok"] and not envelope["isError"]:
+            sys.stdout.write(json.dumps(envelope, ensure_ascii=False) + "\n")
+            sys.exit(0)
+        child_failure("工具报告失败：%s" % name)
+    else:
+        if stdout_text:
+            sys.stdout.write(stdout_text)
+        if stderr_text:
+            sys.stderr.write(stderr_text)
+        if proc.returncode == 0:
+            sys.exit(0)
+        sys.exit(1 if proc.returncode > 0 else 1)
+
+
+# ---------------------------------------------------------------------------
+# 入口
+# ---------------------------------------------------------------------------
+
+USAGE = """用法：
+  wmb-tool list [--json] [--scope all|global|workspace] [--all]
+  wmb-tool show <name> [--json] [--scope global|workspace]
+  wmb-tool validate <目录|压缩包>
+  wmb-tool install <目录|压缩包> [--scope global|workspace] [--force]
+  wmb-tool remove <name> [--scope global|workspace]
+  wmb-tool pack <name> [输出文件] [--scope global|workspace]
+  wmb-tool reindex
+  wmb-tool run <name>
+"""
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.stdout.write(USAGE)
+        sys.exit(2)
+    command = sys.argv[1]
+    rest = sys.argv[2:]
+    handlers = {
+        "list": cmd_list,
+        "show": cmd_show,
+        "validate": cmd_validate,
+        "install": cmd_install,
+        "remove": cmd_remove,
+        "pack": cmd_pack,
+        "reindex": cmd_reindex,
+        "run": cmd_run,
+    }
+    if command in ("-h", "--help", "help"):
+        sys.stdout.write(USAGE)
+        sys.exit(0)
+    handler = handlers.get(command)
+    if handler is None:
+        die("未知命令：%s" % command, 2)
+    handler(rest)
+
+
+if __name__ == "__main__":
+    main()

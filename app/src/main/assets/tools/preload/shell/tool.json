@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "name": "shell",
+  "version": "1.0.0",
+  "title": "运行命令",
+  "description": "在容器内执行一条 shell 命令，返回标准输出与退出码。单次最多返回约 8000 字符，超出会标记「输出已截断」并只保留前段；下载大页面或生成大段 JSON/日志时不要直接打印到 stdout，请用 -o 或 > 重定向到临时目录 logs/ 下的文件，再用 extract_data、search_files、grep、python3 提取少量字段或 read_file 分页读取。",
+  "group": "环境与命令",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["命令", "终端", "执行", "脚本", "运行命令", "shell", "bash", "sh", "run", "command"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": "always",
+  "timeoutSec": 130,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "string",
+        "description": "要执行的命令，例如 ls -la /"
+      }
+    },
+    "required": ["command"]
+  },
+  "examples": []
+}

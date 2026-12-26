@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "name": "write_file",
+  "version": "1.0.0",
+  "title": "写入文件",
+  "description": "在容器内把文本写进工作目录里的一个文件，存在则覆盖；append=true 时追加到文件末尾。只改文件中的一小段时优先用 edit_file，避免整篇重写。",
+  "group": "文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["写文件", "写入文件", "写入", "创建", "文件", "保存", "write", "file", "save"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": "always",
+  "timeoutSec": 60,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "相对容器 /root 的路径，或 /root/ 下的绝对路径"
+      },
+      "content": {
+        "type": "string",
+        "description": "要写入的文本"
+      },
+      "append": {
+        "type": "boolean",
+        "description": "可选，true 时追加到文件末尾，默认 false 覆盖写入"
+      }
+    },
+    "required": ["path", "content"]
+  },
+  "examples": []
+}

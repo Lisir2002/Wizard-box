@@ -1,4 +1,4 @@
-# 内置 PostgreSQL 与 pgvector 的 Linux 环境 rootfs。
+# 内置 PostgreSQL、pgvector 与 Python 3 的 Linux 环境 rootfs。
 #
 # 基础镜像锁定为 Alpine 3.25.1 的多架构摘要，构建时指定 --platform linux/arm64；
 # 软件包全部按 packages.txt 里的精确版本安装，构建阶段直接用 arm64 二进制执行
@@ -21,9 +21,11 @@ RUN set -eux; \
     test -f /usr/share/postgresql19/extension/vector.control; \
     test -f /usr/lib/postgresql19/vector.so; \
     test -x /usr/bin/curl; \
+    test -x /usr/bin/python3; \
     test -x /bin/busybox; \
     postgres --version | grep -q ' 19\.0'; \
     initdb --version | grep -q ' 19\.0'; \
+    python3 --version | grep -q ' 3\.14\.11'; \
     mkdir -p /var/lib/wizard; \
     chmod 0755 /var/lib/wizard; \
-    printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\n' "$ROOTFS_VERSION" > /etc/wizard-build-info
+    printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\npython3=3.14.11-r0\n' "$ROOTFS_VERSION" > /etc/wizard-build-info

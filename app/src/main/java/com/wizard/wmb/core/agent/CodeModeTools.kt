@@ -58,26 +58,29 @@ object CodeModeTools {
                 .put("required", JSONArray().put("query")),
         ),
         run = { args ->
+            // 检索前刷新容器工具目录，让新装/修改的工作区工具与全局工具立刻可搜
+            val refreshError = registry.refresh()
+            val warning = refreshWarning(refreshError)
             val query = args.optString("query").trim()
             val group = args.optString("group").trim()
             val limit = args.optInt("limit", 6).coerceIn(1, 20)
             if (query.isEmpty()) {
                 val list = registry.search("", group, 60)
                 if (list.isEmpty()) {
-                    ToolOutcome("没有匹配分组「" + group + "」的工具。可用分组：" + registry.groups.joinToString("、"), true)
+                    ToolOutcome(warning + "没有匹配分组「" + group + "」的工具。可用分组：" + registry.groups.joinToString("、"), true)
                 } else {
-                    ToolOutcome(formatGroupedList(registry, list))
+                    ToolOutcome(warning + formatGroupedList(registry, list))
                 }
             } else {
                 val matches = registry.search(query, group, limit)
                 if (matches.isEmpty()) {
                     ToolOutcome(
-                        "没有找到与「" + query + "」匹配的工具。可用分组：" + registry.groups.joinToString("、") +
+                        warning + "没有找到与「" + query + "」匹配的工具。可用分组：" + registry.groups.joinToString("、") +
                             "；可以换更短或更通用的关键词（如 文件、搜索、任务、记忆、安装、数学、解方程、画图），或把 query 留空查看全部工具。",
                         true,
                     )
                 } else {
-                    ToolOutcome(formatMatches(registry, query, matches, group))
+                    ToolOutcome(warning + formatMatches(registry, query, matches, group))
                 }
             }
         },
@@ -109,6 +112,7 @@ object CodeModeTools {
                 ),
         ),
         run = { args ->
+            val refreshError = registry.refresh()
             val names = mutableListOf<String>()
             val single = args.optString("name").trim()
             if (single.isNotEmpty()) names += single
@@ -124,7 +128,7 @@ object CodeModeTools {
             } else if (names.size > 5) {
                 ToolOutcome("一次最多查看 5 个工具，请分批查询。", true)
             } else {
-                ToolOutcome(formatDescriptions(registry, names))
+                ToolOutcome(formatDescriptions(registry, names, refreshError))
             }
         },
     )
@@ -242,13 +246,22 @@ object CodeModeTools {
         }.toList()
     }
 
-    private fun formatDescriptions(registry: CodeModeRegistry, names: List<String>): String = buildString {
+    private fun refreshWarning(error: String?): String {
+        if (error.isNullOrBlank()) return ""
+        return "注意：容器工具目录暂不可用（" + error.take(200) + "），容器内工具暂不可用；宿主内置工具仍可正常使用。\n"
+    }
+
+    private fun formatDescriptions(registry: CodeModeRegistry, names: List<String>, refreshError: String? = null): String = buildString {
         names.forEachIndexed { index, name ->
             val tool = registry.tool(name)
             val meta = registry.meta(name)
             if (index > 0) append("\n")
             if (tool == null || meta == null) {
-                append("未找到工具「").append(name).append("」；请先用 code_search 检索正确名称。\n")
+                append("未找到工具「").append(name).append("」；请先用 code_search 检索正确名称。")
+                if (!refreshError.isNullOrBlank()) {
+                    append("（容器工具目录当前不可用：").append(refreshError.take(200)).append("）")
+                }
+                append("\n")
                 return@forEachIndexed
             }
             append("## ").append(tool.spec.name)

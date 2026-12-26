@@ -133,18 +133,11 @@ class ContainerToolsTest {
     @Test
     fun 工具清单包含容器内文件管理工具与审批标记() {
         val host = object : ToolHost {
-            override suspend fun listContainerTools() = ToolOutcome("")
-            override suspend fun runShell(command: String) = ToolOutcome("")
-            override suspend fun readFile(path: String, offset: Int, limit: Int) = ToolOutcome("")
             override suspend fun documentExtract(path: String, id: String, file: String, format: String, offset: Int, limit: Int) = ToolOutcome("")
-            override suspend fun writeFile(path: String, content: String, append: Boolean) = ToolOutcome("")
             override suspend fun editFile(path: String, oldText: String, newText: String, replaceAll: Boolean) = ToolOutcome("")
-            override suspend fun listDir(path: String, recursive: Boolean, maxDepth: Int, limit: Int) = ToolOutcome("")
             override suspend fun makeDir(path: String) = ToolOutcome("")
             override suspend fun copyPath(source: String, destination: String, recursive: Boolean) = ToolOutcome("")
             override suspend fun movePath(source: String, destination: String) = ToolOutcome("")
-            override suspend fun deletePath(path: String, recursive: Boolean) = ToolOutcome("")
-            override suspend fun searchFiles(pattern: String, path: String, glob: String, regex: Boolean, ignoreCase: Boolean, includeHidden: Boolean, maxResults: Int) = ToolOutcome("")
             override suspend fun findFiles(pattern: String, path: String, type: String, maxDepth: Int, includeHidden: Boolean, maxResults: Int) = ToolOutcome("")
             override suspend fun statPath(path: String) = ToolOutcome("")
             override suspend fun applyPatch(patch: String) = ToolOutcome("")
@@ -177,18 +170,21 @@ class ContainerToolsTest {
             override suspend fun diffFile(path: String, other: String, checkpoint: String, context: Int, offset: Int, maxLines: Int) = ToolOutcome("")
         }
         val tools = AgentTools.registry(host).associateBy { it.spec.name }
+        // 第一批容器原生工具已迁出 Kotlin 注册表，由 wmb-tool 预置包提供（见 ContainerToolSystemTest）
+        listOf("list_tools", "shell", "read_file", "write_file", "list_dir", "search_files", "delete_path")
+            .forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val fileTools = listOf(
-            "list_dir", "make_dir", "copy_path", "move_path", "delete_path", "edit_file", "apply_patch",
-            "search_files", "find_files", "stat_path", "chmod_path", "download_file",
+            "make_dir", "copy_path", "move_path", "edit_file", "apply_patch",
+            "find_files", "stat_path", "chmod_path", "download_file",
         )
         fileTools.forEach { name -> assertTrue("缺少工具 $name", tools.containsKey(name)) }
         listOf(
-            "make_dir", "copy_path", "move_path", "delete_path", "write_file", "edit_file",
+            "make_dir", "copy_path", "move_path", "edit_file",
             "apply_patch", "chmod_path", "download_file",
         ).forEach { name ->
             assertTrue("$name 需要审批", tools[name]!!.requiresApproval(JSONObject()))
         }
-        listOf("search_files", "find_files", "stat_path").forEach { name ->
+        listOf("find_files", "stat_path").forEach { name ->
             assertFalse("$name 不应需要审批", tools[name]!!.requiresApproval(JSONObject()))
         }
         val extractData = tools["extract_data"]!!
@@ -197,21 +193,10 @@ class ContainerToolsTest {
             assertTrue("extract_data 缺少参数 $key", extractProps.has(key))
         }
         assertFalse("extract_data 只读不应需要审批", extractData.requiresApproval(JSONObject("{\"action\":\"summary\",\"path\":\"a.json\"}")))
-        val readProps = tools["read_file"]!!.spec.parameters.getJSONObject("properties")
-        assertTrue(readProps.has("offset"))
-        assertTrue(readProps.has("limit"))
-        val listProps = tools["list_dir"]!!.spec.parameters.getJSONObject("properties")
-        listOf("recursive", "max_depth", "limit").forEach { assertTrue("list_dir 缺少参数 $it", listProps.has(it)) }
-        val searchFileProps = tools["search_files"]!!.spec.parameters.getJSONObject("properties")
-        listOf("pattern", "path", "glob", "regex", "ignore_case", "include_hidden", "max_results").forEach {
-            assertTrue("search_files 缺少参数 $it", searchFileProps.has(it))
-        }
         val findProps = tools["find_files"]!!.spec.parameters.getJSONObject("properties")
         listOf("pattern", "path", "type", "max_depth", "include_hidden", "max_results").forEach {
             assertTrue("find_files 缺少参数 $it", findProps.has(it))
         }
-        assertFalse(tools["read_file"]!!.requiresApproval(JSONObject()))
-        assertFalse(tools["list_dir"]!!.requiresApproval(JSONObject("{\"path\":\".\"}")))
         val editProps = tools["edit_file"]!!.spec.parameters.getJSONObject("properties")
         listOf("path", "old_text", "new_text", "replace_all").forEach { key ->
             assertTrue("edit_file 缺少参数 $key", editProps.has(key))

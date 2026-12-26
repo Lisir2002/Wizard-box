@@ -1,5 +1,6 @@
 package com.wizard.wmb.core.agent
 
+import com.wizard.wmb.TestToolFixtures
 import com.wizard.wmb.core.agent.multimodal.EncodedMedia
 import com.wizard.wmb.core.agent.multimodal.MediaKind
 import kotlinx.coroutines.runBlocking
@@ -15,7 +16,11 @@ import java.lang.reflect.Proxy
 
 class CodeModeTest {
 
-    private val registry = CodeModeRegistry(AgentTools.registry(fakeHost()))
+    // 静态宿主工具 + 随包预置的容器工具（tool.json 驱动的动态目录快照）
+    private val registry = CodeModeRegistry(
+        AgentTools.registry(fakeHost()),
+        dynamicLoader = { TestToolFixtures.dynamicToolSet() },
+    ).also { runBlocking { it.refresh() } }
 
     @Test
     fun 无直连工具且全部能力工具都已注册元信息() {
@@ -32,7 +37,9 @@ class CodeModeTest {
             ),
         )
         assertTrue(capabilities.any { it == "extract_data" })
-        assertEquals(capabilities, CodeModeRegistry.METADATA.keys)
+        // 动态容器工具的元信息来自 tool.json，不再写进静态 METADATA；两边合并后一一对应
+        assertEquals(capabilities, registry.metadataNames())
+        assertEquals(AgentTools.registry(fakeHost()).map { it.spec.name }.toSet(), CodeModeRegistry.METADATA.keys)
         // 已拆分或收口的旧工具不再暴露
         listOf("memory", "workspace", "search_and_fetch").forEach { oldName ->
             assertNull("旧工具 $oldName 不应再注册", registry.tool(oldName))
@@ -222,7 +229,7 @@ class CodeModeTest {
             "write_file",
             writeArgs,
             ToolOutcome("written"),
-            CodeModePolicy.isStateChange("write_file"),
+            CodeModePolicy.isStateChange("write_file", registry.tool("write_file")),
         )
         assertTrue(writeProgress)
         assertEquals(1, tracker.stateChanges)
@@ -231,7 +238,7 @@ class CodeModeTest {
             "write_file",
             writeArgs,
             ToolOutcome("written"),
-            CodeModePolicy.isStateChange("write_file"),
+            CodeModePolicy.isStateChange("write_file", registry.tool("write_file")),
         )
         assertFalse(writeRepeat)
 

@@ -1,0 +1,597 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""wmb-tool 容器原生工具包协议自测（Python3 标准库 unittest）。
+
+运行：
+  python3 scripts/tests/test_wmb_tool.py
+"""
+
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zipfile
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+TOOL = os.path.join(REPO, "app", "src", "main", "assets", "tools", "wmb-tool")
+PRELOAD = os.path.join(REPO, "app", "src", "main", "assets", "tools", "preload")
+PY = sys.executable
+
+PRELOAD_TOOLS = [
+    "list_tools", "shell", "read_file", "write_file",
+    "list_dir", "delete_path", "search_files",
+]
+
+
+class ToolEnv:
+    """为每个用例提供隔离的全局/工作区根目录与临时 cwd。"""
+
+    def __init__(self):
+        self.tmp = tempfile.mkdtemp(prefix="wmb-tool-test.")
+        self.global_root = os.path.join(self.tmp, "global")
+        self.workspace_root = os.path.join(self.tmp, "workspace")
+        self.cwd = os.path.join(self.tmp, "cwd")
+        self.marker = os.path.join(self.tmp, "marker.txt")
+        os.makedirs(self.cwd)
+
+    def env(self, extra=None):
+        env = dict(os.environ)
+        env["WIZARD_GLOBAL_TOOLS"] = self.global_root
+        env["WIZARD_WORKSPACE_TOOLS"] = self.workspace_root
+        env["WIZARD_TOOL_CWD"] = self.cwd
+        env["WMB_WORK_HOME"] = self.cwd
+        env["MARKER_FILE"] = self.marker
+        if extra:
+            env.update(extra)
+        return env
+
+    def run(self, *args, stdin=None):
+        proc = subprocess.run(
+            [PY, TOOL, *args],
+            input=stdin, capture_output=True, text=True,
+            env=self.env(), cwd=self.cwd,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def cleanup(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def make_manifest(name, **overrides):
+    base = {
+        "schema": 1,
+        "name": name,
+        "version": "1.0.0",
+        "title": "测试工具",
+        "description": "用于测试的工具包",
+        "group": "测试",
+        "runtime": "python3",
+        "entry": "main.py",
+        "keywords": [],
+        "aliases": [],
+        "notFor": [],
+        "readOnly": True,
+        "stateChange": False,
+        "approval": "never",
+        "timeoutSec": 30,
+        "output": "text",
+        "parameters": {"type": "object", "properties": {}},
+        "examples": [],
+    }
+    base.update(overrides)
+    return base
+
+
+def make_package(root, name, manifest, files=None):
+    pkg = os.path.join(root, name)
+    os.makedirs(pkg, exist_ok=True)
+    with open(os.path.join(pkg, "tool.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    files = files or {"main.py": "import sys; print('hello')\n"}
+    for rel, content in files.items():
+        dest = os.path.join(pkg, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True) if os.path.dirname(rel) else None
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write(content)
+    return pkg
+
+
+def make_tarball(pkg_dir, name, dest):
+    with tarfile.open(dest, "w:gz") as tf:
+        tf.add(pkg_dir, arcname=name)
+
+
+def make_zipball(pkg_dir, name, dest):
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
+        for dirpath, _, filenames in os.walk(pkg_dir):
+            for fname in filenames:
+                abspath = os.path.join(dirpath, fname)
+                rel = os.path.relpath(abspath, pkg_dir)
+                zf.write(abspath, os.path.join(name, rel))
+
+
+class ValidateTests(unittest.TestCase):
+    def setUp(self):
+        self.env = ToolEnv()
+        self.root = os.path.join(self.env.tmp, "pkgs")
+        os.makedirs(self.root)
+
+    def tearDown(self):
+        self.env.cleanup()
+
+    def test_validate_ok(self):
+        pkg = make_package(self.root, "demo", make_manifest("demo"))
+        code, out, err = self.env.run("validate", pkg)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.strip(), "OK\tdemo\t1.0.0\t测试工具")
+
+    def test_validate_missing_readonly_fails(self):
+        manifest = make_manifest("demo")
+        del manifest["readOnly"]
+        pkg = make_package(self.root, "demo", manifest)
+        code, out, err = self.env.run("validate", pkg)
+        self.assertNotEqual(code, 0)
+        self.assertIn("wmb-tool:", err)
+        self.assertIn("readOnly", err)
+
+    def test_validate_name_mismatch_fails(self):
+        pkg = make_package(self.root, "demo", make_manifest("other"))
+        code, _, err = self.env.run("validate", pkg)
+        self.assertNotEqual(code, 0)
+        self.assertIn("name", err)
+
+    def test_validate_tar_archive(self):
+        src = make_package(self.root, "demo", make_manifest("demo"))
+        archive = os.path.join(self.root, "demo.tar.gz")
+        make_tarball(src, "demo", archive)
+        code, out, err = self.env.run("validate", archive)
+        self.assertEqual(code, 0, err)
+        self.assertIn("OK\tdemo", out)
+
+    def test_validate_zip_archive(self):
+        src = make_package(self.root, "demo", make_manifest("demo"))
+        archive = os.path.join(self.root, "demo.zip")
+        make_zipball(src, "demo", archive)
+        code, out, err = self.env.run("validate", archive)
+        self.assertEqual(code, 0, err)
+        self.assertIn("OK\tdemo", out)
+
+    def test_validate_tar_dotdot_rejected(self):
+        archive = os.path.join(self.root, "bad.tar.gz")
+        data = b"evil"
+        with tarfile.open(archive, "w:gz") as tf:
+            info = tarfile.TarInfo("../evil")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        code, _, err = self.env.run("validate", archive)
+        self.assertNotEqual(code, 0)
+        self.assertIn("..", err)
+
+    def test_validate_zip_dotdot_rejected(self):
+        archive = os.path.join(self.root, "bad.zip")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("../evil", "evil")
+        code, _, err = self.env.run("validate", archive)
+        self.assertNotEqual(code, 0)
+        self.assertIn("..", err)
+
+    def test_validate_tar_symlink_rejected(self):
+        archive = os.path.join(self.root, "link.tar.gz")
+        with tarfile.open(archive, "w:gz") as tf:
+            info = tarfile.TarInfo("link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/passwd"
+            tf.addfile(info)
+        code, _, err = self.env.run("validate", archive)
+        self.assertNotEqual(code, 0)
+        self.assertIn("链接", err)
+
+    def test_validate_entry_dotdot_rejected(self):
+        manifest = make_manifest("demo", entry="../escape.py")
+        pkg = make_package(self.root, "demo", manifest,
+                           {"main.py": "print(1)\n", "../escape.py": "print(2)\n"})
+        code, _, err = self.env.run("validate", pkg)
+        self.assertNotEqual(code, 0)
+
+    def test_validate_entry_symlink_rejected(self):
+        pkg = make_package(self.root, "demo", make_manifest("demo"))
+        link = os.path.join(pkg, "main.py")
+        os.remove(link)
+        os.symlink("/etc/hostname", link)
+        code, _, err = self.env.run("validate", pkg)
+        self.assertNotEqual(code, 0)
+
+
+class InstallListShowTests(unittest.TestCase):
+    def setUp(self):
+        self.env = ToolEnv()
+        self.root = os.path.join(self.env.tmp, "pkgs")
+        os.makedirs(self.root)
+
+    def tearDown(self):
+        self.env.cleanup()
+
+    def _pkg(self, name, **over):
+        return make_package(self.root, name, make_manifest(name, **over))
+
+    def test_install_global_list_json_fields(self):
+        self._pkg("demo", title="演示工具")
+        code, out, err = self.env.run("install", os.path.join(self.root, "demo"),
+                                      "--scope", "global")
+        self.assertEqual(code, 0, err)
+        self.assertIn("已安装 demo（scope=global）", out)
+
+        code, out, err = self.env.run("list", "--json")
+        self.assertEqual(code, 0, err)
+        items = json.loads(out)
+        self.assertEqual(len(items), 1)
+        item = items[0]
+        self.assertEqual(item["name"], "demo")
+        self.assertEqual(item["version"], "1.0.0")
+        self.assertEqual(item["scope"], "global")
+        self.assertTrue(item["path"].endswith("global/demo"))
+        self.assertEqual(len(item["hash"]), 64)
+        self.assertEqual(item["manifest"]["title"], "演示工具")
+
+    def test_list_text_header(self):
+        self._pkg("demo")
+        self.env.run("install", os.path.join(self.root, "demo"), "--scope", "global")
+        code, out, _ = self.env.run("list")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("name\tscope\tversion\tpath\n"))
+        self.assertIn("demo", out)
+
+    def test_workspace_shadow_requires_force(self):
+        self._pkg("demo", version="1.0.0")
+        self.env.run("install", os.path.join(self.root, "demo"), "--scope", "global")
+
+        # 无 --force：遮蔽同名全局应拒绝
+        code, _, err = self.env.run("install", os.path.join(self.root, "demo"),
+                                    "--scope", "workspace")
+        self.assertNotEqual(code, 0)
+        self.assertIn("遮蔽", err)
+
+        # --force 后安装成功，生效条目为工作区
+        code, out, err = self.env.run("install", os.path.join(self.root, "demo"),
+                                      "--scope", "workspace", "--force")
+        self.assertEqual(code, 0, err)
+
+        code, out, _ = self.env.run("list", "--json")
+        items = json.loads(out)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["scope"], "workspace")
+
+        # --all 同时列出被遮蔽的全局项
+        code, out, _ = self.env.run("list", "--json", "--all")
+        rows = json.loads(out)
+        self.assertEqual(len(rows), 2)
+        scopes = {r["scope"]: r["effective"] for r in rows}
+        self.assertTrue(scopes["workspace"])
+        self.assertFalse(scopes["global"])
+
+    def test_show_json(self):
+        self._pkg("demo", title="展示工具")
+        self.env.run("install", os.path.join(self.root, "demo"), "--scope", "global")
+        code, out, err = self.env.run("show", "demo", "--json")
+        self.assertEqual(code, 0, err)
+        item = json.loads(out)
+        self.assertEqual(item["name"], "demo")
+        self.assertEqual(item["manifest"]["title"], "展示工具")
+        self.assertEqual(len(item["hash"]), 64)
+
+    def test_remove_fallback_to_global(self):
+        self._pkg("demo")
+        self.env.run("install", os.path.join(self.root, "demo"), "--scope", "global")
+        self.env.run("install", os.path.join(self.root, "demo"),
+                     "--scope", "workspace", "--force")
+        # 优先删工作区
+        code, out, _ = self.env.run("remove", "demo")
+        self.assertEqual(code, 0)
+        self.assertIn("已删除 demo", out)
+        code, out, _ = self.env.run("list", "--json")
+        items = json.loads(out)
+        self.assertEqual(items[0]["scope"], "global")
+        # 再删全局
+        self.env.run("remove", "demo")
+        code, out, _ = self.env.run("list", "--json")
+        self.assertEqual(json.loads(out), [])
+
+    def test_hash_changes_with_content(self):
+        pkg = self._pkg("demo")
+        self.env.run("install", pkg, "--scope", "global")
+        _, out, _ = self.env.run("list", "--json")
+        hash1 = json.loads(out)[0]["hash"]
+
+        with open(os.path.join(pkg, "main.py"), "w", encoding="utf-8") as f:
+            f.write("print('changed')\n")
+        self.env.run("install", pkg, "--scope", "global", "--force")
+        _, out, _ = self.env.run("list", "--json")
+        hash2 = json.loads(out)[0]["hash"]
+        self.assertNotEqual(hash1, hash2)
+
+    def test_pack(self):
+        self._pkg("demo")
+        self.env.run("install", os.path.join(self.root, "demo"), "--scope", "global")
+        archive = os.path.join(self.env.tmp, "out.tar.gz")
+        code, out, err = self.env.run("pack", "demo", archive)
+        self.assertEqual(code, 0, err)
+        self.assertTrue(os.path.isfile(archive))
+        with tarfile.open(archive, "r:gz") as tf:
+            names = tf.getnames()
+        self.assertTrue(any(n.startswith("demo/") for n in names))
+        # 打包产物可被 validate 接受
+        code, out, err = self.env.run("validate", archive)
+        self.assertEqual(code, 0, err)
+
+    def test_reindex_counts(self):
+        self._pkg("alpha")
+        self._pkg("beta")
+        self.env.run("install", os.path.join(self.root, "alpha"), "--scope", "global")
+        self.env.run("install", os.path.join(self.root, "beta"), "--scope", "global")
+        code, out, _ = self.env.run("reindex")
+        self.assertEqual(code, 0)
+        self.assertIn("global=2", out)
+        # 工作区索引按生效视角合并工作区与全局条目（与 wmb-skill 一致）
+        self.assertIn("workspace=2", out)
+        with open(os.path.join(self.env.global_root, ".index.tsv"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertEqual(lines[0], "name\tscope\tversion\ttitle\tpath\thash")
+        self.assertEqual(len(lines), 3)
+
+
+class RunTests(unittest.TestCase):
+    def setUp(self):
+        self.env = ToolEnv()
+        self.root = os.path.join(self.env.tmp, "pkgs")
+        os.makedirs(self.root)
+
+    def tearDown(self):
+        self.env.cleanup()
+
+    def _install(self, name, manifest, files=None):
+        pkg = make_package(self.root, name, manifest, files)
+        code, _, err = self.env.run("install", pkg, "--scope", "global")
+        self.assertEqual(code, 0, err)
+        return pkg
+
+    def test_run_text_success(self):
+        manifest = make_manifest("ok")
+        files = {"main.py": "import sys; print('hello from tool')\n"}
+        self._install("ok", manifest, files)
+        code, out, err = self.env.run("run", "ok", stdin="{}")
+        self.assertEqual(code, 0, err)
+        self.assertIn("hello from tool", out)
+
+    def test_run_text_failure_passes_exit_code(self):
+        manifest = make_manifest("fail")
+        files = {"main.py": "import sys; sys.stderr.write('boom\\n'); sys.exit(1)\n"}
+        self._install("fail", manifest, files)
+        code, out, err = self.env.run("run", "fail", stdin="{}")
+        self.assertEqual(code, 1)
+        self.assertIn("boom", err)
+
+    def test_run_missing_param_exit2_and_not_executed(self):
+        manifest = make_manifest(
+            "demo",
+            parameters={"type": "object",
+                        "properties": {"command": {"type": "string"}},
+                        "required": ["command"]})
+        marker_entry = (
+            "import os, sys, json\n"
+            "open(os.environ['MARKER_FILE'], 'w').write('ran')\n"
+        )
+        self._install("demo", manifest, {"main.py": marker_entry})
+        code, _, err = self.env.run("run", "demo", stdin="{}")
+        self.assertEqual(code, 2)
+        self.assertIn("command", err)
+        self.assertFalse(os.path.exists(self.env.marker))
+
+    def test_run_type_error_exit2(self):
+        manifest = make_manifest(
+            "demo",
+            parameters={"type": "object",
+                        "properties": {"count": {"type": "integer"}},
+                        "required": ["count"]})
+        self._install("demo", manifest)
+        code, _, err = self.env.run("run", "demo", stdin='{"count": "not-a-number"}')
+        self.assertEqual(code, 2)
+        self.assertIn("count", err)
+
+    def test_run_enum_error_exit2(self):
+        manifest = make_manifest(
+            "demo",
+            parameters={"type": "object",
+                        "properties": {"mode": {"type": "string", "enum": ["a", "b"]}},
+                        "required": ["mode"]})
+        self._install("demo", manifest)
+        code, _, err = self.env.run("run", "demo", stdin='{"mode": "z"}')
+        self.assertEqual(code, 2)
+        self.assertIn("mode", err)
+
+    def test_run_range_error_exit2(self):
+        manifest = make_manifest(
+            "demo",
+            parameters={"type": "object",
+                        "properties": {"n": {"type": "integer", "minimum": 10, "maximum": 20}},
+                        "required": ["n"]})
+        self._install("demo", manifest)
+        code, _, err = self.env.run("run", "demo", stdin='{"n": 3}')
+        self.assertEqual(code, 2)
+        self.assertIn("n", err)
+
+    def test_run_non_json_stdin_exit2(self):
+        self._install("demo", make_manifest("demo"))
+        code, _, err = self.env.run("run", "demo", stdin="{not json")
+        self.assertEqual(code, 2)
+        self.assertIn("JSON", err)
+
+    def test_run_non_object_stdin_exit2(self):
+        self._install("demo", make_manifest("demo"))
+        code, _, err = self.env.run("run", "demo", stdin="[1,2,3]")
+        self.assertEqual(code, 2)
+
+    def test_run_empty_stdin_ok(self):
+        files = {"main.py": "import sys; print('empty-ok')\n"}
+        self._install("demo", make_manifest("demo"), files)
+        code, out, err = self.env.run("run", "demo", stdin="")
+        self.assertEqual(code, 0, err)
+        self.assertIn("empty-ok", out)
+
+    def test_run_unknown_name(self):
+        code, _, err = self.env.run("run", "nope", stdin="{}")
+        self.assertNotEqual(code, 0)
+        self.assertIn("找不到工具", err)
+
+    def test_run_json_envelope_ok(self):
+        manifest = make_manifest("demo", output="json")
+        entry = (
+            "import sys, json\n"
+            "print(json.dumps({'ok': True, 'output': 'done', 'isError': False,\n"
+            "                   'media': [], 'artifact': ''}))\n"
+        )
+        self._install("demo", manifest, {"main.py": entry})
+        code, out, err = self.env.run("run", "demo", stdin="{}")
+        self.assertEqual(code, 0, err)
+        envelope = json.loads(out)
+        self.assertEqual(envelope["output"], "done")
+        self.assertTrue(envelope["ok"])
+        self.assertFalse(envelope["isError"])
+
+    def test_run_json_envelope_missing_fields_defaulted(self):
+        manifest = make_manifest("demo", output="json")
+        entry = "import sys; print('{\"ok\": true}')\n"
+        self._install("demo", manifest, {"main.py": entry})
+        code, out, _ = self.env.run("run", "demo", stdin="{}")
+        self.assertEqual(code, 0)
+        envelope = json.loads(out)
+        self.assertEqual(envelope["output"], "")
+        self.assertEqual(envelope["media"], [])
+        self.assertEqual(envelope["artifact"], "")
+        self.assertFalse(envelope["isError"])
+
+    def test_run_json_envelope_invalid_exit1(self):
+        manifest = make_manifest("demo", output="json")
+        entry = "import sys; print('not an envelope')\n"
+        self._install("demo", manifest, {"main.py": entry})
+        code, _, err = self.env.run("run", "demo", stdin="{}")
+        self.assertEqual(code, 1)
+        self.assertIn("信封", err)
+
+    def test_run_json_is_error_exit1(self):
+        manifest = make_manifest("demo", output="json")
+        entry = (
+            "import sys, json\n"
+            "print(json.dumps({'ok': False, 'output': 'boom', 'isError': True}))\n"
+        )
+        self._install("demo", manifest, {"main.py": entry})
+        code, _, err = self.env.run("run", "demo", stdin="{}")
+        self.assertEqual(code, 1)
+
+    def test_run_timeout_exit124(self):
+        manifest = make_manifest("demo", timeoutSec=1)
+        entry = "import time; time.sleep(2)\n"
+        self._install("demo", manifest, {"main.py": entry})
+        code, _, err = self.env.run("run", "demo", stdin="{}")
+        self.assertEqual(code, 124)
+        self.assertIn("超时", err)
+
+
+class PreloadSmokeTests(unittest.TestCase):
+    def setUp(self):
+        self.env = ToolEnv()
+
+    def tearDown(self):
+        self.env.cleanup()
+
+    def test_preload_validate_all(self):
+        for name in PRELOAD_TOOLS:
+            pkg = os.path.join(PRELOAD, name)
+            code, out, err = self.env.run("validate", pkg)
+            self.assertEqual(code, 0, "%s: %s" % (name, err))
+            self.assertIn("OK\t%s\t" % name, out)
+
+    def _install_all(self):
+        for name in PRELOAD_TOOLS:
+            pkg = os.path.join(PRELOAD, name)
+            code, _, err = self.env.run("install", pkg, "--scope", "global")
+            self.assertEqual(code, 0, "%s: %s" % (name, err))
+
+    def test_preload_manifest_fields(self):
+        expected = {
+            "list_tools": dict(readOnly=True, stateChange=False, approval="never",
+                               group="环境与命令", timeoutSec=30),
+            "shell": dict(readOnly=False, stateChange=True, approval="always",
+                          group="环境与命令", timeoutSec=130),
+            "read_file": dict(readOnly=True, stateChange=False, approval="never",
+                              group="文件", timeoutSec=60),
+            "write_file": dict(readOnly=False, stateChange=True, approval="always",
+                                group="文件", timeoutSec=60),
+            "list_dir": dict(readOnly=True, stateChange=False, approval="never",
+                             group="文件", timeoutSec=60),
+            "delete_path": dict(readOnly=False, stateChange=True, approval="always",
+                                group="文件", timeoutSec=60),
+            "search_files": dict(readOnly=True, stateChange=False, approval="never",
+                                 group="文件", timeoutSec=90),
+        }
+        for name, want in expected.items():
+            with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
+                manifest = json.load(f)
+            for key, value in want.items():
+                self.assertEqual(manifest[key], value, "%s.%s" % (name, key))
+            self.assertEqual(manifest["runtime"], "python3")
+            self.assertEqual(manifest["entry"], "main.py")
+
+    def test_preload_smoke_workflow(self):
+        self._install_all()
+
+        # write → read → search → list → delete
+        code, out, err = self.env.run(
+            "run", "write_file",
+            stdin=json.dumps({"path": "note.txt",
+                              "content": "alpha line one\nbeta line\nalpha again\n"}))
+        self.assertEqual(code, 0, err)
+        self.assertIn("写入", out)
+
+        code, out, err = self.env.run("run", "read_file", stdin='{"path": "note.txt"}')
+        self.assertEqual(code, 0, err)
+        self.assertIn("alpha line one", out)
+        self.assertIn("共 3 行", out)
+
+        code, out, err = self.env.run("run", "search_files", stdin='{"pattern": "alpha"}')
+        self.assertEqual(code, 0, err)
+        self.assertIn("alpha", out)
+        self.assertIn("2 处匹配", out)
+
+        code, out, err = self.env.run("run", "list_dir", stdin="{}")
+        self.assertEqual(code, 0, err)
+        self.assertIn("note.txt", out)
+
+        code, out, err = self.env.run("run", "delete_path", stdin='{"path": "note.txt"}')
+        self.assertEqual(code, 0, err)
+        self.assertIn("已在容器内删除", out)
+
+        # shell 跑 echo
+        code, out, err = self.env.run("run", "shell", stdin='{"command": "echo hi"}')
+        self.assertEqual(code, 0, err)
+        self.assertIn("退出码 0", out)
+        self.assertIn("hi", out)
+
+        # list_tools 不崩
+        code, out, err = self.env.run("run", "list_tools", stdin="{}")
+        self.assertEqual(code, 0, err)
+        self.assertIn("容器内可用工具", out)
+
+    def test_preload_shell_failure_exit1(self):
+        self._install_all()
+        code, out, _ = self.env.run("run", "shell", stdin='{"command": "exit 3"}')
+        self.assertEqual(code, 1)
+        self.assertIn("退出码 3", out)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,177 @@
+package com.wizard.wmb.data
+
+import com.wizard.wmb.core.agent.ContainerFiles
+import com.wizard.wmb.core.agent.ToolOutcome
+import com.wizard.wmb.linux.LinuxEnv
+import com.wizard.wmb.linux.RunResult
+import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * 容器原生工具的统一执行器：通过 `/usr/local/bin/wmb-tool run <name>` 运行工具包入口。
+ *
+ * 约定：
+ * - 参数 JSON 写到工作区私有临时文件后重定向进 stdin，工具名与临时路径才出现在命令行里；
+ *   不把 Cookie、Token 或其它敏感环境变量拼进命令行。
+ * - stdout / stderr / 退出码通过标记分段取回；output=text 直接作为结果，output=json 解析标准信封。
+ * - 元数据与执行完全由 wmb-tool 与工具包自身决定，Kotlin 不再保留这批工具的业务实现。
+ */
+class ContainerToolRunner internal constructor(
+    private val runCommand: suspend (command: String, timeoutMs: Long) -> RunResult,
+) : ContainerToolExecutor {
+
+    constructor(linux: LinuxEnv) : this({ command, timeoutMs -> linux.run(command, timeoutMs) })
+
+    /** 读取容器工具目录：`wmb-tool list --json` 输出生效工具数组（工作区覆盖全局） */
+    suspend fun list(): ContainerToolListResult {
+        val result = runCommand("$BIN list --json", 20_000L)
+        return ContainerToolListResult(output = result.output, exitCode = result.exitCode)
+    }
+
+    override suspend fun execute(tool: ContainerToolDescriptor, args: JSONObject): ToolOutcome {
+        if (!NAME_RE.matches(tool.name)) {
+            return ToolOutcome("容器工具名不合法：" + tool.name, true)
+        }
+        val token = UUID.randomUUID().toString().replace("-", "").take(16)
+        val dir = WORK_DIR + "/invoke-" + token
+        val argsPath = "$dir/args.json"
+        val timeoutMs = tool.timeoutSec.coerceIn(1, 3600) * 1000L + 5_000L
+        try {
+            // 1) 写参数文件：按 base64 分块写入，避免大段正文/特殊字符进入命令行或损坏编码
+            for (command in ContainerFiles.writeCommands(argsPath, args.toString(), append = false)) {
+                val writeResult = runCommand(command, 30_000L)
+                if (writeResult.exitCode != 0) {
+                    return ToolOutcome(
+                        "无法准备容器工具参数（" + tool.name + "）：" + writeResult.output.trim().takeLast(300),
+                        true,
+                    )
+                }
+            }
+            // 2) 执行 wmb-tool：stdin 来自参数文件，stdout/stderr 落盘后用标记分段输出，避免互相污染
+            val script = buildString {
+                append("d=").append(ContainerFiles.quote(dir)).append("; ")
+                append("/usr/local/bin/wmb-tool run ").append(ContainerFiles.quote(tool.name))
+                append(" < ").append(ContainerFiles.quote(argsPath))
+                append(" > ").append(ContainerFiles.quote("$dir/out"))
+                append(" 2> ").append(ContainerFiles.quote("$dir/err"))
+                append("; code=$?; ")
+                append("printf '__WMB_EXIT__%s\\n' \"\$code\"; ")
+                append("printf '__WMB_OUT__\\n'; ")
+                append("cat ").append(ContainerFiles.quote("$dir/out")).append(" 2>/dev/null; ")
+                append("printf '\\n__WMB_ERR__\\n'; ")
+                append("cat ").append(ContainerFiles.quote("$dir/err")).append(" 2>/dev/null")
+            }
+            val result = runCommand(script, timeoutMs)
+            val parsed = parseEnvelopeOutput(result.output, result.exitCode)
+            val outcome = buildOutcome(tool, parsed, result.exitCode)
+            return outcome
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Throwable) {
+            return ToolOutcome("容器工具 " + tool.name + " 执行异常：" + (error.message ?: error.javaClass.simpleName), true)
+        } finally {
+            // 3) 清理临时目录（超时/中断时脚本不会执行到 rm，这里再兜底一次）
+            runCatching { runCommand("rm -rf " + ContainerFiles.quote(dir), 5_000L) }
+        }
+    }
+
+    companion object {
+        private const val BIN = "/usr/local/bin/wmb-tool"
+        private const val WORK_DIR = "/root/.cache/wizard-tools"
+        private const val EXIT_PREFIX = "__WMB_EXIT__"
+        private val NAME_RE = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
+
+        /** 从分段输出中解析出退出码、stdout 与 stderr；超时或没有标记时 [ParsedOutput.interrupted] 为真 */
+        internal data class ParsedOutput(
+            val exitCode: Int,
+            val stdout: String,
+            val stderr: String,
+            val interrupted: Boolean,
+            val rawTail: String = "",
+        )
+
+        internal fun parseEnvelopeOutput(raw: String, runExitCode: Int): ParsedOutput {
+            val errMarker = "\n__WMB_ERR__\n"
+            val errIndex = raw.lastIndexOf(errMarker)
+            if (errIndex < 0) {
+                return ParsedOutput(
+                    exitCode = if (runExitCode < 0) runExitCode else -1,
+                    stdout = "",
+                    stderr = "",
+                    interrupted = true,
+                    rawTail = raw.trim().takeLast(400),
+                )
+            }
+            val beforeErr = raw.substring(0, errIndex)
+            val stderr = raw.substring(errIndex + errMarker.length)
+            val outMarker = "__WMB_OUT__\n"
+            val outIndex = beforeErr.indexOf(outMarker)
+            if (outIndex < 0) {
+                return ParsedOutput(
+                    exitCode = if (runExitCode < 0) runExitCode else -1,
+                    stdout = "",
+                    stderr = stderr,
+                    interrupted = true,
+                    rawTail = raw.trim().takeLast(400),
+                )
+            }
+            val exitLine = beforeErr.substring(0, outIndex)
+                .lineSequence()
+                .lastOrNull { it.startsWith(EXIT_PREFIX) }
+            val exitCode = exitLine?.removePrefix(EXIT_PREFIX)?.trim()?.toIntOrNull() ?: -1
+            // 错误分隔标记自带前导换行（\n__WMB_ERR__\n），正好吃掉脚本在 stdout 后补的那个换行，
+            // 因此这里截出的 stdout 与子进程原始输出逐字节一致（无论末尾是否带换行）。
+            val stdout = beforeErr.substring(outIndex + outMarker.length)
+            return ParsedOutput(exitCode = exitCode, stdout = stdout, stderr = stderr, interrupted = false)
+        }
+
+        internal fun buildOutcome(tool: ContainerToolDescriptor, parsed: ParsedOutput, runExitCode: Int): ToolOutcome {
+            if (parsed.interrupted) {
+                val reason = if (runExitCode < 0 || parsed.exitCode < 0) "超时或被中断" else "没有返回结果标记"
+                val tail = parsed.rawTail.ifBlank { parsed.stderr }.trim().takeLast(300)
+                return ToolOutcome(
+                    "容器工具 " + tool.name + " 执行" + reason +
+                        (if (tail.isNotEmpty()) "：$tail" else "；请检查工具是否卡住，或改用后台任务方式运行。"),
+                    true,
+                )
+            }
+            val exit = parsed.exitCode
+            val stdout = parsed.stdout
+            val stderr = parsed.stderr.trim()
+            if (tool.output == "json") {
+                val envelope = runCatching { JSONObject(stdout.trim()) }.getOrNull()
+                if (envelope != null) {
+                    val ok = envelope.optBoolean("ok", false)
+                    val isError = envelope.optBoolean("isError", false) || !ok || exit != 0
+                    val content = envelope.optString("output", "")
+                    val artifact = envelope.optString("artifact", "")
+                    val message = content.ifBlank {
+                        if (isError) stderr.ifBlank { "容器工具 " + tool.name + " 执行失败（退出码 " + exit + "）" }
+                        else "（没有输出）"
+                    }
+                    // 信封里的 media 字段为后续多模态容器工具预留，当前批次工具不产生媒体
+                    return ToolOutcome(output = message, isError = isError, artifact = artifact)
+                }
+                val fallback = listOf(stdout.trim(), stderr).filter { it.isNotEmpty() }.joinToString("\n")
+                return ToolOutcome(
+                    "容器工具 " + tool.name + " 的 output=json 信封无法解析" +
+                        (if (exit != 0) "（退出码 " + exit + "）" else "") +
+                        (if (fallback.isNotEmpty()) "：" + fallback.takeLast(400) else "。"),
+                    true,
+                )
+            }
+            val text = stdout.trimEnd('\n')
+            if (exit == 0) {
+                return ToolOutcome(text.ifBlank { "（没有输出）" })
+            }
+            val combined = buildList {
+                if (text.isNotBlank()) add(text)
+                if (stderr.isNotEmpty() && stderr != text.trim()) add(stderr)
+            }.joinToString("\n").ifBlank {
+                "容器工具 " + tool.name + " 执行失败（退出码 " + exit + "），没有输出。"
+            }
+            return ToolOutcome(combined, true)
+        }
+    }
+}

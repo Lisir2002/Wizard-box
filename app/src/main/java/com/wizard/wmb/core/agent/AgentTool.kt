@@ -40,6 +40,11 @@ data class AgentTool(
     val needsApproval: Boolean = false,
     /** 按参数动态判断是否需要用户确认；为空时沿用 [needsApproval] */
     val approvalCheck: ((JSONObject) -> Boolean)? = null,
+    /** 容器工具描述（tool.json）声明的状态变更标记；为空时由静态表兜底 */
+    val stateChange: Boolean? = null,
+    /** 工具自定义的审批说明与风险标签，供 code_describe / code_search 展示；为空时按默认规则推断 */
+    val approvalSummary: String? = null,
+    val riskSummary: String? = null,
     val run: suspend (JSONObject) -> ToolOutcome,
 ) {
     /** 这次调用是否需要先经过用户确认 */
@@ -53,26 +58,11 @@ data class AgentTool(
  * 本地 Linux 环境、云端容器、测试替身都能提供同一组能力。
  */
 interface ToolHost {
-    /** 列出容器内可用的命令与工具 */
-    suspend fun listContainerTools(): ToolOutcome
-
-    /** 在 Linux 环境里跑一条命令 */
-    suspend fun runShell(command: String): ToolOutcome
-
-    /** 在容器内读取文件：相对路径限定在 /root，也允许读取沙箱系统绝对路径；按行分页 */
-    suspend fun readFile(path: String, offset: Int = 1, limit: Int = 200): ToolOutcome
-
     /** 读取 Office/OpenDocument/PDF 的归一化正文并按行分页；path 与 id 二选一，行号 1 起始 */
     suspend fun documentExtract(path: String, id: String, file: String, format: String, offset: Int, limit: Int): ToolOutcome
 
-    /** 在容器内写入工作目录里的文件；append 为真时追加而不是覆盖 */
-    suspend fun writeFile(path: String, content: String, append: Boolean = false): ToolOutcome
-
     /** 在容器内对文本文件做精确替换编辑 */
     suspend fun editFile(path: String, oldText: String, newText: String, replaceAll: Boolean = false): ToolOutcome
-
-    /** 在容器内列出目录内容；recursive 为真时按深度递归并限制条数 */
-    suspend fun listDir(path: String, recursive: Boolean = false, maxDepth: Int = 1, limit: Int = 200): ToolOutcome
 
     /** 在容器内创建目录（可一次创建多级） */
     suspend fun makeDir(path: String): ToolOutcome
@@ -82,20 +72,6 @@ interface ToolHost {
 
     /** 在容器内移动或重命名文件、目录 */
     suspend fun movePath(source: String, destination: String): ToolOutcome
-
-    /** 在容器内删除文件或目录 */
-    suspend fun deletePath(path: String, recursive: Boolean): ToolOutcome
-
-    /** 在容器内按关键字或正则搜索文件内容 */
-    suspend fun searchFiles(
-        pattern: String,
-        path: String,
-        glob: String,
-        regex: Boolean,
-        ignoreCase: Boolean,
-        includeHidden: Boolean,
-        maxResults: Int,
-    ): ToolOutcome
 
     /** 在容器内按 glob 查找文件或目录，按修改时间从新到旧返回 */
     suspend fun findFiles(
@@ -258,19 +234,12 @@ interface ToolHost {
 object AgentTools {
 
     fun registry(host: ToolHost): List<AgentTool> = listOf(
-        listTools(host),
-        shell(host),
-        readFile(host),
         extractData(host),
-        writeFile(host),
         editFile(host),
         applyPatch(host),
-        listDir(host),
         makeDir(host),
         copyPath(host),
         movePath(host),
-        deletePath(host),
-        searchFiles(host),
         findFiles(host),
         statPath(host),
         chmodPath(host),
@@ -301,83 +270,6 @@ object AgentTools {
         askUser(host),
         contextCompress(),
     ) + MathTools.tools()
-
-    private fun listTools(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "list_tools",
-            title = "查看容器工具",
-            description = "查看当前 Linux 容器里装了哪些可执行命令，不需要参数。" +
-                "只在确实需要挑选容器命令时调用一次；同一会话内结果不会变化，不要重复调用，也不要每轮任务前都先调用它。" +
-                "普通任务可直接开始；只想知道某个命令是否存在，在 shell 里执行 command -v 名称即可。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put("properties", JSONObject()),
-        ),
-        run = { host.listContainerTools() },
-    )
-
-    private fun shell(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "shell",
-            title = "运行命令",
-            description = "在容器内执行一条 shell 命令，返回标准输出与退出码。" +
-                "单次最多返回约 8000 字符，超出会标记「输出已截断」并只保留前段；" +
-                "下载大页面或生成大段 JSON/日志时不要直接打印到 stdout，请用 -o 或 > 重定向到临时目录 logs/ 下的文件，" +
-                "再用 extract_data、search_files、grep、python3 提取少量字段或 read_file 分页读取。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject().put(
-                        "command",
-                        JSONObject().put("type", "string").put("description", "要执行的命令，例如 ls -la /"),
-                    ),
-                )
-                .put("required", JSONArray().put("command")),
-        ),
-        needsApproval = true,
-        run = { args -> host.runShell(args.optString("command")) },
-    )
-
-    private fun readFile(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "read_file",
-            title = "读取文件",
-            description = "在容器内按行分页读取文本文件，返回带行号的内容、总行数和下一次读取的 offset。" +
-                "工作目录内的文件传相对路径（如 note.txt，对应容器 /root/note.txt）；" +
-                "沙箱系统文件传容器内绝对路径（如 /etc/os-release、/etc/alpine-release）。" +
-                "长文件不要一次读完：先读前 200 行，再按返回的提示用 offset 继续；二进制文件会被拒绝。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "path",
-                            JSONObject().put("type", "string")
-                                .put("description", "工作目录内的相对路径，或沙箱内的绝对路径"),
-                        )
-                        .put(
-                            "offset",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，从第几行开始读取（从 1 开始计数），默认 1"),
-                        )
-                        .put(
-                            "limit",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，本次最多读取多少行，默认 200，范围 1-500"),
-                        ),
-                )
-                .put("required", JSONArray().put("path")),
-        ),
-        run = { args ->
-            host.readFile(
-                path = args.optString("path"),
-                offset = args.optInt("offset", 1),
-                limit = args.optInt("limit", 200),
-            )
-        },
-    )
 
     private fun extractData(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
@@ -440,36 +332,6 @@ object AgentTools {
         },
     )
 
-    private fun writeFile(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "write_file",
-            title = "写入文件",
-            description = "在容器内把文本写进工作目录里的一个文件，存在则覆盖；append=true 时追加到文件末尾。只改文件中的一小段时优先用 edit_file，避免整篇重写。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "path",
-                            JSONObject().put("type", "string").put("description", "相对容器 /root 的路径，或 /root/ 下的绝对路径"),
-                        )
-                        .put(
-                            "content",
-                            JSONObject().put("type", "string").put("description", "要写入的文本"),
-                        )
-                        .put(
-                            "append",
-                            JSONObject().put("type", "boolean").put("description", "可选，true 时追加到文件末尾，默认 false 覆盖写入"),
-                        ),
-                )
-                .put("required", JSONArray().put("path").put("content")),
-        ),
-        needsApproval = true,
-        run = { args -> host.writeFile(args.optString("path"), args.optString("content"), args.optBoolean("append", false)) },
-    )
-
-
     private fun editFile(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
             name = "edit_file",
@@ -508,50 +370,6 @@ object AgentTools {
                 oldText = args.optString("old_text"),
                 newText = args.optString("new_text"),
                 replaceAll = args.optBoolean("replace_all", false),
-            )
-        },
-    )
-
-    private fun listDir(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "list_dir",
-            title = "查看目录",
-            description = "在容器内列出目录里的文件和子目录。默认只看当前一层（含权限、大小、修改时间）；" +
-                "recursive=true 时按 max_depth 递归列出并限制返回条数，递归会跳过隐藏目录与 .git、node_modules。" +
-                "path 留空表示容器工作目录 /root。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "path",
-                            JSONObject().put("type", "string")
-                                .put("description", "相对 /root 的目录路径，或 /root/ 下的绝对路径；留空表示 /root"),
-                        )
-                        .put(
-                            "recursive",
-                            JSONObject().put("type", "boolean")
-                                .put("description", "可选，true 时递归列出子目录，默认 false"),
-                        )
-                        .put(
-                            "max_depth",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，递归深度，默认 2，范围 1-20"),
-                        )
-                        .put(
-                            "limit",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，递归时最多返回多少项，默认 200，范围 1-1000"),
-                        ),
-                ),
-        ),
-        run = { args ->
-            host.listDir(
-                path = args.optString("path").ifBlank { "." },
-                recursive = args.optBoolean("recursive", false),
-                maxDepth = args.optInt("max_depth", 2),
-                limit = args.optInt("limit", 200),
             )
         },
     )
@@ -622,25 +440,6 @@ object AgentTools {
         run = { args -> host.movePath(args.optString("source"), args.optString("destination")) },
     )
 
-    private fun deletePath(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "delete_path",
-            title = "删除文件或文件夹",
-            description = "在容器内删除文件或文件夹。删除非空目录时必须把 recursive 设为 true；不能删除 /root 本身。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put("path", JSONObject().put("type", "string").put("description", "要删除的路径，相对 /root 或 /root/ 下的绝对路径"))
-                        .put("recursive", JSONObject().put("type", "boolean").put("description", "可选，删除非空目录时设为 true，默认 false")),
-                )
-                .put("required", JSONArray().put("path")),
-        ),
-        needsApproval = true,
-        run = { args -> host.deletePath(args.optString("path"), args.optBoolean("recursive", false)) },
-    )
-
     private fun applyPatch(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
             name = "apply_patch",
@@ -665,69 +464,6 @@ object AgentTools {
         ),
         needsApproval = true,
         run = { args -> host.applyPatch(args.optString("patch")) },
-    )
-
-    private fun searchFiles(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "search_files",
-            title = "搜索文件内容",
-            description = "在容器内的文件内容里搜索关键字或正则表达式，返回“文件:行号:内容”，比逐个 read_file 快得多。" +
-                "默认按固定文本、忽略大小写搜索；regex=true 时按扩展正则搜索。可用 glob 限定文件（如 *.kt、**/*.json），" +
-                "默认跳过隐藏文件和 .git、node_modules 目录；只读操作，不需要审批。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "pattern",
-                            JSONObject().put("type", "string")
-                                .put("description", "要搜索的文本或正则表达式，2000 字符以内，不能包含换行"),
-                        )
-                        .put(
-                            "path",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，搜索起始目录，相对 /root 或 /root/ 下的绝对路径，默认 /root"),
-                        )
-                        .put(
-                            "glob",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，只搜索匹配的文件，如 *.kt、*.{json,yaml}、src/**/*.ts"),
-                        )
-                        .put(
-                            "regex",
-                            JSONObject().put("type", "boolean")
-                                .put("description", "可选，true 时把 pattern 当扩展正则，默认 false 按固定文本搜索"),
-                        )
-                        .put(
-                            "ignore_case",
-                            JSONObject().put("type", "boolean")
-                                .put("description", "可选，是否忽略大小写，默认 true"),
-                        )
-                        .put(
-                            "include_hidden",
-                            JSONObject().put("type", "boolean")
-                                .put("description", "可选，是否搜索隐藏文件，默认 false"),
-                        )
-                        .put(
-                            "max_results",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，最多返回多少条匹配，默认 80，范围 1-200"),
-                        ),
-                )
-                .put("required", JSONArray().put("pattern")),
-        ),
-        run = { args ->
-            host.searchFiles(
-                pattern = args.optString("pattern"),
-                path = args.optString("path").ifBlank { "." },
-                glob = args.optString("glob"),
-                regex = args.optBoolean("regex", false),
-                ignoreCase = args.optBoolean("ignore_case", true),
-                includeHidden = args.optBoolean("include_hidden", false),
-                maxResults = args.optInt("max_results", 80),
-            )
-        },
     )
 
     private fun findFiles(host: ToolHost) = AgentTool(

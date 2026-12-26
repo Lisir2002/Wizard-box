@@ -11,7 +11,11 @@ import java.lang.reflect.Proxy
 
 class MemoryToolValidationTest {
 
-    private fun registry(host: ToolHost) = CodeModeRegistry(AgentTools.registry(host))
+    // 静态宿主工具 + 随包预置的容器工具（read_file 等已迁移到 tool.json 动态目录）
+    private fun registry(host: ToolHost) = CodeModeRegistry(
+        AgentTools.registry(host),
+        dynamicLoader = { com.wizard.wmb.TestToolFixtures.dynamicToolSet() },
+    ).also { runBlocking { it.refresh() } }
 
     private fun recordingHost(calls: MutableList<String>): ToolHost = Proxy.newProxyInstance(
         ToolHost::class.java.classLoader,

@@ -39,6 +39,7 @@ import com.wizard.wmb.core.model.UserSummary
 import com.wizard.wmb.core.model.VpnStatus
 import com.wizard.wmb.core.tunnel.TunnelStateHolder
 import com.wizard.wmb.linux.LinuxEnv
+import com.wizard.wmb.linux.ToolProvisioning
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.web.WebAccountManager
@@ -108,6 +109,8 @@ class Repository(
 
     init {
         linuxEnv.setActiveWorkspace(workspace.activeWorkspaceId.value)
+        // 环境已就绪时也在应用启动后投放/更新容器工具链（wmb-tool、预置工具包、Python 3 检查）
+        linuxEnv.ensureToolingAsync()
     }
 
     // —— 项目工作区域转发 ——
@@ -320,17 +323,44 @@ class Repository(
         lastIncomingAttachment.value = null
     }
 
-    /** 内部全部能力工具：仅供 Code Mode 沙箱 Broker 与提示词能力判断使用，不直接暴露给模型 */
+    /** 容器原生工具执行器：通过 wmb-tool run 执行 tool.json 工具包 */
+    private val containerToolRunner = ContainerToolRunner(linuxEnv)
+
+    /** 容器工具目录：wmb-tool list --json → AgentTool；App 预置且未被改动的全局工具按受信任处理 */
+    private val containerToolCatalog = ContainerToolCatalog(
+        listProvider = {
+            // 每次读取目录前确保 wmb-tool / 预置工具 / Python 3 已就绪（幂等，随包工具只在首次投放）
+            linuxEnv.ensureContainerTooling()
+            containerToolRunner.list()
+        },
+        executor = containerToolRunner,
+        trustProvider = { descriptor ->
+            descriptor.scope == "global" &&
+                ToolProvisioning.isTrustedPreload(linuxEnv.rootfsDir(), descriptor.name, descriptor.path)
+        },
+        diagnosticProvider = { linuxEnv.pythonDiagnostic() },
+    )
+
+    /** 内部全部能力工具（静态 Kotlin 工具）：仅供 Code Mode 沙箱与提示词能力判断使用，不直接暴露给模型 */
     val capabilityTools: List<AgentTool> = AgentTools.registry(toolHost)
 
-    /** Code Mode 统一注册表：检索、说明与脚本内调用的唯一来源 */
-    val codeModeRegistry: CodeModeRegistry = CodeModeRegistry(capabilityTools)
+    /** Code Mode 统一注册表：静态宿主工具 + 动态容器工具（wmb-tool），检索、说明与脚本内调用的唯一来源 */
+    val codeModeRegistry: CodeModeRegistry = CodeModeRegistry(
+        staticTools = capabilityTools,
+        dynamicLoader = { containerToolCatalog.load() },
+    )
 
     /** 模型可见的工具清单：只有 Code Mode 元工具，不保留任何直连工具 */
     val agentTools: List<AgentTool> = CodeModeTools.registry(codeModeRegistry)
 
-    /** 提示词按能力名判断是否输出对应规则，而不是按模型可见的元工具判断 */
-    val agentCapabilityNames: Set<String> = capabilityTools.map { it.spec.name }.toSet()
+    /**
+     * 提示词按能力名判断是否输出对应规则，而不是按模型可见的元工具判断。
+     * 已迁移到容器工具包的预置工具（如 shell/read_file）在首次目录刷新前也要算作可用能力。
+     */
+    val agentCapabilityNames: Set<String>
+        get() = capabilityTools.map { it.spec.name }.toSet() +
+            codeModeRegistry.names +
+            ContainerToolCatalog.PRELOAD_TOOL_NAMES
 
     /** 串行执行每轮记忆审计，保证多轮快速发送时写入顺序稳定 */
     private val memoryAuditMutex = Mutex()

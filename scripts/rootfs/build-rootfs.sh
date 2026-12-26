@@ -128,6 +128,7 @@ rm -rf "$ROOTFS/.dockerenv" "$ROOTFS/etc/hosts" \
 for required in \
   bin/busybox \
   usr/bin/curl \
+  usr/bin/python3 \
   usr/libexec/postgresql/postgres \
   usr/libexec/postgresql/initdb \
   usr/libexec/postgresql/pg_ctl \
@@ -141,7 +142,7 @@ for required in \
 done
 
 if command -v file >/dev/null 2>&1; then
-  for binary in bin/busybox usr/bin/curl usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so; do
+  for binary in bin/busybox usr/bin/curl usr/bin/python3 usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so; do
     if ! file -b "$ROOTFS/$binary" | grep -q "$FILE_ARCH_PATTERN"; then
       echo "组件架构不符合 $ARCH：/$binary（$(file -b "$ROOTFS/$binary")）" >&2
       exit 1
@@ -157,6 +158,7 @@ alpine=$ALPINE_VERSION
 arch=$ARCH
 postgresql=19.0-r1
 pgvector=0.8.7-r0
+python3=3.14.11-r0
 EOF
 
 TAR_NAME="wizard-rootfs-${VERSION}-${ARCH}.tar.gz"
@@ -226,6 +228,7 @@ manifest = {
     "fileList": os.environ["FILES_NAME"],
     "fileListSha256": os.environ["FILES_SHA256"],
     "postgresql": "19.0-r1",
+    "python3": "3.14.11-r0",
     "pgvector": "0.8.7-r0",
     "packages": dict(sorted(packages.items())),
 }

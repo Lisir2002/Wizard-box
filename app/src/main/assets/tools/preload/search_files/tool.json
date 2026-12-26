@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "name": "search_files",
+  "version": "1.0.0",
+  "title": "搜索文件内容",
+  "description": "在容器内的文件内容里搜索关键字或正则表达式，返回“文件:行号:内容”，比逐个 read_file 快得多。默认按固定文本、忽略大小写搜索；regex=true 时按扩展正则搜索。可用 glob 限定文件（如 *.kt、**/*.json），默认跳过隐藏文件和 .git、node_modules 目录；只读操作，不需要审批。",
+  "group": "文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["搜索内容", "搜索文件", "搜文件", "查找", "文本", "grep", "search", "file"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 90,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "pattern": {
+        "type": "string",
+        "description": "要搜索的文本或正则表达式，2000 字符以内，不能包含换行"
+      },
+      "path": {
+        "type": "string",
+        "description": "可选，搜索起始目录，相对 /root 或 /root/ 下的绝对路径，默认 /root"
+      },
+      "glob": {
+        "type": "string",
+        "description": "可选，只搜索匹配的文件，如 *.kt、*.{json,yaml}、src/**/*.ts"
+      },
+      "regex": {
+        "type": "boolean",
+        "description": "可选，true 时把 pattern 当扩展正则，默认 false 按固定文本搜索"
+      },
+      "ignore_case": {
+        "type": "boolean",
+        "description": "可选，是否忽略大小写，默认 true"
+      },
+      "include_hidden": {
+        "type": "boolean",
+        "description": "可选，是否搜索隐藏文件，默认 false"
+      },
+      "max_results": {
+        "type": "integer",
+        "description": "可选，最多返回多少条匹配，默认 80，范围 1-200"
+      }
+    },
+    "required": ["pattern"]
+  },
+  "examples": []
+}

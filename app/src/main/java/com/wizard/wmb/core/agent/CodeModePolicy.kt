@@ -10,11 +10,15 @@ import org.json.JSONObject
  */
 object CodeModePolicy {
 
-    /** 会改变容器、记忆、任务或检查点状态的工具；检索/读取类不计入副作用 */
+    /**
+     * 仍在 Kotlin 侧实现、会改变容器/记忆/任务/检查点状态的工具静态表。
+     * 容器原生工具（wmb-tool）的状态变更标记写入 tool.json 的 stateChange，
+     * 通过 [isStateChange] 的带工具重载优先读取，不在这里硬编码。
+     */
     private val STATE_CHANGE_TOOLS = setOf(
-        "shell", "apk_tool", "job",
-        "write_file", "edit_file", "apply_patch",
-        "make_dir", "copy_path", "move_path", "delete_path", "chmod_path",
+        "apk_tool", "job",
+        "edit_file", "apply_patch",
+        "make_dir", "copy_path", "move_path", "chmod_path",
         "download_file",
         "memory_save", "memory_review", "todo", "scratch", "task_memory", "checkpoint",
         "attachment_import",
@@ -23,8 +27,15 @@ object CodeModePolicy {
     fun needsApproval(tool: AgentTool, args: JSONObject, trustedTools: Set<String>): Boolean =
         tool.requiresApproval(args) && tool.spec.name !in trustedTools
 
-    /** 该工具是否会留下宿主侧状态变更，用于进展判定与阶段账本标记副作用 */
+    /** 该工具是否会留下宿主侧状态变更，用于进展判定与阶段账本标记副作用（静态工具表兜底） */
     fun isStateChange(toolName: String): Boolean = toolName in STATE_CHANGE_TOOLS
+
+    /**
+     * 优先读取工具描述自带的 stateChange（容器工具来自 tool.json），
+     * 为空时回退到静态表；审批与副作用判定始终由宿主执行。
+     */
+    fun isStateChange(toolName: String, tool: AgentTool?): Boolean =
+        tool?.stateChange ?: isStateChange(toolName)
 
     fun deniedOutcome(toolName: String): ToolOutcome =
         ToolOutcome("用户拒绝了这次 " + toolName + " 调用，请换一种方式或先向用户说明。", true)

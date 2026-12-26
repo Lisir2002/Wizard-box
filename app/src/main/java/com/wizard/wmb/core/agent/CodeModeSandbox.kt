@@ -144,8 +144,9 @@ class CodeModeSandbox(
                     collectedMedia += images
                 }
                 if (outcome.visionRefused) visionRefused = true
-                ledger?.recordEntry(name, rawArgs, outcome, CodeModePolicy.isStateChange(name))
-                tracker.recordCall(name, rawArgs, outcome, CodeModePolicy.isStateChange(name))
+                val stateChange = CodeModePolicy.isStateChange(name, registry.tool(name))
+                ledger?.recordEntry(name, rawArgs, outcome, stateChange)
+                tracker.recordCall(name, rawArgs, outcome, stateChange)
                 return outcome
             }
 
@@ -159,7 +160,9 @@ class CodeModeSandbox(
                     val name = Context.toString(args?.getOrNull(0)).trim()
                     if (name.isEmpty()) throwScriptError(cx, scope, "工具名不能为空。")
                     if (registry.tool(name) == null) {
-                        throwScriptError(cx, scope, "没有名为 " + name + " 的工具；请先在宿主侧用 code_search 查找，并用 code_describe 查看参数。")
+                        val cause = registry.lastRefreshError?.takeIf { it.isNotBlank() }
+                            ?.let { "（容器工具目录暂不可用：" + it.take(200) + "）" } ?: ""
+                        throwScriptError(cx, scope, "没有名为 " + name + " 的工具" + cause + "；请先在宿主侧用 code_search 查找，并用 code_describe 查看参数。")
                     }
                     toolCalls++
                     val rawArgs = Context.toString(args?.getOrNull(1)).ifBlank { "{}" }
@@ -183,6 +186,22 @@ class CodeModeSandbox(
             val toolsObj = cx.newObject(scope)
             registry.tools.forEach { tool ->
                 val toolName = tool.spec.name
+                val fn = object : BaseFunction() {
+                    override fun call(
+                        cx: Context,
+                        scope: Scriptable,
+                        thisObj: Scriptable?,
+                        args: Array<out Any?>?,
+                    ): Any? {
+                        val jsonArgs = toArgJson(cx, scope, args?.getOrNull(0))
+                        return nativeInvoke.call(cx, scope, scope, arrayOf<Any?>(toolName, jsonArgs))
+                    }
+                }
+                ScriptableObject.putProperty(toolsObj, toolName, fn)
+            }
+            // 已迁移到容器工具包但本次刷新不可用的工具也挂上占位函数：
+            // 调用时由 nativeInvoke 抛出带 lastRefreshError 的清晰错误，而不是晦涩的 JS TypeError
+            CodeModeRegistry.CONTAINER_TOOL_NAMES.filter { registry.tool(it) == null }.forEach { toolName ->
                 val fn = object : BaseFunction() {
                     override fun call(
                         cx: Context,
