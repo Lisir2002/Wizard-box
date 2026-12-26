@@ -1,9 +1,9 @@
 package com.wizard.wmb.core.agent
 
 import com.wizard.wmb.core.math.ChartSeries
+import com.wizard.wmb.core.math.MathAlgebraEngine
 import com.wizard.wmb.core.math.GeoMeasure
 import com.wizard.wmb.core.math.GeoObject
-import com.wizard.wmb.core.math.MathAlgebraEngine
 import com.wizard.wmb.core.math.MathCalculusEngine
 import com.wizard.wmb.core.math.MathChartEngine
 import com.wizard.wmb.core.math.MathDiscreteEngine
@@ -230,184 +230,6 @@ private fun mathTool(
         }
     },
 )
-
-// ———————————————————— 2. math_algebra ————————————————————
-
-private fun mathAlgebraTool(): AgentTool = mathTool(
-    name = "math_algebra",
-    title = "代数化简与变形",
-    description = "对代数式做恒等变形：化简、展开、因式分解、配方、代入，输出过程步骤与校验。\n" +
-        "适用：多项式展开与合并同类项、有理式化简、因式分解（含有理根、二次式、常见公式）、一元二次配方、把表达式中的变量替换为另一个表达式。\n" +
-        "不适用：方程求解 → math_solve；恒等式真假判定 → math_verify；求导/积分 → math_calculus；纯数值求值 → math_calc。\n" +
-        "因式分解只保证给出有理数域上可分解的部分，超出范围会明确提示，不编造无法验证的分解。",
-    parameters = schema(
-        listOf("action", "expression"),
-        "action" to pString("要做哪种代数变换", "simplify", "expand", "factor", "complete_square", "substitute"),
-        "expression" to pString("代数表达式，例如 \"(x+1)^3\"、\"x^2-5*x+6\"、\"2*x^2+4*x+1\"；substitute 时为原表达式"),
-        "variable" to pString("可选，目标变量名；complete_square 默认 x，substitute 时必填"),
-        "value" to pString("substitute 时必填，替换进去的表达式，例如 \"x+1\" 或 \"2\""),
-        "with_steps" to pBool("可选，是否输出步骤，默认 true"),
-    ),
-) { args ->
-    val action = args.optString("action", "simplify").trim().lowercase()
-    val text = args.optString("expression").trim()
-    if (text.isEmpty()) throw MathFailure("expression 不能为空。")
-    val variable = args.optString("variable").trim()
-    val withSteps = args.optBoolean("with_steps", true)
-    val steps = mutableListOf<MathStep>()
-    var resultExpr: com.wizard.wmb.core.math.Expr
-    var headline: String
-    var note = ""
-    when (action) {
-        "simplify" -> {
-            val simplified = MathAlgebraEngine.simplify(text)
-            resultExpr = simplified
-            headline = "化简结果：${simplified.toPlain()}"
-            steps += MathStep("原式", MathParser.parse(text).toLatex(), "读取表达式")
-            steps += MathStep("化简", simplified.toLatex(), "合并同类项、约分与化简")
-        }
-        "expand" -> {
-            val (expanded, expandSteps) = MathAlgebraEngine.expand(text)
-            resultExpr = expanded
-            headline = "展开结果：${expanded.toPlain()}"
-            if (withSteps) steps += expandSteps
-        }
-        "factor" -> {
-            val outcome = MathAlgebraEngine.factor(text)
-            resultExpr = outcome.expr
-            headline = outcome.latex
-            note = outcome.note
-            if (withSteps) steps += outcome.steps
-        }
-        "complete_square" -> {
-            val v = variable.ifBlank { "x" }
-            val (expr, csSteps) = MathAlgebraEngine.completeSquare(text, v)
-            resultExpr = expr
-            headline = "配方结果：${expr.toPlain()}"
-            if (withSteps) steps += csSteps
-        }
-        "substitute" -> {
-            if (variable.isEmpty()) throw MathFailure("substitute 需要 variable 指定被替换的变量。")
-            val valueText = args.optString("value").trim()
-            if (valueText.isEmpty()) throw MathFailure("substitute 需要 value 指定替换表达式。")
-            resultExpr = MathAlgebraEngine.substitute(text, variable, valueText)
-            headline = "代入结果：${resultExpr.toPlain()}"
-            steps += MathStep("原式", MathParser.parse(text).toLatex(), "读取表达式")
-            steps += MathStep("代入 $variable = $valueText", resultExpr.toLatex(), "表达式替换")
-        }
-        else -> throw MathFailure("不支持的 action：$action。可用 simplify、expand、factor、complete_square、substitute。")
-    }
-    val verify = runCatching { MathAlgebraEngine.equivalent(text, resultExpr.toPlain()) }.getOrNull()
-    val verification = verify?.let {
-        if (it.passed) "恒等校验通过：${it.summary}" else "恒等校验未通过：${it.summary}${it.counterexample?.let { c -> "（$c）" } ?: ""}"
-    } ?: ""
-    val plainResult = resultExpr.toPlain().replace("+ -", "- ").replace("- +", "- ")
-    val data = JSONObject()
-        .put("action", action)
-        .put("input", text)
-        .put("result", plainResult)
-        .put("result_latex", resultExpr.toLatex())
-    val envelope = mathEnvelope(
-        kind = "steps",
-        summary = headline,
-        latex = resultExpr.toLatex(),
-        data = data,
-        steps = steps,
-        warnings = if (note.isNotBlank()) listOf(note) else emptyList(),
-        verification = verification,
-        assumptions = if (action == "factor") "有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。" else "",
-    )
-    val out = buildString {
-        append(headline)
-        if (note.isNotBlank()) append("\n说明：$note")
-        if (steps.isNotEmpty() && withSteps) {
-            append("\n步骤：")
-            steps.forEachIndexed { i, s -> append("\n${i + 1}. ${s.title}${if (s.rule.isNotBlank()) "（${s.rule}）" else ""}：${s.latex}") }
-        }
-        if (verification.isNotBlank()) append("\n校验：$verification")
-    }
-    mathOutcome(out, envelope)
-}
-
-// ———————————————————— 3. math_solve ————————————————————
-
-private fun mathSolveTool(): AgentTool = mathTool(
-    name = "math_solve",
-    title = "解方程与不等式",
-    description = "求解一元方程（含多项式、分式、根式、常见超越方程数值求根）、一元不等式（区间解）和多元线性方程组。\n" +
-        "适用：一元方程精确/数值求根与验根、含绝对值/二次/分式不等式解集、线性方程组（唯一解、无穷多解含通解、无解）。\n" +
-        "不适用：表达式化简 → math_algebra；数值求值 → math_calc；微分方程、非线性方程组一般只做特殊结构或数值近似（超出会明确说明）、不等式组请逐个求解后取交集或改用函数分析 → math_calculus。\n" +
-        "所有返回的根都会代回原方程校验；超出确定性范围的方程会明确提示，不编造解。",
-    parameters = schema(
-        listOf("action"),
-        "action" to pString("求解类型", "equation", "inequality", "system"),
-        "equation" to pString("equation/inequality 时必填：单个方程或不等式，例如 \"x^2-5*x+6=0\"、\"2*x+1<=5\""),
-        "equations" to pArray("system 时必填：方程组字符串数组，例如 [\"x+y=3\", \"2*x-y=0\"]", pString("方程")),
-        "variable" to pString("可选，求解变量；省略时自动识别（方程通常只有一个变量）"),
-        "variables" to pArray("可选，system 时的变量顺序，例如 [\"x\",\"y\"]", pString("变量名")),
-        "domain" to pString("可选，equation 的求解域：real（默认，实根）或 complex（含复根）", "real", "complex"),
-        "x_min" to pNumber("可选，数值求根扫描左端点，默认 -20"),
-        "x_max" to pNumber("可选，数值求根扫描右端点，默认 20"),
-        "with_steps" to pBool("可选，是否给出步骤，默认 true"),
-    ),
-) { args ->
-    val action = args.optString("action", "equation").trim().lowercase()
-    val variable = args.optString("variable").trim()
-    val withSteps = args.optBoolean("with_steps", true)
-    val outcome = when (action) {
-        "equation" -> {
-            val eq = args.optString("equation").trim().ifEmpty { throw MathFailure("equation 不能为空。") }
-            MathAlgebraEngine.solveEquation(
-                equation = eq,
-                variableHint = variable.ifBlank { null },
-                domain = args.optString("domain", "real").trim().lowercase().ifBlank { "real" },
-                withSteps = withSteps,
-                xMin = args.optDouble("x_min", -20.0),
-                xMax = args.optDouble("x_max", 20.0),
-            )
-        }
-        "inequality" -> {
-            val ineq = args.optString("inequality").trim().ifEmpty { args.optString("equation").trim() }
-            if (ineq.isEmpty()) throw MathFailure("inequality 不能为空。")
-            MathAlgebraEngine.solveInequality(ineq, variable.ifBlank { null }, withSteps)
-        }
-        "system" -> {
-            val arr = args.optJSONArray("equations") ?: throw MathFailure("system 需要 equations 数组。")
-            val eqs = (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotEmpty() }
-            if (eqs.isEmpty()) throw MathFailure("equations 不能为空。")
-            val vars = args.optJSONArray("variables")?.let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } }
-            MathAlgebraEngine.solveSystem(eqs, vars, withSteps)
-        }
-        else -> throw MathFailure("不支持的 action：$action。可用 equation、inequality、system。")
-    }
-    val data = JSONObject()
-        .put("action", action)
-        .put("headline", outcome.headline)
-        .put("solution", outcome.solutionPlain)
-        .put("solution_latex", outcome.solutionLatex)
-        .put("kind", outcome.kind)
-    val envelope = mathEnvelope(
-        kind = "steps",
-        summary = outcome.headline,
-        latex = outcome.solutionLatex,
-        data = data,
-        steps = outcome.steps,
-        assumptions = outcome.assumptions.ifBlank { if (action == "equation") "变量取实数（complex 域请显式指定 domain=complex）" else "" },
-        warnings = outcome.warnings,
-        verification = outcome.verification,
-    )
-    val out = buildString {
-        append(outcome.headline)
-        if (outcome.solutionPlain.isNotBlank()) append("\n").append(outcome.solutionPlain)
-        if (outcome.steps.isNotEmpty() && withSteps) {
-            append("\n步骤：")
-            outcome.steps.forEachIndexed { i, s -> append("\n${i + 1}. ${s.title}：${s.latex}${if (s.rule.isNotBlank()) "（${s.rule}）" else ""}") }
-        }
-        if (outcome.verification.isNotBlank()) append("\n验根：${outcome.verification}")
-        if (outcome.warnings.isNotEmpty()) append("\n注意：${outcome.warnings.joinToString("；")}")
-    }
-    mathOutcome(out, envelope)
-}
 
 // ———————————————————— 5. math_calculus ————————————————————
 
@@ -1970,18 +1792,71 @@ object MathTools {
     const val GROUP = "数学"
 
     val names: List<String> = listOf(
-        "math_algebra", "math_solve", "math_calculus", "math_linalg", "math_stats", "math_discrete",
+        "math_calculus", "math_linalg", "math_stats", "math_discrete",
         "math_optimize", "math_plot", "math_geometry2d", "math_solid", "data_chart",
     )
 
     /** 供内置演示对话生成与真实工具完全一致的卡片信封（纯同步计算，不访问网络或文件） */
     fun artifact(name: String, args: JSONObject): String = runBlocking {
+        if (name == "math_solve") return@runBlocking solvePreviewArtifact(args)
         tools().firstOrNull { it.spec.name == name }?.run(args)?.artifact.orEmpty()
     }
 
+    /**
+     * 内置演示对话的 math_solve 卡片信封：math_solve 已迁移到容器工具，
+     * 不再注册为 Kotlin 工具，这里直接调用保留的 MathAlgebraEngine 生成同样结构的预览 artifact。
+     */
+    private fun solvePreviewArtifact(args: JSONObject): String = runCatching {
+        val action = args.optString("action", "equation").trim().lowercase()
+        val variable = args.optString("variable").trim()
+        val withSteps = args.optBoolean("with_steps", true)
+        val outcome = when (action) {
+            "equation" -> MathAlgebraEngine.solveEquation(
+                equation = args.optString("equation").trim(),
+                variableHint = variable.ifBlank { null },
+                domain = args.optString("domain", "real").trim().lowercase().ifBlank { "real" },
+                withSteps = withSteps,
+                xMin = args.optDouble("x_min", -20.0),
+                xMax = args.optDouble("x_max", 20.0),
+            )
+            "inequality" -> {
+                val ineq = args.optString("inequality").trim().ifBlank { args.optString("equation").trim() }
+                if (ineq.isEmpty()) return "".also { }
+                MathAlgebraEngine.solveInequality(ineq, variable.ifBlank { null }, withSteps)
+            }
+            "system" -> {
+                val arr = args.optJSONArray("equations") ?: return ""
+                val eqs = (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotEmpty() }
+                if (eqs.isEmpty()) return ""
+                val vars = args.optJSONArray("variables")?.let { a ->
+                    (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() }
+                }
+                MathAlgebraEngine.solveSystem(eqs, vars, withSteps)
+            }
+            else -> return ""
+        }
+        val data = JSONObject()
+            .put("action", action)
+            .put("headline", outcome.headline)
+            .put("solution", outcome.solutionPlain)
+            .put("solution_latex", outcome.solutionLatex)
+            .put("kind", outcome.kind)
+        val envelope = mathEnvelope(
+            kind = "steps",
+            summary = outcome.headline,
+            latex = outcome.solutionLatex,
+            data = data,
+            steps = outcome.steps,
+            assumptions = outcome.assumptions.ifBlank {
+                if (action == "equation") "变量取实数（complex 域请显式指定 domain=complex）" else ""
+            },
+            warnings = outcome.warnings,
+            verification = outcome.verification,
+        )
+        mathOutcome("", envelope).artifact
+    }.getOrElse { "" }
+
     fun tools(): List<AgentTool> = listOf(
-        mathAlgebraTool(),
-        mathSolveTool(),
         mathCalculusTool(),
         mathLinalgTool(),
         mathStatsTool(),

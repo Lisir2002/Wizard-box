@@ -26,7 +26,7 @@ class ContainerFileToolsTest {
     @Test
     fun 文件与命令工具全部移出静态注册表与元信息表() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(migrated))
-        assertEquals(33, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(35, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         migrated.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))

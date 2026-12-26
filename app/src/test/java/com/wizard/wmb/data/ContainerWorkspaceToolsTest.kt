@@ -31,7 +31,7 @@ class ContainerWorkspaceToolsTest {
     @Test
     fun 检查点与工作区状态移出静态注册表与宿主接口并进入三十个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(workspaceTools))
-        assertEquals(33, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(35, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         workspaceTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
         }

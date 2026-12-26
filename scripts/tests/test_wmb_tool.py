@@ -31,7 +31,7 @@ PRELOAD_TOOLS = [
     "todo", "scratch", "task_memory",
     "memory_search", "memory_save", "memory_review", "memory_schema",
     "checkpoint", "workspace_status",
-    "math_calc", "math_verify", "unit_convert",
+    "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
 ]
 
 
@@ -534,7 +534,7 @@ class PreloadSmokeTests(unittest.TestCase):
         self.env.cleanup()
 
     def test_preload_validate_all(self):
-        self.assertEqual(33, len(PRELOAD_TOOLS))
+        self.assertEqual(35, len(PRELOAD_TOOLS))
         for name in PRELOAD_TOOLS:
             pkg = os.path.join(PRELOAD, name)
             code, out, err = self.env.run("validate", pkg)
@@ -619,6 +619,10 @@ class PreloadSmokeTests(unittest.TestCase):
                                 group="数学", timeoutSec=90),
             "unit_convert": dict(readOnly=True, stateChange=False, approval="never",
                                  group="数学", timeoutSec=30),
+            "math_algebra": dict(readOnly=True, stateChange=False, approval="never",
+                                 group="数学", timeoutSec=60),
+            "math_solve": dict(readOnly=True, stateChange=False, approval="never",
+                               group="数学", timeoutSec=90),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
@@ -627,7 +631,7 @@ class PreloadSmokeTests(unittest.TestCase):
                 self.assertEqual(manifest[key], value, "%s.%s" % (name, key))
             self.assertEqual(manifest["runtime"], "python3")
             self.assertEqual(manifest["entry"], "main.py")
-        for json_tool in ("web_search", "math_calc", "math_verify", "unit_convert"):
+        for json_tool in ("web_search", "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve"):
             with open(os.path.join(PRELOAD, json_tool, "tool.json"), encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["output"], "json", json_tool)
 

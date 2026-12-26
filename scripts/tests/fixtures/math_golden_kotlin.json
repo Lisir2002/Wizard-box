@@ -1,6 +1,8 @@
 [
   {
-    "args": {"expression": "2^10 + 4"},
+    "args": {
+      "expression": "2^10 + 4"
+    },
     "output": "2^10 + 4 = 1028\n表达式：2^10 + 4\n近似值：1028",
     "artifact": "{\"summary\":\"2^10 + 4 = 1028\",\"data\":{\"value_text\":\"1028\",\"variables\":{},\"expression\":\"2^10 + 4\",\"value\":1028},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"2^{10} + 41028\"}],\"latex\":\"1028\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：1028\"}",
     "isError": false,
@@ -82,7 +84,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "\\frac{1}{2} + \\sqrt{9} + π"},
+    "args": {
+      "expression": "\\frac{1}{2} + \\sqrt{9} + π"
+    },
     "output": "数值与精确计算 失败：表达式含有未赋值的变量：pi。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
     "artifact": "",
     "isError": true,
@@ -90,7 +94,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "sin(pi/3) + cos(0)"},
+    "args": {
+      "expression": "sin(pi/3) + cos(0)"
+    },
     "output": "数值与精确计算 失败：表达式含有未赋值的变量：pi。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
     "artifact": "",
     "isError": true,
@@ -98,7 +104,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "50% + 5!"},
+    "args": {
+      "expression": "50% + 5!"
+    },
     "output": "50% + 5! = 120.5\n表达式：percent(50) + factorial(5)\n近似值：120.5",
     "artifact": "{\"summary\":\"50% + 5! = 120.5\",\"data\":{\"value_text\":\"120.5\",\"variables\":{},\"expression\":\"50% + 5!\",\"value\":120.5},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{percent}\\\\left(50\\\\right) + \\\\operatorname{factorial}\\\\left(5\\\\right)120.5\"}],\"latex\":\"120.5\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：120.5\"}",
     "isError": false,
@@ -106,7 +114,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "2×3 + 2² − √(9)"},
+    "args": {
+      "expression": "2×3 + 2² − √(9)"
+    },
     "output": "2×3 + 2² − √(9) = 7\n表达式：2*3 + 2^2 - sqrt(9)\n近似值：7",
     "artifact": "{\"summary\":\"2×3 + 2² − √(9) = 7\",\"data\":{\"value_text\":\"7\",\"variables\":{},\"expression\":\"2×3 + 2² − √(9)\",\"value\":7},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"2 \\\\cdot 3 + 2^{2} - \\\\operatorname{sqrt}\\\\left(9\\\\right)7\"}],\"latex\":\"7\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：7\"}",
     "isError": false,
@@ -114,7 +124,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "1/7"},
+    "args": {
+      "expression": "1/7"
+    },
     "output": "1/7 = 0.14285714\n表达式：1*7^-1\n近似值：0.14285714",
     "artifact": "{\"summary\":\"1/7 = 0.14285714\",\"data\":{\"value_text\":\"0.14285714\",\"variables\":{},\"expression\":\"1/7\",\"value\":0.14285714285714285},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\frac{1}{7}0.14285714\"}],\"latex\":\"0.14285714\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：0.14285714\"}",
     "isError": false,
@@ -122,7 +134,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "0.1+0.2"},
+    "args": {
+      "expression": "0.1+0.2"
+    },
     "output": "0.1+0.2 = 0.3\n表达式：0.1 + 0.2\n近似值：0.3",
     "artifact": "{\"summary\":\"0.1+0.2 = 0.3\",\"data\":{\"value_text\":\"0.3\",\"variables\":{},\"expression\":\"0.1+0.2\",\"value\":0.30000000000000004},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"0.1 + 0.20.3\"}],\"latex\":\"0.3\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：0.3\"}",
     "isError": false,
@@ -130,7 +144,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "1e-12 + 1"},
+    "args": {
+      "expression": "1e-12 + 1"
+    },
     "output": "1e-12 + 1 = 1\n表达式：0 + 1\n近似值：1",
     "artifact": "{\"summary\":\"1e-12 + 1 = 1\",\"data\":{\"value_text\":\"1\",\"variables\":{},\"expression\":\"1e-12 + 1\",\"value\":1.000000000001},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"0 + 11\"}],\"latex\":\"1\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：1\"}",
     "isError": false,
@@ -138,7 +154,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "2^-3"},
+    "args": {
+      "expression": "2^-3"
+    },
     "output": "2^-3 = 0.125\n表达式：2^(-3)\n近似值：0.125",
     "artifact": "{\"summary\":\"2^-3 = 0.125\",\"data\":{\"value_text\":\"0.125\",\"variables\":{},\"expression\":\"2^-3\",\"value\":0.125},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"2^{-3}0.125\"}],\"latex\":\"0.125\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：0.125\"}",
     "isError": false,
@@ -146,7 +164,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "sqrt(2)"},
+    "args": {
+      "expression": "sqrt(2)"
+    },
     "output": "sqrt(2) = 1.4142136\n表达式：sqrt(2)\n近似值：1.4142136",
     "artifact": "{\"summary\":\"sqrt(2) = 1.4142136\",\"data\":{\"value_text\":\"1.4142136\",\"variables\":{},\"expression\":\"sqrt(2)\",\"value\":1.4142135623730951},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{sqrt}\\\\left(2\\\\right)1.4142136\"}],\"latex\":\"1.4142136\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：1.4142136\"}",
     "isError": false,
@@ -154,7 +174,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2)"},
+    "args": {
+      "expression": "round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2)"
+    },
     "output": "round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2) = 10\n表达式：round(2.5) + floor(1.9) + ceil(1.1) + min(3, 1, 2) + max(3, 1, 2)\n近似值：10",
     "artifact": "{\"summary\":\"round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2) = 10\",\"data\":{\"value_text\":\"10\",\"variables\":{},\"expression\":\"round(2.5) + floor(1.9) + ceil(1.1) + min(3,1,2) + max(3,1,2)\",\"value\":10},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{round}\\\\left(2.5\\\\right) + \\\\operatorname{floor}\\\\left(1.9\\\\right) + \\\\operatorname{ceil}\\\\left(1.1\\\\right) + \\\\operatorname{min}\\\\left(3, 1, 2\\\\right) + \\\\operatorname{max}\\\\left(3, 1, 2\\\\right)10\"}],\"latex\":\"10\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：10\"}",
     "isError": false,
@@ -162,7 +184,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "log(8,2) + ln(e) + lg(100) + log2(8)"},
+    "args": {
+      "expression": "log(8,2) + ln(e) + lg(100) + log2(8)"
+    },
     "output": "数值与精确计算 失败：表达式含有未赋值的变量：e。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
     "artifact": "",
     "isError": true,
@@ -170,7 +194,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6)"},
+    "args": {
+      "expression": "abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6)"
+    },
     "output": "abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6) = 23\n表达式：abs(-3) + cbrt(-8) + root(-8, 3) + mod(-5, 3) + hypot(3, 4) + gcd(12, 18) + lcm(4, 6)\n近似值：23",
     "artifact": "{\"summary\":\"abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6) = 23\",\"data\":{\"value_text\":\"23\",\"variables\":{},\"expression\":\"abs(-3) + cbrt(-8) + root(-8,3) + mod(-5,3) + hypot(3,4) + gcd(12,18) + lcm(4,6)\",\"value\":23},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"\\\\operatorname{abs}\\\\left(-3\\\\right) + \\\\operatorname{cbrt}\\\\left(-8\\\\right) + \\\\operatorname{root}\\\\left(-8, 3\\\\right) + \\\\operatorname{mod}\\\\left(-5, 3\\\\right) + \\\\operatorname{hypot}\\\\left(3, 4\\\\right) + \\\\operatorname{gcd}\\\\left(12, 18\\\\right) + \\\\operatorname{lcm}\\\\left(4, 6\\\\right)23\"}],\"latex\":\"23\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：23\"}",
     "isError": false,
@@ -178,7 +204,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "e + tau + phi"},
+    "args": {
+      "expression": "e + tau + phi"
+    },
     "output": "数值与精确计算 失败：表达式含有未赋值的变量：e, tau, phi。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
     "artifact": "",
     "isError": true,
@@ -186,7 +214,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "123456789*987654321"},
+    "args": {
+      "expression": "123456789*987654321"
+    },
     "output": "123456789*987654321 = 121932630000000000\n表达式：123456789*987654321\n近似值：121932630000000000",
     "artifact": "{\"summary\":\"123456789*987654321 = 121932630000000000\",\"data\":{\"value_text\":\"121932630000000000\",\"variables\":{},\"expression\":\"123456789*987654321\",\"value\":1.21932631112635264E17},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"按运算符优先级与函数定义求值\",\"detail\":\"\",\"title\":\"代入求值\",\"latex\":\"123456789 \\\\cdot 987654321121932630000000000\"}],\"latex\":\"121932630000000000\",\"assumptions\":\"\",\"verification\":\"双精度求值结果：121932630000000000\"}",
     "isError": false,
@@ -194,7 +224,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "   "},
+    "args": {
+      "expression": "   "
+    },
     "output": "数值与精确计算 失败：expression 不能为空。",
     "artifact": "",
     "isError": true,
@@ -202,7 +234,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "foo(2)"},
+    "args": {
+      "expression": "foo(2)"
+    },
     "output": "数值与精确计算 失败：不支持的函数「foo」。可用函数：abs、acos、acosh、asin、asinh、atan、atan2、atanh、cbrt、ceil、cos、cosh、cot、csc、exp、factorial、floor、gcd、hypot、lcm、lg、ln、log、log10、log2、max、min、mod、percent、pow、root、round、sec、sign、sin、sinh、sqrt、tan、tanh",
     "artifact": "",
     "isError": true,
@@ -210,7 +244,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "x+1"},
+    "args": {
+      "expression": "x+1"
+    },
     "output": "数值与精确计算 失败：表达式含有未赋值的变量：x。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。",
     "artifact": "",
     "isError": true,
@@ -219,7 +255,9 @@
   },
   {
     "args": {
-      "variables": {"x": "a+1"},
+      "variables": {
+        "x": "a+1"
+      },
       "expression": "x+1"
     },
     "output": "数值与精确计算 失败：variables.x 必须是常数表达式，不能引用变量。",
@@ -229,7 +267,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "1/0"},
+    "args": {
+      "expression": "1/0"
+    },
     "output": "数值与精确计算 失败：0 的负数次幂无定义。",
     "artifact": "",
     "isError": true,
@@ -237,7 +277,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "sqrt(-1)"},
+    "args": {
+      "expression": "sqrt(-1)"
+    },
     "output": "数值与精确计算 失败：负数不能开平方（实数范围内）。",
     "artifact": "",
     "isError": true,
@@ -245,7 +287,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "2+"},
+    "args": {
+      "expression": "2+"
+    },
     "output": "数值与精确计算 失败：表达式在「」附近无法解析。",
     "artifact": "",
     "isError": true,
@@ -253,7 +297,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "exp(1000)"},
+    "args": {
+      "expression": "exp(1000)"
+    },
     "output": "数值与精确计算 失败：结果不是有限实数（可能出现除以 0、负数开偶次方或溢出）。",
     "artifact": "",
     "isError": true,
@@ -261,7 +307,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "0^-1"},
+    "args": {
+      "expression": "0^-1"
+    },
     "output": "数值与精确计算 失败：0 的负数次幂无定义。",
     "artifact": "",
     "isError": true,
@@ -269,7 +317,9 @@
     "tool": "math_calc"
   },
   {
-    "args": {"expression": "(-2)^0.5"},
+    "args": {
+      "expression": "(-2)^0.5"
+    },
     "output": "数值与精确计算 失败：负数不能取非整数次幂（实数范围内无定义）。",
     "artifact": "",
     "isError": true,
@@ -680,7 +730,7 @@
       "action": "limit",
       "point": "inf"
     },
-    "output": "✓ 通过：极限声称值与数值分析一致。\n依据：数值极限判断：0.000001（无穷远处大数采样（x=±10²\u202610\u2076））；声称值 0，与数值极限相差 0.000001。；极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。\n方法：数值邻近极限采样；置信度：中高（数值方法，不构成严格证明）",
+    "output": "✓ 通过：极限声称值与数值分析一致。\n依据：数值极限判断：0.000001（无穷远处大数采样（x=±10²…10⁶））；声称值 0，与数值极限相差 0.000001。；极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。\n方法：数值邻近极限采样；置信度：中高（数值方法，不构成严格证明）",
     "artifact": "{\"summary\":\"✓ 校验通过：极限声称值与数值分析一致。\",\"data\":{\"counterexample\":null,\"method\":\"数值邻近极限采样\",\"confidence\":\"中高（数值方法，不构成严格证明）\",\"details\":[\"数值极限判断：0.000001（无穷远处大数采样（x=±10²\\u202610\\u2076））\",\"声称值 0，与数值极限相差 0.000001。\",\"极限由数值采样估计；若存在振荡或在更大尺度发散，可能产生误判。\"],\"passed\":true},\"v\":1,\"kind\":\"verify\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"数值邻近极限采样（置信度：中高（数值方法，不构成严格证明））\"}",
     "isError": false,
     "name": "verify_limit_inf",
@@ -714,7 +764,9 @@
     "tool": "math_verify"
   },
   {
-    "args": {"action": "bogus"},
+    "args": {
+      "action": "bogus"
+    },
     "output": "可证伪校验 失败：不支持的 action：bogus。可用 solution、identity、truth、derivative、integral、limit。",
     "artifact": "",
     "isError": true,
@@ -734,8 +786,10 @@
     "tool": "math_verify"
   },
   {
-    "args": {"action": "list"},
-    "output": "单位分类（共 15 类）：\n【长度】米 (m)、千米 (km)、分米 (dm)、厘米 (cm)、毫米 (mm)、微米 (μm)、纳米 (nm)、里、丈、尺、寸、英寸 (in)、英尺 (ft)、码 (yd)、英里 (mi)、海里 (nmi)、光年 (ly)、天文单位 (au)\n【质量】千克 (kg)、克 (g)、毫克 (mg)、微克 (μg)、吨 (t)、斤、两、钱、磅 (lb)、盎司 (oz)、克拉 (ct)\n【时间】秒 (s)、毫秒 (ms)、微秒 (μs)、纳秒 (ns)、分钟 (min)、小时 (h)、天 (d)、周、月（按 30 天）、年（按 365.25 天）\n【温度】摄氏度 (°C)、华氏度 (°F)、开尔文 (K)、兰氏度 (°R)\n【面积】平方米 (m²)、平方千米 (km²)、平方厘米 (cm²)、平方毫米 (mm²)、公顷 (ha)、亩、顷、英亩 (acre)、平方英尺 (ft²)、平方英寸 (in²)\n【体积】立方米 (m³)、立方分米 (dm³)、立方厘米 (cm³)、立方毫米 (mm³)、升 (L)、毫升 (mL)、加仑（美制）、立方英尺 (ft³)、立方英寸 (in³)\n【速度】米每秒 (m/s)、千米每小时 (km/h)、英里每小时 (mph)、节 (kn)、英尺每秒 (ft/s)、马赫 (Ma)\n【压强】帕斯卡 (Pa)、千帕 (kPa)、兆帕 (MPa)、巴 (bar)、标准大气压 (atm)、毫米汞柱 (mmHg)、磅每平方英寸 (psi)、托 (Torr)、工程大气压 (at)\n【能量】焦耳 (J)、千焦 (kJ)、兆焦 (MJ)、卡 (cal)、千卡 (kcal)、瓦时 (Wh)、千瓦时 (kWh)、电子伏 (eV)、英热单位 (BTU)、尔格 (erg)\n【功率】瓦特 (W)、千瓦 (kW)、兆瓦 (MW)、公制马力 (hp)、英制马力、卡每秒 (cal/s)、BTU每小时\n【角度】弧度 (rad)、度 (°)、百分度 (grad)、转 (turn)、角分 (\u2032)、角秒 (\u2033)\n【数据量】字节 (B)、千字节 (KB)、兆字节 (MB)、吉字节 (GB)、太字节 (TB)、KiB (二进制)、MiB (二进制)、GiB (二进制)、TiB (二进制)、比特 (bit)\n【频率】赫兹 (Hz)、千赫 (kHz)、兆赫 (MHz)、吉赫 (GHz)、转每分 (rpm)\n【力】牛顿 (N)、千牛 (kN)、千克力 (kgf)、磅力 (lbf)、达因 (dyn)\n【密度】千克每立方米 (kg/m³)、克每立方厘米 (g/cm³)、克每升 (g/L)、磅每立方英尺 (lb/ft³)",
+    "args": {
+      "action": "list"
+    },
+    "output": "单位分类（共 15 类）：\n【长度】米 (m)、千米 (km)、分米 (dm)、厘米 (cm)、毫米 (mm)、微米 (μm)、纳米 (nm)、里、丈、尺、寸、英寸 (in)、英尺 (ft)、码 (yd)、英里 (mi)、海里 (nmi)、光年 (ly)、天文单位 (au)\n【质量】千克 (kg)、克 (g)、毫克 (mg)、微克 (μg)、吨 (t)、斤、两、钱、磅 (lb)、盎司 (oz)、克拉 (ct)\n【时间】秒 (s)、毫秒 (ms)、微秒 (μs)、纳秒 (ns)、分钟 (min)、小时 (h)、天 (d)、周、月（按 30 天）、年（按 365.25 天）\n【温度】摄氏度 (°C)、华氏度 (°F)、开尔文 (K)、兰氏度 (°R)\n【面积】平方米 (m²)、平方千米 (km²)、平方厘米 (cm²)、平方毫米 (mm²)、公顷 (ha)、亩、顷、英亩 (acre)、平方英尺 (ft²)、平方英寸 (in²)\n【体积】立方米 (m³)、立方分米 (dm³)、立方厘米 (cm³)、立方毫米 (mm³)、升 (L)、毫升 (mL)、加仑（美制）、立方英尺 (ft³)、立方英寸 (in³)\n【速度】米每秒 (m/s)、千米每小时 (km/h)、英里每小时 (mph)、节 (kn)、英尺每秒 (ft/s)、马赫 (Ma)\n【压强】帕斯卡 (Pa)、千帕 (kPa)、兆帕 (MPa)、巴 (bar)、标准大气压 (atm)、毫米汞柱 (mmHg)、磅每平方英寸 (psi)、托 (Torr)、工程大气压 (at)\n【能量】焦耳 (J)、千焦 (kJ)、兆焦 (MJ)、卡 (cal)、千卡 (kcal)、瓦时 (Wh)、千瓦时 (kWh)、电子伏 (eV)、英热单位 (BTU)、尔格 (erg)\n【功率】瓦特 (W)、千瓦 (kW)、兆瓦 (MW)、公制马力 (hp)、英制马力、卡每秒 (cal/s)、BTU每小时\n【角度】弧度 (rad)、度 (°)、百分度 (grad)、转 (turn)、角分 (′)、角秒 (″)\n【数据量】字节 (B)、千字节 (KB)、兆字节 (MB)、吉字节 (GB)、太字节 (TB)、KiB (二进制)、MiB (二进制)、GiB (二进制)、TiB (二进制)、比特 (bit)\n【频率】赫兹 (Hz)、千赫 (kHz)、兆赫 (MHz)、吉赫 (GHz)、转每分 (rpm)\n【力】牛顿 (N)、千牛 (kN)、千克力 (kgf)、磅力 (lbf)、达因 (dyn)\n【密度】千克每立方米 (kg/m³)、克每立方厘米 (g/cm³)、克每升 (g/L)、磅每立方英尺 (lb/ft³)",
     "artifact": "{\"summary\":\"列出 15 个单位分类\",\"data\":{\"area\":[\"平方米 (m²)\",\"平方千米 (km²)\",\"平方厘米 (cm²)\",\"平方毫米 (mm²)\",\"公顷 (ha)\",\"亩\",\"顷\",\"英亩 (acre)\",\"平方英尺 (ft²)\",\"平方英寸 (in²)\"],\"data\":[\"字节 (B)\",\"千字节 (KB)\",\"兆字节 (MB)\",\"吉字节 (GB)\",\"太字节 (TB)\",\"KiB (二进制)\",\"MiB (二进制)\",\"GiB (二进制)\",\"TiB (二进制)\",\"比特 (bit)\"],\"density\":[\"千克每立方米 (kg/m³)\",\"克每立方厘米 (g/cm³)\",\"克每升 (g/L)\",\"磅每立方英尺 (lb/ft³)\"],\"mass\":[\"千克 (kg)\",\"克 (g)\",\"毫克 (mg)\",\"微克 (μg)\",\"吨 (t)\",\"斤\",\"两\",\"钱\",\"磅 (lb)\",\"盎司 (oz)\",\"克拉 (ct)\"],\"length\":[\"米 (m)\",\"千米 (km)\",\"分米 (dm)\",\"厘米 (cm)\",\"毫米 (mm)\",\"微米 (μm)\",\"纳米 (nm)\",\"里\",\"丈\",\"尺\",\"寸\",\"英寸 (in)\",\"英尺 (ft)\",\"码 (yd)\",\"英里 (mi)\",\"海里 (nmi)\",\"光年 (ly)\",\"天文单位 (au)\"],\"pressure\":[\"帕斯卡 (Pa)\",\"千帕 (kPa)\",\"兆帕 (MPa)\",\"巴 (bar)\",\"标准大气压 (atm)\",\"毫米汞柱 (mmHg)\",\"磅每平方英寸 (psi)\",\"托 (Torr)\",\"工程大气压 (at)\"],\"speed\":[\"米每秒 (m/s)\",\"千米每小时 (km/h)\",\"英里每小时 (mph)\",\"节 (kn)\",\"英尺每秒 (ft/s)\",\"马赫 (Ma)\"],\"frequency\":[\"赫兹 (Hz)\",\"千赫 (kHz)\",\"兆赫 (MHz)\",\"吉赫 (GHz)\",\"转每分 (rpm)\"],\"volume\":[\"立方米 (m³)\",\"立方分米 (dm³)\",\"立方厘米 (cm³)\",\"立方毫米 (mm³)\",\"升 (L)\",\"毫升 (mL)\",\"加仑（美制）\",\"立方英尺 (ft³)\",\"立方英寸 (in³)\"],\"temperature\":[\"摄氏度 (°C)\",\"华氏度 (°F)\",\"开尔文 (K)\",\"兰氏度 (°R)\"],\"angle\":[\"弧度 (rad)\",\"度 (°)\",\"百分度 (grad)\",\"转 (turn)\",\"角分 (\\u2032)\",\"角秒 (\\u2033)\"],\"force\":[\"牛顿 (N)\",\"千牛 (kN)\",\"千克力 (kgf)\",\"磅力 (lbf)\",\"达因 (dyn)\"],\"time\":[\"秒 (s)\",\"毫秒 (ms)\",\"微秒 (μs)\",\"纳秒 (ns)\",\"分钟 (min)\",\"小时 (h)\",\"天 (d)\",\"周\",\"月（按 30 天）\",\"年（按 365.25 天）\"],\"power\":[\"瓦特 (W)\",\"千瓦 (kW)\",\"兆瓦 (MW)\",\"公制马力 (hp)\",\"英制马力\",\"卡每秒 (cal/s)\",\"BTU每小时\"],\"energy\":[\"焦耳 (J)\",\"千焦 (kJ)\",\"兆焦 (MJ)\",\"卡 (cal)\",\"千卡 (kcal)\",\"瓦时 (Wh)\",\"千瓦时 (kWh)\",\"电子伏 (eV)\",\"英热单位 (BTU)\",\"尔格 (erg)\"]},\"v\":1,\"kind\":\"value\",\"warnings\":[],\"steps\":[],\"assumptions\":\"\",\"verification\":\"直接读取内置换算表。\"}",
     "isError": false,
     "name": "unit_list_all",
@@ -1249,7 +1303,7 @@
       "action": "convert",
       "from": "ly",
       "to": "m",
-      "value": 1E+308
+      "value": 1e+308
     },
     "output": "1.0000000000e+308 光年 (ly) = Infinity 米 (m)\n换算因子：1 光年 (ly) = 9.4607304726e+15 米 (m)\n步骤：统一到国际基准单位 → 1.0000000000e+308 光年 (ly) = Infinity（基准单位）；换算到目标单位 → 1.0000000000e+308 光年 (ly) = Infinity 米 (m)\n说明：1 光年 (ly) = 9.4607304726e+15 米 (m)。\n校验：正向换算：1 光年 (ly) = 9.4607304726e+15 米 (m)；反向换算未能验证。",
     "artifact": "{\"summary\":\"1.0000000000e+308 光年 (ly) = Infinity 米 (m)\",\"data\":{\"input\":1.0E308,\"formatted\":\"Infinity\",\"formula\":\"1 光年 (ly) = 9.4607304726e+15 米 (m)\",\"from\":\"ly\",\"to\":\"m\",\"category\":\"length\"},\"v\":1,\"kind\":\"value\",\"warnings\":[\"1 光年 (ly) = 9.4607304726e+15 米 (m)。\"],\"steps\":[{\"verified\":true,\"rule\":\"乘以换算因子 9.4607304726e+15\",\"detail\":\"\",\"title\":\"统一到国际基准单位\",\"latex\":\"1.0000000000e+308 光年 (ly) = Infinity（基准单位）\"},{\"verified\":true,\"rule\":\"除以目标单位因子 1\",\"detail\":\"\",\"title\":\"换算到目标单位\",\"latex\":\"1.0000000000e+308 光年 (ly) = Infinity 米 (m)\"}],\"latex\":\"1 光年 (ly) = 9.4607304726e+15 米 (m)\",\"assumptions\":\"\",\"verification\":\"正向换算：1 光年 (ly) = 9.4607304726e+15 米 (m)；反向换算未能验证。\"}",
@@ -1266,7 +1320,9 @@
     "tool": "unit_convert"
   },
   {
-    "args": {"action": "bogus"},
+    "args": {
+      "action": "bogus"
+    },
     "output": "单位换算 失败：action 只能是 convert 或 list。",
     "artifact": "",
     "isError": true,
@@ -1336,5 +1392,1131 @@
     "isError": true,
     "name": "unit_error_dimension",
     "tool": "unit_convert"
+  },
+  {
+    "args": {
+      "expression": "(x+1)^2 - x^2",
+      "action": "simplify"
+    },
+    "output": "化简结果：(x + 1)^2 - x^2\n步骤：\n1. 原式（读取表达式）：\\left(x + 1\\right)^{2} - x^{2}\n2. 化简（合并同类项、约分与化简）：\\left(x + 1\\right)^{2} - x^{2}\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"化简结果：(x + 1)^2 - x^2\",\"data\":{\"result\":\"(x + 1)^2 - x^2\",\"input\":\"(x+1)^2 - x^2\",\"result_latex\":\"\\\\left(x + 1\\\\right)^{2} - x^{2}\",\"action\":\"simplify\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"\\\\left(x + 1\\\\right)^{2} - x^{2}\"},{\"verified\":true,\"rule\":\"合并同类项、约分与化简\",\"detail\":\"\",\"title\":\"化简\",\"latex\":\"\\\\left(x + 1\\\\right)^{2} - x^{2}\"}],\"latex\":\"\\\\left(x + 1\\\\right)^{2} - x^{2}\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_simplify_poly",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "(x^2-1)/(x-1)",
+      "action": "simplify"
+    },
+    "output": "化简结果：(x + -1)^-1*(x^2 + -1)\n步骤：\n1. 原式（读取表达式）：\\frac{x^{2} - 1}{x - 1}\n2. 化简（合并同类项、约分与化简）：\\frac{x^{2} + -1}{x + -1}\n校验：恒等校验通过：符号化简后两边之差恒为 0，恒等式成立。",
+    "artifact": "{\"summary\":\"化简结果：(x + -1)^-1*(x^2 + -1)\",\"data\":{\"result\":\"(x - 1)^-1*(x^2 - 1)\",\"input\":\"(x^2-1)/(x-1)\",\"result_latex\":\"\\\\frac{x^{2} + -1}{x + -1}\",\"action\":\"simplify\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"\\\\frac{x^{2} - 1}{x - 1}\"},{\"verified\":true,\"rule\":\"合并同类项、约分与化简\",\"detail\":\"\",\"title\":\"化简\",\"latex\":\"\\\\frac{x^{2} + -1}{x + -1}\"}],\"latex\":\"\\\\frac{x^{2} + -1}{x + -1}\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简后两边之差恒为 0，恒等式成立。\"}",
+    "isError": false,
+    "name": "alg_simplify_rational",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "sin(x)^2+cos(x)^2",
+      "action": "simplify"
+    },
+    "output": "化简结果：cos(x)^2 + sin(x)^2\n步骤：\n1. 原式（读取表达式）：\\sin\\left(x\\right)^{2} + \\cos\\left(x\\right)^{2}\n2. 化简（合并同类项、约分与化简）：\\cos\\left(x\\right)^{2} + \\sin\\left(x\\right)^{2}\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"化简结果：cos(x)^2 + sin(x)^2\",\"data\":{\"result\":\"cos(x)^2 + sin(x)^2\",\"input\":\"sin(x)^2+cos(x)^2\",\"result_latex\":\"\\\\cos\\\\left(x\\\\right)^{2} + \\\\sin\\\\left(x\\\\right)^{2}\",\"action\":\"simplify\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"\\\\sin\\\\left(x\\\\right)^{2} + \\\\cos\\\\left(x\\\\right)^{2}\"},{\"verified\":true,\"rule\":\"合并同类项、约分与化简\",\"detail\":\"\",\"title\":\"化简\",\"latex\":\"\\\\cos\\\\left(x\\\\right)^{2} + \\\\sin\\\\left(x\\\\right)^{2}\"}],\"latex\":\"\\\\cos\\\\left(x\\\\right)^{2} + \\\\sin\\\\left(x\\\\right)^{2}\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_simplify_trig",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "1/(x+1)+1/(x-1)",
+      "action": "simplify"
+    },
+    "output": "化简结果：(x + -1)^-1 + (x + 1)^-1\n步骤：\n1. 原式（读取表达式）：\\frac{1}{x + 1} + \\frac{1}{x - 1}\n2. 化简（合并同类项、约分与化简）：\\frac{1}{x + -1} + \\frac{1}{x + 1}\n校验：恒等校验通过：符号化简未完全证出，但 10 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"化简结果：(x + -1)^-1 + (x + 1)^-1\",\"data\":{\"result\":\"(x - 1)^-1 + (x + 1)^-1\",\"input\":\"1/(x+1)+1/(x-1)\",\"result_latex\":\"\\\\frac{1}{x + -1} + \\\\frac{1}{x + 1}\",\"action\":\"simplify\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"\\\\frac{1}{x + 1} + \\\\frac{1}{x - 1}\"},{\"verified\":true,\"rule\":\"合并同类项、约分与化简\",\"detail\":\"\",\"title\":\"化简\",\"latex\":\"\\\\frac{1}{x + -1} + \\\\frac{1}{x + 1}\"}],\"latex\":\"\\\\frac{1}{x + -1} + \\\\frac{1}{x + 1}\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 10 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_simplify_fractions",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "2*a*x+a*x+1",
+      "action": "simplify"
+    },
+    "output": "化简结果：3*a*x + 1\n步骤：\n1. 原式（读取表达式）：2 \\cdot a \\cdot x + a \\cdot x + 1\n2. 化简（合并同类项、约分与化简）：3 \\cdot a \\cdot x + 1\n校验：恒等校验通过：符号化简未完全证出，但 40 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"化简结果：3*a*x + 1\",\"data\":{\"result\":\"3*a*x + 1\",\"input\":\"2*a*x+a*x+1\",\"result_latex\":\"3 \\\\cdot a \\\\cdot x + 1\",\"action\":\"simplify\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"2 \\\\cdot a \\\\cdot x + a \\\\cdot x + 1\"},{\"verified\":true,\"rule\":\"合并同类项、约分与化简\",\"detail\":\"\",\"title\":\"化简\",\"latex\":\"3 \\\\cdot a \\\\cdot x + 1\"}],\"latex\":\"3 \\\\cdot a \\\\cdot x + 1\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 40 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_simplify_multi",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x+x+0*y"
+    },
+    "output": "化简结果：2*x\n步骤：\n1. 原式（读取表达式）：x + x + 0 \\cdot y\n2. 化简（合并同类项、约分与化简）：2 \\cdot x\n校验：恒等校验通过：符号化简后两边之差恒为 0，恒等式成立。",
+    "artifact": "{\"summary\":\"化简结果：2*x\",\"data\":{\"result\":\"2*x\",\"input\":\"x+x+0*y\",\"result_latex\":\"2 \\\\cdot x\",\"action\":\"simplify\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"x + x + 0 \\\\cdot y\"},{\"verified\":true,\"rule\":\"合并同类项、约分与化简\",\"detail\":\"\",\"title\":\"化简\",\"latex\":\"2 \\\\cdot x\"}],\"latex\":\"2 \\\\cdot x\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简后两边之差恒为 0，恒等式成立。\"}",
+    "isError": false,
+    "name": "alg_simplify_default_action",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "   ",
+      "action": "simplify"
+    },
+    "output": "代数化简与变形 失败：expression 不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_simplify_empty",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x+1",
+      "action": "laplace"
+    },
+    "output": "代数化简与变形 失败：不支持的 action：laplace。可用 simplify、expand、factor、complete_square、substitute。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_unknown_action",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "(x+2)^3",
+      "action": "expand"
+    },
+    "output": "展开结果：12*x + 6*x^2 + x^3 + 8\n步骤：\n1. 原式（读取表达式）：\\left(x + 2\\right)^{3}\n2. 按乘法分配律展开（多项式展开）：12 \\cdot x + 6 \\cdot x^{2} + x^{3} + 8\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"展开结果：12*x + 6*x^2 + x^3 + 8\",\"data\":{\"result\":\"12*x + 6*x^2 + x^3 + 8\",\"input\":\"(x+2)^3\",\"result_latex\":\"12 \\\\cdot x + 6 \\\\cdot x^{2} + x^{3} + 8\",\"action\":\"expand\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"\\\\left(x + 2\\\\right)^{3}\"},{\"verified\":true,\"rule\":\"多项式展开\",\"detail\":\"将括号按分配律逐项相乘并合并同类项\",\"title\":\"按乘法分配律展开\",\"latex\":\"12 \\\\cdot x + 6 \\\\cdot x^{2} + x^{3} + 8\"}],\"latex\":\"12 \\\\cdot x + 6 \\\\cdot x^{2} + x^{3} + 8\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_expand_cube",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "(x-1)*(x+2)",
+      "action": "expand"
+    },
+    "output": "展开结果：x + x^2 + -2\n步骤：\n1. 原式（读取表达式）：\\left(x - 1\\right) \\cdot \\left(x + 2\\right)\n2. 合并同类项（合并同类项）：x + x^{2} + -2\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"展开结果：x + x^2 + -2\",\"data\":{\"result\":\"x + x^2 - 2\",\"input\":\"(x-1)*(x+2)\",\"result_latex\":\"x + x^{2} + -2\",\"action\":\"expand\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"\\\\left(x - 1\\\\right) \\\\cdot \\\\left(x + 2\\\\right)\"},{\"verified\":true,\"rule\":\"合并同类项\",\"detail\":\"\",\"title\":\"合并同类项\",\"latex\":\"x + x^{2} + -2\"}],\"latex\":\"x + x^{2} + -2\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_expand_binomial",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "(a+b)^2",
+      "action": "expand"
+    },
+    "output": "展开结果：2*a*b + a^2 + b^2\n步骤：\n1. 原式（读取表达式）：\\left(a + b\\right)^{2}\n2. 按乘法分配律展开（多项式展开）：2 \\cdot a \\cdot b + a^{2} + b^{2}\n校验：恒等校验通过：符号化简未完全证出，但 40 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"展开结果：2*a*b + a^2 + b^2\",\"data\":{\"result\":\"2*a*b + a^2 + b^2\",\"input\":\"(a+b)^2\",\"result_latex\":\"2 \\\\cdot a \\\\cdot b + a^{2} + b^{2}\",\"action\":\"expand\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"\\\\left(a + b\\\\right)^{2}\"},{\"verified\":true,\"rule\":\"多项式展开\",\"detail\":\"将括号按分配律逐项相乘并合并同类项\",\"title\":\"按乘法分配律展开\",\"latex\":\"2 \\\\cdot a \\\\cdot b + a^{2} + b^{2}\"}],\"latex\":\"2 \\\\cdot a \\\\cdot b + a^{2} + b^{2}\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 40 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_expand_multi",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x*(x+1)*(x-1)",
+      "action": "expand"
+    },
+    "output": "展开结果：-x + x^3\n步骤：\n1. 原式（读取表达式）：x \\cdot \\left(x + 1\\right) \\cdot \\left(x - 1\\right)\n2. 合并同类项（合并同类项）：-x + x^{3}\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"展开结果：-x + x^3\",\"data\":{\"result\":\"-x + x^3\",\"input\":\"x*(x+1)*(x-1)\",\"result_latex\":\"-x + x^{3}\",\"action\":\"expand\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"x \\\\cdot \\\\left(x + 1\\\\right) \\\\cdot \\\\left(x - 1\\\\right)\"},{\"verified\":true,\"rule\":\"合并同类项\",\"detail\":\"\",\"title\":\"合并同类项\",\"latex\":\"-x + x^{3}\"}],\"latex\":\"-x + x^{3}\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_expand_nested",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "with_steps": false,
+      "expression": "(x+3)^2",
+      "action": "expand"
+    },
+    "output": "展开结果：6*x + x^2 + 9\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"展开结果：6*x + x^2 + 9\",\"data\":{\"result\":\"6*x + x^2 + 9\",\"input\":\"(x+3)^2\",\"result_latex\":\"6 \\\\cdot x + x^{2} + 9\",\"action\":\"expand\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"6 \\\\cdot x + x^{2} + 9\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_expand_nosteps",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "sin(x+1)",
+      "action": "expand"
+    },
+    "output": "代数化简与变形 失败：展开目前只支持多项式（数字、变量与加减乘、非负整数次幂）。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_expand_nonpoly",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "1/(x+1)",
+      "action": "expand"
+    },
+    "output": "代数化简与变形 失败：展开目前只支持多项式（数字、变量与加减乘、非负整数次幂）。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_expand_negpow",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^2-5*x+6",
+      "action": "factor"
+    },
+    "output": "\\left(x + -2\\right) \\cdot \\left(x + -3\\right)\n步骤：\n1. 原式（读取多项式）：-5 \\cdot x + x^{2} + 6\n2. 用有理根定理找到根（有理根定理 + 综合除法）：x=2\n3. 写出因式分解结果（因式分解）：\\left(x + -2\\right) \\cdot \\left(x + -3\\right)\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"\\\\left(x + -2\\\\right) \\\\cdot \\\\left(x + -3\\\\right)\",\"data\":{\"result\":\"(x - 2)*(x - 3)\",\"input\":\"x^2-5*x+6\",\"result_latex\":\"\\\\left(x + -2\\\\right) \\\\cdot \\\\left(x + -3\\\\right)\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取多项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"-5 \\\\cdot x + x^{2} + 6\"},{\"verified\":true,\"rule\":\"有理根定理 + 综合除法\",\"detail\":\"有理根只可能是常数项因数除以首项系数因数，逐个代入并降次。\",\"title\":\"用有理根定理找到根\",\"latex\":\"x=2\"},{\"verified\":true,\"rule\":\"因式分解\",\"detail\":\"\",\"title\":\"写出因式分解结果\",\"latex\":\"\\\\left(x + -2\\\\right) \\\\cdot \\\\left(x + -3\\\\right)\"}],\"latex\":\"\\\\left(x + -2\\\\right) \\\\cdot \\\\left(x + -3\\\\right)\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_factor_quadratic",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "2*x^3-3*x^2-8*x+12",
+      "action": "factor"
+    },
+    "output": "2 \\cdot \\left(2 \\cdot x + -3\\right) \\cdot \\left(x + -2\\right) \\cdot \\left(x + 2\\right)\n步骤：\n1. 原式（读取多项式）：-8 \\cdot x - x^{2} + 2 \\cdot x^{3} + 12\n2. 提取首项系数（提公因式）：\\text{首项系数 } 2\n3. 用有理根定理找到根（有理根定理 + 综合除法）：x=2,\\ x=-2\n4. 写出因式分解结果（因式分解）：2 \\cdot \\left(2 \\cdot x + -3\\right) \\cdot \\left(x + -2\\right) \\cdot \\left(x + 2\\right)\n校验：恒等校验未通过：找到一个反例，两边不恒等。（x=-3：左边=-45，右边=-90）",
+    "artifact": "{\"summary\":\"2 \\\\cdot \\\\left(2 \\\\cdot x + -3\\\\right) \\\\cdot \\\\left(x + -2\\\\right) \\\\cdot \\\\left(x + 2\\\\right)\",\"data\":{\"result\":\"2*(2*x - 3)*(x - 2)*(x + 2)\",\"input\":\"2*x^3-3*x^2-8*x+12\",\"result_latex\":\"2 \\\\cdot \\\\left(2 \\\\cdot x + -3\\\\right) \\\\cdot \\\\left(x + -2\\\\right) \\\\cdot \\\\left(x + 2\\\\right)\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取多项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"-8 \\\\cdot x - x^{2} + 2 \\\\cdot x^{3} + 12\"},{\"verified\":true,\"rule\":\"提公因式\",\"detail\":\"\",\"title\":\"提取首项系数\",\"latex\":\"\\\\text{首项系数 } 2\"},{\"verified\":true,\"rule\":\"有理根定理 + 综合除法\",\"detail\":\"有理根只可能是常数项因数除以首项系数因数，逐个代入并降次。\",\"title\":\"用有理根定理找到根\",\"latex\":\"x=2,\\\\ x=-2\"},{\"verified\":true,\"rule\":\"因式分解\",\"detail\":\"\",\"title\":\"写出因式分解结果\",\"latex\":\"2 \\\\cdot \\\\left(2 \\\\cdot x + -3\\\\right) \\\\cdot \\\\left(x + -2\\\\right) \\\\cdot \\\\left(x + 2\\\\right)\"}],\"latex\":\"2 \\\\cdot \\\\left(2 \\\\cdot x + -3\\\\right) \\\\cdot \\\\left(x + -2\\\\right) \\\\cdot \\\\left(x + 2\\\\right)\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验未通过：找到一个反例，两边不恒等。（x=-3：左边=-45，右边=-90）\"}",
+    "isError": false,
+    "name": "alg_factor_cubic",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^2+1",
+      "action": "factor"
+    },
+    "output": "x^{2} + 1\n步骤：\n1. 原式（读取多项式）：x^{2} + 1\n2. 写出因式分解结果（因式分解）：x^{2} + 1\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"x^{2} + 1\",\"data\":{\"result\":\"x^2 + 1\",\"input\":\"x^2+1\",\"result_latex\":\"x^{2} + 1\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取多项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"x^{2} + 1\"},{\"verified\":true,\"rule\":\"因式分解\",\"detail\":\"\",\"title\":\"写出因式分解结果\",\"latex\":\"x^{2} + 1\"}],\"latex\":\"x^{2} + 1\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_factor_irreducible",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^3-x",
+      "action": "factor"
+    },
+    "output": "x \\cdot \\left(x + -1\\right) \\cdot \\left(x + 1\\right)\n步骤：\n1. 原式（读取多项式）：-x + x^{3}\n2. 用有理根定理找到根（有理根定理 + 综合除法）：x=0,\\ x=1\n3. 写出因式分解结果（因式分解）：x \\cdot \\left(x + -1\\right) \\cdot \\left(x + 1\\right)\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"x \\\\cdot \\\\left(x + -1\\\\right) \\\\cdot \\\\left(x + 1\\\\right)\",\"data\":{\"result\":\"x*(x - 1)*(x + 1)\",\"input\":\"x^3-x\",\"result_latex\":\"x \\\\cdot \\\\left(x + -1\\\\right) \\\\cdot \\\\left(x + 1\\\\right)\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取多项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"-x + x^{3}\"},{\"verified\":true,\"rule\":\"有理根定理 + 综合除法\",\"detail\":\"有理根只可能是常数项因数除以首项系数因数，逐个代入并降次。\",\"title\":\"用有理根定理找到根\",\"latex\":\"x=0,\\\\ x=1\"},{\"verified\":true,\"rule\":\"因式分解\",\"detail\":\"\",\"title\":\"写出因式分解结果\",\"latex\":\"x \\\\cdot \\\\left(x + -1\\\\right) \\\\cdot \\\\left(x + 1\\\\right)\"}],\"latex\":\"x \\\\cdot \\\\left(x + -1\\\\right) \\\\cdot \\\\left(x + 1\\\\right)\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_factor_x3_x",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^3-3*x^2+3*x-1",
+      "action": "factor"
+    },
+    "output": "\\left(x + -1\\right)^{3}\n步骤：\n1. 原式（读取多项式）：3 \\cdot x - x^{2} + x^{3} + -1\n2. 用有理根定理找到根（有理根定理 + 综合除法）：x=1,\\ x=1,\\ x=1\n3. 写出因式分解结果（因式分解）：\\left(x + -1\\right)^{3}\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"\\\\left(x + -1\\\\right)^{3}\",\"data\":{\"result\":\"(x - 1)^3\",\"input\":\"x^3-3*x^2+3*x-1\",\"result_latex\":\"\\\\left(x + -1\\\\right)^{3}\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取多项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"3 \\\\cdot x - x^{2} + x^{3} + -1\"},{\"verified\":true,\"rule\":\"有理根定理 + 综合除法\",\"detail\":\"有理根只可能是常数项因数除以首项系数因数，逐个代入并降次。\",\"title\":\"用有理根定理找到根\",\"latex\":\"x=1,\\\\ x=1,\\\\ x=1\"},{\"verified\":true,\"rule\":\"因式分解\",\"detail\":\"\",\"title\":\"写出因式分解结果\",\"latex\":\"\\\\left(x + -1\\\\right)^{3}\"}],\"latex\":\"\\\\left(x + -1\\\\right)^{3}\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_factor_multiplicity",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "0*x",
+      "action": "factor"
+    },
+    "output": "0\n说明：零多项式\n校验：恒等校验通过：符号化简后两边之差恒为 0，恒等式成立。",
+    "artifact": "{\"summary\":\"0\",\"data\":{\"result\":\"0\",\"input\":\"0*x\",\"result_latex\":\"0\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"零多项式\"],\"steps\":[],\"latex\":\"0\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简后两边之差恒为 0，恒等式成立。\"}",
+    "isError": false,
+    "name": "alg_factor_zero",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "5",
+      "action": "factor"
+    },
+    "output": "5\n说明：常数\n校验：恒等校验通过：符号化简后两边之差恒为 0，恒等式成立。",
+    "artifact": "{\"summary\":\"5\",\"data\":{\"result\":\"5\",\"input\":\"5\",\"result_latex\":\"5\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"常数\"],\"steps\":[],\"latex\":\"5\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简后两边之差恒为 0，恒等式成立。\"}",
+    "isError": false,
+    "name": "alg_factor_constant",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x*y+x",
+      "action": "factor"
+    },
+    "output": "x + x \\cdot y\n说明：多元多项式暂时只做合并同类项；一元多项式可做有理数域因式分解。\n校验：恒等校验通过：符号化简未完全证出，但 40 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"x + x \\\\cdot y\",\"data\":{\"result\":\"x + x*y\",\"input\":\"x*y+x\",\"result_latex\":\"x + x \\\\cdot y\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"多元多项式暂时只做合并同类项；一元多项式可做有理数域因式分解。\"],\"steps\":[],\"latex\":\"x + x \\\\cdot y\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 40 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_factor_multi",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^2+2*x+2",
+      "action": "factor"
+    },
+    "output": "2 \\cdot x + x^{2} + 2\n步骤：\n1. 原式（读取多项式）：2 \\cdot x + x^{2} + 2\n2. 写出因式分解结果（因式分解）：2 \\cdot x + x^{2} + 2\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"2 \\\\cdot x + x^{2} + 2\",\"data\":{\"result\":\"2*x + x^2 + 2\",\"input\":\"x^2+2*x+2\",\"result_latex\":\"2 \\\\cdot x + x^{2} + 2\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取多项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"2 \\\\cdot x + x^{2} + 2\"},{\"verified\":true,\"rule\":\"因式分解\",\"detail\":\"\",\"title\":\"写出因式分解结果\",\"latex\":\"2 \\\\cdot x + x^{2} + 2\"}],\"latex\":\"2 \\\\cdot x + x^{2} + 2\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_factor_irreducible2",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "with_steps": false,
+      "expression": "x^2-1",
+      "action": "factor"
+    },
+    "output": "\\left(x + -1\\right) \\cdot \\left(x + 1\\right)\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"\\\\left(x + -1\\\\right) \\\\cdot \\\\left(x + 1\\\\right)\",\"data\":{\"result\":\"(x - 1)*(x + 1)\",\"input\":\"x^2-1\",\"result_latex\":\"\\\\left(x + -1\\\\right) \\\\cdot \\\\left(x + 1\\\\right)\",\"action\":\"factor\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left(x + -1\\\\right) \\\\cdot \\\\left(x + 1\\\\right)\",\"assumptions\":\"有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_factor_nosteps",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "sin(x)",
+      "action": "factor"
+    },
+    "output": "代数化简与变形 失败：因式分解目前只支持有理系数多项式。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_factor_nonpoly",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "2*x^2+4*x+1",
+      "action": "complete_square"
+    },
+    "output": "配方结果：2*(x + 1)^2 + -1\n步骤：\n1. 原式（读取二次三项式）：4 \\cdot x + 2 \\cdot x^{2} + 1\n2. 提取二次项系数（提取公因式）：2\\left(x^2+2x\\right)+1\n3. 配成完全平方（加上并减去一次项系数一半的平方）：2\\left(x-1\\right)^2+-1\n4. 配方结果（合并常数项）：2 \\cdot \\left(x + 1\\right)^{2} + -1\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"配方结果：2*(x + 1)^2 + -1\",\"data\":{\"result\":\"2*(x + 1)^2 - 1\",\"input\":\"2*x^2+4*x+1\",\"result_latex\":\"2 \\\\cdot \\\\left(x + 1\\\\right)^{2} + -1\",\"action\":\"complete_square\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取二次三项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"4 \\\\cdot x + 2 \\\\cdot x^{2} + 1\"},{\"verified\":true,\"rule\":\"提取公因式\",\"detail\":\"\",\"title\":\"提取二次项系数\",\"latex\":\"2\\\\left(x^2+2x\\\\right)+1\"},{\"verified\":true,\"rule\":\"加上并减去一次项系数一半的平方\",\"detail\":\"\",\"title\":\"配成完全平方\",\"latex\":\"2\\\\left(x-1\\\\right)^2+-1\"},{\"verified\":true,\"rule\":\"合并常数项\",\"detail\":\"\",\"title\":\"配方结果\",\"latex\":\"2 \\\\cdot \\\\left(x + 1\\\\right)^{2} + -1\"}],\"latex\":\"2 \\\\cdot \\\\left(x + 1\\\\right)^{2} + -1\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_cs_basic",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^2-6*x+5",
+      "action": "complete_square"
+    },
+    "output": "配方结果：(x + -3)^2 + -4\n步骤：\n1. 原式（读取二次三项式）：-6 \\cdot x + x^{2} + 5\n2. 提取二次项系数（提取公因式）：1\\left(x^2+-6x\\right)+5\n3. 配成完全平方（加上并减去一次项系数一半的平方）：1\\left(x--3\\right)^2+-4\n4. 配方结果（合并常数项）：\\left(x + -3\\right)^{2} + -4\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"配方结果：(x + -3)^2 + -4\",\"data\":{\"result\":\"(x - 3)^2 - 4\",\"input\":\"x^2-6*x+5\",\"result_latex\":\"\\\\left(x + -3\\\\right)^{2} + -4\",\"action\":\"complete_square\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取二次三项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"-6 \\\\cdot x + x^{2} + 5\"},{\"verified\":true,\"rule\":\"提取公因式\",\"detail\":\"\",\"title\":\"提取二次项系数\",\"latex\":\"1\\\\left(x^2+-6x\\\\right)+5\"},{\"verified\":true,\"rule\":\"加上并减去一次项系数一半的平方\",\"detail\":\"\",\"title\":\"配成完全平方\",\"latex\":\"1\\\\left(x--3\\\\right)^2+-4\"},{\"verified\":true,\"rule\":\"合并常数项\",\"detail\":\"\",\"title\":\"配方结果\",\"latex\":\"\\\\left(x + -3\\\\right)^{2} + -4\"}],\"latex\":\"\\\\left(x + -3\\\\right)^{2} + -4\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_cs_other",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "y^2+2*y+3",
+      "variable": "y",
+      "action": "complete_square"
+    },
+    "output": "配方结果：(y + 1)^2 + 2\n步骤：\n1. 原式（读取二次三项式）：2 \\cdot y + y^{2} + 3\n2. 提取二次项系数（提取公因式）：1\\left(y^2+2y\\right)+3\n3. 配成完全平方（加上并减去一次项系数一半的平方）：1\\left(y-1\\right)^2+2\n4. 配方结果（合并常数项）：\\left(y + 1\\right)^{2} + 2\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"配方结果：(y + 1)^2 + 2\",\"data\":{\"result\":\"(y + 1)^2 + 2\",\"input\":\"y^2+2*y+3\",\"result_latex\":\"\\\\left(y + 1\\\\right)^{2} + 2\",\"action\":\"complete_square\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取二次三项式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"2 \\\\cdot y + y^{2} + 3\"},{\"verified\":true,\"rule\":\"提取公因式\",\"detail\":\"\",\"title\":\"提取二次项系数\",\"latex\":\"1\\\\left(y^2+2y\\\\right)+3\"},{\"verified\":true,\"rule\":\"加上并减去一次项系数一半的平方\",\"detail\":\"\",\"title\":\"配成完全平方\",\"latex\":\"1\\\\left(y-1\\\\right)^2+2\"},{\"verified\":true,\"rule\":\"合并常数项\",\"detail\":\"\",\"title\":\"配方结果\",\"latex\":\"\\\\left(y + 1\\\\right)^{2} + 2\"}],\"latex\":\"\\\\left(y + 1\\\\right)^{2} + 2\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_cs_var_y",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "with_steps": false,
+      "expression": "x^2+2*x",
+      "action": "complete_square"
+    },
+    "output": "配方结果：(x + 1)^2 + -1\n校验：恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。",
+    "artifact": "{\"summary\":\"配方结果：(x + 1)^2 + -1\",\"data\":{\"result\":\"(x + 1)^2 - 1\",\"input\":\"x^2+2*x\",\"result_latex\":\"\\\\left(x + 1\\\\right)^{2} + -1\",\"action\":\"complete_square\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\left(x + 1\\\\right)^{2} + -1\",\"assumptions\":\"\",\"verification\":\"恒等校验通过：符号化简未完全证出，但 12 组数值抽样全部相等（高置信度数值验证，不等同于形式证明）。\"}",
+    "isError": false,
+    "name": "alg_cs_nosteps",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "5",
+      "action": "complete_square"
+    },
+    "output": "代数化简与变形 失败：配方只支持二次多项式，当前次数为 0。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_cs_constant",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^2+y",
+      "action": "complete_square"
+    },
+    "output": "代数化简与变形 失败：配方只支持单变量多项式，当前变量：x, y。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_cs_multi",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^3+1",
+      "action": "complete_square"
+    },
+    "output": "代数化简与变形 失败：配方只支持二次多项式，当前次数为 3。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_cs_cubic",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "",
+      "action": "complete_square"
+    },
+    "output": "代数化简与变形 失败：expression 不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_cs_empty",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "(x+1)^2",
+      "variable": "x",
+      "action": "substitute",
+      "value": "y+2"
+    },
+    "output": "代入结果：(y + 3)^2\n步骤：\n1. 原式（读取表达式）：\\left(x + 1\\right)^{2}\n2. 代入 x = y+2（表达式替换）：\\left(y + 3\\right)^{2}\n校验：恒等校验未通过：找到一个反例，两边不恒等。（x=-2.3，y=2.59：左边=1.69，右边=31.2481）",
+    "artifact": "{\"summary\":\"代入结果：(y + 3)^2\",\"data\":{\"result\":\"(y + 3)^2\",\"input\":\"(x+1)^2\",\"result_latex\":\"\\\\left(y + 3\\\\right)^{2}\",\"action\":\"substitute\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"\\\\left(x + 1\\\\right)^{2}\"},{\"verified\":true,\"rule\":\"表达式替换\",\"detail\":\"\",\"title\":\"代入 x = y+2\",\"latex\":\"\\\\left(y + 3\\\\right)^{2}\"}],\"latex\":\"\\\\left(y + 3\\\\right)^{2}\",\"assumptions\":\"\",\"verification\":\"恒等校验未通过：找到一个反例，两边不恒等。（x=-2.3，y=2.59：左边=1.69，右边=31.2481）\"}",
+    "isError": false,
+    "name": "alg_subst_basic",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x^2+y",
+      "variable": "y",
+      "action": "substitute",
+      "value": "1/x"
+    },
+    "output": "代入结果：x^-1 + x^2\n步骤：\n1. 原式（读取表达式）：x^{2} + y\n2. 代入 y = 1/x（表达式替换）：\\frac{1}{x} + x^{2}\n校验：恒等校验未通过：找到一个反例，两边不恒等。（x=-2.3，y=2.59：左边=7.88，右边=4.8552174）",
+    "artifact": "{\"summary\":\"代入结果：x^-1 + x^2\",\"data\":{\"result\":\"x^-1 + x^2\",\"input\":\"x^2+y\",\"result_latex\":\"\\\\frac{1}{x} + x^{2}\",\"action\":\"substitute\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"x^{2} + y\"},{\"verified\":true,\"rule\":\"表达式替换\",\"detail\":\"\",\"title\":\"代入 y = 1/x\",\"latex\":\"\\\\frac{1}{x} + x^{2}\"}],\"latex\":\"\\\\frac{1}{x} + x^{2}\",\"assumptions\":\"\",\"verification\":\"恒等校验未通过：找到一个反例，两边不恒等。（x=-2.3，y=2.59：左边=7.88，右边=4.8552174）\"}",
+    "isError": false,
+    "name": "alg_subst_multi",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "with_steps": false,
+      "expression": "x+1",
+      "variable": "x",
+      "action": "substitute",
+      "value": "2"
+    },
+    "output": "代入结果：3\n校验：恒等校验未通过：找到一个反例，两边不恒等。（x=-3：左边=-2，右边=3）",
+    "artifact": "{\"summary\":\"代入结果：3\",\"data\":{\"result\":\"3\",\"input\":\"x+1\",\"result_latex\":\"3\",\"action\":\"substitute\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取表达式\",\"detail\":\"\",\"title\":\"原式\",\"latex\":\"x + 1\"},{\"verified\":true,\"rule\":\"表达式替换\",\"detail\":\"\",\"title\":\"代入 x = 2\",\"latex\":\"3\"}],\"latex\":\"3\",\"assumptions\":\"\",\"verification\":\"恒等校验未通过：找到一个反例，两边不恒等。（x=-3：左边=-2，右边=3）\"}",
+    "isError": false,
+    "name": "alg_subst_nosteps",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x+1",
+      "action": "substitute",
+      "value": "2"
+    },
+    "output": "代数化简与变形 失败：substitute 需要 variable 指定被替换的变量。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_subst_missing_var",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x+1",
+      "variable": "x",
+      "action": "substitute"
+    },
+    "output": "代数化简与变形 失败：substitute 需要 value 指定替换表达式。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_subst_missing_value",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "expression": "x+",
+      "variable": "x",
+      "action": "substitute",
+      "value": "1"
+    },
+    "output": "代数化简与变形 失败：表达式在「」附近无法解析。",
+    "artifact": "",
+    "isError": true,
+    "name": "alg_subst_bad_expr",
+    "tool": "math_algebra"
+  },
+  {
+    "args": {
+      "equation": "x^2-5*x+6=0",
+      "action": "equation"
+    },
+    "output": "解得 2 个根\nx = 3，x = 2\n步骤：\n1. 原方程：x^{2} - 5 \\cdot x + 6 = 0（读取方程）\n2. 移项并化简：-5 \\cdot x + x^{2} + 6=0（移项、合并同类项）\n3. 计算判别式：\\Delta = b^2-4ac = 1（判别式）\n4. 使用求根公式：x = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{5 \\pm 1}{2}（二次方程求根公式）\n验根：x=3 成立；x=2 成立",
+    "artifact": "{\"summary\":\"解得 2 个根\",\"data\":{\"solution_latex\":\"x = 3,\\\\quad x = 2\",\"solution\":\"x = 3，x = 2\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 2 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x^{2} - 5 \\\\cdot x + 6 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"-5 \\\\cdot x + x^{2} + 6=0\"},{\"verified\":true,\"rule\":\"判别式\",\"detail\":\"\",\"title\":\"计算判别式\",\"latex\":\"\\\\Delta = b^2-4ac = 1\"},{\"verified\":true,\"rule\":\"二次方程求根公式\",\"detail\":\"\",\"title\":\"使用求根公式\",\"latex\":\"x = \\\\frac{-b \\\\pm \\\\sqrt{\\\\Delta}}{2a} = \\\\frac{5 \\\\pm 1}{2}\"}],\"latex\":\"x = 3,\\\\quad x = 2\",\"assumptions\":\"实数域\",\"verification\":\"x=3 成立；x=2 成立\"}",
+    "isError": false,
+    "name": "solve_eq_quadratic",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "2*x+3=7",
+      "action": "equation"
+    },
+    "output": "解得 1 个根\nx = 2\n步骤：\n1. 原方程：2 \\cdot x + 3 = 7（读取方程）\n2. 移项并化简：2 \\cdot x + -4=0（移项、合并同类项）\n3. 一次方程求解：x = -\\frac{-4}{2} = 2（把一次方程化成 ax+b=0，再系数化为 1）\n验根：x=2 成立",
+    "artifact": "{\"summary\":\"解得 1 个根\",\"data\":{\"solution_latex\":\"x = 2\",\"solution\":\"x = 2\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 1 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"2 \\\\cdot x + 3 = 7\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"2 \\\\cdot x + -4=0\"},{\"verified\":true,\"rule\":\"把一次方程化成 ax+b=0，再系数化为 1\",\"detail\":\"\",\"title\":\"一次方程求解\",\"latex\":\"x = -\\\\frac{-4}{2} = 2\"}],\"latex\":\"x = 2\",\"assumptions\":\"实数域\",\"verification\":\"x=2 成立\"}",
+    "isError": false,
+    "name": "solve_eq_linear",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^2-2*x+5=0",
+      "action": "equation"
+    },
+    "output": "无实数解\n无解\n步骤：\n1. 原方程：x^{2} - 2 \\cdot x + 5 = 0（读取方程）\n2. 移项并化简：-2 \\cdot x + x^{2} + 5=0（移项、合并同类项）\n3. 判断根的情况：\\text{该方程在实数范围内无解}（判别式或根的性质）\n4. 计算判别式：\\Delta = b^2-4ac = -16（判别式）\n5. 使用求根公式：x = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{2 \\pm i\\sqrt{16}}{2}（二次方程求根公式）\n验根：无根可代入检验",
+    "artifact": "{\"summary\":\"无实数解\",\"data\":{\"solution_latex\":\"\\\\varnothing\",\"solution\":\"无解\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"无实数解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x^{2} - 2 \\\\cdot x + 5 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"-2 \\\\cdot x + x^{2} + 5=0\"},{\"verified\":true,\"rule\":\"判别式或根的性质\",\"detail\":\"\",\"title\":\"判断根的情况\",\"latex\":\"\\\\text{该方程在实数范围内无解}\"},{\"verified\":true,\"rule\":\"判别式\",\"detail\":\"\",\"title\":\"计算判别式\",\"latex\":\"\\\\Delta = b^2-4ac = -16\"},{\"verified\":true,\"rule\":\"二次方程求根公式\",\"detail\":\"\",\"title\":\"使用求根公式\",\"latex\":\"x = \\\\frac{-b \\\\pm \\\\sqrt{\\\\Delta}}{2a} = \\\\frac{2 \\\\pm i\\\\sqrt{16}}{2}\"}],\"latex\":\"\\\\varnothing\",\"assumptions\":\"实数域\",\"verification\":\"无根可代入检验\"}",
+    "isError": false,
+    "name": "solve_eq_complex_none",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^2-2*x+5=0",
+      "domain": "complex",
+      "action": "equation"
+    },
+    "output": "解得 2 个根\nx = 1 + 2i，x = 1 - 2i\n步骤：\n1. 原方程：x^{2} - 2 \\cdot x + 5 = 0（读取方程）\n2. 移项并化简：-2 \\cdot x + x^{2} + 5=0（移项、合并同类项）\n3. 计算判别式：\\Delta = b^2-4ac = -16（判别式）\n4. 使用求根公式：x = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{2 \\pm i\\sqrt{16}}{2}（二次方程求根公式）",
+    "artifact": "{\"summary\":\"解得 2 个根\",\"data\":{\"solution_latex\":\"x = 1 + 2i,\\\\quad x = 1 - 2i\",\"solution\":\"x = 1 + 2i，x = 1 - 2i\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 2 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x^{2} - 2 \\\\cdot x + 5 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"-2 \\\\cdot x + x^{2} + 5=0\"},{\"verified\":true,\"rule\":\"判别式\",\"detail\":\"\",\"title\":\"计算判别式\",\"latex\":\"\\\\Delta = b^2-4ac = -16\"},{\"verified\":true,\"rule\":\"二次方程求根公式\",\"detail\":\"\",\"title\":\"使用求根公式\",\"latex\":\"x = \\\\frac{-b \\\\pm \\\\sqrt{\\\\Delta}}{2a} = \\\\frac{2 \\\\pm i\\\\sqrt{16}}{2}\"}],\"latex\":\"x = 1 + 2i,\\\\quad x = 1 - 2i\",\"assumptions\":\"复数域\",\"verification\":\"\"}",
+    "isError": false,
+    "name": "solve_eq_complex_roots",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^2-2=0",
+      "action": "equation"
+    },
+    "output": "解得 2 个根\nx = 1.4142136，x = -1.4142136\n步骤：\n1. 原方程：x^{2} - 2 = 0（读取方程）\n2. 移项并化简：x^{2} + -2=0（移项、合并同类项）\n3. 计算判别式：\\Delta = b^2-4ac = 8（判别式）\n4. 使用求根公式：x = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{0 \\pm 2.8284271}{2}（二次方程求根公式）\n验根：x=1.4142136 成立；x=-1.4142136 成立",
+    "artifact": "{\"summary\":\"解得 2 个根\",\"data\":{\"solution_latex\":\"x = 1.4142136,\\\\quad x = -1.4142136\",\"solution\":\"x = 1.4142136，x = -1.4142136\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 2 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x^{2} - 2 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"x^{2} + -2=0\"},{\"verified\":true,\"rule\":\"判别式\",\"detail\":\"\",\"title\":\"计算判别式\",\"latex\":\"\\\\Delta = b^2-4ac = 8\"},{\"verified\":true,\"rule\":\"二次方程求根公式\",\"detail\":\"\",\"title\":\"使用求根公式\",\"latex\":\"x = \\\\frac{-b \\\\pm \\\\sqrt{\\\\Delta}}{2a} = \\\\frac{0 \\\\pm 2.8284271}{2}\"}],\"latex\":\"x = 1.4142136,\\\\quad x = -1.4142136\",\"assumptions\":\"实数域\",\"verification\":\"x=1.4142136 成立；x=-1.4142136 成立\"}",
+    "isError": false,
+    "name": "solve_eq_sqrt2_real",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^3-6*x^2+11*x-6=0",
+      "action": "equation"
+    },
+    "output": "解得 3 个根\nx = 1，x = 2，x = 3\n步骤：\n1. 原方程：x^{3} - 6 \\cdot x^{2} + 11 \\cdot x - 6 = 0（读取方程）\n2. 移项并化简：11 \\cdot x - x^{2} + x^{3} + -6=0（移项、合并同类项）\n3. 求根：x = 1,\\ 2,\\ 3（有理根/数值求根）\n验根：x=1 成立；x=2 成立；x=3 成立",
+    "artifact": "{\"summary\":\"解得 3 个根\",\"data\":{\"solution_latex\":\"x = 1,\\\\quad x = 2,\\\\quad x = 3\",\"solution\":\"x = 1，x = 2，x = 3\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 3 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x^{3} - 6 \\\\cdot x^{2} + 11 \\\\cdot x - 6 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"11 \\\\cdot x - x^{2} + x^{3} + -6=0\"},{\"verified\":true,\"rule\":\"有理根/数值求根\",\"detail\":\"高次方程给出全部实根（按数值精度）；有理因式被识别时会给出因式信息。\",\"title\":\"求根\",\"latex\":\"x = 1,\\\\ 2,\\\\ 3\"}],\"latex\":\"x = 1,\\\\quad x = 2,\\\\quad x = 3\",\"assumptions\":\"实数域\",\"verification\":\"x=1 成立；x=2 成立；x=3 成立\"}",
+    "isError": false,
+    "name": "solve_eq_cubic",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^4-5*x^2+4=0",
+      "action": "equation"
+    },
+    "output": "解得 4 个根\nx = -2，x = -1，x = 1，x = 2\n步骤：\n1. 原方程：x^{4} - 5 \\cdot x^{2} + 4 = 0（读取方程）\n2. 移项并化简：-5 \\cdot x^{2} + x^{4} + 4=0（移项、合并同类项）\n3. 求根：x = -2,\\ -1,\\ 1,\\ 2（有理根/数值求根）\n验根：x=-2 成立；x=-1 成立；x=1 成立；x=2 成立",
+    "artifact": "{\"summary\":\"解得 4 个根\",\"data\":{\"solution_latex\":\"x = -2,\\\\quad x = -1,\\\\quad x = 1,\\\\quad x = 2\",\"solution\":\"x = -2，x = -1，x = 1，x = 2\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 4 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x^{4} - 5 \\\\cdot x^{2} + 4 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"-5 \\\\cdot x^{2} + x^{4} + 4=0\"},{\"verified\":true,\"rule\":\"有理根/数值求根\",\"detail\":\"高次方程给出全部实根（按数值精度）；有理因式被识别时会给出因式信息。\",\"title\":\"求根\",\"latex\":\"x = -2,\\\\ -1,\\\\ 1,\\\\ 2\"}],\"latex\":\"x = -2,\\\\quad x = -1,\\\\quad x = 1,\\\\quad x = 2\",\"assumptions\":\"实数域\",\"verification\":\"x=-2 成立；x=-1 成立；x=1 成立；x=2 成立\"}",
+    "isError": false,
+    "name": "solve_eq_quartic",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^2+2*x+1=0",
+      "action": "equation"
+    },
+    "output": "解得 2 个根\nx = -1，x = -1\n步骤：\n1. 原方程：x^{2} + 2 \\cdot x + 1 = 0（读取方程）\n2. 移项并化简：2 \\cdot x + x^{2} + 1=0（移项、合并同类项）\n3. 计算判别式：\\Delta = b^2-4ac = 0（判别式）\n4. 使用求根公式：x = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{-2 \\pm 0}{2}（二次方程求根公式）\n验根：x=-1 成立；x=-1 成立",
+    "artifact": "{\"summary\":\"解得 2 个根\",\"data\":{\"solution_latex\":\"x = -1,\\\\quad x = -1\",\"solution\":\"x = -1，x = -1\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 2 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x^{2} + 2 \\\\cdot x + 1 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"2 \\\\cdot x + x^{2} + 1=0\"},{\"verified\":true,\"rule\":\"判别式\",\"detail\":\"\",\"title\":\"计算判别式\",\"latex\":\"\\\\Delta = b^2-4ac = 0\"},{\"verified\":true,\"rule\":\"二次方程求根公式\",\"detail\":\"\",\"title\":\"使用求根公式\",\"latex\":\"x = \\\\frac{-b \\\\pm \\\\sqrt{\\\\Delta}}{2a} = \\\\frac{-2 \\\\pm 0}{2}\"}],\"latex\":\"x = -1,\\\\quad x = -1\",\"assumptions\":\"实数域\",\"verification\":\"x=-1 成立；x=-1 成立\"}",
+    "isError": false,
+    "name": "solve_eq_repeated",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "(x^2-1)/(x-1)=2",
+      "action": "equation"
+    },
+    "output": "无实数解\n无解（x=1、x=1 是增根）\n步骤：\n1. 原方程：\\frac{x^{2} - 1}{x - 1} = 2（读取方程）\n2. 移项并化简：-2 \\cdot x + x^{2} + 1=0（移项、合并同类项）\n3. 写出定义域限制：x \\ne 1（分母不能为 0）\n4. 判断根的情况：\\text{该方程在实数范围内无解}（判别式或根的性质）\n5. 计算判别式：\\Delta = b^2-4ac = 0（判别式）\n6. 使用求根公式：x = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{2 \\pm 0}{2}（二次方程求根公式）\n验根：无根可代入检验\n注意：已排除分母为 0 的点：x≠1；舍去增根：x=1、x=1",
+    "artifact": "{\"summary\":\"无实数解\",\"data\":{\"solution_latex\":\"\\\\varnothing\\\\quad(\\\\text{增根 } x=1、x=1 \\\\text{ 被舍去})\",\"solution\":\"无解（x=1、x=1 是增根）\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"无实数解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"已排除分母为 0 的点：x≠1\",\"舍去增根：x=1、x=1\"],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"\\\\frac{x^{2} - 1}{x - 1} = 2\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"-2 \\\\cdot x + x^{2} + 1=0\"},{\"verified\":true,\"rule\":\"分母不能为 0\",\"detail\":\"\",\"title\":\"写出定义域限制\",\"latex\":\"x \\\\ne 1\"},{\"verified\":true,\"rule\":\"判别式或根的性质\",\"detail\":\"\",\"title\":\"判断根的情况\",\"latex\":\"\\\\text{该方程在实数范围内无解}\"},{\"verified\":true,\"rule\":\"判别式\",\"detail\":\"\",\"title\":\"计算判别式\",\"latex\":\"\\\\Delta = b^2-4ac = 0\"},{\"verified\":true,\"rule\":\"二次方程求根公式\",\"detail\":\"\",\"title\":\"使用求根公式\",\"latex\":\"x = \\\\frac{-b \\\\pm \\\\sqrt{\\\\Delta}}{2a} = \\\\frac{2 \\\\pm 0}{2}\"}],\"latex\":\"\\\\varnothing\\\\quad(\\\\text{增根 } x=1、x=1 \\\\text{ 被舍去})\",\"assumptions\":\"实数域\",\"verification\":\"无根可代入检验\"}",
+    "isError": false,
+    "name": "solve_eq_rational_extraneous",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "1/(x-1)=0",
+      "action": "equation"
+    },
+    "output": "无解\n无解\n步骤：\n1. 化简方程：1=0（移项并合并同类项）\n验根：已检查化简后的常数项\n注意：定义域排除：x≠1",
+    "artifact": "{\"summary\":\"无解\",\"data\":{\"solution_latex\":\"\\\\varnothing\",\"solution\":\"无解\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"无解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"定义域排除：x≠1\"],\"steps\":[{\"verified\":true,\"rule\":\"移项并合并同类项\",\"detail\":\"\",\"title\":\"化简方程\",\"latex\":\"1=0\"}],\"latex\":\"\\\\varnothing\",\"assumptions\":\"实数域\",\"verification\":\"已检查化简后的常数项\"}",
+    "isError": false,
+    "name": "solve_eq_rational_no_solution",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "(x-1)/(x-1)=1",
+      "action": "equation"
+    },
+    "output": "恒等式成立\n对定义域内任意实数成立\n步骤：\n1. 化简方程：0=0（移项并合并同类项）\n验根：已检查化简后的常数项",
+    "artifact": "{\"summary\":\"恒等式成立\",\"data\":{\"solution_latex\":\"\\\\text{恒成立（需满足分母不为 0）}\",\"solution\":\"对定义域内任意实数成立\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"恒等式成立\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"移项并合并同类项\",\"detail\":\"\",\"title\":\"化简方程\",\"latex\":\"0=0\"}],\"latex\":\"\\\\text{恒成立（需满足分母不为 0）}\",\"assumptions\":\"实数域\",\"verification\":\"已检查化简后的常数项\"}",
+    "isError": false,
+    "name": "solve_eq_identity_denom",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x+1=x+1",
+      "action": "equation"
+    },
+    "output": "恒等式成立\n对定义域内任意实数成立\n步骤：\n1. 化简方程：0=0（移项并合并同类项）\n验根：已检查化简后的常数项",
+    "artifact": "{\"summary\":\"恒等式成立\",\"data\":{\"solution_latex\":\"\\\\text{恒成立（需满足分母不为 0）}\",\"solution\":\"对定义域内任意实数成立\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"恒等式成立\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"移项并合并同类项\",\"detail\":\"\",\"title\":\"化简方程\",\"latex\":\"0=0\"}],\"latex\":\"\\\\text{恒成立（需满足分母不为 0）}\",\"assumptions\":\"实数域\",\"verification\":\"已检查化简后的常数项\"}",
+    "isError": false,
+    "name": "solve_eq_identity",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x+1=x+2",
+      "action": "equation"
+    },
+    "output": "无解\n无解\n步骤：\n1. 化简方程：-1=0（移项并合并同类项）\n验根：已检查化简后的常数项",
+    "artifact": "{\"summary\":\"无解\",\"data\":{\"solution_latex\":\"\\\\varnothing\",\"solution\":\"无解\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"无解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"移项并合并同类项\",\"detail\":\"\",\"title\":\"化简方程\",\"latex\":\"-1=0\"}],\"latex\":\"\\\\varnothing\",\"assumptions\":\"实数域\",\"verification\":\"已检查化简后的常数项\"}",
+    "isError": false,
+    "name": "solve_eq_contradiction",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "2=2",
+      "action": "equation"
+    },
+    "output": "恒等式成立\n对任意实数成立",
+    "artifact": "{\"summary\":\"恒等式成立\",\"data\":{\"solution_latex\":\"\\\\text{恒成立}\",\"solution\":\"对任意实数成立\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"恒等式成立\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\text{恒成立}\",\"assumptions\":\"变量取实数（complex 域请显式指定 domain=complex）\",\"verification\":\"\"}",
+    "isError": false,
+    "name": "solve_eq_const_true",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "2=3",
+      "action": "equation"
+    },
+    "output": "恒等式不成立\n无解",
+    "artifact": "{\"summary\":\"恒等式不成立\",\"data\":{\"solution_latex\":\"\\\\varnothing\",\"solution\":\"无解\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"恒等式不成立\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"\\\\varnothing\",\"assumptions\":\"变量取实数（complex 域请显式指定 domain=complex）\",\"verification\":\"\"}",
+    "isError": false,
+    "name": "solve_eq_const_false",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "sin(x)=0",
+      "action": "equation",
+      "x_max": 4,
+      "x_min": -4
+    },
+    "output": "找到 3 个实数近似根\nx ≈ -3.1415927，x ≈ 0，x ≈ 3.1415927\n步骤：\n1. 原方程：\\sin\\left(x\\right) = 0（读取方程）\n2. 数值求根：在 x\\in[-4,4] 上扫描符号变化并二分（符号变化 + 二分法）\n验根：已代回原方程检验，残差小于 1e-4（数值近似）\n注意：超越/根式方程使用数值求根，可能遗漏区间外、相切或高度振荡的根；可调整 x_min/x_max。",
+    "artifact": "{\"summary\":\"找到 3 个实数近似根\",\"data\":{\"solution_latex\":\"x \\\\approx -3.1415927,\\\\quad x \\\\approx 0,\\\\quad x \\\\approx 3.1415927\",\"solution\":\"x ≈ -3.1415927，x ≈ 0，x ≈ 3.1415927\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"找到 3 个实数近似根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"超越/根式方程使用数值求根，可能遗漏区间外、相切或高度振荡的根；可调整 x_min/x_max。\"],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"\\\\sin\\\\left(x\\\\right) = 0\"},{\"verified\":true,\"rule\":\"符号变化 + 二分法\",\"detail\":\"超越方程没有通用代数求根公式，给出区间内的实数数值解。\",\"title\":\"数值求根\",\"latex\":\"在 x\\\\in[-4,4] 上扫描符号变化并二分\"}],\"latex\":\"x \\\\approx -3.1415927,\\\\quad x \\\\approx 0,\\\\quad x \\\\approx 3.1415927\",\"assumptions\":\"实数域数值近似，区间 [-4, 4]\",\"verification\":\"已代回原方程检验，残差小于 1e-4（数值近似）\"}",
+    "isError": false,
+    "name": "solve_eq_numeric_sin",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "exp(x)=2",
+      "action": "equation",
+      "x_max": 2,
+      "x_min": 0
+    },
+    "output": "找到 1 个实数近似根\nx ≈ 0.69314718\n步骤：\n1. 原方程：\\operatorname{exp}\\left(x\\right) = 2（读取方程）\n2. 数值求根：在 x\\in[0,2] 上扫描符号变化并二分（符号变化 + 二分法）\n验根：已代回原方程检验，残差小于 1e-4（数值近似）\n注意：超越/根式方程使用数值求根，可能遗漏区间外、相切或高度振荡的根；可调整 x_min/x_max。",
+    "artifact": "{\"summary\":\"找到 1 个实数近似根\",\"data\":{\"solution_latex\":\"x \\\\approx 0.69314718\",\"solution\":\"x ≈ 0.69314718\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"找到 1 个实数近似根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"超越/根式方程使用数值求根，可能遗漏区间外、相切或高度振荡的根；可调整 x_min/x_max。\"],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"\\\\operatorname{exp}\\\\left(x\\\\right) = 2\"},{\"verified\":true,\"rule\":\"符号变化 + 二分法\",\"detail\":\"超越方程没有通用代数求根公式，给出区间内的实数数值解。\",\"title\":\"数值求根\",\"latex\":\"在 x\\\\in[0,2] 上扫描符号变化并二分\"}],\"latex\":\"x \\\\approx 0.69314718\",\"assumptions\":\"实数域数值近似，区间 [0, 2]\",\"verification\":\"已代回原方程检验，残差小于 1e-4（数值近似）\"}",
+    "isError": false,
+    "name": "solve_eq_numeric_exp",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^2+1=0",
+      "action": "equation",
+      "x_max": 1,
+      "x_min": 0
+    },
+    "output": "无实数解\n无解\n步骤：\n1. 原方程：x^{2} + 1 = 0（读取方程）\n2. 移项并化简：x^{2} + 1=0（移项、合并同类项）\n3. 判断根的情况：\\text{该方程在实数范围内无解}（判别式或根的性质）\n4. 计算判别式：\\Delta = b^2-4ac = -4（判别式）\n5. 使用求根公式：x = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{0 \\pm i\\sqrt{4}}{2}（二次方程求根公式）\n验根：无根可代入检验",
+    "artifact": "{\"summary\":\"无实数解\",\"data\":{\"solution_latex\":\"\\\\varnothing\",\"solution\":\"无解\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"无实数解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x^{2} + 1 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"x^{2} + 1=0\"},{\"verified\":true,\"rule\":\"判别式或根的性质\",\"detail\":\"\",\"title\":\"判断根的情况\",\"latex\":\"\\\\text{该方程在实数范围内无解}\"},{\"verified\":true,\"rule\":\"判别式\",\"detail\":\"\",\"title\":\"计算判别式\",\"latex\":\"\\\\Delta = b^2-4ac = -4\"},{\"verified\":true,\"rule\":\"二次方程求根公式\",\"detail\":\"\",\"title\":\"使用求根公式\",\"latex\":\"x = \\\\frac{-b \\\\pm \\\\sqrt{\\\\Delta}}{2a} = \\\\frac{0 \\\\pm i\\\\sqrt{4}}{2}\"}],\"latex\":\"\\\\varnothing\",\"assumptions\":\"实数域\",\"verification\":\"无根可代入检验\"}",
+    "isError": false,
+    "name": "solve_eq_numeric_none",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "sin(x)=0",
+      "domain": "complex",
+      "action": "equation"
+    },
+    "output": "解方程与不等式 失败：含有超越函数/根式的方程目前只做实数域数值求根。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_eq_numeric_complex_err",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "sin(x)=0",
+      "action": "equation",
+      "x_max": 2,
+      "x_min": 2
+    },
+    "output": "解方程与不等式 失败：数值求根区间必须满足 x_min < x_max。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_eq_bad_range",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x+y=1",
+      "action": "equation"
+    },
+    "output": "解方程与不等式 失败：方程包含多个变量（x、y），请用 variable 指定求解变量，或使用 system 模式解方程组。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_eq_multivar",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x+y=1",
+      "variable": "x",
+      "action": "equation"
+    },
+    "output": "解方程与不等式 失败：方程还含有其他变量（y）；单方程求解只能保留一个未知数。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_eq_multivar_hint",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "with_steps": false,
+      "equation": "x^2-9=0",
+      "action": "equation"
+    },
+    "output": "解得 2 个根\nx = 3，x = -3\n验根：x=3 成立；x=-3 成立",
+    "artifact": "{\"summary\":\"解得 2 个根\",\"data\":{\"solution_latex\":\"x = 3,\\\\quad x = -3\",\"solution\":\"x = 3，x = -3\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 2 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = 3,\\\\quad x = -3\",\"assumptions\":\"实数域\",\"verification\":\"x=3 成立；x=-3 成立\"}",
+    "isError": false,
+    "name": "solve_eq_nosteps",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "  ",
+      "action": "equation"
+    },
+    "output": "解方程与不等式 失败：equation 不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_eq_empty",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x+1",
+      "action": "equation"
+    },
+    "output": "解方程与不等式 失败：缺少关系运算符：解方程/不等式需要形如 x^2-1=0 或 x>2 的表达式。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_eq_missing_relation",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "2*x+1<=5",
+      "action": "inequality"
+    },
+    "output": "解集已求出\nx ≤ 2\n步骤：\n1. 原不等式：2 \\cdot x + 1 \\le 5（读取不等式）\n2. 移项并整理：2 \\cdot x + -4 \\le 0（移项、合并同类项）\n3. 求临界点：x=2（令分子、分母分别等于 0）\n4. 检验各区间符号并取解：(x \\le 2)（穿根法/符号表）\n验根：解集区间抽样：x=1 成立",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"(x \\\\le 2)\",\"solution\":\"x ≤ 2\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"2 \\\\cdot x + 1 \\\\le 5\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"2 \\\\cdot x + -4 \\\\le 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=2\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"(x \\\\le 2)\"}],\"latex\":\"(x \\\\le 2)\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=1 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_linear",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^2-1>0",
+      "action": "inequality"
+    },
+    "output": "解集已求出\nx < -1 ∪ x > 1\n步骤：\n1. 原不等式：x^{2} - 1 > 0（读取不等式）\n2. 移项并整理：x^{2} + -1 > 0（移项、合并同类项）\n3. 求临界点：x=-1,\\ x=1（令分子、分母分别等于 0）\n4. 检验各区间符号并取解：(x < -1)\\ \\cup\\ (x > 1)（穿根法/符号表）\n验根：解集区间抽样：x=-2 成立；x=2 成立",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"(x < -1)\\\\ \\\\cup\\\\ (x > 1)\",\"solution\":\"x < -1 ∪ x > 1\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"x^{2} - 1 > 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"x^{2} + -1 > 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=-1,\\\\ x=1\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"(x < -1)\\\\ \\\\cup\\\\ (x > 1)\"}],\"latex\":\"(x < -1)\\\\ \\\\cup\\\\ (x > 1)\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=-2 成立；x=2 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_quad_gt",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^2-4<=0",
+      "action": "inequality"
+    },
+    "output": "解集已求出\n-2 ≤ x ≤ 2\n步骤：\n1. 原不等式：x^{2} - 4 \\le 0（读取不等式）\n2. 移项并整理：x^{2} + -4 \\le 0（移项、合并同类项）\n3. 求临界点：x=-2,\\ x=2（令分子、分母分别等于 0）\n4. 检验各区间符号并取解：\\left[-2, 2\\right]（穿根法/符号表）\n验根：解集区间抽样：x=0 成立",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"\\\\left[-2, 2\\\\right]\",\"solution\":\"-2 ≤ x ≤ 2\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"x^{2} - 4 \\\\le 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"x^{2} + -4 \\\\le 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=-2,\\\\ x=2\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"\\\\left[-2, 2\\\\right]\"}],\"latex\":\"\\\\left[-2, 2\\\\right]\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=0 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_quad_le",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "(x-1)^2<=0",
+      "action": "inequality"
+    },
+    "output": "解集已求出\nx = 1\n步骤：\n1. 原不等式：\\left(x - 1\\right)^{2} \\le 0（读取不等式）\n2. 移项并整理：\\left(x + -1\\right)^{2} \\le 0（移项、合并同类项）\n3. 求临界点：x=1（令分子、分母分别等于 0）\n4. 检验各区间符号并取解：\\{x=1\\}（穿根法/符号表）\n验根：解集区间抽样：x=1 成立",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"\\\\{x=1\\\\}\",\"solution\":\"x = 1\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"\\\\left(x - 1\\\\right)^{2} \\\\le 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"\\\\left(x + -1\\\\right)^{2} \\\\le 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=1\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"\\\\{x=1\\\\}\"}],\"latex\":\"\\\\{x=1\\\\}\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=1 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_singleton",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "(x-1)^2<0",
+      "action": "inequality"
+    },
+    "output": "无解\n无解\n步骤：\n1. 原不等式：\\left(x - 1\\right)^{2} < 0（读取不等式）\n2. 移项并整理：\\left(x + -1\\right)^{2} < 0（移项、合并同类项）\n3. 求临界点：x=1（令分子、分母分别等于 0）\n4. 检验各区间符号并取解：\\varnothing（穿根法/符号表）\n验根：解集为空，未抽样",
+    "artifact": "{\"summary\":\"无解\",\"data\":{\"solution_latex\":\"\\\\varnothing\",\"solution\":\"无解\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"无解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"\\\\left(x - 1\\\\right)^{2} < 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"\\\\left(x + -1\\\\right)^{2} < 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=1\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"\\\\varnothing\"}],\"latex\":\"\\\\varnothing\",\"assumptions\":\"实数域\",\"verification\":\"解集为空，未抽样\"}",
+    "isError": false,
+    "name": "solve_ineq_none",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x^2+1>0",
+      "action": "inequality"
+    },
+    "output": "解集已求出\n全体实数\n步骤：\n1. 原不等式：x^{2} + 1 > 0（读取不等式）\n2. 移项并整理：x^{2} + 1 > 0（移项、合并同类项）\n3. 检验各区间符号并取解：\\mathbb{R}（穿根法/符号表）\n验根：解集区间抽样：x=0 成立",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"\\\\mathbb{R}\",\"solution\":\"全体实数\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"x^{2} + 1 > 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"x^{2} + 1 > 0\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"\\\\mathbb{R}\"}],\"latex\":\"\\\\mathbb{R}\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=0 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_all",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "1/(x-1)>0",
+      "action": "inequality"
+    },
+    "output": "解集已求出\nx > 1\n步骤：\n1. 原不等式：\\frac{1}{x - 1} > 0（读取不等式）\n2. 移项并整理：\\frac{1}{x + -1} > 0（移项、合并同类项）\n3. 求临界点：x=1（令分子、分母分别等于 0）\n4. 定义域：x\\ne 1（分母不为 0）\n5. 检验各区间符号并取解：(x > 1)（穿根法/符号表）\n验根：解集区间抽样：x=2 成立\n注意：分母不能为 0，已从解集中排除：x=1",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"(x > 1)\",\"solution\":\"x > 1\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"分母不能为 0，已从解集中排除：x=1\"],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"\\\\frac{1}{x - 1} > 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"\\\\frac{1}{x + -1} > 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=1\"},{\"verified\":true,\"rule\":\"分母不为 0\",\"detail\":\"\",\"title\":\"定义域\",\"latex\":\"x\\\\ne 1\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"(x > 1)\"}],\"latex\":\"(x > 1)\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=2 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_rational",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x/(x-2)>=1",
+      "action": "inequality"
+    },
+    "output": "解集已求出\nx > 2\n步骤：\n1. 原不等式：\\frac{x}{x - 2} \\ge 1（读取不等式）\n2. 移项并整理：\\frac{x}{x + -2} + -1 \\ge 0（移项、合并同类项）\n3. 求临界点：x=2（令分子、分母分别等于 0）\n4. 定义域：x\\ne 2（分母不为 0）\n5. 检验各区间符号并取解：(x > 2)（穿根法/符号表）\n验根：解集区间抽样：x=3 成立\n注意：分母不能为 0，已从解集中排除：x=2",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"(x > 2)\",\"solution\":\"x > 2\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"分母不能为 0，已从解集中排除：x=2\"],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"\\\\frac{x}{x - 2} \\\\ge 1\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"\\\\frac{x}{x + -2} + -1 \\\\ge 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=2\"},{\"verified\":true,\"rule\":\"分母不为 0\",\"detail\":\"\",\"title\":\"定义域\",\"latex\":\"x\\\\ne 2\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"(x > 2)\"}],\"latex\":\"(x > 2)\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=3 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_rational2",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x!=2",
+      "action": "inequality"
+    },
+    "output": "解集已求出\nx < 2 ∪ x > 2\n步骤：\n1. 原不等式：x \\ne 2（读取不等式）\n2. 移项并整理：x + -2 \\ne 0（移项、合并同类项）\n3. 求临界点：x=2（令分子、分母分别等于 0）\n4. 检验各区间符号并取解：(x < 2)\\ \\cup\\ (x > 2)（穿根法/符号表）\n验根：解集区间抽样：x=1 成立；x=3 成立",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"(x < 2)\\\\ \\\\cup\\\\ (x > 2)\",\"solution\":\"x < 2 ∪ x > 2\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"x \\\\ne 2\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"x + -2 \\\\ne 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=2\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"(x < 2)\\\\ \\\\cup\\\\ (x > 2)\"}],\"latex\":\"(x < 2)\\\\ \\\\cup\\\\ (x > 2)\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=1 成立；x=3 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_noteq",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x=2",
+      "action": "inequality"
+    },
+    "output": "解方程与不等式 失败：这是等式，请用方程求解。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_ineq_equation_err",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "sin(x)>0",
+      "action": "inequality"
+    },
+    "output": "解方程与不等式 失败：目前不等式求解支持多项式与有理不等式；三角/指数不等式需要数值方法或图像分析。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_ineq_transcendental_err",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x+y>1",
+      "variable": "x",
+      "action": "inequality"
+    },
+    "output": "解方程与不等式 失败：不等式还包含其他变量：y。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_ineq_extra_var",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "with_steps": false,
+      "equation": "x+1>=0",
+      "action": "inequality"
+    },
+    "output": "解集已求出\nx ≥ -1\n验根：解集区间抽样：x=0 成立",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"(x \\\\ge -1)\",\"solution\":\"x ≥ -1\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"(x \\\\ge -1)\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=0 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_nosteps",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "",
+      "action": "inequality"
+    },
+    "output": "解方程与不等式 失败：inequality 不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_ineq_empty",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x<3",
+      "action": "inequality"
+    },
+    "output": "解集已求出\nx < 3\n步骤：\n1. 原不等式：x < 3（读取不等式）\n2. 移项并整理：x + -3 < 0（移项、合并同类项）\n3. 求临界点：x=3（令分子、分母分别等于 0）\n4. 检验各区间符号并取解：(x < 3)（穿根法/符号表）\n验根：解集区间抽样：x=2 成立",
+    "artifact": "{\"summary\":\"解集已求出\",\"data\":{\"solution_latex\":\"(x < 3)\",\"solution\":\"x < 3\",\"kind\":\"inequality\",\"action\":\"inequality\",\"headline\":\"解集已求出\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取不等式\",\"detail\":\"\",\"title\":\"原不等式\",\"latex\":\"x < 3\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并整理\",\"latex\":\"x + -3 < 0\"},{\"verified\":true,\"rule\":\"令分子、分母分别等于 0\",\"detail\":\"\",\"title\":\"求临界点\",\"latex\":\"x=3\"},{\"verified\":true,\"rule\":\"穿根法/符号表\",\"detail\":\"在每个临界点分割的区间内取一个测试点判断不等式是否成立；分母零点始终排除。\",\"title\":\"检验各区间符号并取解\",\"latex\":\"(x < 3)\"}],\"latex\":\"(x < 3)\",\"assumptions\":\"实数域\",\"verification\":\"解集区间抽样：x=2 成立\"}",
+    "isError": false,
+    "name": "solve_ineq_alt_key",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y=3",
+        "2*x-y=0"
+      ],
+      "action": "system"
+    },
+    "output": "唯一解\nx = 1，y = 2\n步骤：\n1. 写出增广矩阵：\\left[\\begin{matrix}1 & 1 & 3 \\\\ 2 & -1 & 0\\end{matrix}\\right]（将每个方程整理为未知数线性组合等于常数）\n2. 高斯消元化为行简化阶梯形：\\left[\\begin{matrix}1 & 0 & 1 \\\\ 0 & 1 & 2\\end{matrix}\\right]（初等行变换）\n3. 读出解：x = 1,\\quad y = 2（行简化阶梯形对应唯一解）\n4. 代回验算：\\text{各方程代入均满足}（最小二乘/高斯消元验算）\n验根：方程1成立；方程2成立",
+    "artifact": "{\"summary\":\"唯一解\",\"data\":{\"solution_latex\":\"x = 1,\\\\quad y = 2\",\"solution\":\"x = 1，y = 2\",\"kind\":\"system\",\"action\":\"system\",\"headline\":\"唯一解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"将每个方程整理为未知数线性组合等于常数\",\"detail\":\"\",\"title\":\"写出增广矩阵\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 3 \\\\\\\\ 2 & -1 & 0\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"初等行变换\",\"detail\":\"\",\"title\":\"高斯消元化为行简化阶梯形\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 0 & 1 \\\\\\\\ 0 & 1 & 2\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"行简化阶梯形对应唯一解\",\"detail\":\"\",\"title\":\"读出解\",\"latex\":\"x = 1,\\\\quad y = 2\"},{\"verified\":true,\"rule\":\"最小二乘/高斯消元验算\",\"detail\":\"\",\"title\":\"代回验算\",\"latex\":\"\\\\text{各方程代入均满足}\"}],\"latex\":\"x = 1,\\\\quad y = 2\",\"assumptions\":\"实数/复数线性方程组\",\"verification\":\"方程1成立；方程2成立\"}",
+    "isError": false,
+    "name": "solve_sys_unique",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y+z=6",
+        "2*x-y+z=3",
+        "x+2*y-z=2"
+      ],
+      "action": "system"
+    },
+    "output": "唯一解\nx = 1，y = 2，z = 3\n步骤：\n1. 写出增广矩阵：\\left[\\begin{matrix}1 & 1 & 1 & 6 \\\\ 2 & -1 & 1 & 3 \\\\ 1 & 2 & -1 & 2\\end{matrix}\\right]（将每个方程整理为未知数线性组合等于常数）\n2. 高斯消元化为行简化阶梯形：\\left[\\begin{matrix}1 & 0 & 0 & 1 \\\\ 0 & 1 & 0 & 2 \\\\ 0 & 0 & 1 & 3\\end{matrix}\\right]（初等行变换）\n3. 读出解：x = 1,\\quad y = 2,\\quad z = 3（行简化阶梯形对应唯一解）\n4. 代回验算：\\text{各方程代入均满足}（最小二乘/高斯消元验算）\n验根：方程1成立；方程2成立；方程3成立",
+    "artifact": "{\"summary\":\"唯一解\",\"data\":{\"solution_latex\":\"x = 1,\\\\quad y = 2,\\\\quad z = 3\",\"solution\":\"x = 1，y = 2，z = 3\",\"kind\":\"system\",\"action\":\"system\",\"headline\":\"唯一解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"将每个方程整理为未知数线性组合等于常数\",\"detail\":\"\",\"title\":\"写出增广矩阵\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 1 & 6 \\\\\\\\ 2 & -1 & 1 & 3 \\\\\\\\ 1 & 2 & -1 & 2\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"初等行变换\",\"detail\":\"\",\"title\":\"高斯消元化为行简化阶梯形\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 0 & 0 & 1 \\\\\\\\ 0 & 1 & 0 & 2 \\\\\\\\ 0 & 0 & 1 & 3\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"行简化阶梯形对应唯一解\",\"detail\":\"\",\"title\":\"读出解\",\"latex\":\"x = 1,\\\\quad y = 2,\\\\quad z = 3\"},{\"verified\":true,\"rule\":\"最小二乘/高斯消元验算\",\"detail\":\"\",\"title\":\"代回验算\",\"latex\":\"\\\\text{各方程代入均满足}\"}],\"latex\":\"x = 1,\\\\quad y = 2,\\\\quad z = 3\",\"assumptions\":\"实数/复数线性方程组\",\"verification\":\"方程1成立；方程2成立；方程3成立\"}",
+    "isError": false,
+    "name": "solve_sys_three",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y=3",
+        "2*x+2*y=6"
+      ],
+      "action": "system"
+    },
+    "output": "方程组有无穷多解\n有自由变量：y；x = 3 + -1*y\n步骤：\n1. 写出增广矩阵：\\left[\\begin{matrix}1 & 1 & 3 \\\\ 2 & 2 & 6\\end{matrix}\\right]（将每个方程整理为未知数线性组合等于常数）\n2. 高斯消元化为行简化阶梯形：\\left[\\begin{matrix}1 & 1 & 3 \\\\ 0 & 0 & 0\\end{matrix}\\right]（初等行变换）\n3. 读取行简化阶梯形：\\left[\\begin{matrix}1 & 1 & 3 \\\\ 0 & 0 & 0\\end{matrix}\\right]（主元变量用自由变量表示）\n验根：行简化矩阵秩小于未知数个数，存在自由变量\n注意：自由变量：y",
+    "artifact": "{\"summary\":\"方程组有无穷多解\",\"data\":{\"solution_latex\":\"\\\\text{自由变量：} y,\\\\quad x = 3 + -1*y\",\"solution\":\"有自由变量：y；x = 3 + -1*y\",\"kind\":\"system\",\"action\":\"system\",\"headline\":\"方程组有无穷多解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"自由变量：y\"],\"steps\":[{\"verified\":true,\"rule\":\"将每个方程整理为未知数线性组合等于常数\",\"detail\":\"\",\"title\":\"写出增广矩阵\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 3 \\\\\\\\ 2 & 2 & 6\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"初等行变换\",\"detail\":\"\",\"title\":\"高斯消元化为行简化阶梯形\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 3 \\\\\\\\ 0 & 0 & 0\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"主元变量用自由变量表示\",\"detail\":\"\",\"title\":\"读取行简化阶梯形\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 3 \\\\\\\\ 0 & 0 & 0\\\\end{matrix}\\\\right]\"}],\"latex\":\"\\\\text{自由变量：} y,\\\\quad x = 3 + -1*y\",\"assumptions\":\"实数/复数线性方程组\",\"verification\":\"行简化矩阵秩小于未知数个数，存在自由变量\"}",
+    "isError": false,
+    "name": "solve_sys_infinite",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y+z=1",
+        "x-y=0"
+      ],
+      "action": "system"
+    },
+    "output": "方程组有无穷多解\n有自由变量：z；x = 0.5 + -0.5*z；y = 0.5 + -0.5*z\n步骤：\n1. 写出增广矩阵：\\left[\\begin{matrix}1 & 1 & 1 & 1 \\\\ 1 & -1 & 0 & 0\\end{matrix}\\right]（将每个方程整理为未知数线性组合等于常数）\n2. 高斯消元化为行简化阶梯形：\\left[\\begin{matrix}1 & 0 & 0.5 & 0.5 \\\\ 0 & 1 & 0.5 & 0.5\\end{matrix}\\right]（初等行变换）\n3. 读取行简化阶梯形：\\left[\\begin{matrix}1 & 0 & 0.5 & 0.5 \\\\ 0 & 1 & 0.5 & 0.5\\end{matrix}\\right]（主元变量用自由变量表示）\n验根：行简化矩阵秩小于未知数个数，存在自由变量\n注意：自由变量：z",
+    "artifact": "{\"summary\":\"方程组有无穷多解\",\"data\":{\"solution_latex\":\"\\\\text{自由变量：} z,\\\\quad x = 0.5 + -0.5*z,\\\\ y = 0.5 + -0.5*z\",\"solution\":\"有自由变量：z；x = 0.5 + -0.5*z；y = 0.5 + -0.5*z\",\"kind\":\"system\",\"action\":\"system\",\"headline\":\"方程组有无穷多解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[\"自由变量：z\"],\"steps\":[{\"verified\":true,\"rule\":\"将每个方程整理为未知数线性组合等于常数\",\"detail\":\"\",\"title\":\"写出增广矩阵\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 1 & 1 \\\\\\\\ 1 & -1 & 0 & 0\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"初等行变换\",\"detail\":\"\",\"title\":\"高斯消元化为行简化阶梯形\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 0 & 0.5 & 0.5 \\\\\\\\ 0 & 1 & 0.5 & 0.5\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"主元变量用自由变量表示\",\"detail\":\"\",\"title\":\"读取行简化阶梯形\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 0 & 0.5 & 0.5 \\\\\\\\ 0 & 1 & 0.5 & 0.5\\\\end{matrix}\\\\right]\"}],\"latex\":\"\\\\text{自由变量：} z,\\\\quad x = 0.5 + -0.5*z,\\\\ y = 0.5 + -0.5*z\",\"assumptions\":\"实数/复数线性方程组\",\"verification\":\"行简化矩阵秩小于未知数个数，存在自由变量\"}",
+    "isError": false,
+    "name": "solve_sys_free3",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y=3",
+        "x+y=4"
+      ],
+      "action": "system"
+    },
+    "output": "方程组无解\n无解\n步骤：\n1. 写出增广矩阵：\\left[\\begin{matrix}1 & 1 & 3 \\\\ 1 & 1 & 4\\end{matrix}\\right]（将每个方程整理为未知数线性组合等于常数）\n2. 高斯消元化为行简化阶梯形：\\left[\\begin{matrix}1 & 1 & 3 \\\\ 0 & 0 & 1\\end{matrix}\\right]（初等行变换）\n3. 发现矛盾行：0 = 1（增广矩阵出现 [0 … 0 | b≠0]）\n验根：行简化后出现矛盾方程",
+    "artifact": "{\"summary\":\"方程组无解\",\"data\":{\"solution_latex\":\"\\\\varnothing\",\"solution\":\"无解\",\"kind\":\"system\",\"action\":\"system\",\"headline\":\"方程组无解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"将每个方程整理为未知数线性组合等于常数\",\"detail\":\"\",\"title\":\"写出增广矩阵\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 3 \\\\\\\\ 1 & 1 & 4\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"初等行变换\",\"detail\":\"\",\"title\":\"高斯消元化为行简化阶梯形\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 3 \\\\\\\\ 0 & 0 & 1\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"增广矩阵出现 [0 \\u2026 0 | b≠0]\",\"detail\":\"\",\"title\":\"发现矛盾行\",\"latex\":\"0 = 1\"}],\"latex\":\"\\\\varnothing\",\"assumptions\":\"实数/复数线性方程组\",\"verification\":\"行简化后出现矛盾方程\"}",
+    "isError": false,
+    "name": "solve_sys_none",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y=3",
+        "2*x-y=0"
+      ],
+      "variables": [
+        "y",
+        "x"
+      ],
+      "action": "system"
+    },
+    "output": "唯一解\ny = 2，x = 1\n步骤：\n1. 写出增广矩阵：\\left[\\begin{matrix}1 & 1 & 3 \\\\ -1 & 2 & 0\\end{matrix}\\right]（将每个方程整理为未知数线性组合等于常数）\n2. 高斯消元化为行简化阶梯形：\\left[\\begin{matrix}1 & 0 & 2 \\\\ 0 & 1 & 1\\end{matrix}\\right]（初等行变换）\n3. 读出解：y = 2,\\quad x = 1（行简化阶梯形对应唯一解）\n4. 代回验算：\\text{各方程代入均满足}（最小二乘/高斯消元验算）\n验根：方程1成立；方程2成立",
+    "artifact": "{\"summary\":\"唯一解\",\"data\":{\"solution_latex\":\"y = 2,\\\\quad x = 1\",\"solution\":\"y = 2，x = 1\",\"kind\":\"system\",\"action\":\"system\",\"headline\":\"唯一解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"将每个方程整理为未知数线性组合等于常数\",\"detail\":\"\",\"title\":\"写出增广矩阵\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 1 & 3 \\\\\\\\ -1 & 2 & 0\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"初等行变换\",\"detail\":\"\",\"title\":\"高斯消元化为行简化阶梯形\",\"latex\":\"\\\\left[\\\\begin{matrix}1 & 0 & 2 \\\\\\\\ 0 & 1 & 1\\\\end{matrix}\\\\right]\"},{\"verified\":true,\"rule\":\"行简化阶梯形对应唯一解\",\"detail\":\"\",\"title\":\"读出解\",\"latex\":\"y = 2,\\\\quad x = 1\"},{\"verified\":true,\"rule\":\"最小二乘/高斯消元验算\",\"detail\":\"\",\"title\":\"代回验算\",\"latex\":\"\\\\text{各方程代入均满足}\"}],\"latex\":\"y = 2,\\\\quad x = 1\",\"assumptions\":\"实数/复数线性方程组\",\"verification\":\"方程1成立；方程2成立\"}",
+    "isError": false,
+    "name": "solve_sys_reorder",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y=3",
+        "2*x-y=0"
+      ],
+      "with_steps": false,
+      "action": "system"
+    },
+    "output": "唯一解\nx = 1，y = 2\n验根：方程1成立；方程2成立",
+    "artifact": "{\"summary\":\"唯一解\",\"data\":{\"solution_latex\":\"x = 1,\\\\quad y = 2\",\"solution\":\"x = 1，y = 2\",\"kind\":\"system\",\"action\":\"system\",\"headline\":\"唯一解\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[],\"latex\":\"x = 1,\\\\quad y = 2\",\"assumptions\":\"实数/复数线性方程组\",\"verification\":\"方程1成立；方程2成立\"}",
+    "isError": false,
+    "name": "solve_sys_nosteps",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x^2+y=1",
+        "x-y=0"
+      ],
+      "action": "system"
+    },
+    "output": "解方程与不等式 失败：方程组目前只支持线性方程组；当前方程次数为 2。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_sys_nonlinear",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y<=3"
+      ],
+      "action": "system"
+    },
+    "output": "解方程与不等式 失败：方程组目前只支持等式；不等式组请逐个求解后用 math_plot 或集合工具合并。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_sys_ineq",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "x+y=3"
+      ],
+      "variables": [
+        "x"
+      ],
+      "action": "system"
+    },
+    "output": "解方程与不等式 失败：方程组出现未声明的变量：y。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_sys_undeclared_var",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "action": "system"
+    },
+    "output": "解方程与不等式 失败：system 需要 equations 数组。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_sys_missing",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "",
+        " "
+      ],
+      "action": "system"
+    },
+    "output": "解方程与不等式 失败：equations 不能为空。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_sys_empty",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "a+b+c+d+e+f+g+h+i=1"
+      ],
+      "action": "system"
+    },
+    "output": "解方程与不等式 失败：一次最多求解 8 个未知数的线性方程组。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_sys_too_many",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equations": [
+        "1=1"
+      ],
+      "action": "system"
+    },
+    "output": "解方程与不等式 失败：方程组中没有找到未知数。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_sys_no_vars",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x=1",
+      "action": "differentiate"
+    },
+    "output": "解方程与不等式 失败：不支持的 action：differentiate。可用 equation、inequality、system。",
+    "artifact": "",
+    "isError": true,
+    "name": "solve_unknown_action",
+    "tool": "math_solve"
+  },
+  {
+    "args": {
+      "equation": "x-1=0"
+    },
+    "output": "解得 1 个根\nx = 1\n步骤：\n1. 原方程：x - 1 = 0（读取方程）\n2. 移项并化简：x + -1=0（移项、合并同类项）\n3. 一次方程求解：x = -\\frac{-1}{1} = 1（把一次方程化成 ax+b=0，再系数化为 1）\n验根：x=1 成立",
+    "artifact": "{\"summary\":\"解得 1 个根\",\"data\":{\"solution_latex\":\"x = 1\",\"solution\":\"x = 1\",\"kind\":\"equation\",\"action\":\"equation\",\"headline\":\"解得 1 个根\"},\"v\":1,\"kind\":\"steps\",\"warnings\":[],\"steps\":[{\"verified\":true,\"rule\":\"读取方程\",\"detail\":\"\",\"title\":\"原方程\",\"latex\":\"x - 1 = 0\"},{\"verified\":true,\"rule\":\"移项、合并同类项\",\"detail\":\"\",\"title\":\"移项并化简\",\"latex\":\"x + -1=0\"},{\"verified\":true,\"rule\":\"把一次方程化成 ax+b=0，再系数化为 1\",\"detail\":\"\",\"title\":\"一次方程求解\",\"latex\":\"x = -\\\\frac{-1}{1} = 1\"}],\"latex\":\"x = 1\",\"assumptions\":\"实数域\",\"verification\":\"x=1 成立\"}",
+    "isError": false,
+    "name": "solve_default_action",
+    "tool": "math_solve"
   }
 ]

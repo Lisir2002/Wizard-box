@@ -4,7 +4,7 @@
 
 运行：python3 -B scripts/tests/test_container_math_tools.py
 覆盖三工具正常/边界/错误、artifact 结构、output=json 信封、标准库依赖，
-并将 Python 输出与真实 Kotlin 生成的 116 条 golden 逐项比对。
+并将 Python 输出与真实 Kotlin 生成的 212 条 golden 逐项比对。
 """
 import ast
 import json
@@ -21,7 +21,7 @@ PRELOAD = os.path.join(REPO, "app", "src", "main", "assets", "tools", "preload")
 TOOL = os.path.join(REPO, "app", "src", "main", "assets", "tools", "wmb-tool")
 GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "math_golden_kotlin.json")
 PY = sys.executable
-TOOLS = ["math_calc", "math_verify", "unit_convert"]
+TOOLS = ["math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve"]
 
 
 class ToolEnv:
@@ -100,7 +100,7 @@ def assert_json_equal(test, left, right, path="$"):
 
 class ManifestAndProtocolTests(unittest.TestCase):
     def test_manifest_contract(self):
-        expected_timeout = {"math_calc": 60, "math_verify": 90, "unit_convert": 30}
+        expected_timeout = {"math_calc": 60, "math_verify": 90, "unit_convert": 30, "math_algebra": 60, "math_solve": 90}
         for name in TOOLS:
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
                 m = json.load(f)
@@ -170,13 +170,39 @@ class ManifestAndProtocolTests(unittest.TestCase):
             self.assertEqual(unit.returncode, 0, unit.stderr)
             unit_payload = json.loads(unit.stdout)
             self.assertEqual(list(json.loads(unit_payload["artifact"])["data"].keys()), ["temperature"])
+
+            alg = env.run_wmb("run", "math_algebra", stdin=json.dumps({"action": "factor", "expression": "x^2-5*x+6"}))
+            self.assertEqual(alg.returncode, 0, alg.stderr)
+            alg_payload = json.loads(alg.stdout)
+            self.assertTrue(alg_payload["ok"])
+            self.assertEqual(json.loads(alg_payload["artifact"])["data"]["action"], "factor")
+
+            sol = env.run_wmb("run", "math_solve", stdin=json.dumps({"action": "system", "equations": ["x+y=3", "2*x-y=0"]}))
+            self.assertEqual(sol.returncode, 0, sol.stderr)
+            sol_payload = json.loads(sol.stdout)
+            self.assertTrue(sol_payload["ok"])
+            self.assertEqual(json.loads(sol_payload["artifact"])["summary"], "唯一解")
+
+            alg_bad = env.run_wmb("run", "math_algebra", stdin=json.dumps({"action": "expand", "expression": "sin(x+1)"}))
+            self.assertNotEqual(alg_bad.returncode, 0)
+            alg_bad_payload = json.loads(alg_bad.stdout)
+            self.assertTrue(alg_bad_payload["isError"])
+            self.assertEqual(alg_bad_payload["artifact"], "")
+            self.assertIn("代数化简与变形 失败：展开目前只支持多项式", alg_bad_payload["output"])
+
+            sol_bad = env.run_wmb("run", "math_solve", stdin=json.dumps({"action": "equation", "equation": "x+1"}))
+            self.assertNotEqual(sol_bad.returncode, 0)
+            sol_bad_payload = json.loads(sol_bad.stdout)
+            self.assertTrue(sol_bad_payload["isError"])
+            self.assertEqual(sol_bad_payload["artifact"], "")
+            self.assertIn("解方程与不等式 失败：缺少关系运算符", sol_bad_payload["output"])
         finally:
             env.cleanup()
 
-    def test_golden_matches_kotlin_116_cases(self):
+    def test_golden_matches_kotlin_212_cases(self):
         with open(GOLDEN, encoding="utf-8") as f:
             cases = json.load(f)
-        self.assertEqual(len(cases), 116)
+        self.assertEqual(len(cases), 212)
         for case in cases:
             env = run_tool(case["tool"], case["args"])
             msg = case["name"] + " (" + case["tool"] + ")"
@@ -503,6 +529,182 @@ class UnitConvertTests(unittest.TestCase):
             self.assertTrue(env["isError"], args)
             self.assertEqual(env["artifact"], "")
             self.assertIn(needle, env["output"])
+
+
+class MathAlgebraTests(unittest.TestCase):
+    def test_actions_text_and_artifact_shape(self):
+        cases = [
+            ({"action": "simplify", "expression": "x+x+0*y"}, "化简结果：2*x"),
+            ({"action": "expand", "expression": "(x+2)^3"}, "展开结果："),
+            ({"action": "factor", "expression": "x^2-5*x+6"}, r"\left(x + -2\right) \cdot \left(x + -3\right)"),
+            ({"action": "complete_square", "expression": "2*x^2+4*x+1"}, "配方结果："),
+            ({"action": "substitute", "expression": "(x+1)^2", "variable": "x", "value": "y+2"}, "代入结果："),
+        ]
+        for args, prefix in cases:
+            env = run_tool("math_algebra", args)
+            self.assertFalse(env["isError"], env["output"])
+            self.assertTrue(env["output"].startswith(prefix), env["output"])
+            art = artifact(env)
+            self.assertEqual(
+                list(art.keys()),
+                ["v", "kind", "summary", "data", "steps", "warnings", "assumptions", "verification", "latex"],
+            )
+            self.assertEqual(art["kind"], "steps")
+            self.assertEqual(art["v"], 1)
+            self.assertEqual(list(art["data"].keys()), ["action", "input", "result", "result_latex"])
+            self.assertEqual(art["data"]["action"], args["action"])
+            self.assertEqual(art["data"]["input"], args["expression"])
+            self.assertTrue(art["summary"].startswith(prefix))
+            self.assertTrue(art["verification"].startswith("恒等校验"))
+            self.assertEqual(art["steps"][0]["title"], "原式")
+            self.assertEqual(list(art["steps"][0].keys()), ["title", "latex", "rule", "verified", "detail"])
+
+        factor = artifact(run_tool("math_algebra", {"action": "factor", "expression": "x^2-5*x+6"}))
+        self.assertEqual(factor["data"]["result"], "(x - 2)*(x - 3)")
+        self.assertEqual(factor["assumptions"], "有理数域内因式分解；复杂代数扩域因式可能保留为不可约因式。")
+        self.assertEqual(factor["verification"], "恒等校验通过：" + factor["verification"].split("：", 1)[1])
+
+        no_steps = run_tool("math_algebra", {"action": "expand", "expression": "(x+2)^3", "with_steps": False})
+        self.assertNotIn("\n步骤：", no_steps["output"])
+
+        subst = run_tool("math_algebra", {"action": "substitute", "expression": "x^2+y", "variable": "y", "value": "1/x"})
+        self.assertIn("代入结果：", subst["output"])
+        self.assertIn("校验：恒等校验", subst["output"])
+
+        multi = run_tool("math_algebra", {"action": "factor", "expression": "x*y+x"})
+        self.assertIn("多元多项式暂时只做合并同类项", multi["output"])
+        self.assertIn("说明：多元多项式暂时只做合并同类项", multi["output"])
+
+        zero = run_tool("math_algebra", {"action": "factor", "expression": "0*x"})
+        self.assertIn("说明：零多项式", zero["output"])
+        const = run_tool("math_algebra", {"action": "factor", "expression": "5"})
+        self.assertIn("说明：常数", const["output"])
+
+    def test_boundaries_and_errors_have_no_artifact(self):
+        for expr in ["x^2+1", "x^2+2*x+2", "x^3-x", "2*x^3-3*x^2-8*x+12"]:
+            env = run_tool("math_algebra", {"action": "factor", "expression": expr})
+            self.assertFalse(env["isError"], env["output"])
+            self.assertEqual(artifact(env)["kind"], "steps")
+
+        for args, needle in [
+            ({}, "代数化简与变形 失败：expression 不能为空。"),
+            ({"action": "simplify", "expression": "   "}, "expression 不能为空。"),
+            ({"action": "bogus", "expression": "x"}, "不支持的 action：bogus。可用 simplify、expand、factor、complete_square、substitute。"),
+            ({"action": "expand", "expression": "sin(x+1)"}, "展开目前只支持多项式"),
+            ({"action": "factor", "expression": "sin(x)"}, "因式分解目前只支持有理系数多项式。"),
+            ({"action": "complete_square", "expression": "x^3+1"}, "配方只支持二次多项式，当前次数为 3。"),
+            ({"action": "complete_square", "expression": "x^2+y"}, "配方只支持单变量多项式"),
+            ({"action": "substitute", "expression": "x+1", "value": "2"}, "substitute 需要 variable"),
+            ({"action": "substitute", "expression": "x+1", "variable": "x"}, "substitute 需要 value"),
+            ({"action": "substitute", "expression": "x+", "variable": "x", "value": "1"}, "无法解析"),
+        ]:
+            env = run_tool("math_algebra", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "")
+            self.assertIn(needle, env["output"])
+
+
+class MathSolveTests(unittest.TestCase):
+    def test_equation_inequality_system_and_artifact_shape(self):
+        eq = run_tool("math_solve", {"action": "equation", "equation": "x^2-5*x+6=0"})
+        self.assertFalse(eq["isError"], eq["output"])
+        self.assertTrue(eq["output"].startswith("解得 2 个根\nx = 3，x = 2"))
+        self.assertIn("\n验根：x=3 成立；x=2 成立", eq["output"])
+        art = artifact(eq)
+        self.assertEqual(
+            list(art.keys()),
+            ["v", "kind", "summary", "data", "steps", "warnings", "assumptions", "verification", "latex"],
+        )
+        self.assertEqual(art["kind"], "steps")
+        self.assertEqual(list(art["data"].keys()), ["action", "headline", "solution", "solution_latex", "kind"])
+        self.assertEqual(art["data"]["action"], "equation")
+        self.assertEqual(art["data"]["kind"], "equation")
+        self.assertEqual(art["data"]["solution"], "x = 3，x = 2")
+        self.assertEqual(art["data"]["solution_latex"], "x = 3,\\quad x = 2")
+        self.assertEqual(art["assumptions"], "实数域")
+        self.assertTrue(art["verification"].startswith("x=3 成立；x=2 成立"))
+        self.assertEqual(art["steps"][0]["title"], "原方程")
+
+        complex_env = run_tool("math_solve", {"action": "equation", "equation": "x^2-2*x+5=0", "domain": "complex"})
+        self.assertFalse(complex_env["isError"])
+        self.assertIn("i", artifact(complex_env)["data"]["solution"])
+        self.assertEqual(artifact(complex_env)["assumptions"], "复数域")
+        no_real = run_tool("math_solve", {"action": "equation", "equation": "x^2-2*x+5=0"})
+        self.assertIn("无实数解", no_real["output"])
+
+        ineq = run_tool("math_solve", {"action": "inequality", "equation": "2*x+1<=5"})
+        self.assertFalse(ineq["isError"], ineq["output"])
+        iart = artifact(ineq)
+        self.assertEqual(iart["data"]["kind"], "inequality")
+        self.assertTrue(ineq["output"].startswith("解集已求出"))
+        self.assertIn("解集区间抽样：", iart["verification"])
+        self.assertEqual(iart["warnings"], [])
+
+        singleton = run_tool("math_solve", {"action": "inequality", "equation": "(x-1)^2<=0"})
+        self.assertIn("x = 1", artifact(singleton)["data"]["solution"])
+        none = run_tool("math_solve", {"action": "inequality", "equation": "(x-1)^2<0"})
+        self.assertEqual(artifact(none)["data"]["solution"], "无解")
+        self.assertEqual(artifact(none)["verification"], "解集为空，未抽样")
+
+        not_equal = run_tool("math_solve", {"action": "inequality", "equation": "x!=2"})
+        self.assertIn("x < 2 ∪ x > 2", artifact(not_equal)["data"]["solution"])
+        rational = run_tool("math_solve", {"action": "inequality", "equation": "1/(x-1)>0"})
+        self.assertIn("x > 1", artifact(rational)["data"]["solution"])
+        self.assertTrue(artifact(rational)["warnings"])
+
+        sys_env = run_tool("math_solve", {"action": "system", "equations": ["x+y=3", "2*x-y=0"]})
+        self.assertFalse(sys_env["isError"], sys_env["output"])
+        sart = artifact(sys_env)
+        self.assertEqual(sart["summary"], "唯一解")
+        self.assertEqual(sart["data"]["kind"], "system")
+        self.assertEqual(sart["data"]["solution"], "x = 1，y = 2")
+        self.assertEqual(sart["verification"], "方程1成立；方程2成立")
+
+        infinite = run_tool("math_solve", {"action": "system", "equations": ["x+y=3", "2*x+2*y=6"]})
+        self.assertEqual(artifact(infinite)["summary"], "方程组有无穷多解")
+        self.assertTrue(artifact(infinite)["warnings"][0].startswith("自由变量："))
+        inconsistent = run_tool("math_solve", {"action": "system", "equations": ["x+y=3", "x+y=4"]})
+        self.assertEqual(artifact(inconsistent)["summary"], "方程组无解")
+        self.assertTrue(inconsistent["output"].startswith("方程组无解\n无解"))
+
+        no_steps = run_tool("math_solve", {"action": "equation", "equation": "x^2-9=0", "with_steps": False})
+        self.assertNotIn("\n步骤：", no_steps["output"])
+        self.assertEqual(artifact(no_steps)["steps"], [])
+
+    def test_numeric_and_errors(self):
+        numeric = run_tool("math_solve", {"action": "equation", "equation": "sin(x)=0", "x_min": -4, "x_max": 4})
+        self.assertFalse(numeric["isError"], numeric["output"])
+        self.assertEqual(artifact(numeric)["data"]["kind"], "equation")
+        self.assertIn("≈", artifact(numeric)["data"]["solution"])
+        self.assertIn("数值", numeric["output"])
+
+        missing = run_tool("math_solve", {"action": "equation", "equation": "x+1"})
+        self.assertTrue(missing["isError"])
+        self.assertEqual(missing["artifact"], "")
+        self.assertIn("解方程与不等式 失败：缺少关系运算符", missing["output"])
+
+        for args, needle in [
+            ({"action": "equation", "equation": "  "}, "equation 不能为空。"),
+            ({"action": "equation", "equation": "x+y=1"}, "方程包含多个变量（x、y）"),
+            ({"action": "equation", "equation": "x+y=1", "variable": "x"}, "方程还含有其他变量（y）"),
+            ({"action": "equation", "equation": "sin(x)=0", "domain": "complex"}, "含有超越函数/根式的方程目前只做实数域数值求根。"),
+            ({"action": "equation", "equation": "sin(x)=0", "x_min": 2, "x_max": 2}, "数值求根区间必须满足 x_min < x_max。"),
+            ({"action": "inequality", "equation": "x=2"}, "这是等式，请用方程求解。"),
+            ({"action": "inequality", "equation": "sin(x)>0"}, "目前不等式求解支持多项式与有理不等式"),
+            ({"action": "inequality", "equation": "x+y>1", "variable": "x"}, "不等式还包含其他变量：y。"),
+            ({"action": "inequality", "equation": ""}, "inequality 不能为空。"),
+            ({"action": "system", "equations": ["x^2+y=1"]}, "方程组目前只支持线性方程组；当前方程次数为 2。"),
+            ({"action": "system", "equations": ["x+y<=3"]}, "方程组目前只支持等式"),
+            ({"action": "system", "equations": ["x+y=3"], "variables": ["x"]}, "方程组出现未声明的变量：y。"),
+            ({"action": "system"}, "system 需要 equations 数组。"),
+            ({"action": "system", "equations": ["", " "]}, "equations 不能为空。"),
+            ({"action": "bogus", "equation": "x=1"}, "不支持的 action：bogus。可用 equation、inequality、system。"),
+        ]:
+            env = run_tool("math_solve", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "")
+            self.assertIn(needle, env["output"])
+
 
 
 if __name__ == "__main__":

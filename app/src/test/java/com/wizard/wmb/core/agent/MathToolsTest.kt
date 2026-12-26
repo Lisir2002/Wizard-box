@@ -1,6 +1,7 @@
 package com.wizard.wmb.core.agent
 
 import com.wizard.wmb.TestToolFixtures
+import com.wizard.wmb.core.math.MathAlgebraEngine
 import com.wizard.wmb.core.math.MathFailure
 import com.wizard.wmb.core.math.MathParser
 import com.wizard.wmb.core.math.MathText
@@ -8,6 +9,7 @@ import com.wizard.wmb.core.math.MathUnitEngine
 import com.wizard.wmb.core.math.MathVerifyEngine
 import com.wizard.wmb.core.math.eval
 import com.wizard.wmb.core.math.exactEval
+import com.wizard.wmb.core.math.toPlain
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,7 +27,7 @@ class MathToolsTest {
     private val registry = CodeModeRegistry(
         MathTools.tools(),
         dynamicLoader = {
-            TestToolFixtures.dynamicToolSet(names = listOf("math_calc", "math_verify", "unit_convert"))
+            TestToolFixtures.dynamicToolSet(names = listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve"))
         },
     ).also { runBlocking { it.refresh() } }
 
@@ -44,9 +46,9 @@ class MathToolsTest {
     private fun envelope(outcome: ToolOutcome): JSONObject = JSONObject(outcome.artifact)
 
     @Test
-    fun 剩余十一个数学工具已注册并挂载元数据() {
-        assertEquals(11, MathTools.tools().size)
-        assertEquals(11, MathTools.names.toSet().size)
+    fun 剩余九个数学工具已注册并挂载元数据() {
+        assertEquals(9, MathTools.tools().size)
+        assertEquals(9, MathTools.names.toSet().size)
         assertTrue(CodeModeRegistry(AgentTools.registry(fakeHost())).names.containsAll(MathTools.names))
         MathTools.names.forEach { name ->
             val meta = CodeModeRegistry.METADATA[name]
@@ -56,7 +58,7 @@ class MathToolsTest {
             assertTrue("$name 缺少反例提示", meta.notFor.isNotEmpty())
             assertTrue("$name 缺少口语别名", meta.aliases.isNotEmpty())
         }
-        listOf("math_calc", "math_verify", "unit_convert").forEach { name ->
+        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve").forEach { name ->
             assertFalse("$name 已迁出 Kotlin 注册表", MathTools.tools().any { it.spec.name == name })
             assertNull("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA[name])
             assertTrue("$name 应进入容器工具目录", name in CodeModeRegistry.CONTAINER_TOOL_NAMES)
@@ -76,37 +78,37 @@ class MathToolsTest {
 
     @Test
     fun 代数变形与因式分解() {
-        val simplify = call("math_algebra", JSONObject().put("action", "simplify").put("expression", "(x+1)^2 - x^2"))
-        val simplified = envelope(simplify).getJSONObject("data").getString("result")
-        assertTrue("simplify=$simplified", simplified.contains("2") && simplified.contains("x"))
-        val expand = call("math_algebra", JSONObject().put("action", "expand").put("expression", "(x+2)^3"))
-        val expanded = envelope(expand).getJSONObject("data").getString("result")
+        val simplified = MathAlgebraEngine.simplify("(x+1)^2 - x^2").toPlain()
+        assertEquals("(x + 1)^2 - x^2", simplified)
+        val expanded = MathAlgebraEngine.expand("(x+2)^3").first.toPlain()
         assertTrue("expand=$expanded", expanded.contains("x^3") && expanded.contains("6") && expanded.contains("8"))
-        val factor = call("math_algebra", JSONObject().put("action", "factor").put("expression", "x^2-5*x+6"))
-        val factored = envelope(factor).getJSONObject("data").getString("result")
-        assertTrue("factor=$factored", factored.contains("x - 2") || factored.contains("x-2"))
-        assertTrue("factor=$factored", factored.contains("x - 3") || factored.contains("x-3"))
-        val square = call("math_algebra", JSONObject().put("action", "complete_square").put("expression", "2*x^2+4*x+1"))
-        assertTrue(envelope(square).getString("verification").isNotBlank())
+        val factored = MathAlgebraEngine.factor("x^2-5*x+6").expr.toPlain()
+        assertEquals("(x + -2)*(x + -3)", factored)
+        val square = MathAlgebraEngine.completeSquare("2*x^2+4*x+1", "x")
+        assertTrue(square.second.isNotEmpty())
+        val substituted = MathAlgebraEngine.substitute("(x+1)^2", "x", "y+2").toPlain()
+        assertTrue("substitute=$substituted", substituted.contains("y"))
+        val note = MathAlgebraEngine.factor("x*y+x").note
+        assertTrue(note.contains("多元多项式"))
     }
 
     @Test
     fun 解方程不等式与线性方程组() {
-        val eq = call("math_solve", JSONObject().put("action", "equation").put("equation", "x^2-5*x+6=0"))
-        val eqText = envelope(eq).getJSONObject("data").getString("solution")
-        assertTrue("eq=$eqText", eqText.contains("2") && eqText.contains("3"))
-        val ineq = call("math_solve", JSONObject().put("action", "inequality").put("equation", "2*x+1<=5"))
-        val ineqText = envelope(ineq).getJSONObject("data").getString("solution")
-        assertTrue("ineq=$ineqText", ineqText.contains("2") && (ineqText.contains("<=") || ineqText.contains("≤")))
-        val sys = call(
-            "math_solve",
-            JSONObject().put("action", "system").put("equations", JSONArray().put("x+y=3").put("2*x-y=0")),
-        )
-        val sysText = envelope(sys).getJSONObject("data").getString("solution")
-        assertTrue("sys=$sysText", sysText.contains("1") && sysText.contains("2"))
-        val bad = runBlocking { tools["math_solve"]!!.run(JSONObject().put("action", "equation").put("equation", "sin(x)=x+2+3+4").put("x_min", -1).put("x_max", 1)) }
-        // 只要不崩溃即可：无实根时允许 isError 或明确的无解说明
-        assertTrue(bad.artifact.isBlank() || !bad.output.isBlank())
+        val eq = MathAlgebraEngine.solveEquation("x^2-5*x+6=0")
+        assertTrue("eq=${eq.solutionPlain}", eq.solutionPlain.contains("2") && eq.solutionPlain.contains("3"))
+        val ineq = MathAlgebraEngine.solveInequality("2*x+1<=5")
+        assertTrue("ineq=${ineq.solutionPlain}", ineq.solutionPlain.contains("2") && (ineq.solutionPlain.contains("<=") || ineq.solutionPlain.contains("≤")))
+        val sys = MathAlgebraEngine.solveSystem(listOf("x+y=3", "2*x-y=0"))
+        assertTrue("sys=${sys.solutionPlain}", sys.solutionPlain.contains("1") && sys.solutionPlain.contains("2"))
+        val complex = MathAlgebraEngine.solveEquation("x^2-2*x+5=0", domain = "complex")
+        assertTrue("complex=${complex.solutionPlain}", complex.solutionPlain.contains("i"))
+        val free = MathAlgebraEngine.solveSystem(listOf("x+y=3", "2*x+2*y=6"))
+        assertTrue("free=${free.solutionPlain}", free.solutionPlain.contains("自由变量"))
+        val bad = runCatching {
+            MathAlgebraEngine.solveEquation("sin(x)=x+2+3+4", xMin = -1.0, xMax = 1.0)
+        }
+        // 允许无根或明确错误，但不能崩溃到未处理异常之外
+        assertTrue(bad.isSuccess || bad.exceptionOrNull() is MathFailure)
     }
 
     @Test

@@ -250,7 +250,7 @@ class CodeModeRegistry(
             "todo", "scratch", "task_memory",
             "memory_search", "memory_save", "memory_review", "memory_schema",
             "checkpoint", "workspace_status",
-            "math_calc", "math_verify", "unit_convert",
+            "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
@@ -267,20 +267,6 @@ class CodeModeRegistry(
             CodeToolMeta("video_frames", "附件与文件", "按时间间隔从视频均匀抽帧，返回帧 id、时间戳与尺寸，并把帧图像直接随工具结果送给多模态模型查看；附帧台账与内容通道状态。当前模型不支持多模态看图时直接返回失败并提示用户换模型。", listOf("视频", "抽帧", "帧", "画面", "时间戳", "视频帧", "video", "frame", "frames", "thumbnail", "多模态"), true),
             CodeToolMeta("ask_user", "会话控制", "向用户展示结构化选择题并等待回答，一次最多 4 题。", listOf("询问用户", "向用户提问", "提问", "询问", "用户", "选择", "澄清", "ask", "question"), false),
             CodeToolMeta("context_compress", "会话控制", "主动把更早的对话上下文压缩成摘要，释放上下文空间。", listOf("压缩上下文", "压缩", "上下文", "摘要", "context", "compress", "token"), false),
-            CodeToolMeta(
-                "math_algebra", MathTools.GROUP, "代数恒等变形：化简、展开、因式分解、配方、表达式代入，输出步骤与等价校验。",
-                listOf("化简", "展开", "因式分解", "分解因式", "配方", "配方完成", "代入", "恒等变形", "多项式", "代数", "algebra", "simplify", "expand", "factor", "complete square"),
-                true,
-                notFor = listOf("解方程", "解不等式", "求导", "积分", "数值求值", "画图"),
-                aliases = listOf("化简", "因式分解", "展开式子", "配方", "合并同类项"),
-            ),
-            CodeToolMeta(
-                "math_solve", MathTools.GROUP, "解一元方程、一元不等式与多元线性方程组，输出解集、步骤与验根。",
-                listOf("解方程", "求根", "方程", "不等式", "解集", "方程组", "线性方程组", "根", "solve", "equation", "roots", "inequality"),
-                true,
-                notFor = listOf("化简", "因式分解", "求导", "积分", "画图", "数值求值"),
-                aliases = listOf("解方程", "求根", "解不等式", "解方程组", "求解方程", "方程求解", "解出x"),
-            ),
             CodeToolMeta(
                 "math_calculus", MathTools.GROUP, "微积分与函数分析：求导、积分（符号优先、定积分数值兜底）、极限、泰勒展开、单调性/极值/拐点分析。",
                 listOf("求导", "导数", "微分", "积分", "定积分", "不定积分", "极限", "泰勒展开", "曲线分析", "单调区间", "极值", "拐点", "calculus", "derivative", "integral", "limit", "taylor"),

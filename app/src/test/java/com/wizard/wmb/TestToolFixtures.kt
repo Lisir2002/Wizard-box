@@ -24,7 +24,7 @@ object TestToolFixtures {
         "todo", "scratch", "task_memory",
         "memory_search", "memory_save", "memory_review", "memory_schema",
         "checkpoint", "workspace_status",
-        "math_calc", "math_verify", "unit_convert",
+        "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
     )
 
     fun preloadDir(): File = listOf(

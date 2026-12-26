@@ -19,29 +19,48 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 
 /**
- * 第九阶段：math_calc / math_verify / unit_convert 迁到容器预置包。
+ * 第九、十阶段：math_calc / math_verify / unit_convert / math_algebra / math_solve 迁到容器预置包。
  * 校验静态注册清理、tool.json 元信息与审批、只读/stateChange、提示词能力判断。
  */
 class ContainerMathToolsTest {
 
-    private val mathTools = listOf("math_calc", "math_verify", "unit_convert")
+    private val mathTools = listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve")
     private val executor = ContainerToolExecutor { _, _ -> ToolOutcome("ok") }
 
     @Test
-    fun 数学基础三工具移出静态注册表并进入三十三个容器工具() {
+    fun 数学工具移出静态注册表并进入三十五个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(mathTools))
-        assertEquals(33, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(35, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         mathTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("$name 不应再出现在 MathTools.names", name in MathTools.names)
             assertFalse("$name 不应再出现在 MathTools.tools()", MathTools.tools().any { it.spec.name == name })
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
         }
-        assertEquals(11, MathTools.tools().size)
-        assertTrue(MathTools.names.containsAll(listOf("math_algebra", "math_solve", "math_calculus", "math_plot", "data_chart")))
+        assertEquals(9, MathTools.tools().size)
+        assertTrue(MathTools.names.containsAll(listOf("math_calculus", "math_linalg", "math_stats", "math_discrete", "math_optimize", "math_plot", "math_geometry2d", "math_solid", "data_chart")))
+        assertFalse("math_algebra 与 math_solve 已迁出", "math_algebra" in MathTools.names || "math_solve" in MathTools.names)
         val staticTools = AgentTools.registry(fakeHost()).map { it.spec.name }.toSet()
         mathTools.forEach { name -> assertFalse("$name 应已移出 Kotlin 注册表", name in staticTools) }
         assertTrue("job 等非数学工具仍保留", "job" in staticTools && "apk_tool" in staticTools)
+    }
+
+    @Test
+    fun 内置演示对话的求解卡片不依赖已迁移工具入口() {
+        val preview = MathTools.artifact(
+            "math_solve",
+            JSONObject().put("action", "equation").put("equation", "x^2-5*x+6=0"),
+        )
+        assertTrue("演示 math_solve artifact 不能为空", preview.isNotBlank())
+        val env = JSONObject(preview)
+        assertEquals(1, env.getInt("v"))
+        assertEquals("steps", env.getString("kind"))
+        assertEquals("解得 2 个根", env.getString("summary"))
+        assertEquals("x = 3，x = 2", env.getJSONObject("data").getString("solution"))
+        assertEquals(4, env.getJSONArray("steps").length())
+        assertEquals("x=3 成立；x=2 成立", env.getString("verification"))
+        // 演示对话中的其它卡片仍走剩余 Kotlin 工具
+        assertTrue(MathTools.artifact("math_calculus", JSONObject().put("action", "integrate").put("expression", "exp(-x^2)").put("lower", "0").put("upper", "10")).isNotBlank())
     }
 
     @Test
@@ -120,11 +139,73 @@ class ContainerMathToolsTest {
     }
 
     @Test
-    fun 提示词按数学能力判断并覆盖容器化三工具() {
+    fun 代数化简与求解工具元信息审批与只读属性来自tool_json() {
+        val algebra = TestToolFixtures.descriptor("math_algebra")
+        assertEquals("代数化简与变形", algebra.title)
+        assertEquals("数学", algebra.group)
+        assertEquals("python3", algebra.runtime)
+        assertEquals("json", algebra.output)
+        assertEquals(60, algebra.timeoutSec)
+        assertTrue(algebra.readOnly)
+        assertFalse(algebra.stateChange)
+        assertEquals("never", algebra.approvalMode)
+        assertEquals("root", algebra.runAs)
+        assertTrue(algebra.description.contains("恒等变形"))
+        assertTrue(algebra.keywords.contains("因式分解") && algebra.keywords.contains("algebra"))
+        assertTrue(algebra.aliases.contains("化简") && algebra.aliases.contains("配方"))
+        assertTrue(algebra.notFor.contains("解方程"))
+        val algebraProps = algebra.parameters.getJSONObject("properties")
+        assertEquals(setOf("action", "expression", "variable", "value", "with_steps"), algebraProps.keys().asSequence().toSet())
+        assertEquals(listOf("action", "expression"), required(algebra))
+        assertEquals(listOf("simplify", "expand", "factor", "complete_square", "substitute"), enumStrings(algebraProps.getJSONObject("action")))
+        assertEquals("boolean", algebraProps.getJSONObject("with_steps").getString("type"))
+
+        val solve = TestToolFixtures.descriptor("math_solve")
+        assertEquals("解方程与不等式", solve.title)
+        assertEquals("数学", solve.group)
+        assertEquals("python3", solve.runtime)
+        assertEquals("json", solve.output)
+        assertEquals(90, solve.timeoutSec)
+        assertTrue(solve.readOnly)
+        assertFalse(solve.stateChange)
+        assertEquals("never", solve.approvalMode)
+        assertEquals("root", solve.runAs)
+        assertTrue(solve.description.contains("线性方程组"))
+        assertTrue(solve.keywords.contains("解方程") && solve.keywords.contains("inequality"))
+        assertTrue(solve.aliases.contains("求根") && solve.aliases.contains("解方程组"))
+        assertTrue(solve.notFor.contains("因式分解"))
+        val solveProps = solve.parameters.getJSONObject("properties")
+        assertEquals(
+            setOf("action", "equation", "equations", "variable", "variables", "domain", "x_min", "x_max", "with_steps"),
+            solveProps.keys().asSequence().toSet(),
+        )
+        assertEquals(listOf("action"), required(solve))
+        assertEquals(listOf("equation", "inequality", "system"), enumStrings(solveProps.getJSONObject("action")))
+        assertEquals(listOf("real", "complex"), enumStrings(solveProps.getJSONObject("domain")))
+        assertEquals("array", solveProps.getJSONObject("equations").getString("type"))
+        assertEquals("array", solveProps.getJSONObject("variables").getString("type"))
+        assertEquals("number", solveProps.getJSONObject("x_min").getString("type"))
+
+        listOf(algebra, solve).forEach { desc ->
+            val tool = desc.toAgentTool(executor, trusted = true)
+            assertNull("${desc.name} 免审批回调", tool.approvalCheck)
+            assertFalse("${desc.name} 不应需要审批", tool.requiresApproval(JSONObject()))
+            assertEquals("只读，无需审批", tool.approvalSummary)
+            assertEquals("只读", tool.riskSummary)
+            assertEquals(false, tool.stateChange)
+            assertFalse(CodeModePolicy.needsApproval(tool, JSONObject(), emptySet()))
+            assertFalse(CodeModePolicy.isStateChange(desc.name, tool))
+            assertEquals("json", desc.output)
+            assertEquals("python3", desc.runtime)
+        }
+    }
+
+    @Test
+    fun 提示词按数学能力判断并覆盖容器化数学工具() {
         fun promptFor(vararg names: String): String = AgentPromptBuilder().build(
             AgentPromptContext(model = "test-model", toolNames = names.toSet()),
         ).text
-        listOf("math_calc", "math_verify", "unit_convert", "math_solve", "math_plot").forEach { name ->
+        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_plot").forEach { name ->
             val text = promptFor(name)
             assertTrue("$name 应触发数学任务提示", text.contains("数学任务"))
             assertTrue("$name 应提示检索 math_* / data_chart / unit_convert", text.contains("code_search 检索对应 math_* / data_chart / unit_convert"))

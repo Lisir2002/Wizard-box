@@ -33,7 +33,7 @@ class CodeModeTest {
                 listOf(
                     "shell", "read_file", "write_file", "web_search", "scratch", "ask_user", "context_compress",
                     "memory_search", "memory_save", "memory_review", "task_memory", "workspace_status",
-                    "math_calc", "math_verify", "unit_convert",
+                    "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
                 ),
             ),
         )
@@ -444,7 +444,7 @@ class CodeModeTest {
             listOf(
                 "memory_search", "memory_save", "memory_review", "memory_schema",
                 "todo", "scratch", "task_memory", "checkpoint", "workspace_status",
-                "math_calc", "math_verify", "unit_convert",
+                "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
             ).all { tools.tool(it) == null },
         )
         assertTrue(calls.any { it.startsWith("jobTool:") })

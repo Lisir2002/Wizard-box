@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "name": "math_algebra",
+  "version": "1.0.0",
+  "title": "代数化简与变形",
+  "description": "对代数式做恒等变形：化简、展开、因式分解、配方、代入，输出过程步骤与校验。\n适用：多项式展开与合并同类项、有理式化简、因式分解（含有理根、二次式、常见公式）、一元二次配方、把表达式中的变量替换为另一个表达式。\n不适用：方程求解 → math_solve；恒等式真假判定 → math_verify；求导/积分 → math_calculus；纯数值求值 → math_calc。\n因式分解只保证给出有理数域上可分解的部分，超出范围会明确提示，不编造无法验证的分解。",
+  "group": "数学",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "化简",
+    "展开",
+    "因式分解",
+    "分解因式",
+    "配方",
+    "配方完成",
+    "代入",
+    "恒等变形",
+    "多项式",
+    "代数",
+    "algebra",
+    "simplify",
+    "expand",
+    "factor",
+    "complete square"
+  ],
+  "aliases": [
+    "化简",
+    "因式分解",
+    "展开式子",
+    "配方",
+    "合并同类项"
+  ],
+  "notFor": [
+    "解方程",
+    "解不等式",
+    "求导",
+    "积分",
+    "数值求值",
+    "画图"
+  ],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 60,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "simplify",
+          "expand",
+          "factor",
+          "complete_square",
+          "substitute"
+        ],
+        "description": "要做哪种代数变换"
+      },
+      "expression": {
+        "type": "string",
+        "description": "代数表达式，例如 \"(x+1)^3\"、\"x^2-5*x+6\"、\"2*x^2+4*x+1\"；substitute 时为原表达式"
+      },
+      "variable": {
+        "type": "string",
+        "description": "可选，目标变量名；complete_square 默认 x，substitute 时必填"
+      },
+      "value": {
+        "type": "string",
+        "description": "substitute 时必填，替换进去的表达式，例如 \"x+1\" 或 \"2\""
+      },
+      "with_steps": {
+        "type": "boolean",
+        "description": "可选，是否输出步骤，默认 true"
+      }
+    },
+    "required": [
+      "action",
+      "expression"
+    ]
+  },
+  "examples": []
+}
