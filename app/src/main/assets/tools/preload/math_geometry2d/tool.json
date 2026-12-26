@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "name": "math_geometry2d",
+  "version": "1.0.0",
+  "title": "平面几何与圆锥曲线",
+  "description": "绘制并计算平面几何对象与圆锥曲线，返回可在全屏画布查看的矢量场景。\n适用 action：\n- triangle：给定三点坐标，求三边、三角、周长、面积、重心、外心、内心、垂心、外接圆与内切圆；\n- conic：圆 / 椭圆 / 抛物线 / 双曲线（给 kind + params），输出标准方程、一般方程、焦点、准线、离心率、渐近线等；\n- line_conic：直线与圆/圆锥曲线交点（判别式判定相离、相切、相交并求弦长）；\n- line_line：两直线交点或平行/重合判定；\n- circle_circle：两圆交点、相切、相离、内含、同心与公共弦；\n- tangent：曲线在点处的切线（隐函数梯度法），或从圆外一点向圆引两条切线（mode=from）；\n- polygon：任意多边形或正 n 边形（regular_n, radius, center），求周长、鞋带面积、形心、凸性；\n- transform：对点集/图形做平移、旋转、缩放、关于坐标轴/直线反射。\n不适用：函数图象 → math_plot；三维立体 → math_solid；几何定理形式化证明不支持，只给坐标计算与数值/符号校验。\n所有结果给出残差/距离/面积等校验；数值几何的对比以 1e-7 量级容差为准。",
+  "group": "数学",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "平面几何",
+    "几何",
+    "三角形",
+    "外接圆",
+    "内心",
+    "圆锥曲线",
+    "圆",
+    "椭圆",
+    "抛物线",
+    "双曲线",
+    "交点",
+    "切线",
+    "多边形",
+    "几何变换",
+    "geometry",
+    "conic",
+    "triangle",
+    "circle",
+    "polygon"
+  ],
+  "aliases": [
+    "平面几何",
+    "几何",
+    "三角形",
+    "圆锥曲线",
+    "求交点",
+    "圆的切线",
+    "多边形",
+    "几何变换"
+  ],
+  "notFor": [
+    "函数图像",
+    "三维",
+    "立体",
+    "柱状图",
+    "解方程"
+  ],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 60,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "平面几何操作",
+        "enum": [
+          "triangle",
+          "conic",
+          "line_conic",
+          "line_line",
+          "circle_circle",
+          "tangent",
+          "polygon",
+          "transform"
+        ]
+      },
+      "points": {
+        "type": "array",
+        "description": "triangle/polygon/transform 时的点坐标数组，例如 [[0,0],[4,0],[0,3]]",
+        "items": {
+          "type": "array",
+          "description": "坐标"
+        }
+      },
+      "sides": {
+        "type": "array",
+        "description": "可选（triangle）：若只给三边长度 [a,b,c] 也可构造三角形（SSS）",
+        "items": {
+          "type": "number",
+          "description": "边长"
+        }
+      },
+      "kind": {
+        "type": "string",
+        "description": "conic/line_conic/tangent 时的曲线类型：circle、ellipse、parabola、hyperbola"
+      },
+      "params": {
+        "type": "object",
+        "description": "conic 参数：circle {cx,cy,r}；ellipse {cx,cy,a,b,rotation_deg?}；parabola {cx,cy,p,orientation?}；hyperbola {cx,cy,a,b,orientation?}"
+      },
+      "quadratic": {
+        "type": "array",
+        "description": "可选：直接用一般二次曲线系数 [A,B,C,D,E,F] 表示 Ax²+Bxy+Cy²+Dx+Ey+F=0",
+        "items": {
+          "type": "number",
+          "description": "系数"
+        }
+      },
+      "line": {
+        "type": "object",
+        "description": "line_conic/line_line 时的直线对象：{\"coefficients\":[a,b,c]} 或 {\"points\":[[x1,y1],[x2,y2]]}"
+      },
+      "line1": {
+        "type": "object",
+        "description": "line_line 时的第一条直线，格式同 line"
+      },
+      "line2": {
+        "type": "object",
+        "description": "line_line 时的第二条直线，格式同 line"
+      },
+      "circle1": {
+        "type": "object",
+        "description": "circle_circle 时的圆1 {cx,cy,r}"
+      },
+      "circle2": {
+        "type": "object",
+        "description": "circle_circle 时的圆2 {cx,cy,r}"
+      },
+      "point": {
+        "type": "array",
+        "description": "tangent 时的点 [x,y]（mode=at 为曲线上一点；mode=from 为圆外一点）",
+        "items": {
+          "type": "number",
+          "description": "坐标"
+        }
+      },
+      "mode": {
+        "type": "string",
+        "description": "tangent 时：at（在曲线上一点求切线，默认）或 from（从圆外一点引两条切线）",
+        "enum": [
+          "at",
+          "from"
+        ]
+      },
+      "regular_n": {
+        "type": "integer",
+        "description": "polygon 时可选：正多边形边数（≥3）；给出后忽略 points，使用 center、radius、rotation_deg 生成顶点"
+      },
+      "radius": {
+        "type": "number",
+        "description": "polygon 正多边形时的外接圆半径"
+      },
+      "center": {
+        "type": "array",
+        "description": "polygon 正多边形时的中心 [x,y]，默认 [0,0]；transform 的 rotate/scale 时为变换中心",
+        "items": {
+          "type": "number",
+          "description": "坐标"
+        }
+      },
+      "rotation_deg": {
+        "type": "number",
+        "description": "polygon 正多边形时的起始旋转角（度），默认 0"
+      },
+      "operation": {
+        "type": "string",
+        "description": "transform 时：translate、rotate、scale、reflect_x、reflect_y、reflect_yx、reflect_line"
+      },
+      "translate": {
+        "type": "array",
+        "description": "transform 平移时的 [dx,dy]",
+        "items": {
+          "type": "number",
+          "description": "位移"
+        }
+      },
+      "angle_deg": {
+        "type": "number",
+        "description": "transform rotate 时的旋转角（度，逆时针为正）"
+      },
+      "scale_x": {
+        "type": "number",
+        "description": "transform scale 时的 x 方向缩放比，默认 1"
+      },
+      "scale_y": {
+        "type": "number",
+        "description": "transform scale 时的 y 方向缩放比，默认 1"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "examples": []
+}

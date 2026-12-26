@@ -156,6 +156,7 @@ class ContainerToolsTest {
             "checkpoint", "workspace_status",
             "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
             "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
+            "math_plot", "data_chart", "math_geometry2d", "math_solid",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val job = tools["job"]!!
         val jobProps = job.spec.parameters.getJSONObject("properties")

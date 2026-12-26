@@ -832,16 +832,20 @@ private fun mathChartTool(): AgentTool = mathTool(
 object MathTools {
     const val GROUP = "数学"
 
-    val names: List<String> = listOf(
-        "math_plot", "math_geometry2d", "math_solid", "data_chart",
-    )
+    /** 全部 14 个数学工具已迁到容器预置包，不再注册为 Kotlin 静态工具 */
+    val names: List<String> = emptyList()
+
+    /** 仅供内置演示对话生成卡片信封的四个图表/几何预览构造器，不进入注册表 */
+    private val previewTools: List<AgentTool> by lazy {
+        listOf(mathPlotTool(), mathGeometry2dTool(), mathSolidTool(), mathChartTool())
+    }
 
     /** 供内置演示对话生成与真实工具完全一致的卡片信封（纯同步计算，不访问网络或文件） */
     fun artifact(name: String, args: JSONObject): String = runBlocking {
         if (name == "math_solve") return@runBlocking solvePreviewArtifact(args)
         if (name == "math_calculus") return@runBlocking calculusPreviewArtifact(args)
         if (name == "math_discrete") return@runBlocking discretePreviewArtifact(args)
-        tools().firstOrNull { it.spec.name == name }?.run(args)?.artifact.orEmpty()
+        previewTools.firstOrNull { it.spec.name == name }?.run(args)?.artifact.orEmpty()
     }
 
     /**
@@ -1057,10 +1061,5 @@ object MathTools {
         mathOutcome("", envelope).artifact
     }.getOrElse { "" }
 
-    fun tools(): List<AgentTool> = listOf(
-        mathPlotTool(),
-        mathGeometry2dTool(),
-        mathSolidTool(),
-        mathChartTool(),
-    )
+    fun tools(): List<AgentTool> = emptyList()
 }

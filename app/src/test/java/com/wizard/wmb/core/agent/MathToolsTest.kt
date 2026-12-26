@@ -35,43 +35,49 @@ class MathToolsTest {
     private val registry = CodeModeRegistry(
         MathTools.tools(),
         dynamicLoader = {
-            TestToolFixtures.dynamicToolSet(names = listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats"))
+            TestToolFixtures.dynamicToolSet(names = listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats", "math_plot", "data_chart", "math_geometry2d", "math_solid"))
         },
     ).also { runBlocking { it.refresh() } }
 
+    /** 四个已迁出的图表/几何工具仍由 MathTools.artifact 提供同结构预览信封，这里直接校验预览路径。 */
     private fun call(name: String, args: JSONObject): ToolOutcome = runBlocking {
-        val tool = tools[name] ?: error("missing tool $name")
-        val outcome = tool.run(args)
-        assertFalse("$name failed: ${outcome.output}", outcome.isError)
-        assertTrue("$name has no artifact", outcome.artifact.isNotBlank())
-        val envelope = JSONObject(outcome.artifact)
+        assertTrue("$name 已迁出 MathTools.tools()", tools[name] == null)
+        val artifact = MathTools.artifact(name, args)
+        assertTrue("$name has no artifact", artifact.isNotBlank())
+        val envelope = JSONObject(artifact)
         assertEquals(1, envelope.getInt("v"))
         assertTrue(envelope.getString("kind").isNotBlank())
         assertTrue("$name summary empty", envelope.getString("summary").isNotBlank())
-        outcome
+        ToolOutcome("preview", artifact = artifact)
     }
 
     private fun envelope(outcome: ToolOutcome): JSONObject = JSONObject(outcome.artifact)
 
     @Test
-    fun 剩余四个数学工具已注册并挂载元数据() {
-        assertEquals(4, MathTools.tools().size)
-        assertEquals(4, MathTools.names.toSet().size)
-        assertTrue(CodeModeRegistry(AgentTools.registry(fakeHost())).names.containsAll(MathTools.names))
-        MathTools.names.forEach { name ->
-            val meta = CodeModeRegistry.METADATA[name]
-            assertNotNull("缺少 $name 的 Code Mode 元数据", meta)
+    fun 全部十四个数学工具已迁出Kotlin注册表并挂载容器元数据() {
+        assertTrue(MathTools.tools().isEmpty())
+        assertTrue(MathTools.names.isEmpty())
+        assertEquals(14, allMathToolNames.size)
+        assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(allMathToolNames))
+        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats", "math_plot", "data_chart", "math_geometry2d", "math_solid").forEach { name ->
+            assertFalse("$name 已迁出 Kotlin 注册表", MathTools.tools().any { it.spec.name == name })
+            assertNull("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA[name])
+            assertTrue("$name 应进入容器工具目录", name in CodeModeRegistry.CONTAINER_TOOL_NAMES)
+            val meta = registry.meta(name)
+            assertNotNull("动态容器元数据缺少 $name", meta)
             assertEquals(MathTools.GROUP, meta!!.group)
             assertTrue("$name 缺少关键词", meta.keywords.size >= 3)
             assertTrue("$name 缺少反例提示", meta.notFor.isNotEmpty())
             assertTrue("$name 缺少口语别名", meta.aliases.isNotEmpty())
         }
-        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats").forEach { name ->
-            assertFalse("$name 已迁出 Kotlin 注册表", MathTools.tools().any { it.spec.name == name })
-            assertNull("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA[name])
-            assertTrue("$name 应进入容器工具目录", name in CodeModeRegistry.CONTAINER_TOOL_NAMES)
-        }
+        assertTrue(CodeModeRegistry(AgentTools.registry(fakeHost())).names.none { it in allMathToolNames })
     }
+
+    private val allMathToolNames = listOf(
+        "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus",
+        "math_discrete", "math_optimize", "math_linalg", "math_stats", "math_plot", "data_chart",
+        "math_geometry2d", "math_solid",
+    )
 
     @Test
     fun 基础计算与精确有理数() {

@@ -19,31 +19,33 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 
 /**
- * 第九至十二阶段：math_calc / math_verify / unit_convert / math_algebra / math_solve /
- * math_calculus / math_discrete / math_optimize / math_linalg / math_stats 迁到容器预置包。
- * 校验静态注册清理、tool.json 元信息与审批、只读/stateChange、提示词能力判断。
+ * 第九至十三阶段：全部 14 个数学工具（math_calc / math_verify / unit_convert / math_algebra /
+ * math_solve / math_calculus / math_discrete / math_optimize / math_linalg / math_stats /
+ * math_plot / data_chart / math_geometry2d / math_solid）迁到容器预置包。
+ * 校验静态注册清理、tool.json 元信息与审批、只读/stateChange、提示词能力判断与演示预览。
  */
 class ContainerMathToolsTest {
 
     private val mathTools = listOf(
         "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
         "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
+        "math_plot", "data_chart", "math_geometry2d", "math_solid",
     )
     private val executor = ContainerToolExecutor { _, _ -> ToolOutcome("ok") }
 
     @Test
-    fun 数学工具移出静态注册表并进入四十个容器工具() {
+    fun 数学工具移出静态注册表并进入四十四个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(mathTools))
-        assertEquals(40, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(44, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         mathTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("$name 不应再出现在 MathTools.names", name in MathTools.names)
             assertFalse("$name 不应再出现在 MathTools.tools()", MathTools.tools().any { it.spec.name == name })
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
         }
-        assertEquals(4, MathTools.tools().size)
-        assertTrue(MathTools.names.containsAll(listOf("math_plot", "math_geometry2d", "math_solid", "data_chart")))
-        assertFalse("阶段九至十二数学工具已迁出", mathTools.any { it in MathTools.names })
+        assertTrue("全部数学工具已迁出 Kotlin 注册表", MathTools.tools().isEmpty())
+        assertTrue("MathTools.names 应为空", MathTools.names.isEmpty())
+        assertFalse("全部十四项数学工具已迁出", mathTools.any { it in MathTools.names })
         val staticTools = AgentTools.registry(fakeHost()).map { it.spec.name }.toSet()
         mathTools.forEach { name -> assertFalse("$name 应已移出 Kotlin 注册表", name in staticTools) }
         assertTrue("job 等非数学工具仍保留", "job" in staticTools && "apk_tool" in staticTools)
@@ -85,6 +87,70 @@ class ContainerMathToolsTest {
         assertEquals("table", discEnv.getString("kind"))
         assertTrue(discEnv.getJSONObject("data").getBoolean("tautology"))
         assertEquals(4, discEnv.getJSONObject("data").getJSONArray("rows").length())
+
+        // 阶段十三：内置演示对话的四个函数图象/立体/平面几何/数据图表卡片同样由引擎预览生成
+        val curve = JSONObject()
+            .put("expr", "x^2-5*x+6").put("x_min", 0.5).put("x_max", 4.5).put("label", "y = x² − 5x + 6")
+        val plot = MathTools.artifact(
+            "math_plot",
+            JSONObject()
+                .put("title", "y = x² − 5x + 6")
+                .put("expressions", org.json.JSONArray().put(curve))
+                .put("view", org.json.JSONArray().put(-1).put(6).put(-2).put(8))
+                .put("features", true)
+                .put("tangents", org.json.JSONArray().put(JSONObject().put("curve_index", 0).put("x", 2.5))),
+        )
+        assertTrue("演示 math_plot artifact 不能为空", plot.isNotBlank())
+        val plotEnv = JSONObject(plot)
+        assertEquals(1, plotEnv.getInt("v"))
+        assertEquals("plot", plotEnv.getString("kind"))
+        val plotSpec = plotEnv.getJSONObject("spec")
+        assertEquals("y = x² − 5x + 6", plotSpec.getString("title"))
+        assertEquals(1, plotSpec.getJSONArray("curves").length())
+        assertEquals(1, plotSpec.getJSONArray("tangents").length())
+        assertTrue(plotSpec.getJSONArray("features").length() >= 2)
+        assertTrue(plotEnv.getString("summary").contains("切线斜率 0"))
+        assertTrue(plotEnv.getJSONObject("data").getInt("curves") == 1)
+
+        val solid = MathTools.artifact(
+            "math_solid",
+            JSONObject().put("shape", "cylinder").put("radius", 1.5).put("height", 3.0),
+        )
+        assertTrue("演示 math_solid artifact 不能为空", solid.isNotBlank())
+        val solidEnv = JSONObject(solid)
+        assertEquals("solid", solidEnv.getString("kind"))
+        assertEquals(1.5 * 1.5 * Math.PI * 3.0, solidEnv.getJSONObject("data").getDouble("volume"), 0.05)
+        assertTrue(solidEnv.getJSONObject("spec").getJSONArray("vertices").length() > 10)
+        assertTrue(solidEnv.getJSONObject("spec").getJSONArray("faces").length() > 10)
+
+        val geometry = MathTools.artifact(
+            "math_geometry2d",
+            JSONObject().put("action", "triangle")
+                .put("points", org.json.JSONArray().put(org.json.JSONArray().put(0).put(0))
+                    .put(org.json.JSONArray().put(4).put(0)).put(org.json.JSONArray().put(0).put(3))),
+        )
+        assertTrue("演示 math_geometry2d artifact 不能为空", geometry.isNotBlank())
+        val geometryEnv = JSONObject(geometry)
+        assertEquals("geometry2d", geometryEnv.getString("kind"))
+        assertTrue(geometryEnv.getString("summary").contains("面积 6"))
+        assertTrue(geometryEnv.getJSONObject("spec").getJSONArray("objects").length() >= 1)
+
+        val chart = MathTools.artifact(
+            "data_chart",
+            JSONObject().put("kind", "bar").put("title", "季度销量（万元）")
+                .put("categories", org.json.JSONArray().put("一月").put("二月").put("三月"))
+                .put("series", org.json.JSONArray().put(
+                    JSONObject().put("name", "销量").put("values", org.json.JSONArray().put(12).put(15).put(9)),
+                )),
+        )
+        assertTrue("演示 data_chart artifact 不能为空", chart.isNotBlank())
+        val chartEnv = JSONObject(chart)
+        assertEquals("chart", chartEnv.getString("kind"))
+        val chartSpec = chartEnv.getJSONObject("spec")
+        assertEquals("bar", chartSpec.getString("kind"))
+        assertEquals(3, chartSpec.getJSONArray("categories").length())
+        assertEquals(3, chartSpec.getJSONArray("series").getJSONObject(0).getJSONArray("values").length())
+        assertTrue(chartEnv.getString("summary").contains("最大值 15"))
     }
 
     @Test
@@ -376,12 +442,116 @@ class ContainerMathToolsTest {
         fun promptFor(vararg names: String): String = AgentPromptBuilder().build(
             AgentPromptContext(model = "test-model", toolNames = names.toSet()),
         ).text
-        listOf("math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats", "math_plot").forEach { name ->
+        mathTools.forEach { name ->
             val text = promptFor(name)
             assertTrue("$name 应触发数学任务提示", text.contains("数学任务"))
             assertTrue("$name 应提示检索 math_* / data_chart / unit_convert", text.contains("code_search 检索对应 math_* / data_chart / unit_convert"))
         }
         assertFalse(promptFor("shell", "read_file").contains("数学任务"))
+    }
+
+    @Test
+    fun 图表与几何四工具元信息审批与只读属性来自tool_json() {
+        val plot = TestToolFixtures.descriptor("math_plot")
+        assertEquals("函数与区域绘图", plot.title)
+        assertEquals("数学", plot.group)
+        assertEquals("python3", plot.runtime)
+        assertEquals("json", plot.output)
+        assertEquals(90, plot.timeoutSec)
+        assertTrue(plot.readOnly)
+        assertFalse(plot.stateChange)
+        assertEquals("never", plot.approvalMode)
+        assertEquals("root", plot.runAs)
+        assertTrue(plot.description.contains("显式函数"))
+        assertTrue(plot.description.contains("隐函数方程"))
+        assertTrue(plot.keywords.contains("画函数") && plot.keywords.contains("plot"))
+        assertTrue(plot.aliases.contains("画函数图像"))
+        assertTrue(plot.notFor.contains("三维"))
+        val plotProps = plot.parameters.getJSONObject("properties")
+        assertEquals(
+            setOf("expressions", "parametric", "polar", "implicit", "inequalities", "view", "params", "sliders", "tangents", "shading", "title", "features"),
+            plotProps.keys().asSequence().toSet(),
+        )
+        assertEquals(emptyList<String>(), required(plot))
+        assertEquals("array", plotProps.getJSONObject("expressions").getString("type"))
+        assertEquals("boolean", plotProps.getJSONObject("features").getString("type"))
+
+        val chart = TestToolFixtures.descriptor("data_chart")
+        assertEquals("数据图表", chart.title)
+        assertEquals(60, chart.timeoutSec)
+        assertTrue(chart.readOnly)
+        assertFalse(chart.stateChange)
+        assertEquals("never", chart.approvalMode)
+        assertTrue(chart.description.contains("histogram"))
+        assertTrue(chart.keywords.contains("柱状图") && chart.keywords.contains("pie"))
+        assertTrue(chart.aliases.contains("统计图"))
+        assertTrue(chart.notFor.contains("函数图像"))
+        val chartProps = chart.parameters.getJSONObject("properties")
+        assertEquals(
+            setOf("kind", "title", "categories", "labels", "series", "values", "x_label", "y_label", "bins"),
+            chartProps.keys().asSequence().toSet(),
+        )
+        assertEquals(listOf("kind", "series"), required(chart))
+        assertEquals(
+            listOf("bar", "line", "pie", "scatter", "area", "histogram"),
+            enumStrings(chartProps.getJSONObject("kind")),
+        )
+        assertEquals("integer", chartProps.getJSONObject("bins").getString("type"))
+
+        val geometry = TestToolFixtures.descriptor("math_geometry2d")
+        assertEquals("平面几何与圆锥曲线", geometry.title)
+        assertEquals(60, geometry.timeoutSec)
+        assertTrue(geometry.readOnly)
+        assertFalse(geometry.stateChange)
+        assertEquals("never", geometry.approvalMode)
+        assertTrue(geometry.description.contains("圆锥曲线"))
+        assertTrue(geometry.keywords.contains("三角形") && geometry.keywords.contains("conic"))
+        assertTrue(geometry.aliases.contains("平面几何"))
+        assertTrue(geometry.notFor.contains("三维"))
+        val geoProps = geometry.parameters.getJSONObject("properties")
+        assertEquals(
+            setOf("action", "points", "sides", "kind", "params", "quadratic", "line", "line1", "line2", "circle1", "circle2", "point", "mode", "regular_n", "radius", "center", "rotation_deg", "operation", "translate", "angle_deg", "scale_x", "scale_y"),
+            geoProps.keys().asSequence().toSet(),
+        )
+        assertEquals(listOf("action"), required(geometry))
+        assertEquals(
+            listOf("triangle", "conic", "line_conic", "line_line", "circle_circle", "tangent", "polygon", "transform"),
+            enumStrings(geoProps.getJSONObject("action")),
+        )
+
+        val solid = TestToolFixtures.descriptor("math_solid")
+        assertEquals("立体几何与三维展示", solid.title)
+        assertEquals(90, solid.timeoutSec)
+        assertTrue(solid.readOnly)
+        assertFalse(solid.stateChange)
+        assertEquals("never", solid.approvalMode)
+        assertTrue(solid.description.contains("圆柱"))
+        assertTrue(solid.keywords.contains("体积") && solid.keywords.contains("volume"))
+        assertTrue(solid.aliases.contains("立体几何"))
+        assertTrue(solid.notFor.contains("函数图像"))
+        val solidProps = solid.parameters.getJSONObject("properties")
+        assertEquals(
+            setOf("shape", "params", "radius", "height", "sides", "r1", "r2", "edge", "polyhedron", "profile", "parts"),
+            solidProps.keys().asSequence().toSet(),
+        )
+        assertEquals(listOf("shape"), required(solid))
+        assertEquals(
+            listOf("prism", "cylinder", "pyramid", "cone", "frustum", "sphere", "hemisphere", "tetrahedron", "cube", "octahedron", "dodecahedron", "icosahedron", "regular_polyhedron", "revolution", "composite"),
+            enumStrings(solidProps.getJSONObject("shape")),
+        )
+
+        listOf(plot, chart, geometry, solid).forEach { desc ->
+            val tool = desc.toAgentTool(executor, trusted = true)
+            assertNull("${desc.name} 免审批回调", tool.approvalCheck)
+            assertFalse("${desc.name} 不应需要审批", tool.requiresApproval(JSONObject()))
+            assertEquals("只读，无需审批", tool.approvalSummary)
+            assertEquals("只读", tool.riskSummary)
+            assertEquals(false, tool.stateChange)
+            assertFalse(CodeModePolicy.needsApproval(tool, JSONObject(), emptySet()))
+            assertFalse(CodeModePolicy.isStateChange(desc.name, tool))
+            assertEquals("json", desc.output)
+            assertEquals("python3", desc.runtime)
+        }
     }
 
     private fun required(desc: ContainerToolDescriptor): List<String> {

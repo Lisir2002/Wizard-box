@@ -253,6 +253,7 @@ class CodeModeRegistry(
             "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
             "math_calculus", "math_discrete", "math_optimize",
             "math_linalg", "math_stats",
+            "math_plot", "data_chart", "math_geometry2d", "math_solid",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
@@ -269,34 +270,6 @@ class CodeModeRegistry(
             CodeToolMeta("video_frames", "附件与文件", "按时间间隔从视频均匀抽帧，返回帧 id、时间戳与尺寸，并把帧图像直接随工具结果送给多模态模型查看；附帧台账与内容通道状态。当前模型不支持多模态看图时直接返回失败并提示用户换模型。", listOf("视频", "抽帧", "帧", "画面", "时间戳", "视频帧", "video", "frame", "frames", "thumbnail", "多模态"), true),
             CodeToolMeta("ask_user", "会话控制", "向用户展示结构化选择题并等待回答，一次最多 4 题。", listOf("询问用户", "向用户提问", "提问", "询问", "用户", "选择", "澄清", "ask", "question"), false),
             CodeToolMeta("context_compress", "会话控制", "主动把更早的对话上下文压缩成摘要，释放上下文空间。", listOf("压缩上下文", "压缩", "上下文", "摘要", "context", "compress", "token"), false),
-            CodeToolMeta(
-                "math_plot", MathTools.GROUP, "生成可交互二维函数图象：显式/分段/参数/极坐标/隐函数/不等式区域，特征点、切线、积分阴影与参数滑杆。",
-                listOf("画函数", "函数图像", "绘图", "作图", "曲线", "切线", "极坐标", "参数曲线", "隐函数", "积分阴影", "plot", "graph", "function plot", "curve", "tangent", "polar"),
-                true,
-                notFor = listOf("三维", "立体", "几何图形", "三角形", "圆锥曲线", "统计图", "柱状图", "饼图"),
-                aliases = listOf("画图", "画函数图像", "函数图像", "画曲线", "作图", "画函数", "切线", "Plot函数"),
-            ),
-            CodeToolMeta(
-                "math_geometry2d", MathTools.GROUP, "平面几何与圆锥曲线：三角形全要素、圆/椭圆/抛物线/双曲线、线线/线圆锥/圆圆交点、切线、多边形与平面变换。",
-                listOf("平面几何", "几何", "三角形", "外接圆", "内心", "圆锥曲线", "圆", "椭圆", "抛物线", "双曲线", "交点", "切线", "多边形", "几何变换", "geometry", "conic", "triangle", "circle", "polygon"),
-                true,
-                notFor = listOf("函数图像", "三维", "立体", "柱状图", "解方程"),
-                aliases = listOf("平面几何", "几何", "三角形", "圆锥曲线", "求交点", "圆的切线", "多边形", "几何变换"),
-            ),
-            CodeToolMeta(
-                "math_solid", MathTools.GROUP, "三维立体几何：柱/锥/台/球/半球/正多面体/旋转体/组合体，解析计算体积表面积并生成可旋转剖面的三维场景。",
-                listOf("立体几何", "三维", "3D", "体积", "表面积", "圆柱", "圆锥", "球", "棱柱", "棱锥", "棱台", "圆台", "正多面体", "旋转体", "solid", "volume", "surface area", "polyhedron", "cylinder", "sphere"),
-                true,
-                notFor = listOf("平面几何", "二维", "函数图像", "画图", "统计图"),
-                aliases = listOf("立体几何", "三维", "体积", "表面积", "圆柱", "圆锥", "球体", "棱锥", "正多面体", "旋转体"),
-            ),
-            CodeToolMeta(
-                "data_chart", MathTools.GROUP, "把分类/数值数据画成可交互柱状图、折线图、饼图、散点图、面积图或直方图，并给出洞察。",
-                listOf("柱状图", "折线图", "饼图", "散点图", "面积图", "直方图", "统计图", "图表", "可视化", "chart", "bar chart", "line chart", "pie", "histogram", "scatter"),
-                true,
-                notFor = listOf("函数图像", "曲线", "三维", "立体", "几何", "解方程"),
-                aliases = listOf("柱状图", "折线图", "饼图", "散点图", "直方图", "统计图", "画图表"),
-            ),
         ).associateBy { it.name }
     }
 }

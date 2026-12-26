@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "name": "math_plot",
+  "version": "1.0.0",
+  "title": "函数与区域绘图",
+  "description": "生成可交互的二维函数图象：显式函数、分段函数、参数曲线、极坐标曲线、隐函数方程与不等式区域，支持多曲线、特征点标注、切线、积分阴影和参数滑杆。\n适用：画 y=f(x)、分段、参数方程、极坐标、x^2+y^2=25 这类隐式曲线、y<=x^2 这类区域、求交点与极值点标注、求切线、画积分阴影、带参数 a 的动态函数。\n不适用：三维立体 → math_solid；平面几何图形 → math_geometry2d；精确求导/积分/方程根 → math_calculus / math_solve（本工具只用于绘图，特征点为数值近似）。\n隐函数与不等式以数值网格（80×80 / 64×64）绘制；三角函数默认弧度制；参数滑杆需要同时提供 sliders 与 params 默认值。输出会附带可在全屏画布交互查看的图规范。",
+  "group": "数学",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "画函数",
+    "函数图像",
+    "绘图",
+    "作图",
+    "曲线",
+    "切线",
+    "极坐标",
+    "参数曲线",
+    "隐函数",
+    "积分阴影",
+    "plot",
+    "graph",
+    "function plot",
+    "curve",
+    "tangent",
+    "polar"
+  ],
+  "aliases": [
+    "画图",
+    "画函数图像",
+    "函数图像",
+    "画曲线",
+    "作图",
+    "画函数",
+    "切线",
+    "Plot函数"
+  ],
+  "notFor": [
+    "三维",
+    "立体",
+    "几何图形",
+    "三角形",
+    "圆锥曲线",
+    "统计图",
+    "柱状图",
+    "饼图"
+  ],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 90,
+  "output": "json",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "expressions": {
+        "type": "array",
+        "description": "显式函数列表：字符串（如 \"sin(x)\"）或对象 {\"expr\":\"x^2\",\"x_min\":-2,\"x_max\":2,\"label\":\"y=x²\"}；分段函数请直接列多个带 x_min/x_max 的对象",
+        "items": {
+          "type": "string",
+          "description": "函数"
+        }
+      },
+      "parametric": {
+        "type": "array",
+        "description": "参数曲线数组：{\"x\":\"cos(t)\",\"y\":\"sin(t)\",\"t_min\":0,\"t_max\":6.283,\"label\":\"单位圆\"}",
+        "items": {
+          "type": "object",
+          "description": "参数曲线"
+        }
+      },
+      "polar": {
+        "type": "array",
+        "description": "极坐标曲线数组：{\"r\":\"2*cos(3*theta)\",\"theta_min\":0,\"theta_max\":6.283}",
+        "items": {
+          "type": "object",
+          "description": "极坐标曲线"
+        }
+      },
+      "implicit": {
+        "type": "array",
+        "description": "隐函数方程列表，例如 [\"x^2+y^2=25\", \"x^2/4-y^2/9=1\"]（变量用 x、y）",
+        "items": {
+          "type": "string",
+          "description": "隐式方程"
+        }
+      },
+      "inequalities": {
+        "type": "array",
+        "description": "不等式区域列表，例如 [\"y<=x^2\", \"x^2+y^2<4\"]（变量用 x、y）",
+        "items": {
+          "type": "string",
+          "description": "不等式"
+        }
+      },
+      "view": {
+        "type": "array",
+        "description": "可选，视窗 [x_min, x_max, y_min, y_max]；省略时自动拟合",
+        "items": {
+          "type": "number",
+          "description": "坐标"
+        }
+      },
+      "params": {
+        "type": "object",
+        "description": "可选，参数默认值对象，例如 {\"a\":1,\"b\":0}；表达式中出现的参数必须在此赋值或由 sliders 提供"
+      },
+      "sliders": {
+        "type": "array",
+        "description": "可选，参数滑杆数组：{\"name\":\"a\",\"min\":-3,\"max\":3,\"value\":1}",
+        "items": {
+          "type": "object",
+          "description": "滑杆"
+        }
+      },
+      "tangents": {
+        "type": "array",
+        "description": "可选，切线请求数组：{\"curve_index\":0,\"x\":1}（curve_index 按曲线加入顺序，从 0 开始；仅显式函数）",
+        "items": {
+          "type": "object",
+          "description": "切线请求"
+        }
+      },
+      "shading": {
+        "type": "array",
+        "description": "可选，积分阴影数组：{\"curve_index\":0,\"a\":0,\"b\":2}（计算 ∫_a^b f(x)dx 并着色）",
+        "items": {
+          "type": "object",
+          "description": "阴影请求"
+        }
+      },
+      "title": {
+        "type": "string",
+        "description": "可选，图表标题"
+      },
+      "features": {
+        "type": "boolean",
+        "description": "可选，是否自动标注零点、极值点与曲线交点，默认 true"
+      }
+    },
+    "required": []
+  },
+  "examples": []
+}

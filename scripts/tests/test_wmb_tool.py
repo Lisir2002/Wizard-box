@@ -33,6 +33,7 @@ PRELOAD_TOOLS = [
     "checkpoint", "workspace_status",
     "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
     "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
+    "math_plot", "data_chart", "math_geometry2d", "math_solid",
 ]
 
 
@@ -535,7 +536,7 @@ class PreloadSmokeTests(unittest.TestCase):
         self.env.cleanup()
 
     def test_preload_validate_all(self):
-        self.assertEqual(40, len(PRELOAD_TOOLS))
+        self.assertEqual(44, len(PRELOAD_TOOLS))
         for name in PRELOAD_TOOLS:
             pkg = os.path.join(PRELOAD, name)
             code, out, err = self.env.run("validate", pkg)
@@ -634,6 +635,14 @@ class PreloadSmokeTests(unittest.TestCase):
                                 group="数学", timeoutSec=60),
             "math_stats": dict(readOnly=True, stateChange=False, approval="never",
                                group="数学", timeoutSec=60),
+            "math_plot": dict(readOnly=True, stateChange=False, approval="never",
+                              group="数学", timeoutSec=90),
+            "data_chart": dict(readOnly=True, stateChange=False, approval="never",
+                               group="数学", timeoutSec=60),
+            "math_geometry2d": dict(readOnly=True, stateChange=False, approval="never",
+                                    group="数学", timeoutSec=60),
+            "math_solid": dict(readOnly=True, stateChange=False, approval="never",
+                               group="数学", timeoutSec=90),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
@@ -642,7 +651,7 @@ class PreloadSmokeTests(unittest.TestCase):
                 self.assertEqual(manifest[key], value, "%s.%s" % (name, key))
             self.assertEqual(manifest["runtime"], "python3")
             self.assertEqual(manifest["entry"], "main.py")
-        for json_tool in ("web_search", "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats"):
+        for json_tool in ("web_search", "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve", "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats", "math_plot", "data_chart", "math_geometry2d", "math_solid"):
             with open(os.path.join(PRELOAD, json_tool, "tool.json"), encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["output"], "json", json_tool)
 

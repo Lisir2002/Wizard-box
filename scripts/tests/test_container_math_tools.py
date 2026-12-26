@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""阶段九：math_calc / math_verify / unit_convert 容器预置工具自测。
+"""阶段九至十三：全部 14 个数学/图表容器预置工具自测。
 
 运行：python3 -B scripts/tests/test_container_math_tools.py
-覆盖三工具正常/边界/错误、artifact 结构、output=json 信封、标准库依赖，
+覆盖三工具正常/边界/错误、artifact 结构、output=json 信封、标准库依赖；
 阶段十一至十二：扩展 math_calculus / math_discrete / math_optimize / math_linalg / math_stats；
-并将 Python 输出与真实 Kotlin 生成的 800 条 golden 逐项比对。
+阶段十三：扩展 math_plot / data_chart / math_geometry2d / math_solid（含采样/网格引擎辅助函数）；
+并将 Python 输出与真实 Kotlin 生成的 1014 条 golden 逐项比对。
 """
 import ast
 import json
@@ -25,6 +26,7 @@ PY = sys.executable
 TOOLS = [
     "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
     "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
+    "math_plot", "data_chart", "math_geometry2d", "math_solid",
 ]
 
 
@@ -108,6 +110,7 @@ class ManifestAndProtocolTests(unittest.TestCase):
             "math_calc": 60, "math_verify": 90, "unit_convert": 30, "math_algebra": 60, "math_solve": 90,
             "math_calculus": 90, "math_discrete": 60, "math_optimize": 60,
             "math_linalg": 60, "math_stats": 60,
+            "math_plot": 90, "data_chart": 60, "math_geometry2d": 60, "math_solid": 90,
         }
         for name in TOOLS:
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:
@@ -125,7 +128,10 @@ class ManifestAndProtocolTests(unittest.TestCase):
             self.assertTrue(m["notFor"])
             self.assertTrue(m["aliases"])
             self.assertEqual(m["parameters"]["type"], "object")
-            self.assertTrue(m["parameters"]["required"])
+            if name == "math_plot":
+                self.assertEqual(m["parameters"]["required"], [])
+            else:
+                self.assertTrue(m["parameters"]["required"])
 
     def test_only_stdlib_and_local_modules(self):
         stdlib = getattr(sys, "stdlib_module_names", set())
@@ -255,10 +261,10 @@ class ManifestAndProtocolTests(unittest.TestCase):
         finally:
             env.cleanup()
 
-    def test_golden_matches_kotlin_800_cases(self):
+    def test_golden_matches_kotlin_1014_cases(self):
         with open(GOLDEN, encoding="utf-8") as f:
             cases = json.load(f)
-        self.assertEqual(len(cases), 800)
+        self.assertEqual(len(cases), 1014)
         for case in cases:
             env = run_tool(case["tool"], case["args"])
             msg = case["name"] + " (" + case["tool"] + ")"
@@ -1222,6 +1228,564 @@ class MathStatsTests(unittest.TestCase):
             self.assertEqual(env["artifact"], "", args)
             self.assertIn("概率统计 失败：", env["output"], args)
             self.assertIn(needle, env["output"], args)
+
+
+class MathPlotTests(unittest.TestCase):
+    def test_explicit_features_tangent_shading_and_artifact(self):
+        env = run_tool("math_plot", {
+            "title": "y = x² − 5x + 6",
+            "expressions": [{"expr": "x^2-5*x+6", "x_min": 0.5, "x_max": 4.5, "label": "y = x² − 5x + 6"}],
+            "view": [-1, 6, -2, 8], "features": True,
+            "tangents": [{"curve_index": 0, "x": 2.5}],
+            "shading": [{"curve_index": 0, "a": 1, "b": 2}],
+        })
+        self.assertFalse(env["isError"], env["output"])
+        self.assertTrue(env["output"].startswith("已生成可交互函数图象："))
+        self.assertIn("视窗：x∈[-1, 6]，y∈[-2, 8]", env["output"])
+        self.assertIn("切线：x=2.5 处斜率 0", env["output"])
+        self.assertIn("积分阴影：∫[1,2] f dx = 0.83333333", env["output"])
+        art = artifact(env)
+        self.assertEqual(art["kind"], "plot")
+        self.assertEqual(art["v"], 1)
+        self.assertEqual(art["summary"], "y = x² − 5x + 6；标出 3 个特征点；切线斜率 0；阴影面积 0.83333333")
+        self.assertEqual(art["data"], {"curves": 1, "features": 3, "view": [-1.0, 6.0, -2.0, 8.0]})
+        spec = art["spec"]
+        self.assertEqual(spec["type"], "plot")
+        self.assertEqual(spec["title"], "y = x² − 5x + 6")
+        self.assertEqual(spec["view"], [-1.0, 6.0, -2.0, 8.0])
+        self.assertEqual(spec["curves"][0]["kind"], "explicit")
+        self.assertEqual(spec["curves"][0]["range"], [0.5, 4.5])
+        self.assertEqual({f["kind"] for f in spec["features"]}, {"root", "minimum"})
+        self.assertEqual(spec["tangents"][0]["curve_index"], 0)
+        self.assertEqual(spec["tangents"][0]["slope"], 0)
+        self.assertAlmostEqual(spec["shading"][0]["area"], 0.8333333333333333, places=9)
+        self.assertIn("latex", art)
+        self.assertIn("y = x^{2} - 5 \\cdot x + 6", art["latex"])
+
+    def test_parametric_polar_implicit_inequality_sliders(self):
+        para = run_tool("math_plot", {"parametric": [{"x": "cos(t)", "y": "sin(t)", "label": "单位圆"}], "features": False})
+        self.assertFalse(para["isError"], para["output"])
+        self.assertEqual(artifact(para)["spec"]["curves"][0]["kind"], "parametric")
+        self.assertEqual(artifact(para)["spec"]["curves"][0]["var"], "t")
+        self.assertEqual(artifact(para)["spec"]["features"], [])
+
+        polar = run_tool("math_plot", {"polar": [{"r": "2*cos(3*theta)"}], "features": False})
+        self.assertFalse(polar["isError"], polar["output"])
+        pc = artifact(polar)["spec"]["curves"][0]
+        self.assertEqual(pc["kind"], "polar")
+        self.assertAlmostEqual(pc["range"][1], 2 * math.pi, places=12)
+
+        implicit = run_tool("math_plot", {"implicit": ["x^2+y^2=25"], "view": [-6, 6, -6, 6], "features": False})
+        self.assertFalse(implicit["isError"], implicit["output"])
+        self.assertEqual(artifact(implicit)["spec"]["curves"][0]["kind"], "implicit")
+        self.assertTrue(any("80×80" in w for w in artifact(implicit)["warnings"]))
+
+        ineq = run_tool("math_plot", {"inequalities": ["y<=x^2"], "view": [-3, 3, -3, 6], "features": False})
+        self.assertFalse(ineq["isError"], ineq["output"])
+        self.assertEqual(artifact(ineq)["spec"]["curves"][0]["kind"], "inequality")
+        self.assertTrue(any("64×64" in w for w in artifact(ineq)["warnings"]))
+
+        slider = run_tool("math_plot", {
+            "expressions": ["a*x^2"], "params": {"a": 1},
+            "sliders": [{"name": "a", "min": -2, "max": 2, "value": 1.5}],
+        })
+        self.assertFalse(slider["isError"], slider["output"])
+        sspec = artifact(slider)["spec"]
+        self.assertEqual(sspec["params"]["a"], 1.5)
+        self.assertEqual(sspec["sliders"][0], {"name": "a", "min": -2.0, "max": 2.0, "value": 1.5})
+
+    def test_errors_boundaries_and_large_parameters(self):
+        cases = [
+            ({}, "至少需要一条曲线"),
+            ({"expressions": ["   "]}, "至少需要一条曲线"),
+            ({"expressions": [{"kind": "cubic", "expr": "x"}]}, "plot 曲线 kind 需为"),
+            ({"expressions": ["x"], "view": [1, 2, 3]}, "view 需要"),
+            ({"expressions": ["a*x"]}, "未提供数值的变量：a"),
+            ({"expressions": ["a*x+y"], "params": {"a": 1}}, "未提供数值的变量：y"),
+            ({"expressions": ["x^2"], "tangents": [{"curve_index": 5, "x": 1}]}, "不存在的曲线下标 5"),
+            ({"parametric": [{"x": "cos(t)", "y": "sin(t)"}], "tangents": [{"curve_index": 0, "x": 1}]}, "切线仅支持显式函数曲线"),
+            ({"expressions": ["x^2"], "tangents": [{"curve_index": 0}]}, "tangents 第 1 项需要 x"),
+            ({"expressions": ["x"], "shading": [{"curve_index": 0, "a": 2, "b": 1}]}, "积分阴影需要区间 a < b"),
+            ({"expressions": ["x"], "shading": [{"curve_index": 1, "a": 0, "b": 1}]}, "积分阴影引用了不存在的曲线下标 1"),
+            ({"implicit": ["x^2+y^2<4"]}, "第 1 条隐式曲线需要等式"),
+            ({"expressions": [{"expr": "x"}] * 13}, "单次绘图最多支持 12 条曲线"),
+            ({"expressions": ["a*x"], "sliders": [{"min": 0, "max": 1}]}, "sliders 第 1 项缺少 name"),
+            ({"expressions": ["a*x"], "sliders": [{"name": "a", "min": 2, "max": 1}]}, "slider a 需要 max > min"),
+            ({"parametric": ["cos(t)"]}, "parametric 第 1 项需要对象"),
+            ({"expressions": [123]}, "expressions 第 1 项格式不正确"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_plot", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "", args)
+            self.assertIn("函数与区域绘图 失败：", env["output"], args)
+            self.assertIn(needle, env["output"], args)
+        # 极大数值表达式与无定义切点不得崩溃
+        huge = run_tool("math_plot", {"expressions": ["10^308*x"], "view": [-1, 1, -1, 1]})
+        self.assertFalse(huge["isError"], huge["output"])
+        undef = run_tool("math_plot", {"expressions": ["ln(x)"], "view": [0, 5, -3, 3], "tangents": [{"curve_index": 0, "x": -1}]})
+        self.assertTrue(undef["isError"])
+        self.assertEqual(undef["artifact"], "")
+        self.assertIn("切点在 x=-1 处无定义", undef["output"])
+        # 非有限参数不得把 NaN/Infinity 写进 JSON artifact：按 Kotlin org.json 数值限制返回内部错误
+        bad_param = run_tool("math_plot", {"expressions": ["x"], "params": {"a": "not-a-number"}})
+        self.assertTrue(bad_param["isError"])
+        self.assertEqual(bad_param["artifact"], "")
+        self.assertEqual(bad_param["output"], "函数与区域绘图 内部错误：Forbidden numeric value: NaN")
+        huge_view = run_tool("math_plot", {"expressions": ["sin(x)"], "view": [-1e308, 1e308, -1e308, 1e308]})
+        self.assertFalse(huge_view["isError"])
+        self.assertNotIn("Infinity", huge_view["artifact"])
+
+    def test_sampling_engine_helpers(self):
+        pkg = os.path.join(PRELOAD, "math_plot")
+        sys.path.insert(0, pkg)
+        try:
+            import plot_chart_core as pc
+            engine = pc.MathPlotEngine
+            curve = pc.PlotCurve("explicit", expr="1/x", range=[-2.0, 2.0])
+            pieces = engine.sample_explicit(curve, [-2, 2, -5, 5], {}, 200)
+            self.assertGreaterEqual(len(pieces), 2)
+            self.assertTrue(all(len(p) >= 2 for p in pieces))
+            empty = engine.sample_explicit(pc.PlotCurve("explicit", expr="x", range=[1.0, 1.0]), [-2, 2, -2, 2], {}, 20)
+            self.assertEqual(empty, [])
+            para = engine.sample_parametric(pc.PlotCurve("parametric", x_expr="cos(t)", y_expr="sin(t)", var_name="t"), {}, 100)
+            self.assertEqual(len(para), 1)
+            self.assertGreater(len(para[0]), 50)
+            polar = engine.sample_polar(pc.PlotCurve("polar", expr="1+cos(theta)", var_name="theta"), {}, 120)
+            self.assertEqual(len(polar), 1)
+            segs = engine.implicit_segments("x^2+y^2=1", [-2, 2, -2, 2], {}, 24)
+            self.assertGreater(len(segs), 10)
+            mask = engine.inequality_mask("y<=0", [-1, 1, -1, 1], {}, 20, 12)
+            self.assertEqual(len(mask), 320)
+            self.assertTrue(all(isinstance(v, bool) for v in mask))
+            self.assertTrue(any(mask) and not all(mask))
+            rel = engine._rel_eval_with_params("x^2+y^2=1", 1.0, 0.0, {})
+            self.assertTrue(rel)
+            self.assertEqual(engine._scan_roots(lambda x: x * x - 1, -2.0, 2.0, 100)[:2], [-1.0, 1.0])
+        finally:
+            sys.path.remove(pkg)
+
+
+class DataChartTests(unittest.TestCase):
+    def test_all_chart_kinds_and_artifact_fields(self):
+        bar = run_tool("data_chart", {
+            "kind": "bar", "title": " 季度销量（万元） ",
+            "categories": ["一月", "二月", "三月"],
+            "series": [{"name": "销量", "values": [12, 15, 9]}],
+        })
+        self.assertFalse(bar["isError"], bar["output"])
+        self.assertTrue(bar["output"].startswith("季度销量（万元）（bar）"))
+        bart = artifact(bar)
+        self.assertEqual(bart["kind"], "chart")
+        self.assertEqual(bart["data"], {"kind": "bar", "point_count": 3, "series_count": 1})
+        self.assertEqual(bart["spec"]["title"], "季度销量（万元）")
+        self.assertEqual(bart["spec"]["categories"], ["一月", "二月", "三月"])
+        self.assertIn("最大值 15 出现在「二月」", bart["spec"]["insights"][0])
+
+        line = run_tool("data_chart", {"kind": "line", "labels": ["A", "B", "C"], "series": [{"name": "s", "values": [1, 2, 3]}], "x_label": "x", "y_label": "y"})
+        self.assertFalse(line["isError"], line["output"])
+        self.assertIn("平均值 = 2", artifact(line)["spec"]["insights"][-3])
+
+        pie = run_tool("data_chart", {"kind": "pie", "values": [1, 3]})
+        self.assertFalse(pie["isError"], pie["output"])
+        self.assertIn("总和 = 4；占比最高：项目2（75%）", artifact(pie)["spec"]["insights"][-3])
+        self.assertIn("各扇区求和 = 4", artifact(pie)["verification"])
+
+        scatter = run_tool("data_chart", {"kind": "scatter", "categories": ["a", "b", "c"], "series": [{"name": "x", "values": [1, 2, 3]}, {"name": "y", "values": [3, 2, 1]}]})
+        self.assertFalse(scatter["isError"], scatter["output"])
+        self.assertTrue(artifact(scatter)["warnings"])
+        self.assertTrue(any("相关系数" in i for i in artifact(scatter)["spec"]["insights"]))
+
+        area = run_tool("data_chart", {"kind": "area", "values": [1, 4, 9], "categories": "a，b,c"})
+        self.assertFalse(area["isError"], area["output"])
+        self.assertEqual(artifact(area)["spec"]["categories"], ["a", "b", "c"])
+        self.assertEqual(artifact(area)["spec"]["series"][0]["name"], "数据")
+
+        hist = run_tool("data_chart", {"kind": "histogram", "bins": 4, "values": [1, 2, 2, 3, 4, 5, 5, 5]})
+        self.assertFalse(hist["isError"], hist["output"])
+        hspec = artifact(hist)["spec"]
+        self.assertEqual(len(hspec["histogram_bins"]), 5)
+        self.assertEqual(len(hspec["series"][0]["values"]), 4)
+        self.assertEqual(sum(hspec["series"][0]["values"]), 8)
+        self.assertIn("频数总和 = 8", artifact(hist)["verification"])
+        self.assertEqual(hspec["series"][0]["name"], "频数")
+
+        low = run_tool("data_chart", {"kind": "histogram", "bins": 1, "values": [0, 1, 2, 3]})
+        self.assertEqual(len(artifact(low)["spec"]["series"][0]["values"]), 3)
+        high = run_tool("data_chart", {"kind": "histogram", "bins": 99, "values": list(range(40))})
+        self.assertEqual(len(artifact(high)["spec"]["series"][0]["values"]), 30)
+
+        bar_default = run_tool("data_chart", {"kind": "bar", "values": [5, 4, 3]})
+        self.assertFalse(bar_default["isError"], bar_default["output"])
+        self.assertEqual(artifact(bar_default)["spec"]["categories"], ["1", "2", "3"])
+
+        const = run_tool("data_chart", {"kind": "line", "series": [{"name": "c", "values": [1, 1, 1]}, {"name": "d", "values": [2, 3, 4]}]})
+        self.assertFalse(const["isError"], const["output"])
+        self.assertFalse(any("相关系数" in i for i in artifact(const)["spec"]["insights"]))
+
+    def test_errors_have_no_artifact(self):
+        cases = [
+            ({"kind": "bar"}, "需要 series"),
+            ({"kind": "bar", "series": [{"name": "a", "values": []}]}, "不能为空"),
+            ({"kind": "bar", "series": [{"name": "a", "values": [1, 2]}, {"name": "b", "values": [1, 2, 3]}]}, "长度必须一致"),
+            ({"kind": "bar", "categories": ["a", "b"], "series": [{"name": "a", "values": [1, 2, 3]}]}, "categories 数量"),
+            ({"kind": "pie", "series": [{"name": "p", "values": [1, -1, 2]}]}, "不能为负"),
+            ({"kind": "pie", "values": [0, 0]}, "总和必须大于 0"),
+            ({"kind": "pie", "values": [1, 2], "categories": ["a"]}, "categories 数量必须与数值个数一致"),
+            ({"kind": "pie", "series": [{"name": "p", "values": [1, 2]}, {"name": "q", "values": [2, 1]}]}, "只支持一组数据"),
+            ({"kind": "histogram", "series": [{"name": "p", "values": [1, 2]}, {"name": "q", "values": [2, 3]}]}, "只支持一组原始数据"),
+            ({"kind": "histogram", "values": [2, 2, 2]}, "全部相同"),
+            ({"kind": "radar", "values": [1, 2]}, "不支持的图表类型：radar"),
+            ({"kind": "bar", "series": ["bad"]}, "series 第 1 项需要"),
+            ({"kind": "bar", "series": [{"name": "p"}]}, "缺少 values"),
+            ({"kind": "bar", "values": [1, "x"]}, "不是有效数字"),
+        ]
+        for args, needle in cases:
+            env = run_tool("data_chart", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "", args)
+            self.assertIn("数据图表 失败：", env["output"], args)
+            self.assertIn(needle, env["output"], args)
+
+
+class MathGeometry2dTests(unittest.TestCase):
+    def test_triangle_conics_and_artifact(self):
+        tri = run_tool("math_geometry2d", {"action": "triangle", "points": [[0, 0], [4, 0], [0, 3]]})
+        self.assertFalse(tri["isError"], tri["output"])
+        art = artifact(tri)
+        self.assertEqual(art["kind"], "geometry2d")
+        self.assertIn("面积 6，周长 12，外接圆半径 R=2.5", art["summary"])
+        self.assertEqual(art["spec"]["type"], "geometry2d")
+        self.assertTrue(art["spec"]["objects"])
+        self.assertIn("外接圆", json.dumps(art["spec"]["measurements"], ensure_ascii=False))
+        self.assertEqual(art["data"]["measurements"]["面积"], "6")
+        self.assertEqual(art["data"]["measurements"]["周长"], "12")
+        self.assertEqual(art["data"]["measurements"]["外接圆半径 R"], "2.5")
+        self.assertTrue(art["verification"])
+
+        sides = run_tool("math_geometry2d", {"action": "triangle", "sides": [3, 4, 5]})
+        self.assertFalse(sides["isError"], sides["output"])
+        self.assertEqual(artifact(sides)["data"]["measurements"]["面积"], "6")
+
+        circle = run_tool("math_geometry2d", {"action": "conic", "kind": "circle", "params": {"cx": 1, "cy": -2, "r": 3}})
+        self.assertFalse(circle["isError"], circle["output"])
+        self.assertIn("圆锥曲线 circle", artifact(circle)["summary"])
+        ellipse = run_tool("math_geometry2d", {"action": "conic", "kind": "ellipse", "params": {"cx": 1, "cy": 2, "a": 5, "b": 3, "rotation_deg": 30}})
+        self.assertFalse(ellipse["isError"], ellipse["output"])
+        self.assertIn("离心率 e 0.8", artifact(ellipse)["summary"])
+        parabola = run_tool("math_geometry2d", {"action": "conic", "kind": "parabola", "params": {"p": 2, "orientation": 1}})
+        self.assertFalse(parabola["isError"], parabola["output"])
+        hyperbola = run_tool("math_geometry2d", {"action": "conic", "kind": "hyperbola", "params": {"a": 3, "b": 2, "orientation": 1}})
+        self.assertFalse(hyperbola["isError"], hyperbola["output"])
+        self.assertIn("圆锥曲线 hyperbola", artifact(hyperbola)["summary"])
+        alias = run_tool("math_geometry2d", {"action": "conic", "type": "圆", "params": {"r": 2}})
+        self.assertFalse(alias["isError"], alias["output"])
+
+    def test_intersections_tangents_polygon_transform(self):
+        lc = run_tool("math_geometry2d", {
+            "action": "line_conic", "quadratic": [1, 0, 1, 0, 0, -4],
+            "line": {"points": [[0, 0], [1, 1]]},
+        })
+        self.assertFalse(lc["isError"], lc["output"])
+        self.assertIn("直线与圆锥曲线：2（相交）", artifact(lc)["summary"])
+        self.assertEqual(artifact(lc)["data"]["measurements"]["弦长"], "4")
+        tangent_line = run_tool("math_geometry2d", {
+            "action": "line_conic", "kind": "circle", "params": {"r": 5},
+            "line": {"coefficients": [0, 1, -5]},
+        })
+        self.assertFalse(tangent_line["isError"], tangent_line["output"])
+        none = run_tool("math_geometry2d", {
+            "action": "line_conic", "kind": "circle", "params": {"r": 2}, "line_coefficients": [1, 0, -5],
+        })
+        self.assertFalse(none["isError"], none["output"])
+
+        ll = run_tool("math_geometry2d", {
+            "action": "line_line",
+            "line1": {"coefficients": [1, -1, 0]}, "line2": {"points": [[0, 1], [1, 2]]},
+        })
+        self.assertFalse(ll["isError"], ll["output"])
+        parallel = run_tool("math_geometry2d", {
+            "action": "line_line", "line1": {"coefficients": [1, 1, 0]}, "line2": {"coefficients": [1, 1, 2]},
+        })
+        self.assertFalse(parallel["isError"], parallel["output"])
+        coincident = run_tool("math_geometry2d", {
+            "action": "line_line", "line1": {"coefficients": [1, 1, 0]}, "line2": {"coefficients": [2, 2, 0]},
+        })
+        self.assertFalse(coincident["isError"], coincident["output"])
+
+        cc = run_tool("math_geometry2d", {
+            "action": "circle_circle", "circle1": {"cx": 0, "cy": 0, "r": 5}, "circle2": {"center": [6, 0], "r": 5},
+        })
+        self.assertFalse(cc["isError"], cc["output"])
+        self.assertIn("2 个交点", artifact(cc)["summary"])
+        cc_points = [o for o in artifact(cc)["spec"]["objects"] if o.get("type") == "point"]
+        self.assertEqual(len(cc_points), 2)
+        tangent_cc = run_tool("math_geometry2d", {
+            "action": "circle_circle", "circle1": {"cx": 0, "cy": 0, "r": 3}, "circle2": {"cx": 5, "cy": 0, "radius": 2},
+        })
+        self.assertFalse(tangent_cc["isError"], tangent_cc["output"])
+        for c1, c2 in [
+            ({"cx": 0, "cy": 0, "r": 1}, {"cx": 5, "cy": 0, "r": 1}),
+            ({"cx": 0, "cy": 0, "r": 5}, {"cx": 1, "cy": 0, "r": 2}),
+            ({"cx": 0, "cy": 0, "r": 2}, {"cx": 0, "cy": 0, "r": 4}),
+            ({"cx": 1, "cy": 2, "r": 2}, {"cx": 1, "cy": 2, "r": 2}),
+        ]:
+            env = run_tool("math_geometry2d", {"action": "circle_circle", "circle1": c1, "circle2": c2})
+            self.assertFalse(env["isError"], env["output"])
+
+        at = run_tool("math_geometry2d", {"action": "tangent", "kind": "circle", "params": {"r": 5}, "point": [3, 4]})
+        self.assertFalse(at["isError"], at["output"])
+        self.assertIn("切线方程 0.6x + 0.8y - 5 = 0", artifact(at)["summary"])
+        frm = run_tool("math_geometry2d", {"action": "tangent", "kind": "circle", "params": {"r": 5}, "point": [10, 0], "mode": "from"})
+        self.assertFalse(frm["isError"], frm["output"])
+        self.assertIn("切线 2 条", artifact(frm)["summary"])
+
+        poly = run_tool("math_geometry2d", {"action": "polygon", "regular_n": 6, "radius": 2, "center": [1, -1], "rotation_deg": 15})
+        self.assertFalse(poly["isError"], poly["output"])
+        self.assertIn("凸多边形", artifact(poly)["summary"])
+        regular_obj = next(o for o in artifact(poly)["spec"]["objects"] if o.get("type") == "polygon")
+        self.assertEqual(len(regular_obj["points"]), 6)
+        self.assertEqual(regular_obj["points"][0]["x"], 1 + 2 * math.cos(math.radians(15)))
+
+        for op, extra, expected in [
+            ("translate", {"translate": [2, -1]}, (3.0, 1.0)),
+            ("rotate", {"angle_deg": 90, "center": [1, 1]}, (0.0, 1.0)),
+            ("scale", {"scale_x": 2, "scale_y": -0.5, "center": [1, 1]}, (1.0, 0.5)),
+            ("reflect_x", {}, (1.0, -2.0)),
+            ("reflect_y", {}, (-1.0, 2.0)),
+            ("reflect_yx", {}, (2.0, 1.0)),
+            ("reflect_line", {"line": {"coefficients": [1, -1, 0]}}, (2.0, 1.0)),
+        ]:
+            args = {"action": "transform", "operation": op, "points": [[1, 2]]}
+            args.update(extra)
+            env = run_tool("math_geometry2d", args)
+            self.assertFalse(env["isError"], env["output"])
+            pt = artifact(env)["spec"]["objects"][1]["points"][0]
+            self.assertAlmostEqual(pt["x"], expected[0], places=9, msg=op)
+            self.assertAlmostEqual(pt["y"], expected[1], places=9, msg=op)
+
+    def test_errors_have_no_artifact(self):
+        cases = [
+            ({"action": "triangle", "points": [[0, 0], [1, 1], [2, 2]]}, "三个顶点共线"),
+            ({"action": "triangle", "points": [[0, 0], [1, 0]]}, "必须恰好 3 个点"),
+            ({"action": "triangle", "sides": [1, 2, 5]}, "不满足三角形不等式"),
+            ({"action": "triangle"}, "需要 points"),
+            ({"action": "triangle", "points": [[0, 0], [1, 0], [2]]}, "第 3 个点需要两个坐标"),
+            ({"action": "conic", "kind": "cubic"}, "不支持的圆锥曲线类型：cubic"),
+            ({"action": "conic", "kind": "circle", "params": {"r": 0}}, "圆的半径必须为正"),
+            ({"action": "conic", "kind": "hyperbola", "params": {"b": 2}}, "双曲线需要实半轴 a"),
+            ({"action": "conic", "kind": "parabola", "params": {"p": 0}}, "抛物线的 p 不能为 0"),
+            ({"action": "line_conic", "kind": "circle", "params": {"r": 2}}, "直线需要 line 对象"),
+            ({"action": "line_conic", "kind": "circle", "params": {"r": 2}, "line": {"coefficients": [0, 0, 1]}}, "直线方程退化"),
+            ({"action": "line_conic", "quadratic": [1, 0, 1], "line": {"points": [[0, 0], [1, 0]]}}, "quadratic 需要"),
+            ({"action": "line_conic", "line": {"points": [[0, 0], [1, 0]]}}, "请提供圆锥曲线类型"),
+            ({"action": "line_line", "line": {"coefficients": [1, 1, 0]}}, "line_line 需要 line2"),
+            ({"action": "line_line", "line1": {"points": [[1, 1], [1, 1]]}, "line2": {"coefficients": [1, 1, 0]}}, "两点重合"),
+            ({"action": "circle_circle", "circle1": {"cx": 0, "cy": 0, "r": 1}, "circle2": {"r": 1}}, "circle2 的圆心坐标无效"),
+            ({"action": "circle_circle", "circle1": {"cx": 0, "cy": 0, "r": 0}, "circle2": {"cx": 1, "cy": 0, "r": 1}}, "需要正半径"),
+            ({"action": "circle_circle", "circle1": {"cx": 0, "cy": 0, "r": 1}}, "circle2 需要圆对象"),
+            ({"action": "tangent", "kind": "circle", "params": {"r": 5}, "point": [1, 1], "mode": "from"}, "点在圆内"),
+            ({"action": "tangent", "kind": "ellipse", "params": {"a": 3, "b": 2}, "point": [3, 0], "mode": "from"}, "当前支持圆"),
+            ({"action": "tangent", "kind": "circle", "params": {"r": 5}, "point": [1, 1]}, "不在该曲线上"),
+            ({"action": "tangent", "quadratic": [0, 0, 0, 0, 0, 0], "point": [0, 0]}, "奇点"),
+            ({"action": "tangent", "kind": "circle", "params": {"r": 5}, "point": [1]}, "point 需要 [x,y]"),
+            ({"action": "polygon", "points": [[0, 0], [1, 1], [2, 2]]}, "多边形面积为 0"),
+            ({"action": "polygon", "regular_n": 5}, "需要半径 radius"),
+            ({"action": "polygon", "points": [[0, 0], [1, 0]]}, "需要 3 个以上顶点"),
+            ({"action": "polygon", "regular_n": 2}, "需要 3 个以上顶点"),
+            ({"action": "polygon", "regular_n": 4, "radius": -1}, "半径必须为正"),
+            ({"action": "transform", "operation": "shear", "points": [[1, 2]]}, "不支持的变换：shear"),
+            ({"action": "transform", "operation": "translate"}, "transform 需要 points"),
+            ({"action": "transform", "operation": "reflect_line", "points": [[1, 2]]}, "直线需要 [a,b,c]"),
+            ({"action": "unknown"}, "不支持的 action：unknown"),
+            ({}, "不支持的 action"),
+            ({"action": "conic", "params": {"r": 2}}, "不支持的圆锥曲线类型"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_geometry2d", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "", args)
+            self.assertIn("平面几何与圆锥曲线 失败：", env["output"], args)
+            self.assertIn(needle, env["output"], args)
+        huge = run_tool("math_geometry2d", {"action": "conic", "kind": "circle", "params": {"r": 1e308}})
+        self.assertTrue(huge["isError"])
+        self.assertEqual(huge["artifact"], "")
+        self.assertIn("内部错误：Forbidden numeric value:", huge["output"])
+
+
+class MathSolidTests(unittest.TestCase):
+    def test_shapes_metrics_and_artifact(self):
+        cyl = run_tool("math_solid", {"shape": "cylinder", "radius": 1.5, "height": 3.0})
+        self.assertFalse(cyl["isError"], cyl["output"])
+        art = artifact(cyl)
+        self.assertEqual(art["kind"], "solid")
+        self.assertAlmostEqual(art["data"]["volume"], math.pi * 1.5 * 1.5 * 3.0, places=5)
+        self.assertAlmostEqual(art["data"]["surface_area"], 2 * math.pi * 1.5 * 3.0 + 2 * math.pi * 1.5 * 1.5, places=4)
+        self.assertEqual(art["spec"]["type"], "solid")
+        self.assertGreater(len(art["spec"]["vertices"]), 10)
+        self.assertGreater(len(art["spec"]["faces"]), 10)
+        self.assertIn("偏差", art["verification"])
+
+        prism = run_tool("math_solid", {"shape": "prism", "params": {"radius": 2, "height": 4, "sides": 6}})
+        self.assertFalse(prism["isError"], prism["output"])
+        self.assertEqual(artifact(prism)["spec"]["shape"], "prism")
+        self.assertIn("底面积 10.392305", artifact(prism)["summary"])
+
+        pyramid = run_tool("math_solid", {"shape": "pyramid", "radius": 2, "height": 3})
+        self.assertFalse(pyramid["isError"], pyramid["output"])
+        self.assertGreater(artifact(pyramid)["data"]["volume"], 0)
+        cone = run_tool("math_solid", {"shape": "cone", "params": {"radius": 2, "height": 4}})
+        self.assertFalse(cone["isError"], cone["output"])
+        frustum = run_tool("math_solid", {"shape": "frustum", "params": {"r1": 3, "r2": 1.5, "height": 2}})
+        self.assertFalse(frustum["isError"], frustum["output"])
+        cone2 = run_tool("math_solid", {"shape": "frustum", "params": {"r1": 2, "r2": 0, "height": 3}})
+        self.assertFalse(cone2["isError"], cone2["output"])
+        self.assertEqual(artifact(cone2)["spec"]["shape"], "cone")
+        pf = run_tool("math_solid", {"shape": "pyramid_frustum", "params": {"r1": 3, "r2": 1.5, "height": 2}})
+        self.assertFalse(pf["isError"], pf["output"])
+
+        sphere = run_tool("math_solid", {"shape": "sphere", "radius": 2.5})
+        self.assertAlmostEqual(artifact(sphere)["data"]["volume"], 4 / 3 * math.pi * 2.5 ** 3, places=4)
+        hemi = run_tool("math_solid", {"shape": "hemisphere", "params": {"r": 3}})
+        self.assertAlmostEqual(artifact(hemi)["data"]["volume"], 2 / 3 * math.pi * 27, places=4)
+
+        for shape, edge, vol in [
+            ("tetrahedron", 2, 2 ** 3 / (6 * math.sqrt(2))),
+            ("cube", 2, 8.0),
+            ("octahedron", 2, math.sqrt(2) / 3 * 8),
+            ("icosahedron", 2, 5 * (3 + math.sqrt(5)) / 12 * 8),
+        ]:
+            env = run_tool("math_solid", {"shape": shape, "edge": edge})
+            self.assertFalse(env["isError"], env["output"])
+            self.assertAlmostEqual(artifact(env)["data"]["volume"], vol, delta=0.01, msg=shape)
+        reg = run_tool("math_solid", {"shape": "regular_polyhedron", "polyhedron": "正八面体", "params": {"a": 1}})
+        self.assertFalse(reg["isError"], reg["output"])
+        self.assertAlmostEqual(artifact(reg)["data"]["volume"], math.sqrt(2) / 3, places=5)
+        # Kotlin 原实现的正十二面体顶点尺度缺陷保持既有错误语义
+        dodec = run_tool("math_solid", {"shape": "dodecahedron", "edge": 2})
+        self.assertTrue(dodec["isError"])
+        self.assertEqual(dodec["artifact"], "")
+        self.assertEqual(dodec["output"], "立体几何与三维展示 失败：正十二面体面生成失败（得到 0 个面）。")
+
+        rev = run_tool("math_solid", {"shape": "revolution", "profile": [[0, 0], [1, 1], [2, 1], [3, 0]]})
+        self.assertFalse(rev["isError"], rev["output"])
+        self.assertIn("旋转轴 x 轴", artifact(rev)["summary"])
+        rev2 = run_tool("math_solid", {"shape": "revolution", "params": {"slices": 16}, "profile": [[3, 0.5], [2, 2], [0, 1]]})
+        self.assertFalse(rev2["isError"], rev2["output"])
+
+        comp = run_tool("math_solid", {
+            "shape": "composite",
+            "parts": [
+                {"shape": "cylinder", "params": {"radius": 1, "height": 2}},
+                {"shape": "sphere", "radius": 1, "offset": [2, 0, 0], "name": "球"},
+            ],
+        })
+        self.assertFalse(comp["isError"], comp["output"])
+        self.assertAlmostEqual(artifact(comp)["data"]["volume"], 2 * math.pi + 4 / 3 * math.pi, places=4)
+        comp2 = run_tool("math_solid", {
+            "shape": "组合体",
+            "parts": [
+                {"shape": "cube", "edge": 2, "offset": [0, 0, 1]},
+                {"shape": "prism", "params": {"radius": 1, "height": 2, "sides": 4}},
+            ],
+        })
+        self.assertFalse(comp2["isError"], comp2["output"])
+
+    def test_errors_have_no_artifact(self):
+        cases = [
+            ({"shape": "frustum", "params": {"r1": 2, "r2": 2, "height": 3}}, "上下底面半径相等"),
+            ({"shape": "frustum", "params": {"r1": 2, "r2": -1, "height": 3}}, "r1>0、r2≥0、height>0"),
+            ({"shape": "regular_polyhedron", "polyhedron": "prism", "edge": 2}, "不支持的正多面体：prism"),
+            ({"shape": "regular_polyhedron", "edge": 2}, "需要 polyhedron 名称"),
+            ({"shape": "cube", "edge": 0}, "棱长必须为正"),
+            ({"shape": "revolution", "profile": [[0, 1]]}, "至少 2 个母线采样点"),
+            ({"shape": "revolution", "profile": [[0, 1], [1, -0.5]]}, "半径坐标 r 不能为负"),
+            ({"shape": "revolution", "profile": [[0, 1], [1, 2], [1, 1]]}, "x 坐标不能相同"),
+            ({"shape": "revolution", "profile": [[0, 0], [1, 0]]}, "退化为一维线段"),
+            ({"shape": "revolution", "profile": [[0, 1], "x"]}, "profile 第 2 项应为"),
+            ({"shape": "revolution"}, "需要 profile 母线点列"),
+            ({"shape": "composite", "parts": []}, "至少需要一个组成部分"),
+            ({"shape": "composite", "parts": [{"shape": "composite", "parts": []}]}, "嵌套组合体不支持"),
+            ({"shape": "composite", "parts": [{"shape": "sphere", "radius": 1}] * 9}, "最多支持 8 个"),
+            ({"shape": "composite", "parts": [1]}, "parts 第 1 项需要对象"),
+            ({"shape": "composite"}, "composite 需要 parts"),
+            ({"shape": "composite", "parts": [{"radius": 1}]}, "需要 shape"),
+            ({}, "需要 shape"),
+            ({"shape": "  "}, "需要 shape"),
+            ({"shape": "torus"}, "不支持的立体类型：torus"),
+            ({"shape": "prism", "height": 2}, "prism 需要 radius"),
+            ({"shape": "cylinder", "radius": 1}, "cylinder 需要 height"),
+            ({"shape": "cone", "radius": -1, "height": 2}, "圆锥的半径和高度必须为正"),
+            ({"shape": "sphere", "radius": 0}, "球的半径必须为正"),
+            ({"shape": "hemisphere", "radius": -2}, "半球的半径必须为正"),
+            ({"shape": "pyramid", "height": 2}, "pyramid 需要 radius"),
+            ({"shape": "revolution", "profile": [{"x": 0, "r": 1}, {"x": 1}]}, "母线坐标必须为有限数"),
+            ({"shape": "cylinder", "params": {"radius": "x", "height": 2}}, "cylinder 需要 radius"),
+        ]
+        for args, needle in cases:
+            env = run_tool("math_solid", args)
+            self.assertTrue(env["isError"], args)
+            self.assertEqual(env["artifact"], "", args)
+            self.assertIn("立体几何与三维展示 失败：", env["output"], args)
+            self.assertIn(needle, env["output"], args)
+
+
+class GeometryEngineDirectTests(unittest.TestCase):
+    def test_geometry2d_engine_helpers(self):
+        pkg = os.path.join(PRELOAD, "math_geometry2d")
+        sys.path.insert(0, pkg)
+        try:
+            import geometry2d_core as g
+            engine = g.MathGeometry2DEngine
+            circle = engine.conic_from_params("circle", {"cx": 1.0, "cy": -2.0, "r": 3.0})
+            self.assertAlmostEqual(circle.value(4.0, -2.0), 0.0, places=9)
+            self.assertAlmostEqual(circle.value(1.0, -2.0), -9.0, places=9)
+            line = engine.build_line([1.0, -1.0, 0.0], None)
+            n = line.normalized()
+            self.assertAlmostEqual(n.value(2.0, 2.0), 0.0, places=9)
+            root = engine._solve_quadratic(1.0, -3.0, 2.0)
+            self.assertEqual(sorted(root), [1.0, 2.0])
+            poly = engine.polygon(None, 4, (0.0, 0.0), 2.0, 0.0)
+            pts = [o for o in poly.objects if o.type == "polygon"][0].points
+            self.assertEqual(len(pts), 4)
+            self.assertAlmostEqual(pts[0].x, 2.0, places=12)
+            tri = engine.triangle([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)])
+            self.assertTrue(any(m.title == "面积" and m.plain == "6" for m in tri.measurements))
+            moved = engine.transform([(1.0, 2.0)], "translate", dx=2.0, dy=-1.0)
+            image = [pt for o in moved.objects if o.style == "image" for pt in o.points][0]
+            self.assertEqual((image.x, image.y), (3.0, 1.0))
+        finally:
+            sys.path.remove(pkg)
+
+
+class SolidEngineDirectTests(unittest.TestCase):
+    def test_solid_engine_helpers(self):
+        pkg = os.path.join(PRELOAD, "math_solid")
+        sys.path.insert(0, pkg)
+        try:
+            import solid_core as sc
+            engine = sc.MathSolidEngine()
+            cyl = engine.cylinder(2.0, 5.0)
+            self.assertAlmostEqual(cyl.volume, 20 * math.pi, places=9)
+            self.assertAlmostEqual(cyl.surface_area, 28 * math.pi, places=9)
+            self.assertGreater(len(cyl.vertices), 10)
+            self.assertGreater(len(cyl.faces), 10)
+            cube = engine.regular_polyhedron("cube", 2.0)
+            self.assertAlmostEqual(cube.volume, 8.0, places=9)
+            icosa = engine.regular_polyhedron("icosahedron", 2.0)
+            self.assertAlmostEqual(icosa.volume, 5 * (3 + math.sqrt(5)) / 12 * 8, delta=0.01)
+            with self.assertRaises(Exception):
+                engine.regular_polyhedron("dodecahedron", 2.0)
+            rev = engine.revolution([(0.0, 1.0), (2.0, 1.0)], 48)
+            self.assertAlmostEqual(rev.volume, 2 * math.pi, delta=0.01)
+            comp = engine.composite([
+                sc.SolidPart("cylinder", {"radius": 1.0, "height": 2.0}, sc.Vec3(0, 0, 0), "", [], ""),
+                sc.SolidPart("sphere", {"radius": 1.0}, sc.Vec3(2, 0, 0), "球", [], ""),
+            ])
+            total = [m for m in comp.metrics if m.title == "总体积（拼接和）"][0]
+            self.assertAlmostEqual(float(total.plain), 2 * math.pi + 4 / 3 * math.pi, places=4)
+        finally:
+            sys.path.remove(pkg)
 
 
 if __name__ == "__main__":
