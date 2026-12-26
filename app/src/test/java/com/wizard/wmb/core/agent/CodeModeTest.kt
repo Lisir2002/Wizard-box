@@ -35,7 +35,7 @@ class CodeModeTest {
                     "memory_search", "memory_save", "memory_review", "task_memory", "workspace_status",
                     "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
                     "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
-                    "math_plot", "data_chart", "math_geometry2d", "math_solid",
+                    "math_plot", "data_chart", "math_geometry2d", "math_solid", "apk_tool",
                 ),
             ),
         )
@@ -448,7 +448,7 @@ class CodeModeTest {
                 "todo", "scratch", "task_memory", "checkpoint", "workspace_status",
                 "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
                 "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
-                    "math_plot", "data_chart", "math_geometry2d", "math_solid",
+                    "math_plot", "data_chart", "math_geometry2d", "math_solid", "apk_tool",
             ).all { tools.tool(it) == null },
         )
         assertTrue(calls.any { it.startsWith("jobTool:") })

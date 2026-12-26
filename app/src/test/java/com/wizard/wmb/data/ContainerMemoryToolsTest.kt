@@ -44,7 +44,7 @@ class ContainerMemoryToolsTest {
     @Test
     fun 记忆工具移出静态注册表并进入三十个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(memoryTools))
-        assertEquals(44, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(45, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         memoryTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("静态状态变更表不再包含 $name", CodeModePolicy.isStateChange(name))
@@ -59,7 +59,7 @@ class ContainerMemoryToolsTest {
         assertTrue("checkpoint 保留在静态状态变更表供兼容判定", CodeModePolicy.isStateChange("checkpoint"))
         assertFalse("workspace_status 不进入静态状态变更表", CodeModePolicy.isStateChange("workspace_status"))
         assertTrue(CodeModePolicy.isStateChange("job"))
-        assertTrue(CodeModePolicy.isStateChange("apk_tool"))
+        assertFalse("apk_tool 已迁出静态状态变更表", CodeModePolicy.isStateChange("apk_tool"))
 
         // 宿主接口与实现不再保留 4 个工具入口；共享内部能力仍保留供自动记忆与工作区状态使用
         val hostMethods = ToolHost::class.java.declaredMethods.map { it.name }.toSet()

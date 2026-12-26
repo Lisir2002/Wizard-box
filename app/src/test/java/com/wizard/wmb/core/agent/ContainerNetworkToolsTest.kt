@@ -42,7 +42,7 @@ class ContainerNetworkToolsTest {
     fun 网络与数据工具已移出静态注册表和元信息表并进入容器工具目录() {
         val names = setOf("extract_data", "http_request", "download_file", "web_fetch", "web_search")
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(names))
-        assertEquals(44, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(45, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         names.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
         }

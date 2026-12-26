@@ -62,7 +62,7 @@ class ContainerToolSystemTest {
     // ---------- 目录解析 ----------
 
     @Test
-    fun 预置目录解析出三十个容器工具且元信息来自tool_json() = runBlocking {
+    fun 预置目录解析出四十五个容器工具且元信息来自tool_json() = runBlocking {
         val loaded = catalog({ ContainerToolListResult(TestToolFixtures.preloadListJson(), 0) }).load()
         assertNull(loaded.error)
         assertEquals(TestToolFixtures.preloadNames.toSet(), loaded.tools.map { it.spec.name }.toSet())

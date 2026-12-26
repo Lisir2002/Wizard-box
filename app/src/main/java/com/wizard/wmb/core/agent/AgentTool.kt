@@ -61,9 +61,6 @@ interface ToolHost {
     /** 读取 Office/OpenDocument/PDF 的归一化正文并按行分页；path 与 id 二选一，行号 1 起始 */
     suspend fun documentExtract(path: String, id: String, file: String, format: String, offset: Int, limit: Int): ToolOutcome
 
-    /** 在容器里查询或安装 Alpine 软件包 */
-    suspend fun apkTool(action: String, packages: String): ToolOutcome
-
     /** 列出当前会话收件箱内的附件及其处理状态 */
     suspend fun attachmentList(): ToolOutcome
 
@@ -124,7 +121,6 @@ interface ToolHost {
 object AgentTools {
 
     fun registry(host: ToolHost): List<AgentTool> = listOf(
-        apkTool(host),
         attachmentList(host),
         attachmentInspect(host),
         attachmentExtract(host),
@@ -137,44 +133,6 @@ object AgentTools {
         askUser(host),
         contextCompress(),
     ) + MathTools.tools()
-
-    private fun apkTool(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "apk_tool",
-            title = "安装容器软件包",
-            description = "在容器的 Alpine Linux 环境里查询或安装命令包。当执行命令提示 not found、" +
-                "缺少工具或需要新的系统组件时，先用 apk_tool 的 search 查包名，再用 install 安装，" +
-                "安装成功后重试原来的命令。action 支持 search / info / list / install / update；" +
-                "packages 填空格分隔的包名或搜索关键词，install 必须填写明确包名。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "action",
-                            JSONObject().put("type", "string")
-                                .put("description", "search 搜索包、info 查看包信息、list 列出已安装包、install 安装包、update 更新软件源索引"),
-                        )
-                        .put(
-                            "packages",
-                            JSONObject().put("type", "string")
-                                .put("description", "包名或搜索关键词；安装多个包用空格分隔，例如 curl git"),
-                        ),
-                )
-                .put("required", JSONArray().put("action")),
-        ),
-        approvalCheck = { args ->
-            val action = args.optString("action").trim().lowercase()
-            action == "install" || action == "update"
-        },
-        run = { args ->
-            host.apkTool(
-                action = args.optString("action"),
-                packages = args.optString("packages"),
-            )
-        },
-    )
 
     private fun attachmentList(host: ToolHost) = AgentTool(
         spec = AiToolSpec(

@@ -48,6 +48,8 @@ data class ContainerToolDescriptor(
     val output: String,
     /** 执行身份：root（默认，proot fake root）或 unprivileged（普通用户，供 PostgreSQL 等拒绝 root 的程序使用） */
     val runAs: String = "root",
+    /** 工具包是否通过进度通道实时上报进度（manifest progress=true） */
+    val progress: Boolean = false,
 ) {
     /**
      * 包装成宿主统一的 [AgentTool]。
@@ -255,6 +257,7 @@ class ContainerToolCatalog(
                 parameters = parameters,
                 output = output,
                 runAs = runAs,
+                progress = manifest.optBoolean("progress", false),
             )
         }.getOrNull()
 

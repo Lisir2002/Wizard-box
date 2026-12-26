@@ -134,7 +134,6 @@ class ContainerToolsTest {
     fun 工具清单包含容器内文件管理工具与审批标记() {
         val host = object : ToolHost {
             override suspend fun documentExtract(path: String, id: String, file: String, format: String, offset: Int, limit: Int) = ToolOutcome("")
-            override suspend fun apkTool(action: String, packages: String) = ToolOutcome("")
             override suspend fun attachmentList() = ToolOutcome("")
             override suspend fun attachmentInspect(id: String) = ToolOutcome("")
             override suspend fun attachmentExtract(id: String) = ToolOutcome("")
@@ -156,7 +155,7 @@ class ContainerToolsTest {
             "checkpoint", "workspace_status",
             "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
             "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
-            "math_plot", "data_chart", "math_geometry2d", "math_solid",
+            "math_plot", "data_chart", "math_geometry2d", "math_solid", "apk_tool",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val job = tools["job"]!!
         val jobProps = job.spec.parameters.getJSONObject("properties")

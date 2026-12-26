@@ -25,9 +25,11 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import zipfile
 
 # ---------------------------------------------------------------------------
@@ -258,6 +260,10 @@ def validate_manifest(manifest, root_dir, expected_name):
         errors.append("readOnly 必须是布尔值")
     if not isinstance(state_change, bool):
         errors.append("stateChange 必须是布尔值")
+
+    progress = manifest.get("progress")
+    if progress is not None and not isinstance(progress, bool):
+        errors.append("progress 必须是布尔值")
 
     validate_approval(manifest.get("approval"), errors)
 
@@ -871,6 +877,114 @@ def validate_call(manifest, args):
     return errors
 
 
+def _parent_progress_fd():
+    """宿主进度通道 fd（WMB_TOOL_PROGRESS_FD，默认 3）；不可用时返回 None。"""
+    raw = os.environ.get("WMB_TOOL_PROGRESS_FD", "3")
+    try:
+        fd = int(raw)
+        os.write(fd, b"")
+        return fd
+    except (ValueError, OSError):
+        return None
+
+
+def _forward_progress_line(parent_fd, line_bytes):
+    """校验并转发一行进度 JSON；非法/不完整行静默忽略。"""
+    line = line_bytes.decode("utf-8", errors="replace").strip()
+    if not line:
+        return
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(obj, dict):
+        return
+    percent = obj.get("percent")
+    text = obj.get("text")
+    if percent is not None and (not isinstance(percent, int) or isinstance(percent, bool)):
+        return
+    if not isinstance(text, str):
+        return
+    out = {"percent": percent, "text": text}
+    try:
+        os.write(parent_fd, (json.dumps(out, ensure_ascii=False) + "\n").encode("utf-8"))
+    except OSError:
+        pass
+
+
+def _run_with_progress(argv, cwd, env, timeout, tool_args, name):
+    """带进度通道执行子进程：stdout/stderr 完整缓冲，progress fd 实时转发到宿主。"""
+    parent_fd = _parent_progress_fd()
+    progress_rd, progress_wr = os.pipe()
+    env["WMB_PROGRESS_FD"] = str(progress_wr)
+    pass_fds = [progress_wr]
+
+    try:
+        proc = subprocess.Popen(
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, cwd=cwd, env=env, pass_fds=pass_fds,
+        )
+    except OSError as exc:
+        os.close(progress_rd)
+        os.close(progress_wr)
+        die("无法启动工具：%s" % exc)
+    # 父进程立即关闭写端：子进程退出后进度读端才能收到 EOF，避免读线程永久阻塞。
+    os.close(progress_wr)
+
+    stdout_buf = bytearray()
+    stderr_buf = bytearray()
+
+    def drain(stream, buf):
+        while True:
+            chunk = stream.read(4096)
+            if not chunk:
+                break
+            buf.extend(chunk)
+
+    def drain_progress():
+        pending = b""
+        while True:
+            chunk = os.read(progress_rd, 4096)
+            if not chunk:
+                break
+            pending += chunk
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                if parent_fd is not None:
+                    _forward_progress_line(parent_fd, line)
+        # EOF 残留无换行行按不完整进度行忽略
+
+    threads = [
+        threading.Thread(target=drain, args=(proc.stdout, stdout_buf), daemon=True),
+        threading.Thread(target=drain, args=(proc.stderr, stderr_buf), daemon=True),
+        threading.Thread(target=drain_progress, daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
+
+    try:
+        proc.stdin.write(
+            json.dumps(tool_args, ensure_ascii=False).encode("utf-8"))
+        proc.stdin.close()
+    except OSError:
+        pass
+
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        for thread in threads:
+            thread.join()
+        os.close(progress_rd)
+        die("工具执行超时（%ds）：%s" % (timeout, name), 124)
+
+    for thread in threads:
+        thread.join()
+    os.close(progress_rd)
+    return proc.returncode, bytes(stdout_buf), bytes(stderr_buf)
+
+
 def cmd_run(args):
     if not args or args[0].startswith("-"):
         die("用法：wmb-tool run <name>", 2)
@@ -927,23 +1041,27 @@ def cmd_run(args):
     if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0:
         timeout = 60
 
-    import subprocess
-    try:
-        proc = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, cwd=cwd, env=env,
-        )
+    if manifest.get("progress") is True:
+        returncode, stdout_bytes, stderr_bytes = _run_with_progress(
+            argv, cwd, env, timeout, tool_args, name)
+    else:
         try:
-            stdout_bytes, stderr_bytes = proc.communicate(
-                input=json.dumps(tool_args, ensure_ascii=False).encode("utf-8"),
-                timeout=timeout,
+            proc = subprocess.Popen(
+                argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, cwd=cwd, env=env,
             )
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
-            die("工具执行超时（%ds）：%s" % (timeout, name), 124)
-    except OSError as exc:
-        die("无法启动工具：%s" % exc)
+            try:
+                stdout_bytes, stderr_bytes = proc.communicate(
+                    input=json.dumps(tool_args, ensure_ascii=False).encode("utf-8"),
+                    timeout=timeout,
+                )
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                die("工具执行超时（%ds）：%s" % (timeout, name), 124)
+        except OSError as exc:
+            die("无法启动工具：%s" % exc)
+        returncode = proc.returncode
 
     stdout_text = utf8(stdout_bytes)
     stderr_text = utf8(stderr_bytes)
@@ -956,9 +1074,8 @@ def cmd_run(args):
         sys.exit(1)
 
     if output_mode == "json":
-        if proc.returncode != 0:
-            code = 1 if proc.returncode >= 0 else 1
-            child_failure("工具进程退出码 %d：%s" % (proc.returncode, name))
+        if returncode != 0:
+            child_failure("工具进程退出码 %d：%s" % (returncode, name))
         try:
             envelope = json.loads(stdout_text)
         except ValueError:
@@ -988,9 +1105,9 @@ def cmd_run(args):
             sys.stdout.write(stdout_text)
         if stderr_text:
             sys.stderr.write(stderr_text)
-        if proc.returncode == 0:
+        if returncode == 0:
             sys.exit(0)
-        sys.exit(1 if proc.returncode > 0 else 1)
+        sys.exit(1 if returncode > 0 else 1)
 
 
 # ---------------------------------------------------------------------------

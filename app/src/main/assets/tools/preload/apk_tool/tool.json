@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "name": "apk_tool",
+  "version": "1.0.0",
+  "title": "安装容器软件包",
+  "description": "在容器的 Alpine Linux 环境里查询或安装命令包。当执行命令提示 not found、缺少工具或需要新的系统组件时，先用 apk_tool 的 search 查包名，再用 install 安装，安装成功后重试原来的命令。action 支持 search / info / list / install / update；packages 填空格分隔的包名或搜索关键词，install 必须填写明确包名。",
+  "group": "环境与命令",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": [
+    "安装",
+    "安装软件",
+    "软件包",
+    "apk",
+    "package",
+    "python",
+    "依赖",
+    "环境"
+  ],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": {
+    "mode": "action",
+    "param": "action",
+    "values": [
+      "install",
+      "update"
+    ]
+  },
+  "timeoutSec": 250,
+  "output": "text",
+  "progress": true,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "search 搜索包、info 查看包信息、list 列出已安装包、install 安装包、update 更新软件源索引"
+      },
+      "packages": {
+        "type": "string",
+        "description": "包名或搜索关键词；安装多个包用空格分隔，例如 curl git"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "examples": []
+}

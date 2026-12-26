@@ -34,6 +34,7 @@ PRELOAD_TOOLS = [
     "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
     "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
     "math_plot", "data_chart", "math_geometry2d", "math_solid",
+    "apk_tool",
 ]
 
 
@@ -59,11 +60,12 @@ class ToolEnv:
             env.update(extra)
         return env
 
-    def run(self, *args, stdin=None):
+    def run(self, *args, stdin=None, extra_env=None, pass_fds=None):
         proc = subprocess.run(
             [PY, TOOL, *args],
             input=stdin, capture_output=True, text=True,
-            env=self.env(), cwd=self.cwd,
+            env=self.env(extra_env), cwd=self.cwd,
+            pass_fds=pass_fds or [],
         )
         return proc.returncode, proc.stdout, proc.stderr
 
@@ -528,6 +530,152 @@ class RunTests(unittest.TestCase):
         self.assertIn("超时", err)
 
 
+class ProgressRunTests(unittest.TestCase):
+    def setUp(self):
+        self.env = ToolEnv()
+        self.root = os.path.join(self.env.tmp, "pkgs")
+        os.makedirs(self.root)
+
+    def tearDown(self):
+        self.env.cleanup()
+
+    def _install(self, name, manifest, files):
+        pkg = make_package(self.root, name, manifest, files)
+        code, _, err = self.env.run("install", pkg, "--scope", "global")
+        self.assertEqual(code, 0, err)
+        return pkg
+
+    def test_progress_forwarded_and_output_separated(self):
+        child = (
+            "import os, sys\n"
+            "fd = int(os.environ['WMB_PROGRESS_FD'])\n"
+            "os.write(fd, '{\"percent\": 5, \"text\": \"正在下载软件包\"}\\n'.encode('utf-8'))\n"
+            "os.write(fd, '{\"percent\": 42, \"text\": \"正在下载软件包\"}\\n'.encode('utf-8'))\n"
+            "sys.stdout.write('tool stdout\\n')\n"
+            "sys.stderr.write('tool stderr\\n')\n"
+        )
+        self._install("prog", make_manifest("prog", progress=True),
+                      {"main.py": child})
+        prd, pwr = os.pipe()
+        try:
+            code, out, err = self.env.run(
+                "run", "prog", stdin="{}",
+                extra_env={"WMB_TOOL_PROGRESS_FD": str(pwr)}, pass_fds=[pwr])
+            self.assertEqual(code, 0, err)
+            self.assertIn("tool stdout", out)
+            self.assertIn("tool stderr", err)
+            self.assertNotIn('"percent"', out)
+            os.close(pwr)
+            raw = os.read(prd, 65536).decode("utf-8")
+            lines = [json.loads(x) for x in raw.splitlines() if x.strip()]
+            self.assertEqual(lines, [
+                {"percent": 5, "text": "正在下载软件包"},
+                {"percent": 42, "text": "正在下载软件包"},
+            ])
+        finally:
+            os.close(prd)
+
+    def test_progress_json_envelope_not_polluted(self):
+        child = (
+            "import os, sys, json\n"
+            "fd = int(os.environ['WMB_PROGRESS_FD'])\n"
+            "os.write(fd, '{\"percent\": 7, \"text\": \"正在安装软件包\"}\\n'.encode('utf-8'))\n"
+            "print(json.dumps({'ok': True, 'output': 'envelope-ok', 'isError': False,\n"
+            "                   'media': [], 'artifact': ''}))\n"
+        )
+        self._install("prog", make_manifest("prog", output="json", progress=True),
+                      {"main.py": child})
+        prd, pwr = os.pipe()
+        try:
+            code, out, err = self.env.run(
+                "run", "prog", stdin="{}",
+                extra_env={"WMB_TOOL_PROGRESS_FD": str(pwr)}, pass_fds=[pwr])
+            self.assertEqual(code, 0, err)
+            envelope = json.loads(out)
+            self.assertEqual(envelope["output"], "envelope-ok")
+            self.assertNotIn("percent", out)
+            os.close(pwr)
+            raw = os.read(prd, 65536).decode("utf-8")
+            self.assertEqual(json.loads(raw.strip()),
+                             {"percent": 7, "text": "正在安装软件包"})
+        finally:
+            os.close(prd)
+
+    def test_progress_false_does_not_inject_fd(self):
+        child = (
+            "import os, sys\n"
+            "sys.stdout.write('FD=' + os.environ.get('WMB_PROGRESS_FD', 'none'))\n"
+        )
+        self._install("plain", make_manifest("plain", progress=False),
+                      {"main.py": child})
+        code, out, err = self.env.run("run", "plain", stdin="{}")
+        self.assertEqual(code, 0, err)
+        self.assertIn("FD=none", out)
+
+    def test_invalid_progress_lines_ignored(self):
+        child = (
+            "import os, sys\n"
+            "fd = int(os.environ['WMB_PROGRESS_FD'])\n"
+            "os.write(fd, b'not-json\\n')\n"
+            "os.write(fd, b'{\"percent\": \"x\", \"text\": \"bad\"}\\n')\n"
+            "os.write(fd, b'{\"percent\": 3, \"text\": 123}\\n')\n"
+            "os.write(fd, b'{\"percent\": 9, \"text\": \"ok\"}\\n')\n"
+            "os.write(fd, b'{\"percent\": 11}\\n')\n"
+        )
+        self._install("prog", make_manifest("prog", progress=True),
+                      {"main.py": child})
+        prd, pwr = os.pipe()
+        try:
+            code, out, err = self.env.run(
+                "run", "prog", stdin="{}",
+                extra_env={"WMB_TOOL_PROGRESS_FD": str(pwr)}, pass_fds=[pwr])
+            self.assertEqual(code, 0, err)
+            os.close(pwr)
+            raw = os.read(prd, 65536).decode("utf-8")
+            lines = [json.loads(x) for x in raw.splitlines() if x.strip()]
+            self.assertEqual(lines, [{"percent": 9, "text": "ok"}])
+        finally:
+            os.close(prd)
+
+    def test_parent_fd_unavailable_silent(self):
+        self._install("prog", make_manifest("prog", progress=True),
+                      {"main.py": "import sys; sys.stdout.write('ok')\n"})
+        code, out, err = self.env.run(
+            "run", "prog", stdin="{}",
+            extra_env={"WMB_TOOL_PROGRESS_FD": "999"})
+        self.assertEqual(code, 0, err)
+        self.assertIn("ok", out)
+
+    def test_progress_timeout_kills_and_keeps_forwarded(self):
+        child = (
+            "import os, sys, time\n"
+            "fd = int(os.environ['WMB_PROGRESS_FD'])\n"
+            "os.write(fd, '{\"percent\": 1, \"text\": \"正在准备\"}\\n'.encode('utf-8'))\n"
+            "time.sleep(2)\n"
+        )
+        self._install("prog", make_manifest("prog", progress=True, timeoutSec=1),
+                      {"main.py": child})
+        prd, pwr = os.pipe()
+        try:
+            code, out, err = self.env.run(
+                "run", "prog", stdin="{}",
+                extra_env={"WMB_TOOL_PROGRESS_FD": str(pwr)}, pass_fds=[pwr])
+            self.assertEqual(code, 124)
+            self.assertIn("超时", err)
+            os.close(pwr)
+            raw = os.read(prd, 65536).decode("utf-8")
+            self.assertIn("正在准备", raw)
+        finally:
+            os.close(prd)
+
+    def test_validate_progress_non_bool_fails(self):
+        manifest = make_manifest("demo", progress="yes")
+        pkg = make_package(self.root, "demo", manifest)
+        code, _, err = self.env.run("validate", pkg)
+        self.assertNotEqual(code, 0)
+        self.assertIn("progress 必须是布尔值", err)
+
+
 class PreloadSmokeTests(unittest.TestCase):
     def setUp(self):
         self.env = ToolEnv()
@@ -536,7 +684,7 @@ class PreloadSmokeTests(unittest.TestCase):
         self.env.cleanup()
 
     def test_preload_validate_all(self):
-        self.assertEqual(44, len(PRELOAD_TOOLS))
+        self.assertEqual(45, len(PRELOAD_TOOLS))
         for name in PRELOAD_TOOLS:
             pkg = os.path.join(PRELOAD, name)
             code, out, err = self.env.run("validate", pkg)
@@ -643,6 +791,11 @@ class PreloadSmokeTests(unittest.TestCase):
                                     group="数学", timeoutSec=60),
             "math_solid": dict(readOnly=True, stateChange=False, approval="never",
                                group="数学", timeoutSec=90),
+            "apk_tool": dict(readOnly=False, stateChange=True,
+                             approval={"mode": "action", "param": "action",
+                                       "values": ["install", "update"]},
+                             group="环境与命令", timeoutSec=250,
+                             output="text", progress=True),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:

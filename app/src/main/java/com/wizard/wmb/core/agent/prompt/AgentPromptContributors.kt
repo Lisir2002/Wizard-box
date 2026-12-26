@@ -85,6 +85,9 @@ private object OrchestrationContributor : PromptContributor {
             if (context.hasTool("job")) {
                 append("- 常驻、耗时或持续输出的命令用 job 在后台启动，并持续跟踪结果。\n")
             }
+            if (context.hasTool("apk_tool")) {
+                append("- 缺少命令或系统组件时，先用 apk_tool 的 search 查包名，再用 install 安装，安装成功后重试原命令；install/update 需要用户确认。\n")
+            }
             if (context.hasAnyTool("checkpoint", "diff_file")) {
                 append("- 修改重要文件或高风险改动前先创建 checkpoint；对比改动用 diff_file，需要恢复时用 checkpoint(action=restore)。\n")
             }

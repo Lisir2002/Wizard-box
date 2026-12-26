@@ -27,6 +27,7 @@ object TestToolFixtures {
         "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
         "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
         "math_plot", "data_chart", "math_geometry2d", "math_solid",
+        "apk_tool",
     )
 
     fun preloadDir(): File = listOf(

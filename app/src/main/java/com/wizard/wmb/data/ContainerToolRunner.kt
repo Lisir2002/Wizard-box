@@ -2,6 +2,8 @@ package com.wizard.wmb.data
 
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.ToolOutcome
+import com.wizard.wmb.core.agent.ToolProgressReporter
+import com.wizard.wmb.core.agent.ToolProgressUpdate
 import com.wizard.wmb.core.model.WorkspaceDefaults
 import com.wizard.wmb.linux.LinuxEnv
 import com.wizard.wmb.linux.RunResult
@@ -26,16 +28,26 @@ class ContainerToolRunner internal constructor(
     private val runUnprivilegedCommand: suspend (command: String, timeoutMs: Long) -> RunResult,
     /** 当前运行中的后台任务数，供 checkpoint restore 判断是否允许恢复；默认 0 */
     private val activeJobCount: () -> Int = { 0 },
+    /**
+     * 流式执行回调（生产环境接 LinuxEnv.runApk，复用 apk 互斥锁与镜像准备）；
+     * 为空时声明进度模式的工具退回普通执行路径，仅不产生实时进度。
+     */
+    private val runApkStream: (suspend (command: String, timeoutMs: Long, onOutput: suspend (String) -> Unit) -> RunResult)? = null,
 ) : ContainerToolExecutor {
 
     /** 测试替身便捷构造：普通身份与普通用户身份共用同一执行器 */
     internal constructor(runCommand: suspend (command: String, timeoutMs: Long) -> RunResult) :
-        this(runCommand, runCommand, { 0 })
+        this(runCommand, runCommand, { 0 }, null)
 
-    constructor(linux: LinuxEnv, activeJobCount: () -> Int = { 0 }) : this(
+    constructor(
+        linux: LinuxEnv,
+        activeJobCount: () -> Int = { 0 },
+        runApkStream: (suspend (command: String, timeoutMs: Long, onOutput: suspend (String) -> Unit) -> RunResult)? = null,
+    ) : this(
         runCommand = { command, timeoutMs -> linux.run(command, timeoutMs) },
         runUnprivilegedCommand = { command, timeoutMs -> linux.runUnprivileged(command, timeoutMs) },
         activeJobCount = activeJobCount,
+        runApkStream = runApkStream,
     )
 
     /** 读取容器工具目录：`wmb-tool list --json` 输出生效工具数组（工作区覆盖全局） */
@@ -67,14 +79,18 @@ class ContainerToolRunner internal constructor(
                     )
                 }
             }
-            // 2) 执行 wmb-tool：stdin 来自参数文件，stdout/stderr 落盘后用标记分段输出，避免互相污染
+            // 2) 执行 wmb-tool：stdin 来自参数文件，stdout/stderr 落盘后用标记分段输出，避免互相污染；
+            //    声明 progress 的工具额外把 fd 3 接到会话输出，实时进度与最终结果走不同通道。
+            val streaming = tool.progress && runApkStream != null
             val script = buildString {
                 append("export WMB_TASK_ID=").append(ContainerFiles.quote(taskId)).append("; ")
                 append("export WMB_WORKSPACE_ID=").append(ContainerFiles.quote(workspaceId)).append("; ")
                 val activeJobs = activeJobCount().coerceAtLeast(0)
                 append("export WMB_ACTIVE_JOBS=").append(ContainerFiles.quote(activeJobs.toString())).append("; ")
+                if (streaming) append("export WMB_TOOL_PROGRESS_FD=3; ")
                 append("d=").append(ContainerFiles.quote(dir)).append("; ")
                 append("/usr/local/bin/wmb-tool run ").append(ContainerFiles.quote(tool.name))
+                if (streaming) append(" 3>&1")
                 append(" < ").append(ContainerFiles.quote(argsPath))
                 append(" > ").append(ContainerFiles.quote("$dir/out"))
                 append(" 2> ").append(ContainerFiles.quote("$dir/err"))
@@ -85,12 +101,23 @@ class ContainerToolRunner internal constructor(
                 append("printf '\\n__WMB_ERR__\\n'; ")
                 append("cat ").append(ContainerFiles.quote("$dir/err")).append(" 2>/dev/null")
             }
-            val result = if (tool.runAs == "unprivileged") {
+            val reporter = currentCoroutineContext()[ToolProgressReporter]
+            val result = if (streaming) {
+                val progressParser = ContainerProgressStreamParser()
+                runApkStream(script, timeoutMs) { chunk ->
+                    for (update in progressParser.feed(chunk)) {
+                        reporter?.onProgress?.invoke(update)
+                    }
+                }
+            } else if (tool.runAs == "unprivileged") {
                 runUnprivilegedCommand(script, timeoutMs)
             } else {
                 runCommand(script, timeoutMs)
             }
-            val parsed = parseEnvelopeOutput(result.output, result.exitCode)
+            // 进度事件在会话流里先于 __WMB_EXIT__ 标记；正常路径的分段解析本来就会忽略它们，
+            // 超时等无标记路径则剔除进度行，避免进度 JSON 混进错误信息。
+            val rawForParse = if (streaming) stripProgressNoise(result.output) else result.output
+            val parsed = parseEnvelopeOutput(rawForParse, result.exitCode)
             val outcome = buildOutcome(tool, parsed, result.exitCode)
             return outcome
         } catch (cancel: CancellationException) {
@@ -201,4 +228,59 @@ class ContainerToolRunner internal constructor(
             return ToolOutcome(combined, true)
         }
     }
+}
+/** 解析 wmb-tool 进度通道的一行 JSON：仅接受 {percent:int|null, text:string} 两个字段 */
+internal fun parseProgressEventLine(rawLine: String): ToolProgressUpdate? {
+    val line = rawLine.trim()
+    if (!line.startsWith("{")) return null
+    val obj = runCatching { JSONObject(line) }.getOrNull() ?: return null
+    val keys = obj.keys().asSequence().toSet()
+    if (keys != setOf("percent", "text")) return null
+    val text = obj.opt("text") as? String ?: return null
+    val percent: Int? = if (obj.isNull("percent")) {
+        null
+    } else {
+        val number = obj.opt("percent") as? Number ?: return null
+        number.toInt().coerceIn(0, 100)
+    }
+    return ToolProgressUpdate(percent = percent, text = text)
+}
+
+/**
+ * 将流式会话输出中的进度行按行切出并转换为 ToolProgressUpdate。
+ * 进入 __WMB_EXIT__ 标记后的 stdout/stderr 不再按进度解析，避免最终输出被误识别。
+ */
+internal class ContainerProgressStreamParser {
+    private val buffer = StringBuilder()
+    private var passedExit = false
+
+    fun feed(chunk: String): List<ToolProgressUpdate> {
+        if (chunk.isEmpty() || passedExit) return emptyList()
+        buffer.append(chunk)
+        val updates = mutableListOf<ToolProgressUpdate>()
+        while (true) {
+            val newline = buffer.indexOf("\n")
+            if (newline < 0) break
+            var end = newline
+            if (end > 0 && buffer[end - 1] == '\r') end--
+            val line = buffer.substring(0, end)
+            buffer.delete(0, newline + 1)
+            val trimmed = line.trim()
+            if (trimmed.startsWith("__WMB_EXIT__")) {
+                passedExit = true
+                buffer.setLength(0)
+                break
+            }
+            parseProgressEventLine(trimmed)?.let { updates += it }
+        }
+        return updates
+    }
+}
+
+/** 超时等没有结果标记时，把会话流中的进度 JSON 行剔除，避免污染错误摘要 */
+internal fun stripProgressNoise(raw: String): String {
+    if (raw.contains("__WMB_OUT__\n")) return raw
+    return raw.split('\n')
+        .filterNot { parseProgressEventLine(it) != null }
+        .joinToString("\n")
 }

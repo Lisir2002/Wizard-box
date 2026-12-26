@@ -34,9 +34,9 @@ class ContainerMathToolsTest {
     private val executor = ContainerToolExecutor { _, _ -> ToolOutcome("ok") }
 
     @Test
-    fun 数学工具移出静态注册表并进入四十四个容器工具() {
+    fun 数学工具移出静态注册表并进入四十五个容器工具() {
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(mathTools))
-        assertEquals(44, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(45, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         mathTools.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
             assertFalse("$name 不应再出现在 MathTools.names", name in MathTools.names)
@@ -48,7 +48,8 @@ class ContainerMathToolsTest {
         assertFalse("全部十四项数学工具已迁出", mathTools.any { it in MathTools.names })
         val staticTools = AgentTools.registry(fakeHost()).map { it.spec.name }.toSet()
         mathTools.forEach { name -> assertFalse("$name 应已移出 Kotlin 注册表", name in staticTools) }
-        assertTrue("job 等非数学工具仍保留", "job" in staticTools && "apk_tool" in staticTools)
+        assertTrue("job 等非数学工具仍保留", "job" in staticTools && "attachment_list" in staticTools)
+        assertFalse("apk_tool 也已迁出 Kotlin 注册表", "apk_tool" in staticTools)
     }
 
     @Test

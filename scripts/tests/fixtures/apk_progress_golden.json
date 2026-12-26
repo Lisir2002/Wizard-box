@@ -1,0 +1,214 @@
+{
+  "cases": [
+    {
+      "name": "kotlin-original-percent-ansi-cr-dedupe",
+      "chunks": [
+        "Downloading python3 (12/120) \u001b[32m5%\u001b[0m",
+        "\r5%",
+        "\rDownloading python3 42%"
+      ],
+      "finish": true,
+      "events": [
+        {
+          "percent": 5,
+          "text": "正在下载软件包"
+        },
+        {
+          "percent": 42,
+          "text": "正在下载软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": 100,
+        "text": "软件包安装完成"
+      }
+    },
+    {
+      "name": "kotlin-original-no-percent-install-finish-fail",
+      "chunks": [
+        "(1/3) Installing python3"
+      ],
+      "finish": false,
+      "events": [
+        {
+          "percent": null,
+          "text": "正在安装软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": null,
+        "text": "软件包安装失败"
+      }
+    },
+    {
+      "name": "percent-repeat-then-42-finish-success",
+      "chunks": [
+        "5%",
+        "5%",
+        "42%"
+      ],
+      "finish": true,
+      "events": [
+        {
+          "percent": 5,
+          "text": "正在下载并安装软件包"
+        },
+        {
+          "percent": 42,
+          "text": "正在下载并安装软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": 100,
+        "text": "软件包安装完成"
+      }
+    },
+    {
+      "name": "installing-no-percent-finish-failure-keep-null",
+      "chunks": [
+        "Installing packages"
+      ],
+      "finish": false,
+      "events": [
+        {
+          "percent": null,
+          "text": "正在安装软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": null,
+        "text": "软件包安装失败"
+      }
+    },
+    {
+      "name": "stage-switch-download-to-install",
+      "chunks": [
+        "Downloading package",
+        "Installing package"
+      ],
+      "finish": true,
+      "events": [
+        {
+          "percent": null,
+          "text": "正在下载软件包"
+        },
+        {
+          "percent": null,
+          "text": "正在安装软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": 100,
+        "text": "软件包安装完成"
+      }
+    },
+    {
+      "name": "ansi-escape-and-carriage-return",
+      "chunks": [
+        "\u001b[32m5%\u001b[0m",
+        "\r10%"
+      ],
+      "finish": true,
+      "events": [
+        {
+          "percent": 5,
+          "text": "正在下载并安装软件包"
+        },
+        {
+          "percent": 10,
+          "text": "正在下载并安装软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": 100,
+        "text": "软件包安装完成"
+      }
+    },
+    {
+      "name": "percent-clamp-to-100",
+      "chunks": [
+        "101%"
+      ],
+      "finish": false,
+      "events": [
+        {
+          "percent": 100,
+          "text": "正在下载并安装软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": 100,
+        "text": "软件包安装失败"
+      }
+    },
+    {
+      "name": "chinese-installing-stage",
+      "chunks": [
+        "正在安装 curl"
+      ],
+      "finish": false,
+      "events": [
+        {
+          "percent": null,
+          "text": "正在安装软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": null,
+        "text": "软件包安装失败"
+      }
+    },
+    {
+      "name": "repeat-stage-not-notified-again",
+      "chunks": [
+        "Installing",
+        "Installing"
+      ],
+      "finish": false,
+      "events": [
+        {
+          "percent": null,
+          "text": "正在安装软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": null,
+        "text": "软件包安装失败"
+      }
+    },
+    {
+      "name": "fetching-stage",
+      "chunks": [
+        "Fetching https://example.com/repo"
+      ],
+      "finish": false,
+      "events": [
+        {
+          "percent": null,
+          "text": "正在下载软件包"
+        }
+      ],
+      "finishEvent": {
+        "percent": null,
+        "text": "软件包安装失败"
+      }
+    },
+    {
+      "name": "ok-stage",
+      "chunks": [
+        "ok: 14 MiB"
+      ],
+      "finish": true,
+      "events": [
+        {
+          "percent": null,
+          "text": "正在完成安装"
+        }
+      ],
+      "finishEvent": {
+        "percent": 100,
+        "text": "软件包安装完成"
+      }
+    }
+  ]
+}

@@ -72,8 +72,6 @@ import com.wizard.wmb.core.agent.text.TextNormalizer
 import com.wizard.wmb.core.agent.MemoryVector
 import com.wizard.wmb.core.agent.ToolHost
 import com.wizard.wmb.core.agent.ToolOutcome
-import com.wizard.wmb.core.agent.ToolProgressReporter
-import com.wizard.wmb.core.agent.ToolProgressUpdate
 import com.wizard.wmb.core.agent.UrlGuard
 import com.wizard.wmb.linux.ContainerProvision
 import com.wizard.wmb.log.WizardLogger
@@ -288,89 +286,6 @@ class AgentToolHost(
         val addresses = resolvePublicAddresses(uri)
         val arg = UrlGuard.curlResolveArg(uri, addresses) ?: return emptyList()
         return listOf("--resolve", ContainerFiles.quote(arg))
-    }
-
-    override suspend fun apkTool(action: String, packages: String): ToolOutcome {
-        val verb = action.trim().lowercase()
-        val raw = packages.trim()
-        val tokens = if (raw.isEmpty()) emptyList() else raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
-        val reporter = currentCoroutineContext()[ToolProgressReporter]
-        val command: String
-        val timeout: Long
-        when (verb) {
-            "search" -> {
-                if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要搜索的关键词，例如 curl 或 postgresql", true)
-                val bad = tokens.firstOrNull { !validName.matches(it) }
-                if (bad != null) return ToolOutcome("搜索关键词不合法：" + bad, true)
-                command = "apk search -q " + tokens.joinToString(" ")
-                timeout = 60_000L
-            }
-
-            "info" -> {
-                if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要查看的包名", true)
-                val bad = tokens.firstOrNull { !validName.matches(it) }
-                if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
-                command = "apk info -a " + tokens.joinToString(" ")
-                timeout = 60_000L
-            }
-
-            "list" -> {
-                command = if (tokens.isEmpty()) {
-                    "apk info -v"
-                } else {
-                    val bad = tokens.firstOrNull { !validName.matches(it) }
-                    if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
-                    "apk info -e " + tokens.joinToString(" ")
-                }
-                timeout = 60_000L
-            }
-
-            "install" -> {
-                if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要安装的包名，例如 curl 或 git", true)
-                val bad = tokens.firstOrNull { !validName.matches(it) }
-                if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
-                command = "apk --progress add --no-cache " + tokens.joinToString(" ") + " 2>&1"
-                timeout = 240_000L
-            }
-
-            "update" -> {
-                command = "apk --progress update 2>&1"
-                timeout = 120_000L
-            }
-
-            else -> return ToolOutcome("不支持的 action：" + action + "，可用 search / info / list / install / update", true)
-        }
-        val result = if (verb == "install" || verb == "update") {
-            val parser = ApkProgressParser()
-            val initial = if (verb == "install") "正在解析软件包索引…" else "正在更新软件包索引…"
-            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = initial))
-            val outcome = linux.runApk(command, timeout) { chunk ->
-                parser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
-            }
-            parser.finish(outcome.exitCode == 0).let { update ->
-                reporter?.onProgress?.invoke(update)
-            }
-            outcome
-        } else {
-            linux.run(command, timeout)
-        }
-        // install 成功后无需额外刷新工具缓存：工具目录在每次 Code Mode 执行前按需刷新
-        val body = result.output.trim().ifEmpty { "（没有输出）" }
-        val prefix = if (verb == "install" && result.exitCode == 0) {
-            "安装完成，可以重新执行刚才缺少命令的操作。\n"
-        } else {
-            ""
-        }
-        return ToolOutcome(
-            output = prefix + "退出码 " + result.exitCode + "\n" + clipToolBody(
-                body = body,
-                limit = outputLimit,
-                captureTruncated = result.truncated,
-                hint = "请查看任务日志或缩小命令输出范围",
-            ),
-            isError = result.exitCode != 0,
-        )
     }
 
     /**
@@ -2871,31 +2786,6 @@ class AgentToolHost(
         val taskId = currentTaskId()
         return ScratchWorkspace.containerPath(taskId) + "/" + ScratchWorkspace.LOGS_DIR + "/" + file.name
     }
-
-    /** 给过长工具输出加上明确的截断提示与恢复建议，避免静默截断让模型误以为拿到了完整内容 */
-    private fun clipToolBody(
-        body: String,
-        limit: Int,
-        captureTruncated: Boolean = false,
-        hint: String = "",
-    ): String {
-        val safeLimit = limit.coerceAtLeast(256)
-        val rawLength = body.length
-        if (!captureTruncated && rawLength <= safeLimit) return body
-        val cut = body.take(safeLimit).trimEnd()
-        val reason = if (captureTruncated) {
-            "输出超过容器捕获上限（64KB），仅返回前 $safeLimit 字符"
-        } else {
-            "原始约 $rawLength 字符，仅返回前 $safeLimit 字符"
-        }
-        return buildString {
-            append(cut)
-            append("\n\n…（输出已截断：").append(reason)
-            if (hint.isNotBlank()) append("；").append(hint)
-            append("）")
-        }
-    }
-
 
     private data class CreatedCheckpoint(val id: String, val sizeBytes: Long)
 
