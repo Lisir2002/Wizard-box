@@ -136,9 +136,6 @@ interface ToolHost {
         githubType: String = "auto",
     ): ToolOutcome
 
-    /** 抓取单个网页并提取可读正文，可按查询选片段并分段续读 */
-    suspend fun webFetch(url: String, query: String, offset: Int, maxChars: Int): ToolOutcome
-
     /** 管理容器内后台任务：启动、查看状态、增量读取日志、停止与列出 */
     suspend fun jobTool(
         action: String,
@@ -187,7 +184,6 @@ object AgentTools {
         imageSliceTool(host),
         videoFramesTool(host),
         webSearch(host),
-        webFetch(host),
         job(host),
         checkpoint(host),
         todo(host),
@@ -934,52 +930,6 @@ object AgentTools {
                 depth = args.optString("depth").ifBlank { "balanced" },
                 maxChars = args.optInt("max_chars", 8000),
                 githubType = args.optString("github_type").ifBlank { "auto" },
-            )
-        },
-    )
-
-    private fun webFetch(host: ToolHost) = AgentTool(
-        spec = AiToolSpec(
-            name = "web_fetch",
-            title = "抓取网页正文",
-            description = "在容器内访问一个网页，去掉脚本、样式和导航后提取可读正文。" +
-                "可用于核对搜索结果、读技术文档或查看页面细节；传 query 时只返回与问题最相关的正文片段；" +
-                "不传 query 时返回正文的第 offset 到 offset+max_chars 段，内容较长可按 offset 继续读取。" +
-                "如果页面是动态渲染或内嵌 JSON，先保存到临时目录文件再用 extract_data 提取字段；不要用 shell 打印整页 HTML。",
-            parameters = JSONObject()
-                .put("type", "object")
-                .put(
-                    "properties",
-                    JSONObject()
-                        .put(
-                            "url",
-                            JSONObject().put("type", "string")
-                                .put("description", "要抓取的网页地址，以 http:// 或 https:// 开头"),
-                        )
-                        .put(
-                            "query",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，关注的问题或关键词；填写后按相关性返回正文摘录"),
-                        )
-                        .put(
-                            "offset",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，从正文第几个字符开始读取，默认 0；继续读取时传上次返回的 next_offset"),
-                        )
-                        .put(
-                            "max_chars",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，最多返回多少字符，默认 4000，范围 500-12000"),
-                        ),
-                )
-                .put("required", JSONArray().put("url")),
-        ),
-        run = { args ->
-            host.webFetch(
-                url = args.optString("url"),
-                query = args.optString("query"),
-                offset = args.optInt("offset", 0),
-                maxChars = args.optInt("max_chars", 4000),
             )
         },
     )

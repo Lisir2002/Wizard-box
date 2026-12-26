@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 第二阶段迁移到容器工具包的「网络与数据」三件套：
+ * 第二、四阶段迁移到容器工具包的「网络与数据」工具：
  * 静态注册表/策略表已移除，元信息、审批与超时来自 tool.json。
  */
 class ContainerNetworkToolsTest {
@@ -33,19 +33,22 @@ class ContainerNetworkToolsTest {
         assertTrue(prompt.sectionIds.contains("context-memory"))
         assertTrue(prompt.text.contains("extract_data"))
         assertTrue(prompt.text.contains("少量内容"))
+        // 只给 web_fetch 而不给 web_search 时，也应输出网页抓取与调研协作能力说明
+        assertTrue(prompt.text.contains("web_fetch"))
     }
 
     @Test
     fun 网络与数据工具已移出静态注册表和元信息表并进入容器工具目录() {
-        val names = setOf("extract_data", "http_request", "download_file")
+        val names = setOf("extract_data", "http_request", "download_file", "web_fetch")
         assertTrue(CodeModeRegistry.CONTAINER_TOOL_NAMES.containsAll(names))
-        assertEquals(19, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
+        assertEquals(20, CodeModeRegistry.CONTAINER_TOOL_NAMES.size)
         names.forEach { name ->
             assertFalse("$name 不应再出现在静态 METADATA", CodeModeRegistry.METADATA.containsKey(name))
         }
         assertFalse("静态状态变更表不再包含 download_file", CodeModePolicy.isStateChange("download_file"))
         assertFalse(CodeModePolicy.isStateChange("http_request"))
         assertFalse(CodeModePolicy.isStateChange("extract_data"))
+        assertFalse("静态状态变更表不再包含 web_fetch", CodeModePolicy.isStateChange("web_fetch"))
     }
 
     @Test
@@ -81,6 +84,24 @@ class ContainerNetworkToolsTest {
         val downloadProps = download.parameters.getJSONObject("properties")
         listOf("url", "path", "overwrite").forEach { assertTrue("download_file 缺少参数 $it", downloadProps.has(it)) }
 
+        val webFetch = TestToolFixtures.descriptor("web_fetch")
+        assertEquals("网页与数据", webFetch.group)
+        assertEquals("python3", webFetch.runtime)
+        assertEquals("抓取网页正文", webFetch.title)
+        assertEquals(100, webFetch.timeoutSec)
+        assertEquals(true, webFetch.readOnly)
+        assertFalse(webFetch.stateChange)
+        assertEquals("never", webFetch.approvalMode)
+        assertEquals("text", webFetch.output)
+        val webFetchProps = webFetch.parameters.getJSONObject("properties")
+        listOf("url", "query", "offset", "max_chars").forEach {
+            assertTrue("web_fetch 缺少参数 $it", webFetchProps.has(it))
+        }
+        assertFalse("web_fetch 不能有敏感 Cookie 透传参数", webFetchProps.has("cookie") || webFetchProps.has("cookies"))
+        assertEquals(listOf("url"), webFetch.parameters.getJSONArray("required").let { arr ->
+            (0 until arr.length()).map { arr.optString(it) }
+        })
+
         val runner = ContainerToolExecutor { _, _ -> ToolOutcome("stub") }
         val extractTool = extract.toAgentTool(runner, trusted = true)
         assertNull(extractTool.approvalCheck)
@@ -91,6 +112,12 @@ class ContainerNetworkToolsTest {
         val downloadTool = download.toAgentTool(runner, trusted = true)
         assertNotNull(downloadTool.approvalCheck)
         assertTrue(downloadTool.requiresApproval(JSONObject().put("url", "https://example.com/").put("path", "a.bin")))
+        val fetchTool = webFetch.toAgentTool(runner, trusted = true)
+        assertNull("受信任只读 web_fetch 无需审批回调", fetchTool.approvalCheck)
+        assertFalse(fetchTool.requiresApproval(JSONObject().put("url", "https://example.com/article")))
+        assertEquals("只读，无需审批", fetchTool.approvalSummary)
+        assertEquals(false, fetchTool.stateChange)
+        assertNotNull(webFetch.toAgentTool(runner, trusted = false).approvalCheck)
         // 未受信任的只读 extract_data 首次也要审批
         val untrusted = extract.toAgentTool(runner, trusted = false)
         assertTrue(CodeModePolicy.needsApproval(untrusted, JSONObject().put("path", "a.json").put("action", "summary"), emptySet()))
@@ -98,13 +125,13 @@ class ContainerNetworkToolsTest {
     }
 
     @Test
-    fun 冷启动缺少容器工具目录时三个工具返回明确原因() = runBlocking {
+    fun 冷启动缺少容器工具目录时网络与数据工具返回明确原因() = runBlocking {
         val registry = CodeModeRegistry(
             listOf(),
             dynamicLoader = { DynamicToolSet(error = "容器工具运行时 wmb-tool 尚未就绪") },
         )
         assertNotNull(registry.refresh())
-        listOf("extract_data", "http_request", "download_file").forEach { name ->
+        listOf("extract_data", "http_request", "download_file", "web_fetch").forEach { name ->
             assertNull("冷启动时 $name 不在静态注册表", registry.tool(name))
         }
         val result = CodeModeSandbox().execute(
@@ -117,5 +144,14 @@ class ContainerNetworkToolsTest {
         assertTrue(result.output.contains("没有名为 extract_data 的工具"))
         assertTrue(result.output.contains("容器工具目录暂不可用"))
         assertTrue(result.output.contains("wmb-tool 尚未就绪"))
+        val fetchResult = CodeModeSandbox().execute(
+            """tools.web_fetch({url: "https://example.com/article"});""",
+            registry,
+            CodeProgressTracker(),
+            null,
+        ) { _, _ -> ToolOutcome("unused") }
+        assertTrue(fetchResult.isError)
+        assertTrue(fetchResult.output.contains("没有名为 web_fetch 的工具"))
+        assertTrue(fetchResult.output.contains("容器工具目录暂不可用"))
     }
 }

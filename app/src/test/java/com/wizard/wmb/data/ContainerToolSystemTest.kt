@@ -62,7 +62,7 @@ class ContainerToolSystemTest {
     // ---------- 目录解析 ----------
 
     @Test
-    fun 预置目录解析出十九个容器工具且元信息来自tool_json() = runBlocking {
+    fun 预置目录解析出二十个容器工具且元信息来自tool_json() = runBlocking {
         val loaded = catalog({ ContainerToolListResult(TestToolFixtures.preloadListJson(), 0) }).load()
         assertNull(loaded.error)
         assertEquals(TestToolFixtures.preloadNames.toSet(), loaded.tools.map { it.spec.name }.toSet())
@@ -133,11 +133,22 @@ class ContainerToolSystemTest {
         assertEquals(true, downloadFile.stateChange)
         assertEquals("每次调用都需要用户审批", downloadFile.approvalSummary)
 
+        val webFetch = tools.getValue("web_fetch")
+        val webFetchProps = webFetch.spec.parameters.getJSONObject("properties")
+        listOf("url", "query", "offset", "max_chars").forEach {
+            assertTrue("web_fetch 缺少参数 $it", webFetchProps.has(it))
+        }
+        assertFalse(webFetch.requiresApproval(JSONObject().put("url", "https://example.com/article")))
+        assertNull("只读 web_fetch 不需要审批回调", webFetch.approvalCheck)
+        assertEquals(false, webFetch.stateChange)
+        assertEquals("只读，无需审批", webFetch.approvalSummary)
+
         // 分组 / 关键词 / 别名来自 tool.json，而不是 Kotlin 里的旧 METADATA
         assertEquals("文件", metas.getValue("read_file").group)
         assertEquals("网页与数据", metas.getValue("extract_data").group)
         assertEquals("网页与数据", metas.getValue("http_request").group)
         assertEquals("网页与数据", metas.getValue("download_file").group)
+        assertEquals("网页与数据", metas.getValue("web_fetch").group)
         assertEquals("环境与命令", metas.getValue("shell").group)
         assertTrue(metas.getValue("shell").keywords.contains("shell"))
         assertTrue(metas.getValue("write_file").keywords.contains("写文件") || metas.getValue("write_file").aliases.contains("写文件"))
@@ -385,6 +396,9 @@ class ContainerToolSystemTest {
         assertFalse("http_request 不改状态", CodeModePolicy.isStateChange("http_request", registry.tool("http_request")))
         assertTrue("download_file 由 tool.json 声明状态变更", CodeModePolicy.isStateChange("download_file", registry.tool("download_file")))
         assertFalse("extract_data 只读不改状态", CodeModePolicy.isStateChange("extract_data", registry.tool("extract_data")))
+        assertFalse("静态表不再硬编码 web_fetch", CodeModePolicy.isStateChange("web_fetch"))
+        assertFalse("web_fetch 只读不改状态", CodeModePolicy.isStateChange("web_fetch", registry.tool("web_fetch")))
+        assertFalse("web_fetch 无需审批", CodeModePolicy.needsApproval(registry.tool("web_fetch")!!, JSONObject().put("url", "https://example.com/article"), emptySet()))
         assertTrue("未迁移的 Kotlin 工具仍按静态表判定", CodeModePolicy.isStateChange("memory_save"))
         assertTrue(CodeModePolicy.isStateChange("memory_save", null))
     }
@@ -537,6 +551,16 @@ class ContainerToolSystemTest {
         )
         assertFalse(extracted.isError)
         assertTrue(extracted.output.contains("offset=3"))
+
+        // web_fetch 抓取失败：退出码 1，错误原因原样透传
+        outputs += RunResult(markerOutput(1, "", "网页抓取失败：连接或响应超时，可稍后重试（curl: (28) Operation timed out）"), 0)
+        val fetchFailed = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("web_fetch"),
+            JSONObject().put("url", "https://example.com/article"),
+        )
+        assertTrue(fetchFailed.isError)
+        assertTrue(fetchFailed.output.contains("网页抓取失败：连接或响应超时"))
+        assertTrue(fetchFailed.output.contains("Operation timed out"))
         // 参数仍只进 base64 参数文件，命令行不出现 URL 或密钥
         assertTrue(commands.none { it.contains("https://example.com") })
     }

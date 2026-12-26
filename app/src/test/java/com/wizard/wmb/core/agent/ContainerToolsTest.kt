@@ -150,7 +150,6 @@ class ContainerToolsTest {
                 objective: String, queries: List<String>, allowedSites: List<String>, excludeSites: List<String>,
                 publishedAfter: String, publishedBefore: String, depth: String, maxChars: Int, githubType: String,
             ) = ToolOutcome("")
-            override suspend fun webFetch(url: String, query: String, offset: Int, maxChars: Int) = ToolOutcome("")
             override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int) = ToolOutcome("")
             override suspend fun checkpointTool(action: String, id: String, note: String) = ToolOutcome("")
             override suspend fun todoTool(action: String, items: List<TodoItem>, explanation: String) = ToolOutcome("")
@@ -161,19 +160,13 @@ class ContainerToolsTest {
         // 已迁出的容器原生工具由 wmb-tool 预置包提供（见 ContainerToolSystemTest）
         listOf(
             "list_tools", "shell", "read_file", "write_file", "list_dir", "search_files", "delete_path",
-            "extract_data", "http_request", "download_file",
+            "extract_data", "http_request", "download_file", "web_fetch",
             "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
             "find_files", "stat_path", "chmod_path", "diff_file",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
         val searchProps = tools["web_search"]!!.spec.parameters.getJSONObject("properties")
         assertTrue(searchProps.has("site"))
         assertTrue(searchProps.has("fetch_top"))
-        val fetchTool = tools["web_fetch"]!!
-        val fetchProps = fetchTool.spec.parameters.getJSONObject("properties")
-        listOf("url", "query", "offset", "max_chars").forEach { key ->
-            assertTrue("web_fetch 缺少参数 $key", fetchProps.has(key))
-        }
-        assertFalse(fetchTool.requiresApproval(JSONObject()))
         val job = tools["job"]!!
         val jobProps = job.spec.parameters.getJSONObject("properties")
         listOf("action", "command", "id", "offset", "lines").forEach { key ->

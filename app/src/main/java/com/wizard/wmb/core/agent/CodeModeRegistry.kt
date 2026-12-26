@@ -244,7 +244,7 @@ class CodeModeRegistry(
         /** 已迁移到容器工具包（wmb-tool preload）的工具名：容器不可用时沙箱仍给出带原因的清晰错误 */
         val CONTAINER_TOOL_NAMES: Set<String> = linkedSetOf(
             "list_tools", "shell", "read_file", "write_file", "list_dir", "search_files", "delete_path",
-            "extract_data", "http_request", "download_file",
+            "extract_data", "http_request", "download_file", "web_fetch",
             "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
             "find_files", "stat_path", "chmod_path", "diff_file",
         )
@@ -254,7 +254,6 @@ class CodeModeRegistry(
             CodeToolMeta("apk_tool", "环境与命令", "查询或安装 Alpine apk 软件包，例如 python3、node。", listOf("安装", "安装软件", "软件包", "apk", "package", "python", "依赖", "环境"), false),
             CodeToolMeta("job", "环境与命令", "管理后台任务：启动、查看状态与日志、停止、列出。", listOf("后台任务", "后台", "任务", "服务", "日志", "常驻", "job", "background", "server"), false),
             CodeToolMeta("web_search", "网页与数据", "网页搜索：支持查询规划、站点与发布时间过滤、深度控制和相关摘录，GitHub 引擎可按 github_type 搜仓库/代码/用户/单仓库（代码搜索需网页账号登录），返回带编号的证据列表。", listOf("搜索网页", "网页搜索", "搜索", "网页", "搜索引擎", "web", "search", "github", "github_type", "代码搜索", "仓库", "用户", "repo", "code", "users", "抖音", "douyin", "queries", "objective", "depth", "exclude_sites", "published_after", "时效", "过滤", "深度"), true),
-            CodeToolMeta("web_fetch", "网页与数据", "抓取网页正文为近似 Markdown，保留标题、代码与表格，支持按问题提取摘录和分页读取。", listOf("抓取网页", "网页抓取", "抓取", "网页", "正文", "链接", "fetch", "url", "web", "markdown", "章节", "摘录"), true),
             CodeToolMeta("memory_search", "记忆与任务", "只读检索三级作用域记忆向量库（对话 / 工作区 / 全局），支持语义检索、最近记忆与记忆库状态。", listOf("长期记忆", "记忆", "回忆", "检索记忆", "查询记忆", "搜索记忆", "向量", "pgvector", "数据库", "状态", "memory", "search", "recent", "status"), true),
             CodeToolMeta("memory_save", "记忆与任务", "保存一条记忆到指定作用域，默认工作区级；写入全局级需用户审批，相似内容自动去重合并。", listOf("保存记忆", "记住", "写入记忆", "长期记忆", "保存偏好", "记忆类型", "作用域", "memory", "save", "store", "remember"), false),
             CodeToolMeta("memory_review", "记忆与任务", "整理记忆：查看待审批的全局记忆提升，批准、留在工作区或丢弃，以及按编号删除记忆。", listOf("待审批", "全局记忆", "记忆审批", "删除记忆", "清理记忆", "审批", "memory", "review", "pending", "approve", "delete"), false),
