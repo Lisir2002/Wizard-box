@@ -19,6 +19,8 @@ object TestToolFixtures {
     val preloadNames: List<String> = listOf(
         "list_tools", "shell", "read_file", "write_file", "list_dir", "search_files", "delete_path",
         "extract_data", "http_request", "download_file",
+        "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
+        "find_files", "stat_path", "chmod_path", "diff_file",
     )
 
     fun preloadDir(): File = listOf(

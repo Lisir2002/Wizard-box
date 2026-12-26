@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "name": "make_dir",
+  "version": "1.0.0",
+  "title": "创建文件夹",
+  "description": "在容器内创建文件夹，可一次创建多级目录；已存在时不会报错。",
+  "group": "文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["创建目录", "新建目录", "文件夹", "mkdir", "make", "dir"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": "always",
+  "timeoutSec": 60,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "要创建的目录路径，相对 /root 或 /root/ 下的绝对路径"
+      }
+    },
+    "required": ["path"]
+  },
+  "examples": []
+}

@@ -26,6 +26,8 @@ PRELOAD_TOOLS = [
     "list_tools", "shell", "read_file", "write_file",
     "list_dir", "delete_path", "search_files",
     "extract_data", "http_request", "download_file",
+    "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
+    "find_files", "stat_path", "chmod_path", "diff_file",
 ]
 
 
@@ -544,6 +546,24 @@ class PreloadSmokeTests(unittest.TestCase):
                                  group="网页与数据", timeoutSec=70),
             "download_file": dict(readOnly=False, stateChange=True, approval="always",
                                   group="网页与数据", timeoutSec=100),
+            "edit_file": dict(readOnly=False, stateChange=True, approval="always",
+                              group="文件", timeoutSec=60),
+            "apply_patch": dict(readOnly=False, stateChange=True, approval="always",
+                                group="文件", timeoutSec=90),
+            "make_dir": dict(readOnly=False, stateChange=True, approval="always",
+                             group="文件", timeoutSec=60),
+            "copy_path": dict(readOnly=False, stateChange=True, approval="always",
+                              group="文件", timeoutSec=60),
+            "move_path": dict(readOnly=False, stateChange=True, approval="always",
+                              group="文件", timeoutSec=60),
+            "find_files": dict(readOnly=True, stateChange=False, approval="never",
+                               group="文件", timeoutSec=90),
+            "stat_path": dict(readOnly=True, stateChange=False, approval="never",
+                              group="文件", timeoutSec=60),
+            "chmod_path": dict(readOnly=False, stateChange=True, approval="always",
+                               group="文件", timeoutSec=60),
+            "diff_file": dict(readOnly=True, stateChange=False, approval="never",
+                              group="文件", timeoutSec=90),
         }
         for name, want in expected.items():
             with open(os.path.join(PRELOAD, name, "tool.json"), encoding="utf-8") as f:

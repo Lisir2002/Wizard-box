@@ -245,21 +245,14 @@ class CodeModeRegistry(
         val CONTAINER_TOOL_NAMES: Set<String> = linkedSetOf(
             "list_tools", "shell", "read_file", "write_file", "list_dir", "search_files", "delete_path",
             "extract_data", "http_request", "download_file",
+            "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
+            "find_files", "stat_path", "chmod_path", "diff_file",
         )
 
         /** 现有全部静态工具的元信息；容器工具元信息来自 tool.json，不写在这里 */
         val METADATA: Map<String, CodeToolMeta> = listOf(
             CodeToolMeta("apk_tool", "环境与命令", "查询或安装 Alpine apk 软件包，例如 python3、node。", listOf("安装", "安装软件", "软件包", "apk", "package", "python", "依赖", "环境"), false),
             CodeToolMeta("job", "环境与命令", "管理后台任务：启动、查看状态与日志、停止、列出。", listOf("后台任务", "后台", "任务", "服务", "日志", "常驻", "job", "background", "server"), false),
-            CodeToolMeta("edit_file", "文件", "对已有文本文件做精确字符串替换编辑。", listOf("改文件", "修改文件", "编辑", "修改", "替换", "更新", "edit", "file", "replace"), false),
-            CodeToolMeta("apply_patch", "文件", "应用统一的多文件补丁（diff/patch）。", listOf("打补丁", "应用补丁", "补丁", "patch", "diff", "修改", "apply"), false),
-            CodeToolMeta("make_dir", "文件", "创建目录，可一次创建多级父目录。", listOf("创建目录", "新建目录", "文件夹", "mkdir", "make", "dir"), false),
-            CodeToolMeta("copy_path", "文件", "复制文件或目录，复制目录需 recursive。", listOf("复制", "拷贝", "copy", "cp", "文件", "目录"), false),
-            CodeToolMeta("move_path", "文件", "移动或重命名文件、目录。", listOf("移动文件", "重命名", "move", "mv", "rename"), false),
-            CodeToolMeta("find_files", "文件", "按文件名 glob 查找文件或目录，按修改时间从新到旧返回。", listOf("查找文件", "找文件", "文件名", "glob", "find", "files"), true),
-            CodeToolMeta("stat_path", "文件", "查看路径类型、大小、权限、修改时间与软链接目标。", listOf("属性", "状态", "大小", "权限", "stat", "info"), true),
-            CodeToolMeta("chmod_path", "文件", "修改文件或目录的权限位。", listOf("权限", "chmod", "permission", "mode"), false),
-            CodeToolMeta("diff_file", "文件", "查看文件的标准统一 diff：对比检查点或对比两个文件。", listOf("差异", "diff", "比较", "文件", "改动"), true),
             CodeToolMeta("web_search", "网页与数据", "网页搜索：支持查询规划、站点与发布时间过滤、深度控制和相关摘录，GitHub 引擎可按 github_type 搜仓库/代码/用户/单仓库（代码搜索需网页账号登录），返回带编号的证据列表。", listOf("搜索网页", "网页搜索", "搜索", "网页", "搜索引擎", "web", "search", "github", "github_type", "代码搜索", "仓库", "用户", "repo", "code", "users", "抖音", "douyin", "queries", "objective", "depth", "exclude_sites", "published_after", "时效", "过滤", "深度"), true),
             CodeToolMeta("web_fetch", "网页与数据", "抓取网页正文为近似 Markdown，保留标题、代码与表格，支持按问题提取摘录和分页读取。", listOf("抓取网页", "网页抓取", "抓取", "网页", "正文", "链接", "fetch", "url", "web", "markdown", "章节", "摘录"), true),
             CodeToolMeta("memory_search", "记忆与任务", "只读检索三级作用域记忆向量库（对话 / 工作区 / 全局），支持语义检索、最近记忆与记忆库状态。", listOf("长期记忆", "记忆", "回忆", "检索记忆", "查询记忆", "搜索记忆", "向量", "pgvector", "数据库", "状态", "memory", "search", "recent", "status"), true),

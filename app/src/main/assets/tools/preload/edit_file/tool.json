@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "name": "edit_file",
+  "version": "1.0.0",
+  "title": "编辑文件",
+  "description": "在容器内对文本文件做精确替换：把文件中完全匹配的 old_text 换成 new_text。默认要求 old_text 只出现一次；需要替换所有出现位置时把 replace_all 设为 true。修改前先 read_file 确认原文，old_text 要包含足够上下文，保留缩进和换行；只适合 32KB 以内的文本文件。",
+  "group": "文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["改文件", "修改文件", "编辑", "修改", "替换", "更新", "edit", "file", "replace"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": "always",
+  "timeoutSec": 60,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "要编辑的文件路径，相对容器 /root 或 /root/ 下的绝对路径"
+      },
+      "old_text": {
+        "type": "string",
+        "description": "要被替换的原文，必须与文件内容完全一致"
+      },
+      "new_text": {
+        "type": "string",
+        "description": "替换后的新文本；传空字符串表示删除 old_text"
+      },
+      "replace_all": {
+        "type": "boolean",
+        "description": "可选，true 时替换全部匹配位置，默认 false 只允许唯一匹配"
+      }
+    },
+    "required": ["path", "old_text", "new_text"]
+  },
+  "examples": []
+}

@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "name": "find_files",
+  "version": "1.0.0",
+  "title": "查找文件",
+  "description": "在容器内按文件名或路径的 glob 模式查找文件，结果按修改时间从新到旧排列。支持 *、?、**、{a,b}，例如 *.kt、**/*.md、src/**/*.ts；不含 / 的模式匹配任意目录下的文件名。默认跳过隐藏文件与 .git、node_modules；只读操作，不需要审批。",
+  "group": "文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["查找文件", "找文件", "文件名", "glob", "find", "files"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 90,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "pattern": {
+        "type": "string",
+        "description": "glob 模式，例如 *.kt、**/*.json、src/**/*.ts"
+      },
+      "path": {
+        "type": "string",
+        "description": "可选，搜索起始目录，默认 /root"
+      },
+      "type": {
+        "type": "string",
+        "description": "可选，查找类型：file（默认）、dir 或 any"
+      },
+      "max_depth": {
+        "type": "integer",
+        "description": "可选，最大搜索深度，默认 10，范围 1-30"
+      },
+      "include_hidden": {
+        "type": "boolean",
+        "description": "可选，是否包含隐藏文件，默认 false"
+      },
+      "max_results": {
+        "type": "integer",
+        "description": "可选，最多返回多少条，默认 100，范围 1-200"
+      }
+    },
+    "required": ["pattern"]
+  },
+  "examples": []
+}

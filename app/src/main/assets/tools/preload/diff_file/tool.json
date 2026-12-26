@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "name": "diff_file",
+  "version": "1.0.0",
+  "title": "文件差异",
+  "description": "查看文件改了什么，返回标准统一 diff（--- 旧版本 / +++ 新版本 / @@ 行号区段）。path 指定工作区文件；传 checkpoint（省略则用最近检查点）对比该文件在检查点快照与当前内容的差异；传 other 对比工作区内另一个当前文件；other 和 checkpoint 只能选一个。path 省略或传 . 且指定 checkpoint 时，对比整个工作区在检查点快照与当前状态之间的差异。context 控制差异前后保留的上下文行数（默认 3，范围 0-10）；内容较长时用 offset 继续读取后面的行。只读操作，不会修改文件。",
+  "group": "文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["差异", "diff", "比较", "文件", "改动"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": true,
+  "stateChange": false,
+  "approval": "never",
+  "timeoutSec": 90,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "要比较的工作区文件，相对 /root，例如 src/Main.kt；省略或传 . 时配合 checkpoint 对比整个工作区"
+      },
+      "other": {
+        "type": "string",
+        "description": "可选，工作区里的另一个当前文件，与 path 对比"
+      },
+      "checkpoint": {
+        "type": "string",
+        "description": "可选，检查点编号；不传且未传 other 时使用最近一个检查点"
+      },
+      "context": {
+        "type": "integer",
+        "description": "可选，差异前后显示的上下文行数，默认 3，范围 0-10"
+      },
+      "offset": {
+        "type": "integer",
+        "description": "可选，从差异输出的第多少行开始读取，默认 0；用于继续读取被截断的差异"
+      },
+      "max_lines": {
+        "type": "integer",
+        "description": "可选，本次最多返回多少行差异，默认 120，范围 20-400"
+      }
+    }
+  },
+  "examples": []
+}

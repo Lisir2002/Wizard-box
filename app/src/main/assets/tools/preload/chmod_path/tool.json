@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "name": "chmod_path",
+  "version": "1.0.0",
+  "title": "修改文件权限",
+  "description": "在容器内修改 /root 下文件或目录的权限，例如让脚本可执行：mode=755 或 u+x。支持三位/四位八进制或符号模式；recursive=true 时递归修改目录。",
+  "group": "文件",
+  "runtime": "python3",
+  "entry": "main.py",
+  "keywords": ["权限", "chmod", "permission", "mode"],
+  "aliases": [],
+  "notFor": [],
+  "readOnly": false,
+  "stateChange": true,
+  "approval": "always",
+  "timeoutSec": 60,
+  "output": "text",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "相对 /root 的路径，或 /root/ 下的绝对路径"
+      },
+      "mode": {
+        "type": "string",
+        "description": "权限模式，如 755、644、u+x"
+      },
+      "recursive": {
+        "type": "boolean",
+        "description": "可选，true 时递归修改目录内所有条目，默认 false"
+      }
+    },
+    "required": ["path", "mode"]
+  },
+  "examples": []
+}

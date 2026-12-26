@@ -62,7 +62,7 @@ class ContainerToolSystemTest {
     // ---------- 目录解析 ----------
 
     @Test
-    fun 预置目录解析出十个容器工具且元信息来自tool_json() = runBlocking {
+    fun 预置目录解析出十九个容器工具且元信息来自tool_json() = runBlocking {
         val loaded = catalog({ ContainerToolListResult(TestToolFixtures.preloadListJson(), 0) }).load()
         assertNull(loaded.error)
         assertEquals(TestToolFixtures.preloadNames.toSet(), loaded.tools.map { it.spec.name }.toSet())
@@ -539,6 +539,39 @@ class ContainerToolSystemTest {
         assertTrue(extracted.output.contains("offset=3"))
         // 参数仍只进 base64 参数文件，命令行不出现 URL 或密钥
         assertTrue(commands.none { it.contains("https://example.com") })
+    }
+
+    @Test
+    fun 执行器透传文件工具错误与分页输出() = runBlocking {
+        val commands = mutableListOf<String>()
+        val outputs = ArrayDeque<RunResult>()
+        outputs += RunResult(markerOutput(1, "", "old_text 在文件中出现了 2 次，请补充更多上下文使其唯一，或把 replace_all 设为 true"), 0)
+        val failed = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("edit_file"),
+            JSONObject().put("path", "secret.txt").put("old_text", "a").put("new_text", "b"),
+        )
+        assertTrue(failed.isError)
+        assertTrue(failed.output.contains("出现了 2 次"))
+
+        outputs += RunResult(markerOutput(0, "已在容器内应用补丁（2 项操作）：\n新增 a.txt\n修改 b.txt", ""), 0)
+        val patched = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("apply_patch"),
+            JSONObject().put("patch", "*** Begin Patch\n*** End Patch"),
+        )
+        assertFalse(patched.isError)
+        assertTrue(patched.output.contains("已在容器内应用补丁（2 项操作）"))
+
+        outputs += RunResult(markerOutput(0, "文件差异：a.txt → b.txt\n差异统计：共 8 行\n已显示第 1-8 行（共 20 行）。继续读取请传 offset=8。", ""), 0)
+        val diffed = runnerWith(outputs, commands).execute(
+            TestToolFixtures.descriptor("diff_file"),
+            JSONObject().put("path", "secret.txt").put("other", "b.txt"),
+        )
+        assertFalse(diffed.isError)
+        assertTrue(diffed.output.contains("继续读取请传 offset=8"))
+
+        // 参数与正文仍只经参数文件传递，命令行不出现路径或补丁内容
+        assertTrue(commands.any { it.contains("/usr/local/bin/wmb-tool run 'edit_file'") })
+        assertTrue(commands.none { it.contains("secret.txt") || it.contains("*** Begin Patch") })
     }
 
     @Test

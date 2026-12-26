@@ -134,14 +134,6 @@ class ContainerToolsTest {
     fun 工具清单包含容器内文件管理工具与审批标记() {
         val host = object : ToolHost {
             override suspend fun documentExtract(path: String, id: String, file: String, format: String, offset: Int, limit: Int) = ToolOutcome("")
-            override suspend fun editFile(path: String, oldText: String, newText: String, replaceAll: Boolean) = ToolOutcome("")
-            override suspend fun makeDir(path: String) = ToolOutcome("")
-            override suspend fun copyPath(source: String, destination: String, recursive: Boolean) = ToolOutcome("")
-            override suspend fun movePath(source: String, destination: String) = ToolOutcome("")
-            override suspend fun findFiles(pattern: String, path: String, type: String, maxDepth: Int, includeHidden: Boolean, maxResults: Int) = ToolOutcome("")
-            override suspend fun statPath(path: String) = ToolOutcome("")
-            override suspend fun applyPatch(patch: String) = ToolOutcome("")
-            override suspend fun chmodPath(path: String, mode: String, recursive: Boolean) = ToolOutcome("")
             override suspend fun apkTool(action: String, packages: String) = ToolOutcome("")
             override suspend fun memoryTool(action: String, content: String, query: String, id: Long, limit: Int, kind: String, minScore: Double, scope: String) = ToolOutcome("")
             override suspend fun memoryStoreBatch(drafts: List<MemoryDraft>) = ToolOutcome("")
@@ -164,36 +156,15 @@ class ContainerToolsTest {
             override suspend fun todoTool(action: String, items: List<TodoItem>, explanation: String) = ToolOutcome("")
             override suspend fun workspaceStatus() = ToolOutcome("")
             override suspend fun scratchTool(action: String, memory: ScratchMemory) = ToolOutcome("")
-            override suspend fun diffFile(path: String, other: String, checkpoint: String, context: Int, offset: Int, maxLines: Int) = ToolOutcome("")
         }
         val tools = AgentTools.registry(host).associateBy { it.spec.name }
         // 已迁出的容器原生工具由 wmb-tool 预置包提供（见 ContainerToolSystemTest）
         listOf(
             "list_tools", "shell", "read_file", "write_file", "list_dir", "search_files", "delete_path",
             "extract_data", "http_request", "download_file",
+            "edit_file", "apply_patch", "make_dir", "copy_path", "move_path",
+            "find_files", "stat_path", "chmod_path", "diff_file",
         ).forEach { name -> assertNull("$name 应已迁出 Kotlin 注册表", tools[name]) }
-        val fileTools = listOf(
-            "make_dir", "copy_path", "move_path", "edit_file", "apply_patch",
-            "find_files", "stat_path", "chmod_path",
-        )
-        fileTools.forEach { name -> assertTrue("缺少工具 $name", tools.containsKey(name)) }
-        listOf(
-            "make_dir", "copy_path", "move_path", "edit_file",
-            "apply_patch", "chmod_path",
-        ).forEach { name ->
-            assertTrue("$name 需要审批", tools[name]!!.requiresApproval(JSONObject()))
-        }
-        listOf("find_files", "stat_path").forEach { name ->
-            assertFalse("$name 不应需要审批", tools[name]!!.requiresApproval(JSONObject()))
-        }
-        val findProps = tools["find_files"]!!.spec.parameters.getJSONObject("properties")
-        listOf("pattern", "path", "type", "max_depth", "include_hidden", "max_results").forEach {
-            assertTrue("find_files 缺少参数 $it", findProps.has(it))
-        }
-        val editProps = tools["edit_file"]!!.spec.parameters.getJSONObject("properties")
-        listOf("path", "old_text", "new_text", "replace_all").forEach { key ->
-            assertTrue("edit_file 缺少参数 $key", editProps.has(key))
-        }
         val searchProps = tools["web_search"]!!.spec.parameters.getJSONObject("properties")
         assertTrue(searchProps.has("site"))
         assertTrue(searchProps.has("fetch_top"))
@@ -253,12 +224,6 @@ class ContainerToolsTest {
         assertTrue("批准全局记忆需审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"approve\",\"id\":1}")))
         assertTrue("删除记忆需审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"delete\",\"id\":1}")))
         assertFalse("查看待审批免审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"pending\"}")))
-        val diffFile = tools["diff_file"]!!
-        val diffProps = diffFile.spec.parameters.getJSONObject("properties")
-        listOf("path", "other", "checkpoint", "context", "offset", "max_lines").forEach { key ->
-            assertTrue("diff_file 缺少参数 $key", diffProps.has(key))
-        }
-        assertFalse("diff_file 不应需要审批", diffFile.requiresApproval(JSONObject("{\"path\":\"a.txt\"}")))
         val askUser = tools["ask_user"]!!
         val askProps = askUser.spec.parameters.getJSONObject("properties")
         assertTrue("ask_user 缺少 questions", askProps.has("questions"))
