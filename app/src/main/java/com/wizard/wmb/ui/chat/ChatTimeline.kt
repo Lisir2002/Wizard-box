@@ -103,7 +103,7 @@ internal fun AssistantTimeline(
     streaming: Boolean,
     toggles: SnapshotStateMap<String, Boolean>,
     onDecision: (Boolean, Boolean) -> Unit = { _, _ -> },
-    onOpenOp: (ChatOp) -> Unit = {},
+    onOpenOp: (String, ChatOp) -> Unit = { _, _ -> },
     onOpenArtifact: (String) -> Unit = {},
     onOpenThinking: (ChatThinking) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -228,7 +228,7 @@ private fun ProcessStrip(
     defaultExpanded: Boolean,
     toggles: SnapshotStateMap<String, Boolean>,
     onDecision: (Boolean, Boolean) -> Unit,
-    onOpenOp: (ChatOp) -> Unit,
+    onOpenOp: (String, ChatOp) -> Unit,
     onOpenThinking: (ChatThinking) -> Unit,
 ) {
     val t = LocalTokens.current
@@ -746,7 +746,7 @@ private fun OpsBlock(
     toggles: SnapshotStateMap<String, Boolean>,
     defaultExpanded: Boolean,
     onDecision: (Boolean, Boolean) -> Unit,
-    onOpenOp: (ChatOp) -> Unit,
+    onOpenOp: (String, ChatOp) -> Unit,
 ) {
     val t = LocalTokens.current
     val waiting = ops.items.any { it.approval == ChatApproval.Pending }
@@ -808,7 +808,7 @@ private fun OpsBlock(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 ops.items.forEach { item ->
-                    OpRow(item = item, onDecision = onDecision, onOpenOp = onOpenOp)
+                    OpRow(item = item, onDecision = onDecision, onOpenOp = { clicked -> onOpenOp(ops.id, clicked) })
                 }
             }
         }

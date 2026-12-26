@@ -83,6 +83,7 @@ import com.wizard.wmb.core.model.ChatBlock
 import com.wizard.wmb.core.model.ChatMessage
 import com.wizard.wmb.core.model.ChatThinking
 import com.wizard.wmb.core.model.ChatOp
+import com.wizard.wmb.core.model.resolveDetailOp
 import com.wizard.wmb.core.model.ChatRole
 import com.wizard.wmb.core.model.activeAiChat
 import com.wizard.wmb.data.Repository
@@ -163,6 +164,7 @@ fun ChatScreen(
     var input by rememberSaveable { mutableStateOf("") }
     val inputFocus = remember { FocusRequester() }
     var detailOpId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailBlockId by rememberSaveable { mutableStateOf<String?>(null) }
     var formulaPreview by remember(conversation.id) { mutableStateOf<FormulaPreviewRequest?>(null) }
     var mathArtifact by remember(conversation.id) { mutableStateOf<String?>(null) }
     var thinkingPreview by remember(conversation.id) { mutableStateOf<ChatThinking?>(null) }
@@ -196,14 +198,9 @@ fun ChatScreen(
         else -> null
     }
     val streamingId = if (state.generating) lastMessage?.id else null
-    // 详情弹层按 id 从最新消息里取操作项，流式执行中的状态变化也能实时反映到弹层里
-    val detailOp: ChatOp? = remember(messages, detailOpId) {
-        val target = detailOpId ?: return@remember null
-        messages.asSequence()
-            .flatMap { it.blocks.asSequence() }
-            .filterIsInstance<ChatBlock.Operations>()
-            .flatMap { it.items.asSequence() }
-            .firstOrNull { it.id == target }
+    // 详情弹层按操作块 + 操作 ID 定位，避免旧记录里内部工具 ID 重名时点开后串到别条记录
+    val detailOp: ChatOp? = remember(messages, detailBlockId, detailOpId) {
+        resolveDetailOp(messages, detailBlockId, detailOpId)
     }
     // 输入框上方任务清单：直接从消息里的 todo 调用推导，工具完成或清单变化时随重组即时更新
     val todoState = remember(messages, state.generating) {
@@ -357,7 +354,10 @@ fun ChatScreen(
                                         streaming = message.id == streamingId,
                                         toggles = toggles,
                                         onDecision = { allow, trust -> vm.respondApproval(allow, trust) },
-                                        onOpenOp = { op -> detailOpId = op.id },
+                                        onOpenOp = { blockId, op ->
+                                            detailBlockId = blockId
+                                            detailOpId = op.id
+                                        },
                                         onOpenArtifact = { raw -> mathArtifact = raw },
                                         onOpenThinking = { thinking -> thinkingPreview = thinking },
                                     )
@@ -419,7 +419,10 @@ fun ChatScreen(
                 if (detailOp != null) {
                     ToolDetailSheet(
                         op = detailOp,
-                        onDismiss = { detailOpId = null },
+                        onDismiss = {
+                            detailOpId = null
+                            detailBlockId = null
+                        },
                     )
                 }
                 state.pendingQuestion?.let { questions ->

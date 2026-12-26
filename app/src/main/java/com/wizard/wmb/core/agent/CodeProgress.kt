@@ -255,7 +255,7 @@ class CodeStageLedger(
             index = record.entries.size,
             tool = tool,
             args = CodeProgressTracker.canonicalArgs(args),
-            outcome = outcome.output.take(4_000),
+            outcome = outcome.output.take(if (tool == "web_search" || tool == "web_fetch") STAGE_SEARCH_OUTPUT_CAP else 4_000),
             isError = outcome.isError,
             sideEffect = sideEffect,
         )
@@ -293,6 +293,7 @@ class CodeStageLedger(
     private fun persist() = runCatching { store.save(record) }
 
     companion object {
+        private const val STAGE_SEARCH_OUTPUT_CAP = 16_000
         const val STATUS_RUNNING = "running"
         const val STATUS_SUSPENDED = "suspended"
         const val STATUS_COMPLETED = "completed"

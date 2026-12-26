@@ -123,6 +123,24 @@ internal suspend fun <T> runToolOffMain(block: suspend () -> T): T =
 internal fun snapshotToolOps(items: List<ChatOp>): List<ChatOp> = items.toList()
 
 /**
+ * 内部工具操作的唯一 ID：带上外层调用 ID，避免不同代码块各自从 1 编号时撞车，
+ * 详情弹层也就能稳定定位到真正被点开的那一条。
+ */
+internal fun innerOpId(outerCallId: String, seq: Int): String = outerCallId + "-inner-" + seq
+
+/**
+ * UI 侧保留的内部工具输出上限。
+ *
+ * 搜索/网页工具的输出本身就是给用户查看的证据清单，详情页还要据此解析结果卡片，
+ * 不能再按普通工具的短摘要截断；其余工具仍只保留简短摘要，避免对话记录膨胀。
+ */
+internal fun innerOpOutputLimit(toolName: String, hasArtifact: Boolean): Int = when {
+    hasArtifact -> 2_000
+    toolName == "web_search" || toolName == "web_fetch" -> 16_000
+    else -> 400
+}
+
+/**
  * Code Mode 脚本回调回到宿主的桥接执行入口。
  *
  * Rhino 在求值线程上同步调用 bridge 回调；回调是普通函数类型，闭包不携带外层协程上下文，
@@ -1002,13 +1020,13 @@ class ChatViewModel(
                 fun appendInnerOp(name: String, innerArgs: JSONObject, summary: String, outcome: ToolOutcome) {
                     innerOpSeq += 1
                     val op = ChatOp(
-                        id = "inner-${items.size}-$innerOpSeq",
+                        id = innerOpId(call.id.ifBlank { opsId }, innerOpSeq),
                         kind = ChatOpKind.Tool,
                         name = name,
                         detail = summary,
                         args = innerArgs.toString(),
                         state = if (outcome.isError) ChatOpState.Failed else ChatOpState.Done,
-                        output = outcome.output.take(if (outcome.artifact.isNotBlank()) 2000 else 400),
+                        output = outcome.output.take(innerOpOutputLimit(name, outcome.artifact.isNotBlank())),
                         artifact = outcome.artifact.take(120_000),
                     )
                     items.add(op)

@@ -52,6 +52,7 @@ internal class WebSearchHost(
     private val searchCacheLimit = 16_000
     private val searchCacheDir = "/root/.cache/wizard-search"
 
+
     private data class SearchRequest(
         val provider: String,
         val query: String,
@@ -264,9 +265,11 @@ internal class WebSearchHost(
     }
 
     private suspend fun searchBing(req: SearchRequest): ToolOutcome {
-        val queries = req.queries.map { item ->
-            val withSites = WebSearchOptimizer.applySiteFilters(item, req.allowedSites, req.excludeSites)
-            WebSearchOptimizer.applyTimeRange(withSites, req.timeRange)
+        // 时间范围只做本地过滤与排序加权，不再把“最近一年”之类的词拼进查询：
+        // 中文多词查询追加这类提示后，必应反而更容易只召回含“最近”二字的无关新闻。
+        val expanded = WebSearchOptimizer.expandBingQueries(req.queries)
+        val queries = expanded.map { item ->
+            WebSearchOptimizer.applySiteFilters(item, req.allowedSites, req.excludeSites)
         }.distinct()
         val limit = candidateLimit(req)
         val attempts = coroutineScope {
@@ -282,7 +285,11 @@ internal class WebSearchHost(
                 true,
             )
         }
-        val hits = WebSearchOptimizer.rank(req.query, lists, req.count, options = req.rankOptions)
+        val rankOptions = req.rankOptions.copy(
+            alternateQueries = expanded,
+            minTermCoverage = MIN_BING_TERM_COVERAGE,
+        )
+        val hits = WebSearchOptimizer.rank(req.query, lists, req.count, options = rankOptions)
         if (hits.isEmpty()) {
             val detail = filterHints(req)
             return ToolOutcome(
@@ -633,33 +640,64 @@ internal class WebSearchHost(
         return hostFile
     }
 
+    /**
+     * 必应免密钥通道。
+     *
+     * 不携带会话语言 Cookie 时，必应会把中文长查询的首词当成词典释义返回（例如搜博客却给“最近”歌曲）；
+     * 带上 SRCHHPGUSR 后再分别尝试 RSS 与移动 HTML：RSS 命中相关性足够就提前返回，
+     * 否则再取 HTML 并选相关性更好的一份，减少单通道抽风导致的整页噪声。
+     */
     private suspend fun bingSearch(query: String, limit: Int): List<WebSearchHit> {
-        val rss = runCatchingCancellable {
-            fetchTextRetry(
+        var lastError: Throwable? = null
+        val fromRss = try {
+            val xml = fetchTextRetry(
                 "https://www.bing.com/search?q=" + encode(query) + "&format=rss&count=" + limit +
                     "&setmkt=zh-CN&setlang=zh-CN",
                 mapOf(
                     "User-Agent" to mobileUserAgent,
                     "Accept" to "application/rss+xml, application/xml, text/xml, */*",
+                    "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+                    "Cookie" to BING_LANGUAGE_COOKIE,
                 ),
                 "GET",
                 null,
                 2,
             )
-        }.getOrNull()
-        val fromRss = rss?.let { WebSearchParser.parseBingRss(it, limit) }.orEmpty()
-        if (fromRss.isNotEmpty()) return fromRss
-        val html = fetchTextRetry(
-            "https://www.bing.com/search?q=" + encode(query) + "&setlang=zh-hans",
-            mapOf(
-                "User-Agent" to mobileUserAgent,
-                "Accept" to "text/html,application/xhtml+xml",
-            ),
-            "GET",
-            null,
-            2,
-        )
-        return WebSearchParser.parseBingHtml(html, limit)
+            WebSearchParser.parseBingRss(xml, limit)
+        } catch (error: Throwable) {
+            error.rethrowIfCancellation()
+            lastError = error
+            emptyList()
+        }
+        if (fromRss.isNotEmpty() && WebSearchOptimizer.topicality(query, fromRss) >= BING_GOOD_TOPICALITY) {
+            return fromRss
+        }
+        val fromHtml = try {
+            val html = fetchTextRetry(
+                "https://www.bing.com/search?q=" + encode(query) + "&count=" + limit +
+                    "&setmkt=zh-CN&setlang=zh-CN",
+                mapOf(
+                    "User-Agent" to BING_MOBILE_SAFARI_UA,
+                    "Accept" to "text/html,application/xhtml+xml",
+                    "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+                    "Cookie" to BING_LANGUAGE_COOKIE,
+                ),
+                "GET",
+                null,
+                2,
+            )
+            WebSearchParser.parseBingHtml(html, limit)
+        } catch (error: Throwable) {
+            error.rethrowIfCancellation()
+            lastError = error
+            emptyList()
+        }
+        if (fromRss.isEmpty() && fromHtml.isEmpty() && lastError != null) throw lastError!!
+        return if (WebSearchOptimizer.topicality(query, fromHtml) > WebSearchOptimizer.topicality(query, fromRss)) {
+            fromHtml
+        } else {
+            fromRss.ifEmpty { fromHtml }
+        }
     }
 
     /** 抓取排在前面的结果网页，并只提取与查询/目标相关的少量正文 */
@@ -739,5 +777,15 @@ internal class WebSearchHost(
             SearchProviderConfig.PRIMARY_GITHUB,
             SearchProviderConfig.PRIMARY_DOUYIN,
         )
+
+        /** 让必应按中文站点语境返回正常网页结果，而不是把首词当词典释义 */
+        const val BING_LANGUAGE_COOKIE = "SRCHHPGUSR=SRCHLANG=zh-Hans"
+        const val BING_MOBILE_SAFARI_UA =
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 " +
+                "(KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1"
+        /** 一条结果对查询词项覆盖达到该比例就视为本次通道召回正常，无需再兜底 */
+        const val BING_GOOD_TOPICALITY = 0.5
+        /** 重排时要求的最低词面覆盖率：过滤只擦到“最近”等单个常见词的无关新闻 */
+        const val MIN_BING_TERM_COVERAGE = 0.12
     }
 }

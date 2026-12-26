@@ -36,6 +36,8 @@ object WebSearchParser {
     private val LINK = Regex("<link>(.*?)</link>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
     private val DESCRIPTION = Regex("<description>(.*?)</description>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
     private val PUB_DATE = Regex("<pubDate>(.*?)</pubDate>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val H2_THEN_LINK = Regex("<h2[^>]*>\\s*<a[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val LINK_THEN_H2 = Regex("<a[^>]*href=\"([^\"]+)\"[^>]*>\\s*<h2[^>]*>(.*?)</h2>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 
     fun parseBingRss(xml: String, limit: Int, source: String = "bing"): List<WebSearchHit> {
         val hits = mutableListOf<WebSearchHit>()
@@ -61,8 +63,8 @@ object WebSearchParser {
         for (block in blocks) {
             if (hits.size >= limit) break
             val body = block.value
-            val anchor = Regex("<h2[^>]*>\\s*<a[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-                .find(body) ?: continue
+            // 桌面页多为 <h2><a href>标题</a></h2>；移动 Safari 页则是 <a href><h2>标题</h2></a>
+            val anchor = H2_THEN_LINK.find(body) ?: LINK_THEN_H2.find(body) ?: continue
             val link = unwrapBingRedirect(decodeEntities(anchor.groupValues[1]))
             val title = cleanText(anchor.groupValues[2])
             val snippet = Regex("<p[^>]*>(.*?)</p>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))

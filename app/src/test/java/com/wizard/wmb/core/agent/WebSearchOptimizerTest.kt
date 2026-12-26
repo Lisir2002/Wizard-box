@@ -181,4 +181,77 @@ class WebSearchOptimizerTest {
         assertEquals("https://docs.example.com/target", ranked.first().url)
         assertEquals(2, ranked.size)
     }
+
+    @Test
+    fun 长中文问句改写为短语检索且保留原始查询() {
+        assertEquals("\"个人博客\" 推荐", WebSearchOptimizer.bingFriendlyQuery("最近很火爆的个人博客"))
+        assertEquals("\"个人博客\" 推荐", WebSearchOptimizer.bingFriendlyQuery("2026 值得关注的个人博客 推荐"))
+        assertEquals("\"独立博客\" 推荐", WebSearchOptimizer.bingFriendlyQuery("国内独立博客 排行 热门 2025"))
+        assertEquals("", WebSearchOptimizer.bingFriendlyQuery("小米 17 评测"))
+        assertEquals("", WebSearchOptimizer.bingFriendlyQuery("Alpine PostgreSQL"))
+        assertEquals(
+            listOf("最近很火爆的个人博客", "\"个人博客\" 推荐"),
+            WebSearchOptimizer.expandBingQueries(listOf("最近很火爆的个人博客")),
+        )
+    }
+
+    @Test
+    fun 仅命中首词的时效新闻不会盖过真正相关的旧结果() {
+        val now = java.time.Instant.parse("2026-12-26T00:00:00Z").toEpochMilli()
+        val noise = WebSearchHit(
+            "中国新闻_央视网 (cctv.com)",
+            "https://news.cctv.com/china/",
+            "最近，某文物展在中国国家博物馆展出，近400件（套）回归文物集中亮相。",
+            published = "2026-12-26",
+            source = "bing",
+        )
+        val blog = WebSearchHit(
+            "2026最值得关注的15个程序员个人博客 - 知乎",
+            "https://www.zhihu.com/question/1",
+            "推荐一些独立博客和个人博客，记录技术写作与生活。",
+            published = "2026-01-01",
+            source = "bing",
+        )
+        val blogList = WebSearchHit(
+            "中文博客琅琊榜",
+            "https://github.com/qianguyihao/blog-list",
+            "收集优秀的个人博客与独立站点。",
+            published = "2025-12-30",
+            source = "bing",
+        )
+        val options = WebSearchRankOptions(
+            timeRange = "year",
+            alternateQueries = listOf("\"个人博客\" 推荐"),
+            minTermCoverage = 0.12,
+            nowMs = now,
+        )
+        val ranked = WebSearchOptimizer.rank(
+            "最近很火爆的个人博客",
+            listOf(listOf(noise, blogList), listOf(blog)),
+            10,
+            options = options,
+        )
+        assertTrue(ranked.none { it.url.contains("cctv.com") })
+        assertEquals("https://www.zhihu.com/question/1", ranked.first().url)
+        // 没有任何结果达到覆盖率门槛时仍保留原排序，避免静默返回空列表
+        val onlyNoise = WebSearchOptimizer.rank("最近很火爆的个人博客", listOf(listOf(noise)), 10, options = options)
+        assertEquals(1, onlyNoise.size)
+    }
+
+    @Test
+    fun 必应移动页锚点包裹标题也能解析() {
+        val html = """
+            <ol>
+              <li class="b_algo" data-id iid="SERP.1"><style>.x{color:red}</style>
+                <div class="b_algoheader"><a href="https://www.zhihu.com/question/20404735"><h2>能否<strong>推荐</strong>一些独立<strong>博客</strong>？</h2></a></div>
+                <div class="b_caption"><p class="b_lineclamp3">于我而言，写博客是因为我有话要说。</p></div>
+              </li>
+            </ol>
+        """.trimIndent()
+        val hits = WebSearchParser.parseBingHtml(html, 5)
+        assertEquals(1, hits.size)
+        assertEquals("https://www.zhihu.com/question/20404735", hits[0].url)
+        assertTrue(hits[0].title.contains("推荐"))
+        assertTrue(hits[0].snippet.contains("写博客"))
+    }
 }

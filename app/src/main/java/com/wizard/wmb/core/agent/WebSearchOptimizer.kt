@@ -18,6 +18,10 @@ data class WebSearchRankOptions(
     val allowedSites: List<String> = emptyList(),
     val excludeSites: List<String> = emptyList(),
     val nowMs: Long = System.currentTimeMillis(),
+    /** 并行发出的其他查询（含改写后的短语变体），参与词面相关性评估 */
+    val alternateQueries: List<String> = emptyList(),
+    /** 最低词面覆盖率；大于 0 时，若存在达到门槛的结果则剔除只擦到停用词的噪声 */
+    val minTermCoverage: Double = 0.0,
 )
 
 /**
@@ -283,6 +287,62 @@ object WebSearchOptimizer {
         return value.takeIf { it.length >= 2 && it.length < raw.length } ?: ""
     }
 
+    private val BING_LEADING_TIME = Regex(
+        "^(?:(?:最近|近期|目前|当前|现在|如今|今年|去年|明年|20\\d{2}年?)(?:\\s+|(?=[\\u4e00-\\u9fff]))?)+",
+    )
+    private val BING_SCOPE_PREFIX = Regex("^(?:国内|中国|中文|全球|国外|海外)(?=\\s|[\\u4e00-\\u9fff])")
+    private val BING_OPINION_PREFIX = Regex(
+        "^(?:(?:非常|很|超|比较|特别|十分|极其|较为|最)?(?:火爆|热门|流行|受欢迎|值得关注|值得一看|值得推荐|值得|优质|优秀|不错|好|有趣)的?|" +
+            "(?:火爆|热门|流行|受欢迎|值得关注|值得一看|值得推荐|值得|优质|优秀|不错|好|有趣)的)",
+    )
+    private val BING_TRAILING_NOISE = Regex(
+        "(?:[\\s　]*(?:推荐一下|推荐|热门|排行榜|排行|榜单|排名|名单|合集|汇总|大全|精选|整理|盘点|有哪些|值得关注|值得一看|值得推荐|20\\d{2}年?|年))+$",
+    )
+    private val RECOMMEND_INTENT = Regex("推荐|值得|热门|火爆|排行|榜单|排名|精选|合集|汇总|盘点|有哪些|关注")
+
+    /**
+     * 把中文长问句改写成搜索引擎更容易召回的短语查询。
+     *
+     * 必应对「最近很火爆的个人博客」「2026 值得关注的个人博客 推荐」这类以时间词、评价词开头的
+     * 长句，经常把首词当成词典释义来返回；去掉时间/范围/评价前缀并把核心名词短语加引号后，
+     * 再补上「推荐」这类检索意图词，召回质量明显更稳。原查询仍会和改写后的短语一起发送，取并集。
+     */
+    fun bingFriendlyQuery(raw: String): String {
+        val normalized = normalizeQueryText(raw)
+        if (normalized.isEmpty()) return ""
+        if (normalized.none { it.code > 127 }) return ""
+        if (normalized.contains('"') || Regex("(?:^|\\s)[a-z-]+:", RegexOption.IGNORE_CASE).containsMatchIn(normalized)) return ""
+        var core = normalized
+        core = BING_LEADING_TIME.replace(core, "").trim()
+        if (core.isEmpty()) return ""
+        val scoped = BING_SCOPE_PREFIX.replace(core, "").trim()
+        if (scoped.length >= 4) core = scoped
+        core = BING_OPINION_PREFIX.replace(core, "").trim()
+        core = BING_TRAILING_NOISE.replace(core, "").replace(Regex("\\s+"), " ").trim()
+        if (core.length < 2 || core == normalized) return ""
+        val intent = RECOMMEND_INTENT.containsMatchIn(normalized)
+        val quoted = intent && core.length <= 16 && core.none { it.isWhitespace() }
+        return when {
+            quoted -> "\"" + core + "\" 推荐"
+            intent && !core.endsWith("推荐") -> "$core 推荐"
+            else -> core
+        }
+    }
+
+    /** 为必应构建原始查询 + 短语化改写查询的请求列表，保持顺序并去重 */
+    fun expandBingQueries(queries: List<String>, maxQueries: Int = 8): List<String> {
+        val result = linkedSetOf<String>()
+        for (query in queries) {
+            val cleaned = normalizeQueryText(query)
+            if (cleaned.isEmpty()) continue
+            result += cleaned
+            val friendly = bingFriendlyQuery(cleaned)
+            if (friendly.isNotEmpty() && friendly != cleaned) result += friendly
+            if (result.size >= maxQueries) break
+        }
+        return result.take(maxQueries)
+    }
+
     /** 统一 URL 形态用于去重：去片段、去追踪参数、排参数顺序、去末尾斜杠 */
     fun canonicalUrl(raw: String): String {
         val trimmed = raw.trim()
@@ -365,6 +425,21 @@ object WebSearchOptimizer {
             }
         }
         return terms
+    }
+
+    /** 命中的独立词项占查询词项的比例，用来区分“真的相关”和只擦到一个停用词的噪声 */
+    fun termCoverage(query: String, hit: WebSearchHit): Double {
+        val terms = queryTerms(query)
+        if (terms.isEmpty()) return 0.0
+        val text = (hit.title + " " + hit.snippet + " " + hit.url).lowercase(Locale.ROOT)
+        val matched = terms.count { text.contains(it) }
+        return matched.toDouble() / terms.size.toDouble()
+    }
+
+    /** 取前几条里最高的查询词项覆盖率，用来判断某次发动机召回是否正常 */
+    fun topicality(query: String, hits: List<WebSearchHit>): Double {
+        if (hits.isEmpty()) return 0.0
+        return hits.take(5).maxOfOrNull { termCoverage(query, it) } ?: 0.0
     }
 
     private fun lexicalScore(query: String, hit: WebSearchHit): Double {
@@ -539,26 +614,41 @@ object WebSearchOptimizer {
             }
         }
         val objective = options.objective.trim()
+        val relevanceQueries = (listOf(query) + options.alternateQueries)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        data class Scored(val hit: WebSearchHit, val score: Double, val coverage: Double)
         val scored = byUrl.map { (_, acc) ->
             val base = acc.hit.copy(
                 snippet = acc.snippets.joinToString(" … ").ifBlank { acc.hit.snippet }.take(400),
                 source = acc.sources.joinToString("/"),
                 published = if (acc.published.isNotBlank()) formatPublished(acc.published) else acc.published,
             )
-            val score = acc.rrf * 12.0 +
-                lexicalScore(query, base) * 0.8 +
-                (if (objective.isNotEmpty()) lexicalScore(objective, base) * 0.3 else 0.0) +
-                freshnessScore(acc.publishedMs, options, startMs, endMs) +
-                authorityBoost(base.url)
-            base.copy(score = score) to score
-        }.sortedWith(compareByDescending<Pair<WebSearchHit, Double>> { it.second }
-            .thenByDescending { it.first.title.length })
+            val lexical = relevanceQueries.maxOfOrNull { lexicalScore(it, base) } ?: 0.0
+            val coverage = relevanceQueries.maxOfOrNull { termCoverage(it, base) } ?: 0.0
+            // 召回排序只决定基础分；相关性权重远高于时效与来源加成，
+            // 避免一两条刚发布但只擦到“最近”等字眼的新闻把整页结果顶掉。
+            val score = acc.rrf * 5.0 +
+                lexical * 1.6 +
+                (if (objective.isNotEmpty()) lexicalScore(objective, base) * 0.25 else 0.0) +
+                freshnessScore(acc.publishedMs, options, startMs, endMs) * 0.25 +
+                authorityBoost(base.url) * 0.35
+            Scored(base.copy(score = score), score, coverage)
+        }.sortedWith(compareByDescending<Scored> { it.score }
+            .thenByDescending { it.hit.title.length })
+        val relevant = if (options.minTermCoverage > 0.0) {
+            val passing = scored.filter { it.coverage >= options.minTermCoverage }
+            if (passing.isNotEmpty()) passing else scored
+        } else {
+            scored
+        }
 
         val selected = mutableListOf<WebSearchHit>()
         val domainCounts = mutableMapOf<String, Int>()
         val overflow = mutableListOf<WebSearchHit>()
-        for (item in scored) {
-            val hit = item.first
+        for (item in relevant) {
+            val hit = item.hit
             val domain = domainOf(hit.url)
             val used = domainCounts[domain] ?: 0
             if (domain.isNotEmpty() && used >= maxPerDomain) {
