@@ -45,15 +45,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wizard.wmb.BuildConfig
 import com.wizard.wmb.R
 import com.wizard.wmb.data.Repository
-import com.wizard.wmb.ui.components.MascotPose
-import com.wizard.wmb.ui.components.MascotReaction
+import com.wizard.wmb.ui.components.Momo3D
+import com.wizard.wmb.ui.components.MomoReaction
 import com.wizard.wmb.ui.components.SectionTitle
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
 import com.wizard.wmb.ui.components.WizardDivider
 import com.wizard.wmb.ui.components.WizardInfoRow
-import com.wizard.wmb.ui.components.WizardMascot
 import com.wizard.wmb.ui.components.WizardNavRow
 import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.ui.theme.LocalTokens
@@ -97,32 +96,22 @@ internal fun AboutScreen(
         Spacer(modifier = Modifier.height(WizardSpace.xs))
         WizardCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(WizardSpace.md)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    WizardMascot(
-                        pose = MascotPose.Peek,
-                        modifier = Modifier.size(112.dp),
-                        animated = true,
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "盒灵 · 墨墨",
-                            style = WizardType.bodyStrong,
-                            color = t.textPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "住在魔盒里的小盒灵。盒盖翘角是它的耳朵，四芒星是它的天线；试着点一点它，会有回应。",
-                            style = WizardType.captionLarge,
-                            color = t.textSecondary,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TraitChip("好奇")
-                            TraitChip("靠谱")
-                            TraitChip("爱收纳")
-                        }
-                    }
+                Text(
+                    text = "盒灵 · 墨墨",
+                    style = WizardType.bodyStrong,
+                    color = t.textPrimary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "住在魔盒里的小盒灵。盒盖翘角是它的耳朵，四芒星是它的天线；现在它真的站在你面前了，拖动转个身，点一点它会有回应。",
+                    style = WizardType.captionLarge,
+                    color = t.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TraitChip("好奇")
+                    TraitChip("靠谱")
+                    TraitChip("爱收纳")
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -311,7 +300,7 @@ internal fun AboutScreen(
     }
 }
 
-/** 顶部品牌主视觉：可互动的墨墨 + 名称 + 版本 + 定位 + 检查更新 */
+/** 顶部品牌主视觉：可交互的 3D 墨墨 + 名称 + 版本 + 定位 + 检查更新 */
 @Composable
 private fun BrandHeroCard(
     appName: String,
@@ -323,22 +312,26 @@ private fun BrandHeroCard(
     val azure = Color(0xFF72C7FF)
     val phrases = remember {
         mapOf(
-            MascotReaction.HeadPat to listOf(
+            MomoReaction.HeadPat to listOf(
                 "嘿嘿，好舒服～",
                 "耳朵会自己动哦",
                 "再摸一下也不是不行",
                 "墨墨今天也元气满满",
             ),
-            MascotReaction.BellyPoke to listOf(
+            MomoReaction.BellyPoke to listOf(
                 "想要什么？我翻翻盒子！",
                 "星徽亮了一下，灵感来了",
-                "盒子已经打开啦",
                 "交给我吧，马上找到",
             ),
-            MascotReaction.Wave to listOf(
+            MomoReaction.Wave to listOf(
                 "你好呀，我是墨墨！",
                 "嗨，今天也一起打开魔盒吧",
                 "有事尽管叫我～",
+            ),
+            MomoReaction.BoxOpen to listOf(
+                "魔盒打开啦，看看里面有什么",
+                "星芒升起来了，灵感正在冒泡",
+                "别急，我先帮你把工具排好队",
             ),
         )
     }
@@ -348,7 +341,7 @@ private fun BrandHeroCard(
     var reactionIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(bubbleCount) {
         if (bubbleCount == 0) return@LaunchedEffect
-        delay(1900)
+        delay(2100)
         bubbleVisible = false
     }
 
@@ -374,15 +367,35 @@ private fun BrandHeroCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
-                modifier = Modifier.size(188.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(264.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                WizardMascot(
-                    pose = MascotPose.Welcome,
-                    modifier = Modifier.size(188.dp),
-                    animated = true,
+                // 舞台内再叠一层柔和光晕，让 3D 墨墨与卡片底色自然衔接
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    violet.copy(alpha = if (t.isDark) 0.20f else 0.14f),
+                                    azure.copy(alpha = 0.06f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+                Momo3D(
+                    modifier = Modifier.fillMaxWidth().height(260.dp),
+                    initialClip = "Idle",
+                    initialLoop = true,
+                    cameraDistance = 3.9f,
+                    cameraHeight = 1.40f,
+                    lookAtY = 1.18f,
                     interactive = true,
-                    onReact = { reaction ->
+                    onReaction = { reaction ->
                         val pool = phrases[reaction].orEmpty()
                         if (pool.isNotEmpty()) {
                             bubbleText = pool[reactionIndex % pool.size]
@@ -396,7 +409,7 @@ private fun BrandHeroCard(
                     visible = bubbleVisible,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 2.dp),
+                        .padding(top = 4.dp, end = 2.dp),
                     enter = fadeIn(tween(140)) + scaleIn(
                         initialScale = 0.80f,
                         transformOrigin = TransformOrigin(0.15f, 1f),
@@ -457,7 +470,7 @@ private fun BrandHeroCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "试着摸摸头、戳戳星徽或碰碰小手",
+                    text = "拖动转个身 · 摸摸头 / 戳肚皮 / 碰盒子",
                     style = WizardType.caption,
                     color = t.textTertiary,
                 )

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -59,6 +60,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -98,13 +100,12 @@ import com.wizard.wmb.ui.chat.SuspendTaskDialog
 import com.wizard.wmb.ui.chat.TodoDock
 import com.wizard.wmb.ui.chat.ThinkingPreviewScreen
 import com.wizard.wmb.ui.chat.ToolDetailSheet
+import com.wizard.wmb.R
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
-import com.wizard.wmb.ui.components.MascotPose
 import com.wizard.wmb.ui.components.WizardCard
 import com.wizard.wmb.ui.components.WizardErrorBanner
 import com.wizard.wmb.ui.components.WizardIconButton
-import com.wizard.wmb.ui.components.WizardMascot
 import com.wizard.wmb.ui.components.WizardTopBar
 import com.wizard.wmb.ui.components.ScreenPadding
 import com.wizard.wmb.ui.icons.WizardIcons
@@ -583,11 +584,12 @@ private fun ChatEmptyState(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        WizardMascot(
-            pose = MascotPose.Welcome,
-            modifier = Modifier.size(152.dp),
-            animated = true,
-            interactive = true,
+        Image(
+            painter = painterResource(R.mipmap.ic_launcher),
+            contentDescription = null,
+            modifier = Modifier
+                .size(96.dp)
+                .clip(RoundedCornerShape(24.dp)),
         )
         Spacer(modifier = Modifier.height(WizardSpace.xs))
         Text(
