@@ -199,6 +199,7 @@ interface ToolHost {
         publishedBefore: String = "",
         depth: String = "balanced",
         maxChars: Int = 8_000,
+        githubType: String = "auto",
     ): ToolOutcome
 
     /** 抓取单个网页并提取可读正文，可按查询选片段并分段续读 */
@@ -1525,7 +1526,11 @@ object AgentTools {
             name = "web_search",
             title = "网页搜索",
             description = "在容器内联网搜索网页资料。engine 可选 auto（默认，按问题自动选择）、" +
-                "bing（必应网页搜索）、github（GitHub 开源仓库搜索）、douyin（抖音内容搜索）。" +
+                "bing（必应网页搜索）、github（GitHub 搜索）、douyin（抖音内容搜索）。" +
+                "github 引擎支持 github_type 指定检索对象：auto（默认按查询自动判定）、repositories（仓库搜索，默认 GitHub 相关度 + 本地词面/stars/更新时间重排，查询含“高星/热门/star 最多”或 stars: 时强制 stars 降序）、" +
+                "code（代码内容搜索，需要用户先在「设置 → 网页账号」登录 GitHub；未登录或会话失效会返回结构化 login_required，此时必须如实告知用户去登录，绝不能编造结果）、" +
+                "users（用户搜索，@login 或精确登录名直查置顶、其余按 followers 降序）、repo（按 GitHub 仓库链接或 owner/repo 直查单个仓库）。" +
+                "仓库/用户搜索优先官方 REST API（未认证 10 次/分钟），失败时网页 SSR 兜底，再不行才用 Bing 站内检索兜底；结果头部会如实标注来源（GitHub REST API / GitHub 网页 / Bing）与排序方式，回答时请保留来源说明。" +
                 "支持现代搜索链路：query 写核心问题，queries 可补 1-4 条互补短查询（不填则按问题自动拆分或关键词化），objective 写研究目标用于重排与摘录；" +
                 "site / allowed_sites / exclude_sites 限定或排除域名（支持域名或域名/路径前缀），time_range 与 published_after / published_before 过滤时效，" +
                 "depth=fast/balanced/deep 控制召回广度与摘录（deep 默认附带前 2 条正文摘录）。" +
@@ -1608,6 +1613,12 @@ object AgentTools {
                             "max_chars",
                             JSONObject().put("type", "integer")
                                 .put("description", "可选，结果正文的上下文预算，默认 8000，范围 2000-12000；预算不足时整条省略并提示，不会截断 URL"),
+                        )
+                        .put(
+                            "github_type",
+                            JSONObject().put("type", "string")
+                                .put("enum", JSONArray().put("auto").put("repositories").put("code").put("users").put("repo"))
+                                .put("description", "可选，仅 engine=github 时生效：auto（默认，按查询自动判定）、repositories 仓库、code 代码内容（需 GitHub 登录态）、users 用户、repo 单仓库直查（owner/repo 或仓库链接）；显式传入优先于自动判定"),
                         ),
                 )
                 .put("required", JSONArray().put("query")),
@@ -1634,6 +1645,7 @@ object AgentTools {
                 publishedBefore = args.optString("published_before"),
                 depth = args.optString("depth").ifBlank { "balanced" },
                 maxChars = args.optInt("max_chars", 8000),
+                githubType = args.optString("github_type").ifBlank { "auto" },
             )
         },
     )

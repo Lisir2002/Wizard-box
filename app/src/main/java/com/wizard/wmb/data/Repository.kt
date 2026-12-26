@@ -41,6 +41,11 @@ import com.wizard.wmb.core.tunnel.TunnelStateHolder
 import com.wizard.wmb.linux.LinuxEnv
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.log.WizardLogger
+import com.wizard.wmb.core.web.WebAccountManager
+import com.wizard.wmb.core.web.WebAccountSites
+import com.wizard.wmb.core.web.WebAccountState
+import com.wizard.wmb.core.web.WebLoginOutcome
+import com.wizard.wmb.net.SecretStore
 import com.wizard.wmb.net.AiChatClient
 import com.wizard.wmb.net.AiChatEvent
 import com.wizard.wmb.net.LineProbe
@@ -152,6 +157,36 @@ class Repository(
     /** 供后续模块运行时追加提示词区块，key 为模块名，空内容表示移除 */
     private val promptExtensionBlocks = ConcurrentHashMap<String, String>()
 
+    /** 多站点网页账号会话（加密 Cookie 容器与登录状态）；设置页、对话卡片与工具守卫共用 */
+    val webAccounts = WebAccountManager(SecretWebAccountStorage(SecretStore(appContext)))
+
+    private val _webLoginRequest = MutableStateFlow<String?>(null)
+
+    /** 非空时 AppRoot 以全屏覆盖层展示对应站点的 WebView 登录页 */
+    val webLoginRequest: StateFlow<String?> = _webLoginRequest.asStateFlow()
+
+    val webAccountStates: StateFlow<Map<String, WebAccountState>> = webAccounts.states
+
+    /** 打开指定站点的登录页（设置里的网页账号页与对话登录卡片共用） */
+    fun requestWebLogin(siteId: String) {
+        val site = WebAccountSites.byId(siteId) ?: return
+        _webLoginRequest.value = site.id
+    }
+
+    fun dismissWebLogin() {
+        _webLoginRequest.value = null
+    }
+
+    /** WebView 登录完成后提交提取到的 Cookie：校验会话 Cookie → 验证账号 → 加密保存 */
+    suspend fun completeWebLogin(siteId: String, cookieHeader: String): WebLoginOutcome =
+        toolHost.completeWebLogin(siteId, cookieHeader)
+
+    /** 用已保存的 Cookie 重新验证站点登录态 */
+    suspend fun verifyWebAccount(siteId: String): WebLoginOutcome = toolHost.verifyWebAccount(siteId)
+
+    /** 退出站点登录：清除加密 Cookie、私有 Cookie 文件与 WebView Cookie */
+    suspend fun logoutWebAccount(siteId: String) = toolHost.logoutWebAccount(siteId)
+
     /** 工具宿主：工具调用与后台记忆审计共用同一个实例，数据库访问统一串行 */
     private val toolHost = AgentToolHost(
         linuxEnv,
@@ -161,6 +196,7 @@ class Repository(
                 message.attachments.map { ShadowRef(message.id, it) }
             }
         },
+        webAccounts = webAccounts,
     )
 
     /** 最近一次外部分享进入收件箱的附件，供聊天界面观察并展示附件卡片 */

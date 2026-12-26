@@ -71,6 +71,7 @@ import com.wizard.wmb.ui.screens.PlaceholderScreen
 import com.wizard.wmb.ui.screens.ProfileScreen
 import com.wizard.wmb.ui.screens.profile.AccountScreen
 import com.wizard.wmb.ui.screens.profile.ChatSettingsScreen
+import com.wizard.wmb.ui.screens.profile.WebLoginScreen
 import com.wizard.wmb.ui.screens.profile.VpnSettingsScreen
 import com.wizard.wmb.ui.screens.SplashScreen
 import com.wizard.wmb.ui.screens.SubscriptionScreen
@@ -100,6 +101,7 @@ enum class MainTab(val label: String, val icon: ImageVector) {
 @Composable
 fun AppRoot(repo: Repository) {
     val auth by repo.auth.collectAsState()
+    val webLoginSite by repo.webLoginRequest.collectAsState()
     val (appearance, setAppearance) = rememberAppearance()
     val tokens = appearance.resolveTokens()
     val view = LocalView.current
@@ -168,6 +170,10 @@ fun AppRoot(repo: Repository) {
                         )
                     }
                 }
+            }
+            // 网页账号登录页：设置页与对话登录卡片都通过 repo.requestWebLogin 打开此全屏覆盖层
+            webLoginSite?.let { siteId ->
+                WebLoginScreen(repo = repo, siteId = siteId, onClose = { repo.dismissWebLogin() })
             }
             if (!splashDone) {
                 SplashScreen(

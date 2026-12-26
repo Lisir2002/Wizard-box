@@ -165,7 +165,7 @@ class ContainerToolsTest {
             override suspend fun webSearch(
                 query: String, engine: String, limit: Int, site: String, fetchTop: Int, timeRange: String,
                 objective: String, queries: List<String>, allowedSites: List<String>, excludeSites: List<String>,
-                publishedAfter: String, publishedBefore: String, depth: String, maxChars: Int,
+                publishedAfter: String, publishedBefore: String, depth: String, maxChars: Int, githubType: String,
             ) = ToolOutcome("")
             override suspend fun webFetch(url: String, query: String, offset: Int, maxChars: Int) = ToolOutcome("")
             override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int) = ToolOutcome("")

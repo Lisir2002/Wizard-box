@@ -141,6 +141,7 @@ fun ChatScreen(
     )
     val state by vm.uiState.collectAsState()
     val incoming by repo.lastIncomingAttachment.collectAsState()
+    val webAccountStates by repo.webAccountStates.collectAsState()
     var pendingImport by remember { mutableStateOf<AttachmentRecord?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -360,6 +361,13 @@ fun ChatScreen(
                                         },
                                         onOpenArtifact = { raw -> mathArtifact = raw },
                                         onOpenThinking = { thinking -> thinkingPreview = thinking },
+                                        accountStates = webAccountStates,
+                                        onOpenWebLogin = { siteId -> repo.requestWebLogin(siteId) },
+                                        onContinueAfterLogin = { card ->
+                                            // 只有用户点击「已登录，继续搜索」才以新的用户消息重新发起，绝不静默重放旧请求
+                                            val accepted = vm.send(card.continuePrompt)
+                                            if (!accepted) repo.postNotice("当前无法继续发送，请稍后重试")
+                                        },
                                     )
                                 }
                             }

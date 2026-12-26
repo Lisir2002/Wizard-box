@@ -2,7 +2,12 @@ package com.wizard.wmb.data
 
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.ContainerHttp
-import com.wizard.wmb.core.agent.GitHubSearchPage
+import com.wizard.wmb.core.agent.GithubCandidate
+import com.wizard.wmb.core.agent.GithubSearchIntent
+import com.wizard.wmb.core.agent.GithubSearchOptimizer
+import com.wizard.wmb.core.agent.GithubSearchParser
+import com.wizard.wmb.core.agent.GithubSearchPlanner
+import com.wizard.wmb.core.agent.GithubSearchType
 import com.wizard.wmb.core.agent.ScratchWorkspace
 import com.wizard.wmb.core.agent.SearchFailureClassifier
 import com.wizard.wmb.core.agent.SearchFailureCode
@@ -16,6 +21,13 @@ import com.wizard.wmb.core.agent.WebSearchParser
 import com.wizard.wmb.core.agent.WebSearchRankOptions
 import com.wizard.wmb.core.agent.rethrowIfCancellation
 import com.wizard.wmb.core.agent.runCatchingCancellable
+import com.wizard.wmb.core.web.WebAccountManager
+import com.wizard.wmb.core.web.WebAccountSite
+import com.wizard.wmb.core.web.WebAccountSites
+import com.wizard.wmb.core.web.WebAccountState
+import com.wizard.wmb.core.web.WebLoginGate
+import com.wizard.wmb.core.web.WebLoginReason
+import com.wizard.wmb.core.web.WebLoginRequirement
 import com.wizard.wmb.linux.LinuxEnv
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +62,10 @@ internal class WebSearchHost(
     private val taskId: suspend () -> String,
     private val resolvePins: suspend (String) -> List<String>,
     private val fetchTextRetry: suspend (String, Map<String, String>, String, String?, Int, String?) -> String,
+    /** 多站点网页账号会话：GitHub 代码搜索的登录守卫与 Cookie 复用 */
+    private val webAccounts: WebAccountManager,
+    /** 把站点 Cookie 写入私有 0600 文件并返回容器内路径；未登录返回 null */
+    private val prepareCookieJar: suspend (String) -> String?,
 ) {
 
     private val searchCacheLimit = 16_000
@@ -89,6 +105,8 @@ internal class WebSearchHost(
         val allowedSites: List<String>,
         val excludeSites: List<String>,
         val rankOptions: WebSearchRankOptions,
+        /** GitHub 通道的检索对象：auto / repositories / code / users / repo */
+        val githubType: String = "auto",
     )
 
     suspend fun webSearch(
@@ -106,8 +124,13 @@ internal class WebSearchHost(
         publishedBefore: String = "",
         depth: String = "balanced",
         maxChars: Int = 8_000,
+        githubType: String = "auto",
     ): ToolOutcome {
         val text = query.replace(Regex("\\s+"), " ").trim()
+        val cleanGithubType = githubType.trim().lowercase(Locale.ROOT).ifEmpty { "auto" }
+        if (cleanGithubType !in GithubSearchPlanner.TYPES) {
+            return ToolOutcome("github_type 只能是 auto、repositories、code、users、repo", true)
+        }
         if (text.isEmpty()) return ToolOutcome("搜索关键词不能为空", true)
         if (text.length > 2000) return ToolOutcome("搜索关键词过长，请提炼到 2000 字符以内", true)
         val cleanObjective = objective.replace(Regex("\\s+"), " ").trim()
@@ -193,12 +216,13 @@ internal class WebSearchHost(
             allowedSites = allowed,
             excludeSites = excluded,
             rankOptions = rankOptions,
+            githubType = cleanGithubType,
         )
         val cacheKey = searchCacheKey(
             listOf(
                 provider, text, cleanObjective, plannedQueries.joinToString("\u001e"), count.toString(),
                 topPages.toString(), cleanDepth, budget.toString(), cleanRange, after, before,
-                allowed.joinToString(","), excluded.joinToString(","),
+                allowed.joinToString(","), excluded.joinToString(","), cleanGithubType,
             ),
         )
         val ttlSeconds = when {
@@ -217,7 +241,9 @@ internal class WebSearchHost(
                 SearchProviderConfig.PRIMARY_DOUYIN -> searchDouyin(request)
                 else -> searchBing(request)
             }
-            if (!outcome.isError && topPages == 0 && outcome.output.isNotBlank()) {
+            // 登录引导卡片与结果都不写入缓存：登录后由用户点击「已登录，继续搜索」重新发起请求，
+            // 不能让旧结果或 login_required 在登录成功后继续被命中
+            if (!outcome.isError && outcome.artifact.isBlank() && outcome.output.isNotBlank() && topPages == 0) {
                 writeSearchCache(cacheKey, outcome.output)
             }
             outcome
@@ -480,11 +506,139 @@ internal class WebSearchHost(
         return WebSearchParser.parseBingHtml(html, limit)
     }
 
+    // ———————————————————— GitHub 通道 ————————————————————
+
+    private fun githubHtmlHeaders(site: WebAccountSite = WebAccountSites.GITHUB): Map<String, String> = mapOf(
+        "User-Agent" to site.userAgent,
+        "Accept" to "text/html,application/xhtml+xml",
+        "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+        "Referer" to "https://github.com/",
+    )
+
+    private fun githubApiHeaders(accept: String = "application/vnd.github+json"): Map<String, String> = mapOf(
+        "Accept" to accept,
+        "User-Agent" to WebAccountSites.GITHUB.userAgent,
+        "X-GitHub-Api-Version" to "2022-11-28",
+    )
+
+    private fun loginRequiredOutcome(req: WebLoginRequirement): ToolOutcome = ToolOutcome(
+        output = WebLoginGate.output(req),
+        isError = false,
+        artifact = WebLoginGate.artifact(req),
+    )
+
+    /** 统一的 GitHub 代码搜索登录引导：按当前站点状态生成已登录/已失效/缺少会话 Cookie 的结构化 login_required */
+    private fun githubRequiredOutcome(req: SearchRequest): ToolOutcome {
+        val site = WebAccountSites.GITHUB
+        val requirement = webAccounts.loginRequirement(
+            site.id, "代码搜索", req.query, "github", req.githubType.ifEmpty { "code" },
+        ) ?: WebLoginGate.missingSessionCookie(site, "代码搜索", req.query, "github", req.githubType.ifEmpty { "code" })
+        return loginRequiredOutcome(requirement)
+    }
+
     private suspend fun searchGithub(req: SearchRequest): ToolOutcome {
+        val intent = GithubSearchPlanner.plan(req.query, req.githubType)
+        if (intent.type != GithubSearchType.Repo && intent.query.isBlank()) {
+            return ToolOutcome(
+                "GitHub 搜索需要具体的项目名、技术栈或功能关键词，不能只填写 GitHub 或开源项目。" +
+                    "请在 query 中补充关键词，例如「个人主页 新拟态」。",
+                true,
+            )
+        }
+        return when (intent.type) {
+            GithubSearchType.Repo -> searchGithubRepo(req, intent)
+            GithubSearchType.Users -> searchGithubUsers(req, intent)
+            GithubSearchType.Code -> searchGithubCode(req, intent)
+            GithubSearchType.Repositories -> searchGithubRepositories(req, intent)
+        }
+    }
+
+    /** 本地重排之后套用调用方传入的站点/时间过滤（保持既有排序） */
+    private fun filterGithubHits(hits: List<WebSearchHit>, req: SearchRequest): List<WebSearchHit> {
+        if (hits.isEmpty()) return hits
+        var list = hits
+        if (req.allowedSites.isNotEmpty() || req.excludeSites.isNotEmpty()) {
+            list = WebSearchOptimizer.filterHitsBySites(list, req.allowedSites, req.excludeSites)
+        }
+        val now = System.currentTimeMillis()
+        val afterMs = when {
+            req.publishedAfter.isNotBlank() -> WebSearchOptimizer.parseDateOnlyStart(req.publishedAfter)
+            req.timeRange.isNotBlank() -> timeRangeCutoffMs(req.timeRange, now)
+            else -> null
+        }
+        val beforeMs = if (req.publishedBefore.isNotBlank()) {
+            WebSearchOptimizer.parseDateOnlyStart(req.publishedBefore)?.let { it + 86_400_000L - 1 }
+        } else null
+        if (afterMs != null || beforeMs != null) {
+            list = list.filter { hit ->
+                val published = WebSearchOptimizer.parsePublishedMs(hit.published)
+                if (published == null) return@filter true
+                (afterMs == null || published >= afterMs) && (beforeMs == null || published <= beforeMs)
+            }
+        }
+        return list
+    }
+
+    private fun timeRangeCutoffMs(range: String, nowMs: Long): Long? = when (range.lowercase(Locale.ROOT)) {
+        "hour" -> nowMs - 3_600_000L
+        "day" -> nowMs - 86_400_000L
+        "week" -> nowMs - 7 * 86_400_000L
+        "month" -> nowMs - 30 * 86_400_000L
+        "year" -> nowMs - 365 * 86_400_000L
+        else -> null
+    }
+
+    /** 已登录时准备私有 Cookie 文件路径；未登录或写入失败返回 null，由调用方决定是否匿名请求 */
+    private suspend fun prepareLoggedInJarIfAny(siteId: String = WebAccountSites.GITHUB_ID): String? {
+        if (webAccounts.stateOf(siteId) !is WebAccountState.LoggedIn) return null
+        return runCatching { prepareCookieJar(siteId) }.getOrNull()
+    }
+
+    private fun failureCode(signals: List<String>): SearchFailureCode =
+        if (signals.isEmpty()) SearchFailureCode.EMPTY_RESULT else SearchFailureClassifier.classify(signals)
+
+    /** Bing 站内兜底：结果诚实标注来源为 Bing，不冒充 GitHub 原生结果 */
+    private suspend fun githubBingFallback(
+        req: SearchRequest,
+        fallbackQuery: String,
+        headline: String,
+        limit: Int,
+    ): ToolOutcome? {
+        if (fallbackQuery.isBlank()) return null
+        return try {
+            val raw = bingSearch(fallbackQuery, limit, req.depth)
+            val githubOnly = raw.filter { isGithubResult(it.url) }
+            val fallbackHits = WebSearchOptimizer.rank(
+                req.query,
+                listOf(githubOnly),
+                req.count,
+                maxPerDomain = req.count,
+                options = req.rankOptions,
+            )
+            if (fallbackHits.isEmpty()) {
+                null
+            } else {
+                val excerpts = fetchExcerpts(fallbackHits, req)
+                renderSearchOutput(
+                    headline + "「" + req.query + "」" + filterNote(req) + "共 " + fallbackHits.size +
+                        " 条结果（通道：Bing 站内兜底；来源：Bing 网页搜索，非 GitHub 原生结果，仅作降级参考）：",
+                    fallbackHits, excerpts, req,
+                )
+            }
+        } catch (error: Throwable) {
+            error.rethrowIfCancellation()
+            null
+        }
+    }
+
+    /**
+     * 仓库搜索：优先官方 REST `/search/repositories`（未认证 10 次/分钟），失败或为空时网页 SSR 兜底，再不行才 Bing 兜底。
+     * 默认按 GitHub 相关度 + 本地词面/stars/更新时间重排；只有「高星/热门/star 最多」或显式 stars: 才强制 stars 降序。
+     */
+    private suspend fun searchGithubRepositories(req: SearchRequest, intent: GithubSearchIntent): ToolOutcome {
         val text = req.query
-        val candidateLimit = candidateLimit(req)
-        val baseQuery = WebSearchOptimizer.buildGithubQuery(text)
-        val query = WebSearchOptimizer.buildGithubSearchQuery(text)
+        val limit = candidateLimit(req)
+        val query = WebSearchOptimizer.buildGithubSearchQuery(intent.query)
         if (query.isBlank()) {
             return ToolOutcome(
                 "GitHub 搜索需要具体的项目名、技术栈或功能关键词，不能只填写 GitHub 或开源项目。" +
@@ -492,168 +646,406 @@ internal class WebSearchHost(
                 true,
             )
         }
-        val queryNote = if (baseQuery != text.trim()) {
-            "（检索词：" + baseQuery + "；匹配仓库名称、描述和 README）"
-        } else {
-            "（匹配仓库名称、描述和 README）"
-        }
-        // 优先走 GitHub 网页搜索的内嵌结果：不受未认证 REST API 每分钟 10 次搜索限额影响
-        val htmlUrl = "https://github.com/search?q=" + encode(query) +
-            "&type=repositories&s=stars&o=desc"
-        val apiUrl = "https://api.github.com/search/repositories?q=" + encode(query) +
-            "&sort=stars&order=desc&per_page=" + candidateLimit
-        val failures = mutableListOf<String>()
-        val signals = mutableListOf<String>()
-        var page: GitHubSearchPage? = null
+        val failures = ArrayList<String>()
+        val signals = ArrayList<String>()
+        var candidates: List<GithubCandidate> = emptyList()
         var channel = ""
 
-        // 通道一：GitHub 网页搜索
+        // 通道一：官方 REST 仓库搜索
+        val apiUrl = "https://api.github.com/search/repositories?q=" + encode(query) +
+            "&per_page=" + limit.coerceIn(1, 50) +
+            if (intent.forceStars) "&sort=stars&order=desc" else ""
         try {
-            val html = fetchTextRetry(
-                htmlUrl,
-                mapOf(
-                    "User-Agent" to mobileUserAgent,
-                    "Accept" to "text/html,application/xhtml+xml",
-                    "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-                    "Referer" to "https://github.com/",
-                ),
-                "GET",
-                null,
-                2,
-                null,
-            )
-            val parsed = WebSearchParser.parseGitHubHtmlPage(html, candidateLimit)
+            val json = fetchTextRetry(apiUrl, githubApiHeaders(), "GET", null, 2, null)
+            val parsed = GithubSearchParser.parseRepositorySearchApi(json, limit)
             if (parsed.parsed) {
-                page = parsed
-                channel = "网页搜索"
-                if (parsed.error.isNotBlank()) signals += parsed.error
+                candidates = parsed.items
+                channel = "GitHub REST API /search/repositories"
             } else {
-                val detail = parsed.error.ifBlank { "未找到结果数据" }
-                failures += "网页搜索：" + detail
+                val detail = parsed.error.ifBlank { "解析失败" }
+                failures += "REST API：" + detail
                 signals += detail
-                signals += html.take(4000)
             }
         } catch (error: Throwable) {
             error.rethrowIfCancellation()
             val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
-            failures += "网页搜索：" + detail
+            failures += "REST API：" + detail
             signals += detail
         }
 
-        // 通道二：公开 REST API（仅瞬时故障自动重试；风控/限流只请求一次）
-        if (page == null) {
+        // 通道二：GitHub 网页搜索 SSR 兜底（已登录时附带 Cookie）
+        if (candidates.isEmpty()) {
             try {
-                val json = fetchTextRetry(
-                    apiUrl,
-                    mapOf(
-                        "Accept" to "application/vnd.github+json",
-                        "User-Agent" to "Wizard MagicBox",
-                        "X-GitHub-Api-Version" to "2022-11-28",
-                    ),
-                    "GET",
-                    null,
-                    2,
-                    null,
-                )
-                val parsed = WebSearchParser.parseGitHubPage(json, candidateLimit)
-                if (parsed.parsed) {
-                    page = parsed
-                    channel = "公开 API"
-                    if (parsed.error.isNotBlank()) signals += parsed.error
+                val jar = prepareLoggedInJarIfAny()
+                val htmlUrl = "https://github.com/search?q=" + encode(query) + "&type=repositories" +
+                    if (intent.forceStars) "&s=stars&o=desc" else ""
+                val html = fetchTextRetry(htmlUrl, githubHtmlHeaders(), "GET", null, 2, jar)
+                val webCandidates = GithubSearchParser.parseRepositorySearchHtml(html, limit)
+                if (webCandidates.isNotEmpty()) {
+                    candidates = webCandidates
+                    channel = "GitHub 网页搜索（SSR 兜底）"
                 } else {
-                    val detail = parsed.error.ifBlank { "解析失败" }
-                    failures += "公开 API：" + detail
-                    signals += detail
-                    signals += json.take(2000)
+                    failures += "网页搜索：未解析到仓库结果"
+                    signals += "网页搜索未解析到结果"
                 }
             } catch (error: Throwable) {
                 error.rethrowIfCancellation()
                 val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
-                failures += "公开 API：" + detail
+                failures += "网页搜索：" + detail
                 signals += detail
             }
         }
 
-        // 通道三：直连失败或确实没有匹配时，用 Bing 的 site:github.com 站内检索兜底
-        var fallbackHits: List<WebSearchHit> = emptyList()
-        val fallbackQuery = WebSearchOptimizer.buildGithubFallbackQuery(text)
-        val needsFallback = page?.hits.isNullOrEmpty()
-        if (needsFallback && fallbackQuery.isNotBlank()) {
-            try {
-                val raw = bingSearch(fallbackQuery, candidateLimit, req.depth)
-                val githubOnly = raw.filter { isGithubResult(it.url) }
-                fallbackHits = WebSearchOptimizer.rank(
-                    text,
-                    listOf(githubOnly),
-                    req.count,
-                    maxPerDomain = req.count,
-                    options = req.rankOptions,
-                )
-                if (fallbackHits.isEmpty()) {
-                    failures += "Bing 站内兜底：未返回 github.com 结果"
-                    signals += "Bing 站内兜底未找到结果"
-                }
-            } catch (error: Throwable) {
-                error.rethrowIfCancellation()
-                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
-                failures += "Bing 站内兜底：" + detail
-                signals += detail
-            }
-        }
-
-        if (fallbackHits.isNotEmpty()) {
-            val excerpts = fetchExcerpts(fallbackHits, req)
-            val prefix = if (page == null) {
-                val code = SearchFailureClassifier.classify(signals)
-                "GitHub 直连通道不可用 [" + code.name + "]，已自动改用 Bing 站内检索"
-            } else {
-                "GitHub 直接搜索没有匹配结果 [EMPTY_RESULT]，已自动改用 Bing 站内检索"
-            }
-            return renderSearchOutput(
-                prefix + "「" + text + "」" + filterNote(req) + "共 " + fallbackHits.size +
-                    " 条结果（通道：Bing 站内兜底，已去重并重排）：",
-                fallbackHits, excerpts, req,
+        if (candidates.isNotEmpty()) {
+            val ranked = GithubSearchOptimizer.rankRepositories(
+                query = intent.query,
+                candidates = candidates,
+                limit = limit,
+                forceStars = intent.forceStars,
+                nowMs = System.currentTimeMillis(),
             )
+            val hits = filterGithubHits(ranked, req)
+            if (hits.isNotEmpty()) {
+                val orderNote = if (intent.forceStars) "按 stars 降序" else "按 GitHub 相关度 + 本地词面/stars/更新时间重排"
+                val queryNote = if (intent.query != text.trim()) {
+                    "（检索词：" + intent.query + "；匹配仓库名称、描述和 README）"
+                } else {
+                    "（匹配仓库名称、描述和 README）"
+                }
+                val excerpts = fetchExcerpts(hits, req)
+                return renderSearchOutput(
+                    "GitHub 仓库搜索「" + text + "」" + queryNote + filterNote(req) + "共 " + hits.size +
+                        " 条结果（来源：" + channel + "；" + orderNote + "；深度 " + req.depth + "，已去重）：",
+                    hits, excerpts, req,
+                )
+            }
         }
 
-        val resultPage = page
-        if (resultPage == null) {
-            val code = SearchFailureClassifier.classify(signals)
+        // 通道三：Bing 站内兜底，如实标注来源
+        val code = failureCode(signals)
+        val headline = if (failures.isNotEmpty()) {
+            "GitHub 仓库搜索直连通道不可用 [" + code.name + "]，已自动改用 Bing 站内检索（来源：Bing）"
+        } else {
+            "GitHub 仓库搜索没有匹配结果 [" + SearchFailureCode.EMPTY_RESULT.name + "]，已自动改用 Bing 站内检索（来源：Bing）"
+        }
+        githubBingFallback(req, WebSearchOptimizer.buildGithubFallbackQuery(text), headline, limit)?.let { return it }
+
+        if (failures.isNotEmpty()) {
             val detail = failures.joinToString("；").take(500)
-            WizardLogger.w("AgentToolHost", "GitHub 搜索三个通道均失败 [" + code.name + "]：" + detail.take(400))
+            WizardLogger.w("AgentToolHost", "GitHub 仓库搜索各通道均失败 [" + code.name + "]：" + detail.take(400))
             return ToolOutcome(
-                "GitHub 搜索失败 [" + code.name + "]：已自动尝试网页搜索、公开 API 和 Bing 站内兜底，均未成功。\n" +
+                "GitHub 仓库搜索失败 [" + code.name + "]：已自动尝试 REST API、网页搜索和 Bing 站内兜底，均未成功。\n" +
                     "失败详情：" + detail + "\n建议：" + SearchFailureClassifier.describe(code),
                 true,
             )
         }
-        val hits = WebSearchOptimizer.rank(
-            text,
-            listOf(resultPage.hits),
-            req.count,
-            options = req.rankOptions,
+        return ToolOutcome(
+            "在 GitHub 仓库搜索没有找到「" + text + "」的相关仓库 [" + SearchFailureCode.EMPTY_RESULT.name + "]" +
+                filterHints(req) + "\n建议：" + SearchFailureClassifier.describe(SearchFailureCode.EMPTY_RESULT),
         )
-        if (hits.isEmpty()) {
-            val code = if (resultPage.error.isNotBlank()) {
-                SearchFailureClassifier.classify(listOf(resultPage.error))
-            } else {
-                SearchFailureCode.EMPTY_RESULT
+    }
+
+    /**
+     * 用户搜索：`@login` / 精确登录名先直查 `/users/{login}` 置顶；其余走 `/search/users` 并用 `/users/{login}`
+     * 补全 followers 后按 followers 降序；REST 失败时网页 SSR 兜底，来源标签如实说明。
+     */
+    private suspend fun searchGithubUsers(req: SearchRequest, intent: GithubSearchIntent): ToolOutcome {
+        val text = req.query
+        val limit = candidateLimit(req)
+        val keyword = intent.query.ifBlank { intent.login }
+        if (keyword.isBlank()) {
+            return ToolOutcome("GitHub 用户搜索需要用户名或关键词，例如「@octocat」或「Rust 开发者」。", true)
+        }
+        val exactLogin = intent.login
+        val failures = ArrayList<String>()
+        val signals = ArrayList<String>()
+        var candidates: List<GithubCandidate> = emptyList()
+        var channel = ""
+
+        // 精确登录名直查
+        if (exactLogin.isNotBlank()) {
+            try {
+                val json = fetchTextRetry(
+                    "https://api.github.com/users/" + encode(exactLogin),
+                    githubApiHeaders(), "GET", null, 2, null,
+                )
+                val parsed = GithubSearchParser.parseUserProfileApi(json)
+                if (parsed.parsed && parsed.items.isNotEmpty()) {
+                    candidates = parsed.items
+                    channel = "GitHub REST API /users/{login} 精确直查"
+                }
+            } catch (error: Throwable) {
+                error.rethrowIfCancellation()
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                failures += "用户直查：" + detail
+                signals += detail
             }
-            val hint = if (resultPage.error.isNotBlank()) {
-                "（GitHub 返回提示：" + resultPage.error.take(200) + "）"
-            } else {
-                ""
+        }
+
+        // REST 用户搜索（精确直查未命中或没有精确登录名时）
+        if (candidates.isEmpty()) {
+            try {
+                val json = fetchTextRetry(
+                    "https://api.github.com/search/users?q=" + encode(keyword) + "&per_page=" + limit.coerceIn(1, 50),
+                    githubApiHeaders(), "GET", null, 2, null,
+                )
+                val parsed = GithubSearchParser.parseUserSearchApi(json, limit)
+                if (parsed.parsed && parsed.items.isNotEmpty()) {
+                    candidates = enrichGithubFollowers(parsed.items)
+                    channel = "GitHub REST API /search/users（followers 经 /users/{login} 补全）"
+                } else if (!parsed.parsed) {
+                    failures += "REST 用户搜索：" + parsed.error.ifBlank { "解析失败" }
+                    signals += parsed.error
+                }
+            } catch (error: Throwable) {
+                error.rethrowIfCancellation()
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                failures += "REST 用户搜索：" + detail
+                signals += detail
             }
+        }
+
+        // 网页 SSR 兜底
+        if (candidates.isEmpty()) {
+            try {
+                val jar = prepareLoggedInJarIfAny()
+                val html = fetchTextRetry(
+                    "https://github.com/search?q=" + encode(keyword) + "&type=users",
+                    githubHtmlHeaders(), "GET", null, 2, jar,
+                )
+                val webCandidates = GithubSearchParser.parseUserSearchHtml(html, limit)
+                if (webCandidates.isNotEmpty()) {
+                    candidates = webCandidates
+                    channel = "GitHub 网页搜索（SSR 兜底，网页未提供 followers 时按原始顺序）"
+                } else {
+                    failures += "网页搜索：未解析到用户结果"
+                    signals += "网页搜索未解析到结果"
+                }
+            } catch (error: Throwable) {
+                error.rethrowIfCancellation()
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                failures += "网页搜索：" + detail
+                signals += detail
+            }
+        }
+
+        if (candidates.isNotEmpty()) {
+            val ranked = GithubSearchOptimizer.rankUsers(keyword, candidates, req.count, exactLogin = exactLogin)
+            val hits = filterGithubHits(ranked, req)
+            if (hits.isNotEmpty()) {
+                val orderNote = if (exactLogin.isNotBlank()) "精确登录名置顶，其余按 followers 降序" else "按 followers 降序"
+                val excerpts = fetchExcerpts(hits, req)
+                return renderSearchOutput(
+                    "GitHub 用户搜索「" + text + "」" + filterNote(req) + "共 " + hits.size +
+                        " 条结果（来源：" + channel + "；" + orderNote + "；已去重）：",
+                    hits, excerpts, req,
+                )
+            }
+        }
+
+        val code = failureCode(signals)
+        val headline = if (failures.isNotEmpty()) {
+            "GitHub 用户搜索直连通道不可用 [" + code.name + "]，已自动改用 Bing 站内检索（来源：Bing）"
+        } else {
+            "GitHub 用户搜索没有匹配结果 [" + SearchFailureCode.EMPTY_RESULT.name + "]，已自动改用 Bing 站内检索（来源：Bing）"
+        }
+        githubBingFallback(req, WebSearchOptimizer.buildGithubFallbackQuery(keyword), headline, limit)?.let { return it }
+
+        if (failures.isNotEmpty()) {
+            val detail = failures.joinToString("；").take(500)
             return ToolOutcome(
-                "在 GitHub 开源搜索没有找到「" + text + "」的相关仓库 [" + code.name + "]" + hint + "。" +
-                    queryNote + filterHints(req) + "\n建议：" + SearchFailureClassifier.describe(code),
+                "GitHub 用户搜索失败 [" + code.name + "]：失败详情：" + detail + "\n建议：" + SearchFailureClassifier.describe(code),
+                true,
             )
         }
-        val excerpts = fetchExcerpts(hits, req)
-        return renderSearchOutput(
-            "GitHub 开源搜索「" + text + "」" + queryNote + filterNote(req) + "共 " + hits.size +
-                " 条结果（通道：" + channel + "，深度 " + req.depth + "，已去重并重排）：",
-            hits, excerpts, req,
+        return ToolOutcome(
+            "在 GitHub 没有找到「" + text + "」的相关用户 [" + SearchFailureCode.EMPTY_RESULT.name + "]" + filterHints(req) +
+                "\n建议：" + SearchFailureClassifier.describe(SearchFailureCode.EMPTY_RESULT),
+        )
+    }
+
+    /** 为 REST 用户搜索候选补全 followers（最多前 5 位，失败按 0 处理，不影响其它候选） */
+    private suspend fun enrichGithubFollowers(items: List<GithubCandidate>): List<GithubCandidate> = coroutineScope {
+        val head = items.take(5)
+        val enriched = head.map { candidate ->
+            async {
+                val login = candidate.hit.title.trim()
+                if (login.isBlank()) return@async candidate
+                try {
+                    val json = fetchTextRetry(
+                        "https://api.github.com/users/" + encode(login),
+                        githubApiHeaders(), "GET", null, 1, null,
+                    )
+                    val profile = GithubSearchParser.parseUserProfileApi(json).items.firstOrNull()
+                    if (profile != null) {
+                        candidate.copy(followers = profile.followers, description = profile.description)
+                    } else {
+                        candidate
+                    }
+                } catch (error: Throwable) {
+                    error.rethrowIfCancellation()
+                    candidate
+                }
+            }
+        }.awaitAll()
+        enriched + items.drop(5)
+    }
+
+    /**
+     * 代码内容搜索：需要 GitHub 登录态。
+     * 未登录 / 会话失效 → 结构化 login_required（卡片 + 输出），绝不编造结果；
+     * 已登录 → 用私有 0600 Cookie 文件走 GitHub 网页 type=code 并容错解析；
+     * 解析为空或网络失败时回退 Bing 站内检索并如实标注来源。
+     */
+    private suspend fun searchGithubCode(req: SearchRequest, intent: GithubSearchIntent): ToolOutcome {
+        val site = WebAccountSites.GITHUB
+        // 可复用的登录守卫：先看本地登录态
+        webAccounts.loginRequirement(site.id, "代码搜索", req.query, "github", req.githubType.ifEmpty { "code" })
+            ?.let { return loginRequiredOutcome(it) }
+        val jarPath = runCatching { prepareCookieJar(site.id) }.getOrNull()
+        if (jarPath.isNullOrBlank()) {
+            webAccounts.markExpired(site.id, "缺少会话 Cookie")
+            return loginRequiredOutcome(
+                WebLoginGate.missingSessionCookie(site, "代码搜索", req.query, "github", req.githubType.ifEmpty { "code" }),
+            )
+        }
+        val limit = candidateLimit(req)
+        val failures = ArrayList<String>()
+        val signals = ArrayList<String>()
+        var html: String? = null
+        try {
+            html = fetchTextRetry(
+                "https://github.com/search?q=" + encode(intent.query) + "&type=code",
+                githubHtmlHeaders(site),
+                "GET",
+                null,
+                2,
+                jarPath,
+            )
+        } catch (error: Throwable) {
+            error.rethrowIfCancellation()
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            failures += "GitHub 网页代码搜索：" + detail
+            signals += detail
+            if (detail.contains("HTTP 401")) {
+                webAccounts.markExpired(site.id, "登录会话已失效")
+                return githubRequiredOutcome(req)
+            }
+        }
+        if (html != null) {
+            if (GithubSearchParser.isGithubSignInPage(html)) {
+                // GitHub 把未认证/失效会话重定向到了登录页：标记会话失效并返回登录引导
+                webAccounts.markExpired(site.id, "登录会话已失效")
+                return githubRequiredOutcome(req)
+            }
+            val candidates = GithubSearchParser.parseCodeSearchHtml(html, limit)
+            if (candidates.isNotEmpty()) {
+                val ranked = GithubSearchOptimizer.rankCode(intent.query, candidates, limit)
+                val hits = filterGithubHits(ranked, req)
+                if (hits.isNotEmpty()) {
+                    val excerpts = fetchExcerpts(hits, req)
+                    return renderSearchOutput(
+                        "GitHub 代码搜索「" + req.query + "」" + filterNote(req) + "共 " + hits.size +
+                            " 条结果（来源：GitHub 网页搜索 type=code，已使用登录态；按词面相关重排，已去重）：",
+                        hits, excerpts, req,
+                    )
+                }
+            } else {
+                failures += "GitHub 网页代码搜索：未解析到代码结果"
+                signals += "网页代码搜索未解析到结果"
+            }
+        }
+        val headline = "GitHub 代码搜索未返回可解析结果，已回退 Bing 站内检索（来源：Bing，非 GitHub 原生代码结果）"
+        githubBingFallback(req, WebSearchOptimizer.buildGithubFallbackQuery(req.query), headline, limit)?.let { return it }
+        return ToolOutcome(
+            "GitHub 代码搜索没有找到「" + req.query + "」的相关代码结果" + filterHints(req) +
+                "。可以换更精确的关键词（如函数名、符号名），或改用 github_type=repositories 搜仓库。",
+        )
+    }
+
+    /**
+     * 单仓库直查：github_type=repo 或查询里带 GitHub 仓库链接 / owner/repo 时使用。
+     * 优先官方 REST `/repos/{owner}/{repo}`，失败时网页兜底，再不行 Bing 站内兜底（如实标注来源）。
+     */
+    private suspend fun searchGithubRepo(req: SearchRequest, intent: GithubSearchIntent): ToolOutcome {
+        val ownerRepo = intent.ownerRepo
+        if (ownerRepo.isBlank()) {
+            return ToolOutcome(
+                "github_type=repo 需要提供仓库链接（https://github.com/owner/repo）或 owner/repo 形式的仓库名。",
+                true,
+            )
+        }
+        val segments = ownerRepo.split("/")
+        val failures = ArrayList<String>()
+        val signals = ArrayList<String>()
+        var candidate: GithubCandidate? = null
+        var channel = ""
+        try {
+            val json = fetchTextRetry(
+                "https://api.github.com/repos/" + segments.joinToString("/") { encode(it) },
+                githubApiHeaders(), "GET", null, 2, null,
+            )
+            val parsed = GithubSearchParser.parseRepositoryProfileApi(json)
+            if (parsed.parsed && parsed.items.isNotEmpty()) {
+                candidate = parsed.items.first()
+                channel = "GitHub REST API /repos/{owner}/{repo}"
+            } else {
+                failures += "REST API：" + parsed.error.ifBlank { "解析失败" }
+                signals += parsed.error
+            }
+        } catch (error: Throwable) {
+            error.rethrowIfCancellation()
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            failures += "REST API：" + detail
+            signals += detail
+        }
+        if (candidate == null) {
+            try {
+                val jar = prepareLoggedInJarIfAny()
+                val html = fetchTextRetry(
+                    "https://github.com/" + segments.joinToString("/") { encode(it) },
+                    githubHtmlHeaders(), "GET", null, 2, jar,
+                )
+                val page = if (GithubSearchParser.isGithubSignInPage(html)) {
+                    null
+                } else {
+                    GithubSearchParser.parseRepositoryHtmlPage(html, ownerRepo)
+                }
+                if (page != null) {
+                    candidate = page
+                    channel = "GitHub 网页仓库页（兜底）"
+                } else {
+                    failures += "网页仓库页：未解析到仓库信息"
+                    signals += "网页仓库页未解析到结果"
+                }
+            } catch (error: Throwable) {
+                error.rethrowIfCancellation()
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                failures += "网页仓库页：" + detail
+                signals += detail
+            }
+        }
+        val found = candidate
+        if (found != null) {
+            val hits = filterGithubHits(listOf(found.hit), req)
+            if (hits.isNotEmpty()) {
+                val excerpts = fetchExcerpts(hits, req)
+                return renderSearchOutput(
+                    "GitHub 仓库「" + ownerRepo + "」" + filterNote(req) + "共 " + hits.size +
+                        " 条结果（来源：" + channel + "）：",
+                    hits, excerpts, req,
+                )
+            }
+        }
+        val code = failureCode(signals)
+        val headline = "GitHub 仓库「" + ownerRepo + "」直查不可用 [" + code.name + "]，已自动改用 Bing 站内检索（来源：Bing）"
+        githubBingFallback(req, WebSearchOptimizer.buildGithubFallbackQuery("github " + ownerRepo), headline, candidateLimit(req))
+            ?.let { return it }
+        val detail = failures.joinToString("；").take(400)
+        return ToolOutcome(
+            "没有找到 GitHub 仓库「" + ownerRepo + "」[" + code.name + "]" + (if (detail.isNotBlank()) "：$detail" else "") +
+                "\n建议：确认 owner/repo 拼写正确，或改用 github_type=repositories 搜索关键词。",
+            failures.isNotEmpty(),
         )
     }
 

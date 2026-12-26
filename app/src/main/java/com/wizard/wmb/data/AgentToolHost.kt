@@ -3,6 +3,14 @@ package com.wizard.wmb.data
 import android.content.Context
 import android.net.Uri
 import com.wizard.wmb.core.agent.CheckpointInfo
+import com.wizard.wmb.core.agent.GithubSearchParser
+import com.wizard.wmb.core.web.WebAccountIdentity
+import com.wizard.wmb.core.web.WebAccountSite
+import com.wizard.wmb.core.web.WebAccountSites
+import com.wizard.wmb.core.web.WebAccountManager
+import com.wizard.wmb.core.web.WebCookieJar
+import com.wizard.wmb.core.web.WebLoginOutcome
+import com.wizard.wmb.core.web.WebLoginReason
 import com.wizard.wmb.core.agent.Checkpoints
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.FileDiff
@@ -137,6 +145,8 @@ class AgentToolHost(
     private val appContext: Context,
     /** 历史消息中的附件引用；收件箱记录缺失时用于形成影子占位项 */
     private val shadowRefs: suspend (conversationId: String) -> List<ShadowRef> = { emptyList() },
+    /** 多站点网页账号会话：加密 Cookie 容器与登录守卫 */
+    private val webAccounts: WebAccountManager,
 ) : ToolHost {
 
     /**
@@ -185,8 +195,8 @@ class AgentToolHost(
     private val redirectCodes = setOf(301, 302, 303, 307, 308)
     private val maxRedirects = 5
 
-    private val mobileUserAgent =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    /** WebView 登录页与容器 curl 共用同一 UA，避免两套会话被站点区别对待 */
+    private val mobileUserAgent = WebAccountSites.BROWSER_USER_AGENT
 
     /** 网页搜索业务单独拆出，宿主只负责注入容器与 HTTP 能力 */
     private val webSearchHost = WebSearchHost(
@@ -198,6 +208,8 @@ class AgentToolHost(
         fetchTextRetry = { url, headers, method, body, attempts, cookieJarPath ->
             fetchPublicTextRetry(url, headers, method, body, attempts, cookieJarPath)
         },
+        webAccounts = webAccounts,
+        prepareCookieJar = { siteId -> prepareWebCookieJar(siteId) },
     )
 
     override suspend fun listContainerTools(): ToolOutcome {
@@ -3576,6 +3588,7 @@ class AgentToolHost(
         publishedBefore: String,
         depth: String,
         maxChars: Int,
+        githubType: String,
     ): ToolOutcome = webSearchHost.webSearch(
         query = query,
         engine = engine,
@@ -3591,7 +3604,120 @@ class AgentToolHost(
         publishedBefore = publishedBefore,
         depth = depth,
         maxChars = maxChars,
+        githubType = githubType,
     )
+
+    // ———————————————— 网页账号会话（登录中心 / 工具守卫共用） ————————————————
+
+    /**
+     * 把站点 Cookie 以私有 0600 文件写入当前工作区（对应容器 /root/.cache/wizard-web/<site>.cookies），
+     * 返回容器内路径供 ContainerHttp 的 cookieJarPath 使用；Cookie 内容绝不经过命令行参数或日志。
+     */
+    private suspend fun prepareWebCookieJar(siteId: String): String? {
+        val site = WebAccountSites.byId(siteId) ?: return null
+        val jarText = webAccounts.cookieJarText(site.id) ?: return null
+        val root = linux.workDir(currentWorkspaceId())
+        return WebAccountFiles.writeCookieJar(root, site.id, jarText)
+    }
+
+    /**
+     * 登录中心在 WebView 完成登录后调用：校验提取到的 Cookie 包含 HttpOnly 会话 Cookie，
+     * 再用同一 Cookie 文件请求站点身份页验证账号并解析登录名；成功后加密保存并置为已登录。
+     */
+    suspend fun completeWebLogin(siteId: String, cookieHeader: String): WebLoginOutcome {
+        val site = WebAccountSites.byId(siteId)
+            ?: return WebLoginOutcome.Failure(WebLoginReason.NotLoggedIn, "不支持的站点：" + siteId)
+        val cookies = WebCookieJar.parseCookieHeader(cookieHeader, site)
+        if (!WebCookieJar.hasSessionCookie(cookies, site)) {
+            return WebLoginOutcome.Failure(
+                WebLoginReason.SessionCookieMissing,
+                "未读取到 " + site.displayName + " 的 HttpOnly 会话 Cookie，登录尚未完成或当前系统不允许读取会话 Cookie，请重试登录。",
+            )
+        }
+        val jarText = WebCookieJar.toNetscape(cookies)
+        val containerPath = withContext(Dispatchers.IO) {
+            WebAccountFiles.writeCookieJar(linux.workDir(currentWorkspaceId()), site.id, jarText)
+        } ?: return WebLoginOutcome.Failure(WebLoginReason.NotLoggedIn, "无法写入私有 Cookie 文件，请确认本地环境可用后重试。")
+        val login = try {
+            verifySiteLogin(site, containerPath)
+        } catch (error: Throwable) {
+            error.rethrowIfCancellation()
+            return WebLoginOutcome.Failure(
+                WebLoginReason.NotLoggedIn,
+                "验证 " + site.displayName + " 登录状态失败：" + (error.message?.take(240) ?: "网络异常") + "，请稍后重试。",
+            )
+        }
+        if (login.isBlank()) {
+            return WebLoginOutcome.Failure(
+                WebLoginReason.NotLoggedIn,
+                site.displayName + " 未确认登录状态，请确认已完成登录并看到已登录的站点页面后再试。",
+            )
+        }
+        val identity = WebAccountIdentity(siteId = site.id, login = login, displayName = login, verifiedAt = System.currentTimeMillis())
+        webAccounts.saveLogin(site.id, cookies, identity)
+        WizardLogger.i("WebAccount", "站点 " + site.id + " 登录验证通过：@" + login)
+        return WebLoginOutcome.Success(identity)
+    }
+
+    /** 使用已保存的 Cookie 重新验证站点登录态；失败时标记会话失效 */
+    suspend fun verifyWebAccount(siteId: String): WebLoginOutcome {
+        val site = WebAccountSites.byId(siteId)
+            ?: return WebLoginOutcome.Failure(WebLoginReason.NotLoggedIn, "不支持的站点：" + siteId)
+        val cookies = webAccounts.cookiesOf(site.id)
+        if (cookies.isEmpty() || !WebCookieJar.hasSessionCookie(cookies, site)) {
+            webAccounts.markExpired(site.id, "缺少会话 Cookie")
+            return WebLoginOutcome.Failure(WebLoginReason.SessionCookieMissing, "未找到 " + site.displayName + " 的登录会话，请重新登录。")
+        }
+        val containerPath = withContext(Dispatchers.IO) {
+            WebAccountFiles.writeCookieJar(linux.workDir(currentWorkspaceId()), site.id, WebCookieJar.toNetscape(cookies))
+        } ?: return WebLoginOutcome.Failure(WebLoginReason.NotLoggedIn, "无法写入私有 Cookie 文件。")
+        val login = try {
+            verifySiteLogin(site, containerPath)
+        } catch (error: Throwable) {
+            error.rethrowIfCancellation()
+            return WebLoginOutcome.Failure(WebLoginReason.NotLoggedIn, "验证 " + site.displayName + " 登录状态失败：" + (error.message?.take(240) ?: "网络异常"))
+        }
+        if (login.isBlank()) {
+            webAccounts.markExpired(site.id, "登录会话已失效")
+            return WebLoginOutcome.Failure(WebLoginReason.SessionExpired, site.displayName + " 登录会话已失效，请重新登录。")
+        }
+        val identity = WebAccountIdentity(siteId = site.id, login = login, displayName = login, verifiedAt = System.currentTimeMillis())
+        webAccounts.saveLogin(site.id, cookies, identity)
+        return WebLoginOutcome.Success(identity)
+    }
+
+    /** 退出登录：清除加密存储与私有 Cookie 文件，并清理 WebView 内该站点 Cookie */
+    suspend fun logoutWebAccount(siteId: String) {
+        val site = WebAccountSites.byId(siteId) ?: return
+        val cookies = webAccounts.clearLogin(site.id)
+        withContext(Dispatchers.IO) {
+            WebAccountFiles.deleteCookieJar(linux.workDir(currentWorkspaceId()), site.id)
+        }
+        withContext(Dispatchers.Main.immediate) {
+            WebAccountCookieBridge.clearSiteCookies(site, cookies)
+        }
+        WizardLogger.i("WebAccount", "站点 " + site.id + " 已退出登录并清除 Cookie")
+    }
+
+    /** 用 Cookie 文件抓取站点身份页并解析登录名（GitHub 为 meta name="user-login"） */
+    private suspend fun verifySiteLogin(site: WebAccountSite, containerPath: String): String {
+        val html = fetchPublicTextRetry(
+            url = site.identityProbeUrl,
+            headers = mapOf(
+                "User-Agent" to site.userAgent,
+                "Accept" to "text/html,application/xhtml+xml",
+                "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+            ),
+            method = "GET",
+            body = null,
+            attempts = 1,
+            cookieJarPath = containerPath,
+        )
+        return when (site.id) {
+            WebAccountSites.GITHUB_ID -> GithubSearchParser.parseGithubLoginFromHtml(html)
+            else -> ""
+        }
+    }
 
     override suspend fun webFetch(
         url: String,

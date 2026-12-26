@@ -34,9 +34,10 @@ import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardSpace
 import com.wizard.wmb.ui.theme.dangerColor
 import com.wizard.wmb.ui.theme.warningColor
+import com.wizard.wmb.ui.theme.successColor
 import com.wizard.wmb.ui.vm.ProfileViewModel
 
-private enum class ChatSettingPage { AiProviders, Search, AgentPrompt, LinuxEnv, Terminal, Logs }
+private enum class ChatSettingPage { AiProviders, Search, WebAccounts, AgentPrompt, LinuxEnv, Terminal, Logs }
 
 /**
  * 对话设置：只放只影响对话与 Agent 的选项。
@@ -52,7 +53,19 @@ internal fun ChatSettingsScreen(
     val t = LocalTokens.current
     val aiProviders = state.aiProviders
     val searchConfig by repo.searchProviders.config.collectAsState()
+    val webAccountStates by repo.webAccountStates.collectAsState()
     val customInstructions by repo.agentCustomInstructions.collectAsState()
+    val githubAccountState = webAccountStates["github"] ?: com.wizard.wmb.core.web.WebAccountState.LoggedOut
+    val webAccountValue = when (githubAccountState) {
+        is com.wizard.wmb.core.web.WebAccountState.LoggedIn -> "已登录 @" + githubAccountState.identity.login
+        is com.wizard.wmb.core.web.WebAccountState.Expired -> "会话已失效"
+        com.wizard.wmb.core.web.WebAccountState.LoggedOut -> "未登录"
+    }
+    val webAccountColor = when (githubAccountState) {
+        is com.wizard.wmb.core.web.WebAccountState.LoggedIn -> t.successColor
+        is com.wizard.wmb.core.web.WebAccountState.Expired -> t.warningColor
+        com.wizard.wmb.core.web.WebAccountState.LoggedOut -> null
+    }
     val linuxEnvState by repo.linuxEnv.state.collectAsState()
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val current = page?.let { name -> ChatSettingPage.entries.firstOrNull { it.name == name } }
@@ -62,6 +75,7 @@ internal fun ChatSettingsScreen(
         when (current) {
             ChatSettingPage.AiProviders -> AiProvidersScreen(repo = repo, onBack = { page = null })
             ChatSettingPage.Search -> SearchSettingsScreen(repo = repo, onBack = { page = null })
+            ChatSettingPage.WebAccounts -> WebAccountsScreen(repo = repo, onBack = { page = null })
             ChatSettingPage.AgentPrompt -> AgentPromptScreen(repo = repo, onBack = { page = null })
             ChatSettingPage.LinuxEnv -> LinuxEnvScreen(
                 repo = repo,
@@ -118,6 +132,14 @@ internal fun ChatSettingsScreen(
                         value = searchConfig.primaryLabel(),
                         onClick = { page = ChatSettingPage.Search.name },
                     )
+                    WizardDivider()
+                    WizardNavRow(
+                        title = "网页账号",
+                        subtitle = "GitHub 登录态，供代码搜索等需要 Cookie 会话的工具使用",
+                        value = webAccountValue,
+                        valueColor = webAccountColor,
+                        onClick = { page = ChatSettingPage.WebAccounts.name },
+                    )
                 }
             }
 
@@ -163,7 +185,7 @@ private val ChatSettingsHelp = HelpContent(
     sections = listOf(
         HelpSection(
             heading = "模型与能力",
-            body = "AI 供应商管理接口地址、API Key、模型列表与默认模型；搜索服务决定 Agent 联网检索使用的服务。",
+            body = "AI 供应商管理接口地址与模型列表；搜索服务决定联网检索使用的来源；网页账号管理 GitHub 等站点的登录态，供需要 Cookie 会话的工具使用。",
         ),
         HelpSection(
             heading = "Agent",

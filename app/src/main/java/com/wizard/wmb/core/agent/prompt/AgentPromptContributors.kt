@@ -92,6 +92,7 @@ private object OrchestrationContributor : PromptContributor {
                 append("- 需要最新信息、事实核验或多来源对比时主动检索；引用网页结果注明来源编号或链接。\n")
                 append("- web_search 写清核心 query 与研究目标 objective；对比或多角度问题用 queries 补 1-3 条短查询，时效问题用 time_range 或 published_after/published_before，来源限定用 site/allowed_sites/exclude_sites；线索不足再对编号结果调用 web_fetch 读细节。\n")
                 append("- web_search 返回编号证据与预算内摘要/摘录；web_fetch 输出近似 Markdown，可按 query 取相关片段或按 offset 续读，引用前核对原文与规范化日期。\n")
+                append("- web_search 的 GitHub 引擎可用 github_type 指定 repositories/code/users/repo（默认 auto 自动判定）；结果头部会标注来源（GitHub REST API / GitHub 网页 / Bing 站内兜底）。code 代码搜索需要用户在「设置 → 网页账号」登录 GitHub，返回 login_required 时必须如实提示用户登录，绝不能编造结果；用户登录后点击卡片上的「已登录，继续搜索」会重新发起。\n")
                 append("- 版本号、日期、价格、政策、API 行为等确定性断言需对应可追溯来源；本地附件、代码或记忆能回答时先使用本地证据。\n")
                 append("- 不同来源冲突时并列说法与各自来源，不强行统一；证据不足、来源过期或仅二手来源时明确说明缺口与不确定性，不编造结论。\n")
             }

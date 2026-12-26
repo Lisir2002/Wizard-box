@@ -77,6 +77,9 @@ import com.wizard.wmb.core.model.ChatReplyKind
 import com.wizard.wmb.core.model.ChatThinking
 import com.wizard.wmb.core.model.ReplyActionsPolicy
 import com.wizard.wmb.core.model.ReplyPlainText
+import com.wizard.wmb.core.web.WebAccountState
+import com.wizard.wmb.core.web.WebLoginCard
+import com.wizard.wmb.core.web.WebLoginGate
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.icons.WizardIcons
@@ -106,6 +109,9 @@ internal fun AssistantTimeline(
     onOpenOp: (String, ChatOp) -> Unit = { _, _ -> },
     onOpenArtifact: (String) -> Unit = {},
     onOpenThinking: (ChatThinking) -> Unit = {},
+    accountStates: Map<String, WebAccountState> = emptyMap(),
+    onOpenWebLogin: (String) -> Unit = {},
+    onContinueAfterLogin: (WebLoginCard) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val blocks = message.blocks
@@ -118,6 +124,11 @@ internal fun AssistantTimeline(
             .filter { it.artifact.isNotBlank() && it.state != ChatOpState.Failed }
             .map { it.artifact }
             .distinct()
+    }
+    // 登录引导卡片与数学/图表产物分开渲染：前者由登录态驱动按钮与标题，后者交给 MathArtifactCards
+    val loginCards = remember(artifacts) { artifacts.mapNotNull { WebLoginGate.parseArtifact(it) } }
+    val mathArtifacts = remember(artifacts) {
+        artifacts.filter { WebLoginGate.parseArtifact(it) == null }
     }
     val numbering = remember(message.id, message.blocks) {
         val map = mutableMapOf<String, Int>()
@@ -171,11 +182,23 @@ internal fun AssistantTimeline(
         if (artifacts.isNotEmpty()) {
             if (finalSegment != null) Spacer(modifier = Modifier.height(14.dp))
             else if (processBlocks.isNotEmpty()) Spacer(modifier = Modifier.height(10.dp))
-            MathArtifactCards(
-                artifacts = artifacts,
-                onOpen = onOpenArtifact,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (loginCards.isNotEmpty()) {
+                LoginRequiredCards(
+                    cards = loginCards,
+                    accountStates = accountStates,
+                    onOpenLogin = onOpenWebLogin,
+                    onContinue = onContinueAfterLogin,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (mathArtifacts.isNotEmpty()) Spacer(modifier = Modifier.height(8.dp))
+            }
+            if (mathArtifacts.isNotEmpty()) {
+                MathArtifactCards(
+                    artifacts = mathArtifacts,
+                    onOpen = onOpenArtifact,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
