@@ -425,6 +425,52 @@ class MathToolsTest {
         return arr
     }
 
+    @Test
+    fun 数学计算默认保留分数根式与圆周率而非小数() {
+        val frac = envelope(call("math_calc", JSONObject().put("expression", "1/3")))
+        assertEquals("1/3", frac.getJSONObject("data").getString("value_text"))
+        assertFalse(frac.getString("summary").contains("0.333"))
+        assertFalse(frac.getString("latex").contains("0.333"))
+        assertEquals("1/3", frac.getJSONObject("data").getString("exact"))
+
+        val rad = envelope(call("math_calc", JSONObject().put("expression", "sqrt(8)")))
+        assertEquals("2√2", rad.getJSONObject("data").getString("value_text"))
+        assertEquals("2\\sqrt{2}", rad.getString("latex"))
+        assertFalse(rad.getString("summary").contains("2.828"))
+
+        val halfSqrt = envelope(call("math_calc", JSONObject().put("expression", "1/sqrt(2)")))
+        assertEquals("\\frac{\\sqrt{2}}{2}", halfSqrt.getString("latex"))
+
+        val trig = envelope(call("math_calc", JSONObject().put("expression", "cos(pi/4)")))
+        assertEquals("\\frac{\\sqrt{2}}{2}", trig.getString("latex"))
+
+        // 显式要求小数时才给小数
+        val dec = envelope(call("math_calc", JSONObject().put("expression", "1/3").put("exact", false)))
+        assertTrue(dec.getString("summary").contains("0.333"))
+        val rounded = envelope(call("math_calc", JSONObject().put("expression", "1/2").put("decimal_digits", 2)))
+        assertEquals("0.50", rounded.getJSONObject("data").getString("value_text"))
+        val roundedSqrt = envelope(call("math_calc", JSONObject().put("expression", "sqrt(2)").put("decimal_digits", 3)))
+        assertEquals("1.414", roundedSqrt.getJSONObject("data").getString("value_text"))
+    }
+
+    @Test
+    fun 解方程默认给出精确根式与分数解() {
+        val irr = envelope(call("math_solve", JSONObject().put("action", "equation").put("equation", "x^2 - 2 = 0")))
+        val irrSol = irr.getJSONObject("data").getString("solution")
+        val irrLatex = irr.getJSONObject("data").getString("solution_latex")
+        assertTrue("irrSol=$irrSol", irrSol.contains("√2"))
+        assertTrue("irrLatex=$irrLatex", irrLatex.contains("\\sqrt{2}"))
+        assertFalse(irrLatex.contains("1.414"))
+
+        val linear = envelope(call("math_solve", JSONObject().put("action", "equation").put("equation", "2*x + 1 = 0")))
+        assertEquals("x = -1/2", linear.getJSONObject("data").getString("solution"))
+        assertEquals("x = -\\frac{1}{2}", linear.getJSONObject("data").getString("solution_latex"))
+
+        val sys = envelope(call("math_solve", JSONObject().put("action", "system").put("equations", JSONArray(listOf("x+y=1", "x-y=0")))))
+        val sysSol = sys.getJSONObject("data").getString("solution")
+        assertTrue("sysSol=$sysSol", sysSol.contains("1/2") && !sysSol.contains("0.5"))
+    }
+
     private fun fakeHost(): ToolHost = Proxy.newProxyInstance(
         ToolHost::class.java.classLoader,
         arrayOf(ToolHost::class.java),

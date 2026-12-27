@@ -594,6 +594,50 @@ object MathAlgebraEngine {
         }
         val excluded = if (domain == "real") realRoots.filter { r -> denominatorRoots.any { abs(it - r) < 1e-6 } } else emptyList()
 
+        // 精确分数/根式解（默认不展开为小数）：从多项式 Double 系数恢复最简有理系数
+        val qCoeffs: List<Rat>? = num.map { recoverRat(it) }.let { list -> if (list.all { r -> r != null }) list.filterNotNull() else null }
+        val exactRootDisplay = mutableMapOf<Int, Pair<String, String>>()
+        var discRat: Rat? = null
+        if (qCoeffs != null) {
+            if (degree == 1) {
+                val rootExact = RadSum.of(qCoeffs[0].negate()).div(RadSum.of(qCoeffs[1]))
+                rootsInDomain.forEachIndexed { idx, rv ->
+                    if (rv.isReal() && abs(rootExact.toDouble() - rv.real) < 1e-6) {
+                        exactRootDisplay[idx] = rootExact.toDisplayText() to rootExact.toLatex()
+                    }
+                }
+            } else if (degree == 2) {
+                val a = qCoeffs[2]; val b = qCoeffs[1]; val c = qCoeffs[0]
+                if (a.numerator.signum() != 0) {
+                    val dRat = b * b - Rat.of(4) * a * c
+                    discRat = dRat
+                    if (dRat.numerator.signum() >= 0) {
+                        val sd = runCatching { sqrtRatRadical(dRat) }.getOrNull()
+                        if (sd != null) {
+                            val denom = RadSum.of(a * Rat.of(2))
+                            val baseNum = RadSum.of(b.negate())
+                            val exactPair = listOf(
+                                runCatching { (baseNum + sd).div(denom) }.getOrNull(),
+                                runCatching { (baseNum - sd).div(denom) }.getOrNull(),
+                            )
+                            rootsInDomain.forEachIndexed { idx, rv ->
+                                val match = exactPair.filterNotNull().minByOrNull { abs(it.toDouble() - rv.real) }
+                                if (match != null && rv.isReal() && abs(match.toDouble() - rv.real) < 1e-6) {
+                                    exactRootDisplay[idx] = match.toDisplayText() to match.toLatex()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val rootLatexAt: (Int) -> String = { idx ->
+            exactRootDisplay[idx]?.second ?: if (rootsInDomain[idx].isReal()) fractionOrNumberPair(rootsInDomain[idx].real).second else rootsInDomain[idx].latex()
+        }
+        val rootPlainAt: (Int) -> String = { idx ->
+            exactRootDisplay[idx]?.first ?: if (rootsInDomain[idx].isReal()) fractionOrNumberPair(rootsInDomain[idx].real).first else rootsInDomain[idx].text()
+        }
+
         // 追加可读的代数步骤：一次/二次给完整过程，高次给因式或数值求根说明
         if (withSteps) {
             if (domain == "real" && rootsInDomain.isEmpty()) {
@@ -603,42 +647,55 @@ object MathAlgebraEngine {
                 1 -> {
                     val a = num[1]; val b = num[0]
                     val root = -b / a
-                    steps += MathStep("一次方程求解", "$variable = -\\frac{${MathText.numberLatex(b)}}{${MathText.numberLatex(a)}} = ${MathText.numberLatex(root)}", "把一次方程化成 ax+b=0，再系数化为 1")
+                    val rootLatex = if (qCoeffs != null) fractionOrNumberPair((qCoeffs[0].negate() / qCoeffs[1]).toDouble()).second else fractionOrNumberPair(root).second
+                    val fracLatex = if (qCoeffs != null) "\\frac{${qCoeffs[0].negate().latex()}}{${qCoeffs[1].latex()}}" else "\\frac{${MathText.numberLatex(b)}}{${MathText.numberLatex(a)}}"
+                    steps += MathStep("一次方程求解", "$variable = $fracLatex = $rootLatex", "把一次方程化成 ax+b=0，再系数化为 1（保留分数）")
                 }
                 2 -> {
                     val a = num[2]; val b = num[1]; val c = num[0]
                     val disc = b * b - 4 * a * c
-                    steps += MathStep("计算判别式", "\\Delta = b^2-4ac = ${MathText.numberLatex(disc)}", "判别式")
-                    val discLatex = if (disc >= 0) MathText.numberLatex(sqrt(disc)) else "i\\sqrt{${MathText.numberLatex(-disc)}}"
-                    steps += MathStep(
-                        "使用求根公式",
-                        "$variable = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{${MathText.numberLatex(-b)} \\pm $discLatex}{${MathText.numberLatex(2 * a)}}",
-                        "二次方程求根公式",
-                    )
+                    val discText = discRat?.latex() ?: MathText.numberLatex(disc)
+                    steps += MathStep("计算判别式", "\\Delta = b^2-4ac = $discText", "判别式")
+                    val hasExactRoots = rootsInDomain.isNotEmpty() && exactRootDisplay.size == rootsInDomain.size
+                    if (hasExactRoots) {
+                        val joined = rootsInDomain.indices.joinToString(",\\quad ") { "$variable = ${rootLatexAt(it)}" }
+                        steps += MathStep(
+                            "使用求根公式",
+                            joined,
+                            "二次方程求根公式（化简根号与分母有理化，保留精确形式）",
+                        )
+                    } else {
+                        val discLatex = if (disc >= 0) MathText.numberLatex(sqrt(disc)) else "i\\sqrt{${MathText.numberLatex(-disc)}}"
+                        steps += MathStep(
+                            "使用求根公式",
+                            "$variable = \\frac{-b \\pm \\sqrt{\\Delta}}{2a} = \\frac{${MathText.numberLatex(-b)} \\pm $discLatex}{${MathText.numberLatex(2 * a)}}",
+                            "二次方程求根公式",
+                        )
+                    }
                 }
                 else -> {
                     steps += MathStep(
                         "求根",
-                        "$variable = " + rootsInDomain.joinToString(",\\ ") { it.latex() }.ifEmpty { "\\text{无实数根}" },
-                        "有理根/数值求根",
-                        detail = "高次方程给出全部实根（按数值精度）；有理因式被识别时会给出因式信息。",
+                        "$variable = " + rootsInDomain.indices.joinToString(",\\ ") { rootLatexAt(it) }.ifEmpty { "\\text{无实数根}" },
+                        "有理根精确分数表示/其余数值求根",
+                        detail = "高次方程优先给出有理根的精确分数；其余无理根给数值近似。",
                     )
                 }
             }
         }
         val solutionLatex = if (rootsInDomain.isEmpty()) {
-            if (excluded.isNotEmpty()) "\\varnothing\\quad(\\text{增根 } ${excluded.joinToString("、") { "$variable=${MathText.numberLatex(it)}" }} \\text{ 被舍去})" else "\\varnothing"
+            if (excluded.isNotEmpty()) "\\varnothing\\quad(\\text{增根 } ${excluded.joinToString("、") { "$variable=${fractionOrNumberPair(it).second}" }} \\text{ 被舍去})" else "\\varnothing"
         } else {
-            rootsInDomain.joinToString(",\\quad ") { "$variable = ${it.latex()}" }
+            rootsInDomain.indices.joinToString(",\\quad ") { "$variable = ${rootLatexAt(it)}" }
         }
         val solutionPlain = if (rootsInDomain.isEmpty()) {
-            if (excluded.isNotEmpty()) "无解（${excluded.joinToString("、") { "$variable=${MathText.number(it)}" }} 是增根）" else "无解"
-        } else rootsInDomain.joinToString("，") { "$variable = ${it.text()}" }
+            if (excluded.isNotEmpty()) "无解（${excluded.joinToString("、") { "$variable=${fractionOrNumberPair(it).first}" }} 是增根）" else "无解"
+        } else rootsInDomain.indices.joinToString("，") { "$variable = ${rootPlainAt(it)}" }
         val verification = verifyRoots(rel, variable, rootsInDomain)
         val warnings = buildList {
             if (den.size > 1) add("已排除分母为 0 的点：" + denominatorRoots.joinToString("、") { "$variable≠${MathText.number(it)}" })
             if (excluded.isNotEmpty()) add("舍去增根：" + excluded.joinToString("、") { "$variable=${MathText.number(it)}" })
-            if (degree >= 3 && rootsInDomain.any { !it.isReal() || abs(it.real - round(it.real)) > 1e-9 }) add("高次方程的根为数值近似（保留 8 位有效数字）。")
+            if (degree >= 3 && rootsInDomain.any { !it.isReal() || recoverRat(it.real) == null }) add("高次方程的部分无理根为数值近似（保留 8 位有效数字）。")
         }
         return SolveOutcome(
             kind = "equation", equationLatex = originalLatex,
@@ -679,6 +736,19 @@ object MathAlgebraEngine {
             warnings = listOf("超越/根式方程使用数值求根，可能遗漏区间外、相切或高度振荡的根；可调整 x_min/x_max。"),
             assumptions = "实数域数值近似，区间 [${MathText.number(xMin)}, ${MathText.number(xMax)}]",
         )
+    }
+
+    private fun recoverRat(d: Double): Rat? {
+        if (!d.isFinite()) return null
+        val near = kotlin.math.round(d)
+        if (abs(d - near) < 1e-10 && abs(near) < 1e15) return Rat.of(near.toLong())
+        val f = MathText.fraction(d, 10000L) ?: return null
+        return if (abs(f.toDouble() - d) < 1e-11 * max(1.0, abs(d))) Rat.of(f.numerator, f.denominator) else null
+    }
+
+    private fun fractionOrNumberPair(d: Double): Pair<String, String> {
+        val r = recoverRat(d)
+        return if (r != null) r.toString() to r.latex() else MathText.number(d) to MathText.numberLatex(d)
     }
 
     private fun cleanRoot(v: Double): Double {
@@ -930,7 +1000,7 @@ object MathAlgebraEngine {
         val rref = rref(rows.map { it.copyOf() })
         if (withSteps) {
             steps += MathStep("写出增广矩阵", matrixLatex(originalMatrix, vars.size), "将每个方程整理为未知数线性组合等于常数")
-            steps += MathStep("高斯消元化为行简化阶梯形", matrixLatex(rref, vars.size), "初等行变换")
+            steps += MathStep("高斯消元化为行简化阶梯形", matrixLatex(rref, vars.size, preferFraction = true), "初等行变换（元素保留分数形式）")
         }
         // 检查矛盾行
         for (row in rref) {
@@ -961,10 +1031,10 @@ object MathAlgebraEngine {
                 for (f in free.indices) {
                     val col = vars.indexOf(free[f])
                     val coef = -rref[i][col]
-                    if (abs(coef) > 1e-8) terms += "${MathText.number(coef)}*${free[f]}"
+                    if (abs(coef) > 1e-8) terms += "${fractionOrNumberPair(coef).first}*${free[f]}"
                 }
                 val const = rref[i][vars.size]
-                val rhs = (listOf(MathText.number(const)) + terms).joinToString(" + ")
+                val rhs = (listOf(fractionOrNumberPair(const).first) + terms).joinToString(" + ")
                 solutionLines += "${vars[p]} = $rhs"
             }
             return SolveOutcome(
@@ -972,15 +1042,15 @@ object MathAlgebraEngine {
                 headline = "方程组有无穷多解",
                 solutionPlain = "有自由变量：${free.joinToString("、")}；" + solutionLines.joinToString("；"),
                 solutionLatex = "\\text{自由变量：} " + free.joinToString(", ") + ",\\quad " + solutionLines.joinToString(",\\ "),
-                steps = if (withSteps) steps + MathStep("读取行简化阶梯形", matrixLatex(rref, vars.size), "主元变量用自由变量表示") else emptyList(),
+                steps = if (withSteps) steps + MathStep("读取行简化阶梯形", matrixLatex(rref, vars.size, preferFraction = true), "主元变量用自由变量表示") else emptyList(),
                 verification = "行简化矩阵秩小于未知数个数，存在自由变量",
                 warnings = listOf("自由变量：" + free.joinToString("、")), assumptions = "实数/复数线性方程组",
             )
         }
         val solution = DoubleArray(vars.size)
         for (i in pivotCols.indices) solution[pivotCols[i]] = rref[i][vars.size]
-        val solPlain = vars.mapIndexed { i, v -> "$v = ${MathText.number(solution[i])}" }.joinToString("，")
-        val solLatex = vars.mapIndexed { i, v -> "$v = ${MathText.numberLatex(solution[i])}" }.joinToString(",\\quad ")
+        val solPlain = vars.mapIndexed { i, v -> "$v = ${fractionOrNumberPair(solution[i]).first}" }.joinToString("，")
+        val solLatex = vars.mapIndexed { i, v -> "$v = ${fractionOrNumberPair(solution[i]).second}" }.joinToString(",\\quad ")
         // 代回原方程组验算
         val checks = parsed.mapIndexed { idx, rel ->
             val env = vars.mapIndexed { i, v -> v to solution[i] }.toMap()
@@ -1005,9 +1075,10 @@ object MathAlgebraEngine {
         relationLatex(rel.lhs, rel.rhs, rel.op)
     }.getOrElse { eq }
 
-    private fun matrixLatex(rows: List<DoubleArray>, cols: Int): String {
+    private fun matrixLatex(rows: List<DoubleArray>, cols: Int, preferFraction: Boolean = false): String {
+        val numFn: (Double) -> String = if (preferFraction) ({ fractionOrNumberPair(it).second }) else ({ MathText.numberLatex(it) })
         val body = rows.joinToString(" \\\\ ") { row ->
-            (0 until cols).joinToString(" & ") { MathText.numberLatex(row[it]) } + " & " + MathText.numberLatex(row[cols])
+            (0 until cols).joinToString(" & ") { numFn(row[it]) } + " & " + numFn(row[cols])
         }
         return "\\left[\\begin{matrix}$body\\end{matrix}\\right]"
     }

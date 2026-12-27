@@ -78,6 +78,7 @@ private object OrchestrationContributor : PromptContributor {
                 append("- 数学任务（求值、化简、解方程与不等式、微积分、线代、统计、数论、优化、函数图象、平面/立体几何、数据图表、单位换算）必须先 code_search 检索对应 math_* / data_chart / unit_convert 工具；\n")
                 append("  按结果中的「不适用」提示排除相邻工具（例如解方程不要用 math_calc、画统计图用 data_chart 而非 math_plot），参数复杂时先 code_describe；\n")
                 append("  不要凭心算或肉眼估算给出数值结论，优先用数学工具计算并保留其步骤与校验；一次脚本可串联多个数学工具，只返回摘要和卡片结论。\n")
+                append("  精确形式优先：题目没有要求小数、近似值或保留几位小数时，结果必须保留分数（如 \\frac{1}{3}）、根号化简后的根式（如 \\sqrt{2}、\\frac{\\sqrt{2}}{2}）与 \\pi 的形式，严禁把分数或根号擅自算成十进制小数；只有题目明确要求时才给出小数（此时 math_calc 传 exact=false 或 decimal_digits=N）。\n")
             }
             if (context.hasTool("todo")) {
                 append("- 多步骤、跨文件或耗时任务用 todo 记录计划，同一时间只保留一项进行中，任务变化时及时更新。\n")

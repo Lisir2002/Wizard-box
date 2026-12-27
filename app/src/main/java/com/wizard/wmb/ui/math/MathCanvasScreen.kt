@@ -79,6 +79,7 @@ private val DATA_LABELS = mapOf(
 private val HIDDEN_DATA_KEYS = setOf(
     "kind", "measurements", "point_count", "series_count", "curves", "features", "view", "variables", "rows", "action",
     "headline", "solution_latex", "result_latex", "derivative_latex", "antiderivative_latex", "slices", "parts",
+    "approx", "is_exact",
 )
 
 /**
@@ -388,6 +389,8 @@ private fun SummarySection(summary: String, latex: String, env: JSONObject, kind
                 data.opt(key) !is JSONObject &&
                 // verify 的 passed / details 已在下方绿色校验卡里完整展示，不再以英文键名或长串重复出现
                 !(kind == "verify" && (key == "passed" || key == "details"))
+                // value 卡片已由 latex 公式块和「结果」行展示精确结果，不再重复列原始浮点 value 或 ASCII exact
+                && !(kind == "value" && (key == "value" || key == "exact"))
         }.toList()
         if (keys.isNotEmpty()) {
             Column(

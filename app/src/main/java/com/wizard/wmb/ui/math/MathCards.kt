@@ -150,7 +150,7 @@ private fun entrySummary(kind: String, env: JSONObject): String {
     return mathKindLabel(kind)
 }
 
-/** 每类结果给出一行有信息量的补充说明：数值给近似值，步骤给步数/校验，验证给方法，表格给行数。 */
+/** 每类结果给出一行有信息量的补充说明：数值给结果本身（默认精确分数/根式，不抓小数近似），步骤给步数/校验，验证给方法，表格给行数。 */
 private fun entryDetail(kind: String, env: JSONObject): String {
     val data = env.optJSONObject("data")
     val verification = env.optString("verification").trim()
@@ -160,9 +160,7 @@ private fun entryDetail(kind: String, env: JSONObject): String {
         "value" -> {
             val valueText = data?.optString("value_text").orEmpty().trim()
             val expression = data?.optString("expression").orEmpty().trim()
-            val approx = valueText.substringAfter("≈", "").trim()
             when {
-                approx.isNotBlank() -> "≈ $approx"
                 valueText.isNotBlank() -> "结果：$valueText"
                 expression.isNotBlank() -> "表达式：$expression"
                 verification.isNotBlank() -> verification

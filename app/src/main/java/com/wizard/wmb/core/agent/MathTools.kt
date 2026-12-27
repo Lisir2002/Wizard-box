@@ -17,6 +17,9 @@ import com.wizard.wmb.core.math.MathSolidEngine
 import com.wizard.wmb.core.math.MathStatsEngine
 import com.wizard.wmb.core.math.MathStep
 import com.wizard.wmb.core.math.MathText
+import com.wizard.wmb.core.math.RadSum
+import com.wizard.wmb.core.math.evalExactRadicalChecked
+import com.wizard.wmb.core.math.exactRadicalEval
 import com.wizard.wmb.core.math.MathUnitEngine
 import com.wizard.wmb.core.math.MathVerifyEngine
 import com.wizard.wmb.core.math.MathVerifyResult
@@ -38,6 +41,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.runBlocking
 import java.math.BigInteger
+import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -240,15 +244,16 @@ private fun mathCalcTool(): AgentTool = mathTool(
     title = "数值与精确计算",
     description = "对已经给出的数学表达式做求值，不做符号化简、求导、解方程或作图。\n" +
         "适用：四则运算、幂与开方、三角函数、对数、阶乘、百分比、取整、组合函数、带参数赋值后的表达式求值；" +
-        "支持精确模式（exact=true）给出有理数分数与小数。\n" +
+        "默认保留精确形式：分数（如 1/3）、化简并分母有理化的根式（如 √2/2、2√3）以及 π、特殊角三角函数精确值；只有题目明确要求小数或近似值时才输出十进制小数。\n" +
         "不适用：解方程 → math_solve；化简/因式分解/展开 → math_algebra；求导/积分 → math_calculus；画图 → math_plot。\n" +
         "表达式用 * 表示乘法，^ 表示乘方，函数如 sin(x)、cos(x)、tan(x)、sqrt(x)、ln(x)、log(x, base)、abs(x)、floor(x)、ceil(x)；" +
         "角度制请自行乘 pi/180，或先在 math_calculus/math_plot 中用弧度。结果不是有限实数时返回错误，不编造。",
     parameters = schema(
         listOf("expression"),
-        "expression" to pString("要求值的数学表达式，例如 \"2^10 + sin(pi/3)\" 或 \"a*x + b\"（配合 variables）"),
-        "variables" to pObject("可选，变量赋值对象，例如 {\"x\": 2, \"a\": 1.5}；表达式里的变量必须全部赋值"),
-        "exact" to pBool("可选，true 时尽量给出精确有理数结果（如 1/3 而不是 0.333333）；默认 false"),
+        "expression" to pString("要求值的数学表达式，例如 \"2^10 + sqrt(12)\" 或 \"a*x + b\"（配合 variables）"),
+        "variables" to pObject("可选，变量赋值对象，例如 {\"x\": 2, \"a\": \"1/3\"}；表达式里的变量必须全部赋值，分数/根式赋值可写成字符串以保留精确性"),
+        "exact" to pBool("可选，默认 true：保留分数、根号和 π 精确结果；仅当题目明确要求小数/近似值时传 false"),
+        "decimal_digits" to pNumber("可选，题目明确要求‘保留 N 位小数’时传整数 N（0–15）；传入即按小数输出"),
     ),
 ) { args ->
     val text = args.optString("expression").trim()
@@ -256,56 +261,84 @@ private fun mathCalcTool(): AgentTool = mathTool(
     val expr = MathParser.parse(text)
     val envObj = args.optJSONObject("variables")
     val env = LinkedHashMap<String, Double>()
+    val exactEnv = LinkedHashMap<String, RadSum>()
     val exactParts = mutableListOf<String>()
     envObj?.keys()?.forEach { key ->
-        val raw = envObj.opt(key)
+        val raw = envObj.opt(key) ?: throw MathFailure("variables.$key 的值不能为空。")
         val valueText = if (raw is String) raw.trim() else raw.toString()
         val valueExpr = MathParser.parse(valueText)
-        if (valueExpr.variables().isNotEmpty()) throw MathFailure("variables.$key 必须是常数表达式，不能引用变量。")
+        if (valueExpr.variables().any { it !in MathParser.CONSTANTS }) throw MathFailure("variables.$key 必须是常数表达式，不能引用变量。")
         env[key] = valueExpr.eval()
-        exactParts += "$key=${MathText.number(env[key]!!)}"
+        runCatching { exactEnv[key] = exactRadicalEval(valueExpr) }
+        exactParts += "$key=${MathText.number(env.getValue(key))}"
     }
-    val vars = expr.variables()
+    val vars = expr.variables().filter { it !in MathParser.CONSTANTS }
     val missing = vars.filter { it !in env.keys }
     if (missing.isNotEmpty()) {
         throw MathFailure("表达式含有未赋值的变量：${missing.joinToString()}。math_calc 只做求值；请用 variables 赋值，或改用 math_solve / math_algebra。")
     }
     val value = expr.eval(env)
     if (!value.isFinite()) throw MathFailure("结果不是有限实数（可能出现除以 0、负数开偶次方或溢出）。")
-    val exactRequested = args.optBoolean("exact", false)
-    val exactFrac = if (exactRequested && vars.isEmpty()) runCatching { com.wizard.wmb.core.math.exactEval(expr) }.getOrNull() else null
-    val exactText = exactFrac?.toString()
-    val exactLatex = exactFrac?.latex()
-    val plainValue = exactText?.takeIf { exactRequested && exactFrac != null && !exactFrac.isInteger() } ?: MathText.number(value)
-    val display = if (exactFrac != null && !exactFrac.isInteger()) "$exactText ≈ ${MathText.number(value)}" else plainValue
-    val latex = if (exactFrac != null && !exactFrac.isInteger()) "${exactLatex} \\approx ${MathText.numberLatex(value)}" else MathText.numberLatex(value)
+    val decimalDigits = if (args.has("decimal_digits") && !args.isNull("decimal_digits")) {
+        args.optDouble("decimal_digits", -1.0).let { if (it >= 0.0 && it <= 15.0 && abs(it - Math.round(it)) < 1e-9) it.toInt() else throw MathFailure("decimal_digits 必须是 0 到 15 的整数。") }
+    } else -1
+    val exactRequested = decimalDigits < 0 && args.optBoolean("exact", true)
+    // exactEnv 已在上方随 variables 单次循环构建：支持 "1/3"、"sqrt(2)" 等精确赋值
+    val exactRad = if (exactRequested) runCatching { evalExactRadicalChecked(expr, exactEnv, value) }.getOrNull() else null
     val data = JSONObject()
         .put("value", value)
-        .put("value_text", display)
         .put("expression", text)
         .put("variables", JSONObject(env as Map<*, *>))
-    if (exactText != null) data.put("exact", exactText)
+
+    if (exactRad != null) {
+        val exactText = exactRad.toPlain()
+        val display = exactRad.toDisplayText()
+        val latex = exactRad.toLatex()
+        data.put("value_text", display)
+            .put("exact", exactText)
+            .put("approx", MathText.number(value))
+            .put("is_exact", true)
+        val verification = "精确结果与数值求值一致（双精度参考值 ${MathText.number(value)}，仅作核对，不作最终答案）"
+        val envelope = mathEnvelope(
+            kind = "value",
+            summary = "$text = $display",
+            latex = latex,
+            data = data,
+            steps = listOf(MathStep("精确化简求值", "${expr.toLatex()} = $latex", "保留分数、根式（分母有理化）与 π，不展开为小数")),
+            verification = verification,
+        )
+        val out = buildString {
+            append("$text = $display")
+            if (vars.isNotEmpty()) append("（代入 ${exactParts.joinToString("，")}）")
+            append("\n精确结果（分数/根式/π）：$exactText")
+            append("\n精确结果（LaTeX）：$latex")
+            append("\n【规则】题目未明确要求小数或近似值时，向用户展示和作答都必须保留上面的分数/根式精确形式，不要改写成小数近似。数值参考值 ≈ ${MathText.number(value)} 仅供核对。")
+        }
+        return@mathTool mathOutcome(out, envelope)
+    }
+
+    val isRounded = decimalDigits >= 0
+    val display = if (isRounded) java.math.BigDecimal(value).setScale(decimalDigits, RoundingMode.HALF_UP).toPlainString() else MathText.number(value)
+    val latex = if (isRounded) display else MathText.numberLatex(value)
+    data.put("value_text", display).put("is_exact", false)
     val verification = buildString {
         append("双精度求值结果：${MathText.number(value)}")
-        if (exactFrac != null) {
-            val diff = abs(exactFrac.toDouble() - value)
-            append("；精确有理数 ${exactFrac} 与浮点结果之差 = ${MathText.number(diff)}")
-        }
+        if (isRounded) append("；按题目要求四舍五入保留 $decimalDigits 位小数")
+        else if (exactRequested) append("；含无法化为有理数/平方根式的部分（如超越函数、非特殊角），已给出数值结果")
     }
     val envelope = mathEnvelope(
         kind = "value",
         summary = "$text = $display",
         latex = latex,
         data = data,
-        steps = listOf(MathStep("代入求值", "${expr.toLatex()}$latex", "按运算符优先级与函数定义求值")),
+        steps = listOf(MathStep("代入求值", "${expr.toLatex()} = $latex", if (isRounded) "按要求保留小数位数" else "按运算符优先级与函数定义求值")),
         verification = verification,
     )
     val out = buildString {
         append("$text = $display")
         if (vars.isNotEmpty()) append("（代入 ${exactParts.joinToString("，")}）")
         append("\n表达式：${expr.toPlain()}")
-        if (exactText != null) append("\n精确值：$exactText")
-        append("\n近似值：${MathText.number(value)}")
+        append("\n结果类型：").append(if (isRounded) "按指定小数位数 $decimalDigits 输出" else "十进制数值结果")
     }
     mathOutcome(out, envelope)
 }
@@ -414,7 +447,7 @@ private fun mathSolveTool(): AgentTool = mathTool(
     name = "math_solve",
     title = "解方程与不等式",
     description = "求解一元方程（含多项式、分式、根式、常见超越方程数值求根）、一元不等式（区间解）和多元线性方程组。\n" +
-        "适用：一元方程精确/数值求根与验根、含绝对值/二次/分式不等式解集、线性方程组（唯一解、无穷多解含通解、无解）。\n" +
+        "适用：一元方程精确/数值求根与验根（一次、二次方程默认给出精确分数与最简根式解，不展开为小数；线性方程组解保留分数）、含绝对值/二次/分式不等式解集、线性方程组（唯一解、无穷多解含通解、无解）。\n" +
         "不适用：表达式化简 → math_algebra；数值求值 → math_calc；微分方程、非线性方程组一般只做特殊结构或数值近似（超出会明确说明）、不等式组请逐个求解后取交集或改用函数分析 → math_calculus。\n" +
         "所有返回的根都会代回原方程校验；超出确定性范围的方程会明确提示，不编造解。",
     parameters = schema(
