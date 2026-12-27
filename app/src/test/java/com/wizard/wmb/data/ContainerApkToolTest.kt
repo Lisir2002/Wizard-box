@@ -165,10 +165,10 @@ class ContainerApkToolTest {
         val apkScript = apkCommands.single()
         assertTrue(apkScript.contains("export WMB_TOOL_PROGRESS_FD=3;"))
         assertTrue(apkScript.contains("/usr/local/bin/wmb-tool run 'apk_tool' 3>&1 < "))
-        assertTrue(apkScript.indexOf("3>&1") < apkScript.indexOf(" > '/root/.cache/wizard-tools/invoke-"))
+        assertTrue(apkScript.indexOf("3>&1") < apkScript.lastIndexOf(" > '/root/.cache/wizard-tools/invoke-"))
         assertFalse("apk 参数不应进入命令行", apkScript.contains("curl"))
         assertTrue("普通 runCommand 不执行 wmb-tool run", commands.none { it.contains("/usr/local/bin/wmb-tool run") })
-        assertTrue(commands.any { it.startsWith("rm -rf '/root/.cache/wizard-tools/invoke-") })
+        assertTrue(apkScript.contains("rm -rf '/root/.cache/wizard-tools/invoke-"))
     }
 
     @Test

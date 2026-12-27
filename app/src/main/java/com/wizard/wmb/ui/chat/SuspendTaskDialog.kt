@@ -99,25 +99,28 @@ internal fun SuspendTaskDialog(
                     Spacer(modifier = Modifier.height(WizardSpace.sm))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(WizardSpace.xs),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         WizardButton(
                             text = "中止",
                             onClick = onAbort,
                             modifier = Modifier.weight(1f),
                             style = WizardButtonStyle.Outline,
+                            horizontalPadding = 8.dp,
                         )
                         WizardButton(
                             text = "交模型改写",
                             onClick = onRewrite,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1.5f),
                             style = WizardButtonStyle.Secondary,
+                            horizontalPadding = 8.dp,
                         )
                         WizardButton(
                             text = "继续",
                             onClick = onContinue,
                             modifier = Modifier.weight(1f),
                             style = WizardButtonStyle.Primary,
+                            horizontalPadding = 8.dp,
                         )
                     }
                 }

@@ -486,7 +486,7 @@ class ContainerToolSystemTest {
         assertTrue(commands.any { it.contains("invoke-") && it.contains("< '") && it.contains("args.json") })
         // 参数内容（走 base64 写文件）不应以明文出现在任何命令行里
         assertTrue(commands.none { it.contains("secret-token-value.txt") })
-        assertTrue(commands.any { it.startsWith("rm -rf '/root/.cache/wizard-tools/invoke-") })
+        assertTrue(commands.any { it.contains("rm -rf '/root/.cache/wizard-tools/invoke-") })
     }
 
     @Test
@@ -651,5 +651,38 @@ class ContainerToolSystemTest {
         assertEquals(0, parsed.exitCode)
         assertEquals("line1\nline2\n", parsed.stdout)
         assertEquals("warning\n", parsed.stderr)
+    }
+
+
+    @Test
+    fun PTY_CRLF信封按成功解析且普通工具单会话完成() = runBlocking {
+        val rawLf = "__WMB_EXIT__0\n__WMB_OUT__\n共 2 行\n   1| alpha\n   2| beta\n\n__WMB_ERR__\n"
+        val rawCrlf = rawLf.replace("\n", "\r\n")
+        val parsed = ContainerToolRunner.parseEnvelopeOutput(rawCrlf, 0)
+        assertFalse(parsed.interrupted)
+        assertEquals(0, parsed.exitCode)
+        assertEquals("共 2 行\n   1| alpha\n   2| beta\n", parsed.stdout)
+        assertEquals("", parsed.stderr)
+
+        // 只有 EXIT 标记缺尾标记时，也不能伪造 exit=-1 谎称“超时或被中断”
+        val partial = ContainerToolRunner.parseEnvelopeOutput("__WMB_EXIT__0\r\n__WMB_OUT__\r\n半截", 0)
+        assertTrue(partial.interrupted)
+        assertEquals(0, partial.exitCode)
+        val partialOutcome = ContainerToolRunner.buildOutcome(TestToolFixtures.descriptor("read_file"), partial, 0)
+        assertTrue(partialOutcome.output.contains("没有返回结果标记"))
+        assertFalse(partialOutcome.output.contains("超时或被中断"))
+
+        // 普通 root 工具：写参 + 执行 + 清理全部在同一个 runCommand 脚本内完成（1 次会话）
+        val commands = mutableListOf<String>()
+        val runner = ContainerToolRunner { cmd, _ ->
+            commands += cmd
+            if (cmd.contains("/usr/local/bin/wmb-tool run ")) RunResult(rawCrlf, 0) else RunResult("unexpected extra session", 9)
+        }
+        val outcome = runner.execute(TestToolFixtures.descriptor("read_file"), JSONObject().put("path", "a.txt"))
+        assertFalse(outcome.isError)
+        assertEquals(1, commands.size)
+        assertTrue(commands.single().contains("base64 -d"))
+        assertTrue(commands.single().contains("rm -rf "))
+        assertTrue(outcome.output.contains("alpha"))
     }
 }

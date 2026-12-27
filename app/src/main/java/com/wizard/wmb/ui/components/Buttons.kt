@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardMotion
 import com.wizard.wmb.ui.theme.WizardShape
@@ -51,6 +52,7 @@ fun WizardButton(
     modifier: Modifier = Modifier,
     style: WizardButtonStyle = WizardButtonStyle.Primary,
     enabled: Boolean = true,
+    horizontalPadding: Dp = WizardSpace.md,
 ) {
     val t = LocalTokens.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -94,7 +96,7 @@ fun WizardButton(
                 enabled = enabled,
                 onClick = onClick,
             )
-            .padding(horizontal = WizardSpace.md),
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Text(

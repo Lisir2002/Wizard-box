@@ -266,7 +266,7 @@ class ContainerMemoryToolsTest {
         assertFalse(save.isError)
         assertEquals("ok", save.output)
         assertTrue("参数文件写入与临时目录清理走普通执行器", normal.any { it.contains("base64 -d") })
-        assertTrue(normal.any { it.startsWith("rm -rf ") })
+        assertTrue(unprivileged.any { it.contains("rm -rf ") } || normal.any { it.contains("rm -rf ") })
         assertTrue("普通执行器不应执行 wmb-tool run", normal.none { it.contains("/usr/local/bin/wmb-tool run ") })
         assertEquals(1, unprivileged.size)
         assertTrue(unprivileged.single().contains("/usr/local/bin/wmb-tool run 'memory_save'"))

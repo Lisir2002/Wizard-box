@@ -167,19 +167,23 @@ class ContainerToolRunner internal constructor(
         val workspace = currentCoroutineContext()[WorkspaceContext]
         val taskId = workspace?.taskId?.takeIf { it.isNotBlank() } ?: "default"
         val workspaceId = workspace?.workspaceId?.takeIf { it.isNotBlank() } ?: WorkspaceDefaults.DEFAULT_ID
+        // 参数 JSON 先转 base64：写参命令与执行命令合并到同一个会话，避免每次工具调用串行开 4~5 个 proot 会话
+        val argsB64 = Base64.getEncoder().encodeToString(args.toString().toByteArray(Charsets.UTF_8))
+        val inlinePrep = tool.runAs != "unprivileged" && argsB64.length <= INLINE_ARGS_MAX_B64_CHARS
+        val prepJoined = ContainerFiles.writeCommands(argsPath, args.toString(), append = false)
+            .joinToString(" && ")
+        var scriptFinishedCleanly = false
         try {
-            // 1) 写参数文件：按 base64 分块写入，避免大段正文/特殊字符进入命令行或损坏编码
-            for (command in ContainerFiles.writeCommands(argsPath, args.toString(), append = false)) {
-                val writeResult = runCommand(command, 30_000L)
-                if (writeResult.exitCode != 0) {
+            if (!inlinePrep) {
+                val prep = runCommand("$prepJoined && chmod 644 " + ContainerFiles.quote(argsPath), 30_000L)
+                if (prep.exitCode != 0) {
                     return ToolOutcome(
-                        "无法准备容器工具参数（" + tool.name + "）：" + writeResult.output.trim().takeLast(300),
+                        "无法准备容器工具参数（" + tool.name + "）：" + prep.output.trim().takeLast(300),
                         true,
                     )
                 }
             }
-            // 2) 执行 wmb-tool：stdin 来自参数文件，stdout/stderr 落盘后用标记分段输出，避免互相污染；
-            //    声明 progress 的工具额外把 fd 3 接到会话输出，实时进度与最终结果走不同通道。
+            // 执行 wmb-tool：stdin 来自参数文件，stdout/stderr 落盘后用标记分段输出；结尾在同一会话内清理临时目录
             val streaming = tool.progress && runApkStream != null
             val script = buildString {
                 append("export WMB_TASK_ID=").append(ContainerFiles.quote(taskId)).append("; ")
@@ -188,6 +192,7 @@ class ContainerToolRunner internal constructor(
                 append("export WMB_ACTIVE_JOBS=").append(ContainerFiles.quote(activeJobs.toString())).append("; ")
                 if (streaming) append("export WMB_TOOL_PROGRESS_FD=3; ")
                 append("d=").append(ContainerFiles.quote(dir)).append("; ")
+                if (inlinePrep) append(prepJoined).append(" || exit 90; ")
                 append("/usr/local/bin/wmb-tool run ").append(ContainerFiles.quote(tool.name))
                 if (streaming) append(" 3>&1")
                 append(" < ").append(ContainerFiles.quote(argsPath))
@@ -198,7 +203,8 @@ class ContainerToolRunner internal constructor(
                 append("printf '__WMB_OUT__\\n'; ")
                 append("cat ").append(ContainerFiles.quote("$dir/out")).append(" 2>/dev/null; ")
                 append("printf '\\n__WMB_ERR__\\n'; ")
-                append("cat ").append(ContainerFiles.quote("$dir/err")).append(" 2>/dev/null")
+                append("cat ").append(ContainerFiles.quote("$dir/err")).append(" 2>/dev/null; ")
+                append("rm -rf ").append(ContainerFiles.quote(dir)).append(" >/dev/null 2>&1")
             }
             val reporter = currentCoroutineContext()[ToolProgressReporter]
             val result = if (streaming) {
@@ -213,6 +219,7 @@ class ContainerToolRunner internal constructor(
             } else {
                 runCommand(script, timeoutMs)
             }
+            scriptFinishedCleanly = result.exitCode == 0
             // 进度事件在会话流里先于 __WMB_EXIT__ 标记；正常路径的分段解析本来就会忽略它们，
             // 超时等无标记路径则剔除进度行，避免进度 JSON 混进错误信息。
             val rawForParse = if (streaming) stripProgressNoise(result.output) else result.output
@@ -224,8 +231,10 @@ class ContainerToolRunner internal constructor(
         } catch (error: Throwable) {
             return ToolOutcome("容器工具 " + tool.name + " 执行异常：" + (error.message ?: error.javaClass.simpleName), true)
         } finally {
-            // 3) 清理临时目录（超时/中断时脚本不会执行到 rm，这里再兜底一次）
-            runCatching { runCommand("rm -rf " + ContainerFiles.quote(dir), 5_000L) }
+            // 3) 正常路径脚本末尾已自清理；超时/中断/异常时兜底清理一次
+            if (!scriptFinishedCleanly) {
+                runCatching { runCommand("rm -rf " + ContainerFiles.quote(dir), 5_000L) }
+            }
         }
     }
 
@@ -235,6 +244,7 @@ class ContainerToolRunner internal constructor(
         private const val EXIT_PREFIX = "__WMB_EXIT__"
         /** 单次分块取回 base64 的字符数：须远小于 LinuxSession 64K 捕获上限 */
         private const val LIST_B64_SLICE_CHARS = 48_000
+        private const val INLINE_ARGS_MAX_B64_CHARS = 96_000
         private const val SLICE_BEGIN_TAG = "__WMB_S_BEGIN__"
         private const val SLICE_END_TAG = "__WMB_S_END__"
 
@@ -253,38 +263,32 @@ class ContainerToolRunner internal constructor(
         )
 
         internal fun parseEnvelopeOutput(raw: String, runExitCode: Int): ParsedOutput {
+            // 容器会话跑在 PTY 上，默认 ONLCR 会把 \n 转成 \r\n；先还原再按换行解析，
+            // 避免把完整成功的 __WMB_EXIT__0 / __WMB_OUT__ / __WMB_ERR__ 误判为中断。
+            val text = raw.replace("\r\n", "\n")
             val errMarker = "\n__WMB_ERR__\n"
-            val errIndex = raw.lastIndexOf(errMarker)
-            if (errIndex < 0) {
-                return ParsedOutput(
-                    exitCode = if (runExitCode < 0) runExitCode else -1,
-                    stdout = "",
-                    stderr = "",
-                    interrupted = true,
-                    rawTail = raw.trim().takeLast(400),
-                )
-            }
-            val beforeErr = raw.substring(0, errIndex)
-            val stderr = raw.substring(errIndex + errMarker.length)
+            val errIndex = text.lastIndexOf(errMarker)
             val outMarker = "__WMB_OUT__\n"
-            val outIndex = beforeErr.indexOf(outMarker)
-            if (outIndex < 0) {
+            val outIndex = text.indexOf(outMarker)
+            val exitCode = findExitCode(text.substring(0, if (outIndex >= 0) outIndex else text.length))
+            if (errIndex < 0 || outIndex < 0 || outIndex > errIndex) {
                 return ParsedOutput(
-                    exitCode = if (runExitCode < 0) runExitCode else -1,
+                    exitCode = if (exitCode >= 0) exitCode else runExitCode,
                     stdout = "",
-                    stderr = stderr,
+                    stderr = if (errIndex >= 0) text.substring(errIndex + errMarker.length) else "",
                     interrupted = true,
-                    rawTail = raw.trim().takeLast(400),
+                    rawTail = text.trim().takeLast(400),
                 )
             }
-            val exitLine = beforeErr.substring(0, outIndex)
-                .lineSequence()
-                .lastOrNull { it.startsWith(EXIT_PREFIX) }
-            val exitCode = exitLine?.removePrefix(EXIT_PREFIX)?.trim()?.toIntOrNull() ?: -1
-            // 错误分隔标记自带前导换行（\n__WMB_ERR__\n），正好吃掉脚本在 stdout 后补的那个换行，
-            // 因此这里截出的 stdout 与子进程原始输出逐字节一致（无论末尾是否带换行）。
-            val stdout = beforeErr.substring(outIndex + outMarker.length)
+            val stderr = text.substring(errIndex + errMarker.length)
+            val stdout = text.substring(outIndex + outMarker.length, errIndex)
             return ParsedOutput(exitCode = exitCode, stdout = stdout, stderr = stderr, interrupted = false)
+        }
+
+        private fun findExitCode(prefix: String): Int {
+            val line = prefix.lineSequence().map { it.trim() }.lastOrNull { it.startsWith(EXIT_PREFIX) }
+                ?: return -1
+            return line.removePrefix(EXIT_PREFIX).trim().toIntOrNull() ?: -1
         }
 
         internal fun buildOutcome(tool: ContainerToolDescriptor, parsed: ParsedOutput, runExitCode: Int): ToolOutcome {
@@ -412,7 +416,7 @@ internal class ContainerProgressStreamParser {
 
 /** 超时等没有结果标记时，把会话流中的进度 JSON 行剔除，避免污染错误摘要 */
 internal fun stripProgressNoise(raw: String): String {
-    if (raw.contains("__WMB_OUT__\n")) return raw
+    if (raw.replace("\r\n", "\n").contains("__WMB_OUT__\n")) return raw
     return raw.split('\n')
         .filterNot { parseProgressEventLine(it) != null }
         .joinToString("\n")
