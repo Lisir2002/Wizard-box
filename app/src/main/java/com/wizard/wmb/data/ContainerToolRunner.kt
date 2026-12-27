@@ -96,21 +96,45 @@ class ContainerToolRunner internal constructor(
             val b64 = StringBuilder()
             var pos = 0
             while (pos < b64Size) {
-                val slice = runCommand(
-                    "tail -c +" + (pos + 1) + " " + ContainerFiles.quote(outB64) + " | head -c " + LIST_B64_SLICE_CHARS,
-                    20_000L,
-                )
-                if (slice.exitCode != 0) {
+                val expected = minOf(LIST_B64_SLICE_CHARS, b64Size - pos)
+                val sliceCommand = buildString {
+                    append("printf '__WMB_S_BEGIN__\\n'; ")
+                    append("dd if=").append(ContainerFiles.quote(outB64))
+                        .append(" bs=1 skip=").append(pos).append(" count=").append(expected).append(" 2>/dev/null; ")
+                    append("printf '\\n__WMB_S_END__\\n'")
+                }
+                var clean = ""
+                var sliceOk = false
+                var lastSliceExit = 0
+                var lastGotLength = 0
+                // 每片最多取 2 次：用起止标记隔离会话启动/错误提示，并严格校验有效 base64 字符数
+                repeat(2) {
+                    if (!sliceOk) {
+                        val slice = runCommand(sliceCommand, 20_000L)
+                        lastSliceExit = slice.exitCode
+                        if (slice.exitCode == 0) {
+                            val begin = slice.output.lastIndexOf(SLICE_BEGIN_TAG)
+                            val end = slice.output.lastIndexOf(SLICE_END_TAG)
+                            if (begin >= 0 && end > begin + SLICE_BEGIN_TAG.length) {
+                                val body = slice.output.substring(begin + SLICE_BEGIN_TAG.length, end)
+                                val filtered = body.filter { isBase64Char(it) }
+                                lastGotLength = filtered.length
+                                if (filtered.length == expected) {
+                                    clean = filtered
+                                    sliceOk = true
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!sliceOk) {
                     return ContainerToolListResult(
-                        output = "读取工具目录分块失败（偏移 " + pos + "）：" + slice.output.trim().takeLast(200),
-                        exitCode = if (slice.exitCode != 0) slice.exitCode else 1,
+                        output = "读取工具目录分块失败（偏移 " + pos + "，期望 " + expected + " 字符，实际收到 " + lastGotLength + "，会话退出码 " + lastSliceExit + "）",
+                        exitCode = if (lastSliceExit != 0) lastSliceExit else 1,
                     )
                 }
-                // 去掉 PTY CRLF 或 base64 换行，仅保留 base64 可见字符
-                val clean = slice.output.filter { it.code > 32 }
                 b64.append(clean)
-                if (clean.isEmpty()) break
-                pos += clean.length
+                pos += expected
             }
             val decoded = runCatching { Base64.getDecoder().decode(b64.toString()) }.getOrElse { e ->
                 return ContainerToolListResult(
@@ -211,6 +235,12 @@ class ContainerToolRunner internal constructor(
         private const val EXIT_PREFIX = "__WMB_EXIT__"
         /** 单次分块取回 base64 的字符数：须远小于 LinuxSession 64K 捕获上限 */
         private const val LIST_B64_SLICE_CHARS = 48_000
+        private const val SLICE_BEGIN_TAG = "__WMB_S_BEGIN__"
+        private const val SLICE_END_TAG = "__WMB_S_END__"
+
+        private fun isBase64Char(c: Char): Boolean =
+            c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '+' || c == '/' || c == '='
+
         private val NAME_RE = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
 
         /** 从分段输出中解析出退出码、stdout 与 stderr；超时或没有标记时 [ParsedOutput.interrupted] 为真 */

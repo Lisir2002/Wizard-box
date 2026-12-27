@@ -42,8 +42,15 @@ class ContainerCatalogFetchTest {
         return arr.toString()
     }
 
-    private class FakeBase64Shell(val rawJson: String, val listExitCode: Int = 0) {
+    private class FakeBase64Shell(
+        val rawJson: String,
+        val listExitCode: Int = 0,
+        val dirtyFirstSliceAttempts: Int = 0,
+        val alwaysShortSlice: Boolean = false,
+    ) {
         val commands = mutableListOf<String>()
+        private var dirtyBudget = dirtyFirstSliceAttempts
+        private var attemptsCount = 0
         val b64Wrapped: String = if (listExitCode == 0) {
             Base64.getEncoder().encodeToString(rawJson.toByteArray(StandardCharsets.UTF_8))
         } else ""
@@ -57,17 +64,24 @@ class ContainerCatalogFetchTest {
                     val err = if (listExitCode == 0) "wmb-tool: warning [INFO] non-fatal\n" else "wmb-tool: 工具清单损坏\n"
                     RunResult(header + err, 0)
                 }
-                command.startsWith("tail -c +") -> {
-                    val start1 = Regex("""tail -c \+(\d+)""").find(command)!!.groupValues[1].toInt()
-                    val count = Regex("""head -c (\d+)""").find(command)!!.groupValues[1].toInt()
-                    val from = start1 - 1
-                    val to = minOf(b64Wrapped.length, from + count)
-                    val raw = if (from >= b64Wrapped.length) "" else b64Wrapped.substring(from, to)
-                    // 模拟 PTY 的 CRLF 换行，并套用 LinuxSession 的 64K 截断以验证分块永不超限
-                    val withCrlf = raw.replace("\n", "\r\n") + if (raw.isEmpty()) "" else "\r\n"
-                    val capped = if (withCrlf.length > LinuxSession.MAX_CAPTURE_CHARS) {
-                        withCrlf.substring(0, LinuxSession.MAX_CAPTURE_CHARS) + "\n…（输出过长，后续内容已省略）\n"
-                    } else withCrlf
+                command.contains("__WMB_S_BEGIN__") && command.contains("dd if=") -> {
+                    val skip = Regex("""skip=(\d+)""").find(command)!!.groupValues[1].toInt()
+                    val count = Regex("""count=(\d+)""").find(command)!!.groupValues[1].toInt()
+                    attemptsCount++
+                    val effectiveCount = if (alwaysShortSlice) maxOf(1, count - 1) else count
+                    val from = skip
+                    val to = minOf(b64Wrapped.length, from + effectiveCount)
+                    var body = if (from >= b64Wrapped.length) "" else b64Wrapped.substring(from, to)
+                    if (dirtyBudget > 0) {
+                        dirtyBudget--
+                        body += ":PROOT_NOISE:" // 在标记内部注入含冒号噪声，触发长度校验失败并走重试
+                    }
+                    // 模拟 PTY 在标记外混入带冒号与字母的启动提示 / 警告
+                    val noise = "sh: can't access tty; job control turned off\r\nproot warning: test: 0\r\n"
+                    val raw = noise + "__WMB_S_BEGIN__\r\n" + body + "\r\n__WMB_S_END__\r\n" + noise
+                    val capped = if (raw.length > LinuxSession.MAX_CAPTURE_CHARS) {
+                        raw.substring(0, LinuxSession.MAX_CAPTURE_CHARS) + "\n…（输出过长，后续内容已省略）\n"
+                    } else raw
                     RunResult(capped, 0)
                 }
                 else -> RunResult("", 0)
@@ -95,7 +109,7 @@ class ContainerCatalogFetchTest {
             assertFalse(t.spec.description.contains('\uFFFD'))
         }
         // 切片响应均未触碰 64K 会话捕获上限，且最后清理了临时目录
-        assertTrue(shell.commands.count { it.startsWith("tail -c +") } >= 2)
+        assertTrue(shell.commands.count { it.contains("dd if=") } >= 2)
         assertTrue(shell.commands.last().startsWith("rm -rf "))
     }
 
@@ -106,7 +120,29 @@ class ContainerCatalogFetchTest {
         val res = runner.list()
         assertEquals(2, res.exitCode)
         assertTrue(res.output.contains("工具清单损坏"))
-        assertFalse(shell.commands.any { it.startsWith("tail -c +") })
+        assertFalse(shell.commands.any { it.contains("dd if=") })
+        assertTrue(shell.commands.last().startsWith("rm -rf "))
+    }
+
+    @Test
+    fun 首片标记内混入冒号噪声时长度校验触发重试并成功() = runBlocking {
+        val rawJson = largeCatalogJson()
+        val shell = FakeBase64Shell(rawJson, dirtyFirstSliceAttempts = 1)
+        val runner = ContainerToolRunner(runCommand = { cmd, _ -> shell.run(cmd) })
+        val res = runner.list()
+        assertEquals(0, res.exitCode)
+        assertEquals(rawJson, res.output)
+        assertEquals(56, JSONArray(res.output).length())
+    }
+
+    @Test
+    fun 分片持续缺字节时不返回损坏JSON而是明确失败() = runBlocking {
+        val shell = FakeBase64Shell(largeCatalogJson(), alwaysShortSlice = true)
+        val runner = ContainerToolRunner(runCommand = { cmd, _ -> shell.run(cmd) })
+        val res = runner.list()
+        assertEquals(1, res.exitCode)
+        assertTrue(res.output.contains("读取工具目录分块失败"))
+        assertFalse(res.output.contains("base64 解码失败"))
         assertTrue(shell.commands.last().startsWith("rm -rf "))
     }
 
