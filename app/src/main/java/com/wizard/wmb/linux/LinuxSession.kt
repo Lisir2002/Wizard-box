@@ -47,6 +47,7 @@ class LinuxSession internal constructor(
 
     private val finished = CompletableDeferred<Int>()
     private val collected = StringBuilder()
+    private var pendingUtf8 = ByteArray(0)
     private var truncated = false
 
     /** 往会话里写一段输入 */
@@ -93,11 +94,18 @@ class LinuxSession internal constructor(
         }
     }
 
-    /** 攒取回文本时只保留前面的内容，超出上限后写一句省略提示 */
+    /**
+     * 攒取回文本时只保留前面的内容，超出上限后写一句省略提示。
+     * 多字节 UTF-8 字符若被分块拆开，先暂存未凑齐的字节到下一块再解码，避免中文变 U+FFFD。
+     */
     private fun appendBounded(bytes: ByteArray) {
         synchronized(collected) {
             if (truncated) return
-            val text = String(bytes, Charsets.UTF_8)
+            val merged = if (pendingUtf8.isEmpty()) bytes else pendingUtf8 + bytes
+            val completeLen = completeUtf8PrefixLength(merged)
+            pendingUtf8 = if (completeLen < merged.size) merged.copyOfRange(completeLen, merged.size) else ByteArray(0)
+            if (completeLen <= 0) return
+            val text = String(merged, 0, completeLen, Charsets.UTF_8)
             val remaining = MAX_CAPTURE_CHARS - collected.length
             if (text.length <= remaining) {
                 collected.append(text)
@@ -107,6 +115,29 @@ class LinuxSession internal constructor(
                 truncated = true
             }
         }
+    }
+
+    /** 计算不以半截 UTF-8 多字节序列结尾的完整前缀字节数（末尾最多暂存 3 字节） */
+    private fun completeUtf8PrefixLength(buf: ByteArray): Int {
+        var i = buf.size - 1
+        var cont = 0
+        while (i >= 0 && cont < 4) {
+            val b = buf[i].toInt() and 0xFF
+            if ((b and 0xC0) == 0x80) {
+                cont++
+                i--
+                continue
+            }
+            val expected = when {
+                (b and 0x80) == 0 -> 1
+                (b and 0xE0) == 0xC0 -> 2
+                (b and 0xF0) == 0xE0 -> 3
+                (b and 0xF8) == 0xF0 -> 4
+                else -> 1
+            }
+            return if (expected > 1 && cont + 1 < expected) i else buf.size
+        }
+        return buf.size
     }
 
     /** 放事件：通道满了就丢掉最旧的一条，保证写入方永远不被卡住 */

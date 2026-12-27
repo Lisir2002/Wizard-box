@@ -180,12 +180,61 @@ class ContainerToolCatalog(
 
         private val NAME_RE = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
 
-        /** 从命令输出中截取 JSON 数组（容忍 shell 登录提示等少量前后噪声） */
+        /**
+         * 从命令输出中截取 JSON 数组（容忍 shell 登录提示等少量前后噪声）。
+         *
+         * 先整体解析；若输出前后混有带方括号的日志（如 `[INFO]`），再对候选 `[` 做
+         * 字符串感知的括号配对，找到真正闭合且可解析为 JSON 数组的一段。
+         */
         internal fun extractJsonArray(output: String): JSONArray? {
-            val start = output.indexOf('[')
-            val end = output.lastIndexOf(']')
-            if (start < 0 || end <= start) return null
-            return runCatching { JSONArray(output.substring(start, end + 1)) }.getOrNull()
+            // org.json 的 JSONArray 对未加引号的噪声（如 [INFO]...）容忍度很高，
+            // 直接解析可能得到一个长度为 1 的伪数组；因此与括号配对候选统一比较元素个数
+            var best: JSONArray? = runCatching { JSONArray(output.trim()) }.getOrNull()
+            var scanned = 0
+            var i = 0
+            while (i < output.length && scanned < 64) {
+                if (output[i] != '[') {
+                    i++
+                    continue
+                }
+                scanned++
+                val end = findMatchingArrayEnd(output, i)
+                if (end > i) {
+                    val candidate = runCatching { JSONArray(output.substring(i, end + 1)) }.getOrNull()
+                    if (candidate != null && (best == null || candidate.length() > best!!.length())) {
+                        best = candidate
+                    }
+                }
+                i++
+            }
+            return best
+        }
+
+        /** 返回从 [openIndex] 的 `[` 起与之配对的 `]` 下标（忽略字符串字面量内的括号与转义引号） */
+        private fun findMatchingArrayEnd(text: String, openIndex: Int): Int {
+            var depth = 0
+            var inString = false
+            var escaped = false
+            for (idx in openIndex until text.length) {
+                val ch = text[idx]
+                if (inString) {
+                    when {
+                        escaped -> escaped = false
+                        ch == '\\' -> escaped = true
+                        ch == '"' -> inString = false
+                    }
+                    continue
+                }
+                when (ch) {
+                    '"' -> inString = true
+                    '[' -> depth++
+                    ']' -> {
+                        depth--
+                        if (depth == 0) return idx
+                    }
+                }
+            }
+            return -1
         }
 
         /** 解析 `wmb-tool list --json` 的单项；字段不合法时返回 null（跳过坏条目，不让整个目录失效） */

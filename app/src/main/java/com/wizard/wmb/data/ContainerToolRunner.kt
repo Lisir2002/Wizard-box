@@ -13,6 +13,7 @@ import com.wizard.wmb.linux.WorkspaceContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import org.json.JSONObject
+import java.util.Base64
 import java.util.UUID
 
 /**
@@ -56,10 +57,71 @@ class ContainerToolRunner internal constructor(
         beforeExecute = beforeExecute,
     )
 
-    /** 读取容器工具目录：`wmb-tool list --json` 输出生效工具数组（工作区覆盖全局） */
+    /**
+     * 读取容器工具目录：`wmb-tool list --json` 输出生效工具数组（工作区覆盖全局）。
+     *
+     * 56 个预置工具的完整 manifest JSON 约 80KB+，直接打到会话 stdout 会被 LinuxSession
+     * 的 64K 字符捕获上限截断成半截 JSON。这里改为先落盘并编码为 base64 文件，
+     * 再按小于捕获上限的切片多次取回，合并后一次性按 UTF-8 解码，避免截断与跨块乱码。
+     */
     suspend fun list(): ContainerToolListResult {
-        val result = runCommand("$BIN list --json", 20_000L)
-        return ContainerToolListResult(output = result.output, exitCode = result.exitCode)
+        val token = UUID.randomUUID().toString().replace("-", "").take(16)
+        val dir = "$WORK_DIR/list-$token"
+        val outB64 = "$dir/out.b64"
+        try {
+            val script = buildString {
+                append("d=").append(ContainerFiles.quote(dir)).append("; mkdir -p ").append(ContainerFiles.quote(dir)).append("; ")
+                append("$BIN list --json > ").append(ContainerFiles.quote("$dir/raw.json"))
+                append(" 2> ").append(ContainerFiles.quote("$dir/err")).append("; code=$?; ")
+                append("if [ \"\$code\" -eq 0 ]; then /bin/base64 ")
+                    .append(ContainerFiles.quote("$dir/raw.json")).append(" | tr -d '\\n' > ").append(ContainerFiles.quote(outB64))
+                    .append(" 2>> ").append(ContainerFiles.quote("$dir/err")).append("; code=$?; fi; ")
+                append("size=\$(wc -c < ").append(ContainerFiles.quote(outB64)).append(" 2>/dev/null || echo 0); ")
+                append("printf '__WMB_LIST_CODE__%s\\n__WMB_LIST_B64SIZE__%s\\n' \"\$code\" \"\$size\"; ")
+                append("cat ").append(ContainerFiles.quote("$dir/err")).append(" 2>/dev/null")
+            }
+            val first = runCommand(script, 30_000L)
+            val codeMatch = Regex("""__WMB_LIST_CODE__(\d+)""").find(first.output)
+            val sizeMatch = Regex("""__WMB_LIST_B64SIZE__(\d+)""").find(first.output)
+            val listCode = codeMatch?.groupValues?.get(1)?.toIntOrNull() ?: if (first.exitCode != 0) first.exitCode else -1
+            if (listCode != 0) {
+                val errPart = first.output.substringAfterLast("__WMB_LIST_B64SIZE__").lineSequence().drop(1).joinToString("\n").trim()
+                val tail = errPart.ifBlank { first.output.trim() }.takeLast(300)
+                return ContainerToolListResult(
+                    output = tail.ifEmpty { "wmb-tool list --json 未返回目录内容" },
+                    exitCode = if (first.exitCode != 0) first.exitCode else listCode,
+                )
+            }
+            val b64Size = sizeMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val b64 = StringBuilder()
+            var pos = 0
+            while (pos < b64Size) {
+                val slice = runCommand(
+                    "tail -c +" + (pos + 1) + " " + ContainerFiles.quote(outB64) + " | head -c " + LIST_B64_SLICE_CHARS,
+                    20_000L,
+                )
+                if (slice.exitCode != 0) {
+                    return ContainerToolListResult(
+                        output = "读取工具目录分块失败（偏移 " + pos + "）：" + slice.output.trim().takeLast(200),
+                        exitCode = if (slice.exitCode != 0) slice.exitCode else 1,
+                    )
+                }
+                // 去掉 PTY CRLF 或 base64 换行，仅保留 base64 可见字符
+                val clean = slice.output.filter { it.code > 32 }
+                b64.append(clean)
+                if (clean.isEmpty()) break
+                pos += clean.length
+            }
+            val decoded = runCatching { Base64.getDecoder().decode(b64.toString()) }.getOrElse { e ->
+                return ContainerToolListResult(
+                    output = "工具目录 base64 解码失败：" + (e.message ?: "非法编码"),
+                    exitCode = 1,
+                )
+            }
+            return ContainerToolListResult(output = String(decoded, Charsets.UTF_8), exitCode = 0)
+        } finally {
+            runCatching { runCommand("rm -rf " + ContainerFiles.quote(dir), 5_000L) }
+        }
     }
 
     override suspend fun execute(tool: ContainerToolDescriptor, args: JSONObject): ToolOutcome {
@@ -147,6 +209,8 @@ class ContainerToolRunner internal constructor(
         private const val BIN = "/usr/local/bin/wmb-tool"
         private const val WORK_DIR = "/root/.cache/wizard-tools"
         private const val EXIT_PREFIX = "__WMB_EXIT__"
+        /** 单次分块取回 base64 的字符数：须远小于 LinuxSession 64K 捕获上限 */
+        private const val LIST_B64_SLICE_CHARS = 48_000
         private val NAME_RE = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
 
         /** 从分段输出中解析出退出码、stdout 与 stderr；超时或没有标记时 [ParsedOutput.interrupted] 为真 */
