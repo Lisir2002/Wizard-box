@@ -715,10 +715,11 @@ def build_head():
 
 # ---------------------------------------------------------------- body (Tom posture)
 def torso_profile(z):
+    # 圆润微胖家猫：梨形圆肚（最宽约 0.36m/侧、腹深约 0.30m），肩胸仍收窄保持与图标大头的比例
     table = [
-        (0.47, 0.175, 0.140), (0.51, 0.245, 0.190), (0.58, 0.282, 0.216), (0.66, 0.294, 0.224),
-        (0.74, 0.285, 0.216), (0.83, 0.258, 0.198), (0.91, 0.230, 0.177), (0.98, 0.214, 0.163),
-        (1.04, 0.232, 0.165), (1.09, 0.218, 0.155), (1.125, 0.165, 0.128), (1.155, 0.085, 0.075),
+        (0.45, 0.195, 0.165), (0.50, 0.300, 0.252), (0.57, 0.346, 0.292), (0.65, 0.364, 0.308),
+        (0.73, 0.357, 0.303), (0.81, 0.330, 0.280), (0.89, 0.292, 0.242), (0.98, 0.258, 0.205),
+        (1.04, 0.256, 0.194), (1.09, 0.226, 0.166), (1.125, 0.170, 0.131), (1.155, 0.085, 0.075),
     ]
     if z <= table[0][0]:
         return table[0][1], table[0][2]
@@ -732,7 +733,8 @@ def torso_profile(z):
 
 
 def torso_center_y(z):
-    return -0.018 * max(0.0, 1.0 - ((z - 0.66) / 0.26) ** 2)
+    # 腹部整体向前鼓出，背部只轻微后移，形成微胖家猫的小肚腩
+    return -0.032 * max(0.0, 1.0 - ((z - 0.67) / 0.29) ** 2)
 
 
 def torso_surface_y(x, z):
@@ -807,7 +809,7 @@ def build_skinned_tube(name, ctrl, ctrl_radii, mat, n=30, M=18, weight_fn=None):
 
 def build_torso():
     N, M = 30, 56
-    zb, zt = 0.47, 1.155
+    zb, zt = 0.45, 1.155
     verts, uvs = [], []
     verts.append((0.0, 0.0, zb - 0.004)); uvs.append((0.5, 0.0))
     for i in range(1, N):
@@ -839,13 +841,13 @@ def build_torso():
 
     def wfn(co):
         z = co.z
-        if z < 0.62:
+        if z < 0.60:
             return {"Pelvis": 1.0}
-        if z < 0.79:
-            t = (z - 0.62) / 0.17
+        if z < 0.78:
+            t = (z - 0.60) / 0.18
             return {"Pelvis": 1 - t, "Spine": t}
         if z < 0.98:
-            t = (z - 0.79) / 0.19
+            t = (z - 0.78) / 0.20
             return {"Spine": 1 - t, "Chest": t}
         return {"Chest": 1.0}
 
@@ -855,11 +857,12 @@ def build_torso():
 def build_limbs():
     for sgn, side in [(-1, "L"), (1, "R")]:
         # ---- 手臂：一条平滑蒙皮软管（埋入肩部→上臂→肘→前臂→腕）----
+        # 微胖体型：肩膀随圆胸外移，手臂略缩短并加粗成肉感软管
         arm_ctrl = [
-            (sgn * 0.13, 0.0, 1.005), (sgn * 0.215, 0.0, 0.995), (sgn * 0.285, 0.0, 0.885),
-            (sgn * 0.348, 0.0, 0.760), (sgn * 0.392, -0.008, 0.635), (sgn * 0.430, -0.015, 0.505),
+            (sgn * 0.15, 0.0, 1.000), (sgn * 0.265, 0.0, 0.985), (sgn * 0.345, 0.0, 0.885),
+            (sgn * 0.405, 0.0, 0.775), (sgn * 0.445, -0.010, 0.665), (sgn * 0.475, -0.018, 0.555),
         ]
-        arm_radii = [0.050, 0.086, 0.080, 0.072, 0.067, 0.059]
+        arm_radii = [0.060, 0.100, 0.093, 0.085, 0.079, 0.069]
 
         def arm_w(t, co, side=side):
             if t < 0.34:
@@ -876,32 +879,33 @@ def build_limbs():
 
         build_skinned_tube(f"Arm{side}", arm_ctrl, arm_radii, MATS["fur"], n=34, M=18, weight_fn=arm_w)
 
-        P0 = (sgn * 0.452, -0.035, 0.415)
-        add_sphere(f"Palm{side}", P0, (0.082, 0.066, 0.092), f"Hand{side}", MATS["fur"])
-        for j, (ox, oy) in enumerate([(-0.052, -0.048), (0.0, -0.060), (0.052, -0.048)]):
-            base = (P0[0] + ox, P0[1] + oy, P0[2] - 0.050)
-            mid = (P0[0] + ox * 1.12, P0[1] + oy - 0.025, P0[2] - 0.104)
-            tip = (P0[0] + ox * 1.18, P0[1] + oy - 0.030, P0[2] - 0.148)
-            add_capsule(f"Finger{side}{j}A", base, mid, 0.034, 0.030, f"Hand{side}", MATS["fur"], segs=20, rings=10)
-            add_capsule(f"Finger{side}{j}B", mid, tip, 0.030, 0.025, f"Hand{side}", MATS["fur"], segs=20, rings=10)
-            add_sphere(f"FingerPad{side}{j}", (tip[0], tip[1] - 0.016, tip[2] - 0.008), (0.019, 0.010, 0.020),
+        P0 = (sgn * 0.500, -0.038, 0.465)
+        add_sphere(f"Palm{side}", P0, (0.094, 0.075, 0.102), f"Hand{side}", MATS["fur"])
+        for j, (ox, oy) in enumerate([(-0.058, -0.052), (0.0, -0.066), (0.058, -0.052)]):
+            base = (P0[0] + ox, P0[1] + oy, P0[2] - 0.056)
+            mid = (P0[0] + ox * 1.12, P0[1] + oy - 0.026, P0[2] - 0.112)
+            tip = (P0[0] + ox * 1.18, P0[1] + oy - 0.032, P0[2] - 0.158)
+            add_capsule(f"Finger{side}{j}A", base, mid, 0.037, 0.033, f"Hand{side}", MATS["fur"], segs=20, rings=10)
+            add_capsule(f"Finger{side}{j}B", mid, tip, 0.033, 0.027, f"Hand{side}", MATS["fur"], segs=20, rings=10)
+            add_sphere(f"FingerPad{side}{j}", (tip[0], tip[1] - 0.017, tip[2] - 0.008), (0.021, 0.011, 0.022),
                        f"Hand{side}", MATS["pink_soft"], segs=18, rings=10)
-        tb = (P0[0] - sgn * 0.070, P0[1] - 0.042, P0[2] + 0.005)
-        tm = (P0[0] - sgn * 0.110, P0[1] - 0.070, P0[2] - 0.030)
-        tt = (P0[0] - sgn * 0.122, P0[1] - 0.080, P0[2] - 0.070)
-        add_capsule(f"Thumb{side}A", tb, tm, 0.035, 0.031, f"Hand{side}", MATS["fur"], segs=20, rings=10)
-        add_capsule(f"Thumb{side}B", tm, tt, 0.031, 0.026, f"Hand{side}", MATS["fur"], segs=20, rings=10)
-        add_sphere(f"ThumbPad{side}", (tt[0], tt[1] - 0.015, tt[2] - 0.004), (0.019, 0.010, 0.020),
+        tb = (P0[0] - sgn * 0.078, P0[1] - 0.046, P0[2] + 0.005)
+        tm = (P0[0] - sgn * 0.122, P0[1] - 0.076, P0[2] - 0.032)
+        tt = (P0[0] - sgn * 0.136, P0[1] - 0.088, P0[2] - 0.074)
+        add_capsule(f"Thumb{side}A", tb, tm, 0.038, 0.034, f"Hand{side}", MATS["fur"], segs=20, rings=10)
+        add_capsule(f"Thumb{side}B", tm, tt, 0.034, 0.028, f"Hand{side}", MATS["fur"], segs=20, rings=10)
+        add_sphere(f"ThumbPad{side}", (tt[0], tt[1] - 0.016, tt[2] - 0.004), (0.021, 0.011, 0.022),
                    f"Hand{side}", MATS["pink_soft"], segs=18, rings=10)
-        add_sphere(f"PalmPad{side}", (P0[0] - sgn * 0.010, P0[1] - 0.058, P0[2] - 0.020), (0.032, 0.010, 0.038),
+        add_sphere(f"PalmPad{side}", (P0[0] - sgn * 0.010, P0[1] - 0.064, P0[2] - 0.022), (0.036, 0.011, 0.042),
                    f"Hand{side}", MATS["pink_soft"], segs=20, rings=12)
 
         # ---- 腿：一条平滑蒙皮软管（埋入髋部→大腿→膝→小腿→踝）----
+        # 微胖体型：胯更宽、腿更短粗，脚掌也更厚实
         leg_ctrl = [
-            (sgn * 0.095, 0.0, 0.610), (sgn * 0.146, 0.0, 0.555), (sgn * 0.156, 0.0, 0.440),
-            (sgn * 0.162, -0.006, 0.335), (sgn * 0.162, 0.0, 0.220), (sgn * 0.162, 0.0, 0.100),
+            (sgn * 0.105, 0.0, 0.620), (sgn * 0.165, 0.0, 0.560), (sgn * 0.185, 0.0, 0.440),
+            (sgn * 0.192, -0.006, 0.335), (sgn * 0.192, 0.0, 0.220), (sgn * 0.192, 0.0, 0.100),
         ]
-        leg_radii = [0.058, 0.108, 0.101, 0.090, 0.082, 0.070]
+        leg_radii = [0.075, 0.135, 0.126, 0.112, 0.100, 0.085]
 
         def leg_w(t, co, side=side):
             if t < 0.34:
@@ -918,15 +922,15 @@ def build_limbs():
 
         build_skinned_tube(f"Leg{side}", leg_ctrl, leg_radii, MATS["fur"], n=30, M=18, weight_fn=leg_w)
 
-        fx = sgn * 0.162
-        add_sphere(f"Foot{side}", (fx, -0.090, 0.075), (0.130, 0.215, 0.074), f"Foot{side}", MATS["fur"], segs=36, rings=20)
-        add_sphere(f"Heel{side}", (fx, 0.025, 0.088), (0.105, 0.105, 0.088), f"Foot{side}", MATS["fur"])
-        for j, ox in enumerate([-0.072, 0.0, 0.072]):
-            add_sphere(f"Toe{side}{j}", (fx + ox, -0.262 + abs(ox) * 0.15, 0.058),
-                       (0.053, 0.070, 0.052), f"Foot{side}", MATS["fur"], segs=24, rings=14)
-            add_sphere(f"ToePad{side}{j}", (fx + ox, -0.262 + abs(ox) * 0.15, 0.101),
-                       (0.023, 0.030, 0.012), f"Foot{side}", MATS["pink_soft"], segs=18, rings=10)
-        add_sphere(f"FootPad{side}", (fx, -0.155, 0.132), (0.046, 0.056, 0.014), f"Foot{side}", MATS["pink_soft"], segs=22, rings=12)
+        fx = sgn * 0.192
+        add_sphere(f"Foot{side}", (fx, -0.094, 0.082), (0.150, 0.228, 0.082), f"Foot{side}", MATS["fur"], segs=36, rings=20)
+        add_sphere(f"Heel{side}", (fx, 0.030, 0.095), (0.122, 0.118, 0.095), f"Foot{side}", MATS["fur"])
+        for j, ox in enumerate([-0.082, 0.0, 0.082]):
+            add_sphere(f"Toe{side}{j}", (fx + ox, -0.276 + abs(ox) * 0.15, 0.062),
+                       (0.058, 0.076, 0.058), f"Foot{side}", MATS["fur"], segs=24, rings=14)
+            add_sphere(f"ToePad{side}{j}", (fx + ox, -0.278 + abs(ox) * 0.15, 0.111),
+                       (0.025, 0.032, 0.013), f"Foot{side}", MATS["pink_soft"], segs=18, rings=10)
+        add_sphere(f"FootPad{side}", (fx, -0.162, 0.146), (0.052, 0.062, 0.015), f"Foot{side}", MATS["pink_soft"], segs=22, rings=12)
 
 
 def catmull_rom(pts, n):
@@ -945,14 +949,14 @@ def catmull_rom(pts, n):
 
 
 def build_tail():
-    ctrl = [(0.03, 0.15, 0.55), (0.25, 0.29, 0.48), (0.51, 0.32, 0.60), (0.63, 0.24, 0.84), (0.56, 0.10, 1.02)]
+    ctrl = [(0.04, 0.20, 0.53), (0.34, 0.35, 0.46), (0.62, 0.38, 0.60), (0.74, 0.28, 0.85), (0.66, 0.12, 1.02)]
     path = catmull_rom(ctrl, 30)
     N = len(path); M = 14
     verts, uvs = [], []
     radii = []
     for i, p in enumerate(path):
         t = i / (N - 1)
-        r = 0.068 * (1 - t) ** 1.2 + 0.027
+        r = 0.088 * (1 - t) ** 1.18 + 0.030
         if t > 0.94:
             r *= 0.85
         radii.append(r)
@@ -1016,14 +1020,14 @@ def build_tail():
 
     bind_weights(obj, wfn)
     tip = path[-1]
-    add_sphere("TailStar", (tip.x, tip.y - 0.005, tip.z + 0.015), (0.050, 0.050, 0.050), "Tail3", MATS["gold"], segs=28, rings=16)
+    add_sphere("TailStar", (tip.x, tip.y - 0.005, tip.z + 0.015), (0.055, 0.055, 0.055), "Tail3", MATS["gold"], segs=28, rings=16)
 
 
 def build_star():
-    cz = 0.865
+    cz = 0.845
     cy = torso_surface_y(0.0, cz) - 0.020
-    add_star("ChestStar", (0.0, cy, cz), 0.125, 0.032, 0.038, "Star", MATS["gold"], cross=False, aspect=(0.92, 1.22))
-    add_star("ChestStarBack", (0.0, cy + 0.010, cz), 0.105, 0.026, 0.030, "Star", MATS["gold_bright"], cross=False, aspect=(0.92, 1.22))
+    add_star("ChestStar", (0.0, cy, cz), 0.142, 0.036, 0.040, "Star", MATS["gold"], cross=False, aspect=(0.94, 1.18))
+    add_star("ChestStarBack", (0.0, cy + 0.010, cz), 0.118, 0.029, 0.032, "Star", MATS["gold_bright"], cross=False, aspect=(0.94, 1.18))
 
 
 def build_cat():
