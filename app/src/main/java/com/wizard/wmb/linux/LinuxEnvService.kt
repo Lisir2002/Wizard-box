@@ -157,8 +157,8 @@ class LinuxEnvService : Service() {
                 Log.i("LinuxEnvService", "会话结束 id=" + running.id + " exit=" + code)
                 send(running.callback, running.id, LinuxEnvBinder.EVENT_EXIT, code)
                 break
-            } else if (read == -1) {
-                // 只是暂时没有数据，继续等
+            } else if (read == -1 || read == -3) {
+                // 超时无数据或伪终端短暂 EIO：继续读，不提前放弃等待退出事件
                 continue
             } else {
                 break

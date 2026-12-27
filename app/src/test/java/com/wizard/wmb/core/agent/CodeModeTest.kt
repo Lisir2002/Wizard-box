@@ -473,4 +473,22 @@ class CodeModeTest {
         assertTrue("慢工具成功返回应正常完成，不应被锁存的 STALL 挂起：" + result.output, result.output.contains("slow-ok"))
     }
 
+
+    @Test
+    fun shell非零退出错误不附参数签名提示但参数错误仍附() {
+        val sandbox = CodeModeSandbox()
+        val shellFail = sandbox.execute("return tools.shell({command:'mysql -uroot'});", registry) { _, _ ->
+            ToolOutcome("退出码 1\nERROR 2002 (HY000): Can't connect", isError = true)
+        }
+        assertTrue(shellFail.isError)
+        assertTrue(shellFail.output.contains("ERROR 2002"))
+        assertFalse("业务非零退出不应误导模型改 shell 参数：" + shellFail.output, shellFail.output.contains("参数签名参考"))
+
+        val paramFail = sandbox.execute("return tools.read_file({});", registry) { _, _ ->
+            ToolOutcome("路径参数不能为空", isError = true)
+        }
+        assertTrue(paramFail.isError)
+        assertTrue(paramFail.output.contains("参数签名参考"))
+    }
+
 }

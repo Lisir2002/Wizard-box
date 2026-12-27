@@ -694,8 +694,11 @@ class LinuxEnv(private val context: Context) {
         store.prepareDirs()
         store.prepareWorkspaceDirs(workspaceId)
         prepareContainerDns()
+        // 非交互命令统一 stdin 接 /dev/null 并禁用分页器：/etc/profile 默认 PAGER=less 在 PTY 里会拉起 less 死等 q；
+        // stdin 关闭也避免命令误读终端输入阻塞到超时。放在 -lc 命令体里以覆盖 /etc/profile 的导出值。
+        val nonInteractiveCommand = "exec </dev/null; export PAGER=cat GIT_PAGER=cat GIT_TERMINAL_PROMPT=0; " + command
         val session = open(
-            argv = listOf("/bin/sh", "-lc", command),
+            argv = listOf("/bin/sh", "-lc", nonInteractiveCommand),
             cols = 120,
             rows = 40,
             capture = true,
@@ -755,19 +758,19 @@ class LinuxEnv(private val context: Context) {
      *
      * 与普通命令一样不允许退回宿主进程；会话由调用方负责关闭。
      */
-    suspend fun openCommand(command: String, capture: Boolean = false): LinuxSession? = withContext(Dispatchers.IO) {
+    suspend fun openCommand(command: String, capture: Boolean = false, fakeRoot: Boolean = true): LinuxSession? = withContext(Dispatchers.IO) {
         if (!store.isInstalled()) return@withContext null
         val workspaceId = currentWorkspaceId()
         store.prepareDirs()
         store.prepareWorkspaceDirs(workspaceId)
         prepareContainerDns()
         open(
-            argv = listOf("/bin/sh", "-lc", command),
+            argv = listOf("/bin/sh", "-lc", "export PAGER=cat GIT_PAGER=cat GIT_TERMINAL_PROMPT=0; " + command),
             cols = 120,
             rows = 40,
             capture = capture,
             allowLocalFallback = false,
-            fakeRoot = true,
+            fakeRoot = fakeRoot,
             workspaceId = workspaceId,
         )
     }

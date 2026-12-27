@@ -80,7 +80,7 @@ class CodeModeSandbox(
 
         fun fail(message: String, calls: Int = 0, state: CodeExecutionState = CodeExecutionState.FAILED) =
             CodeExecutionResult(
-                output = message,
+                output = if (warnings.isEmpty()) message else message + "\n【脚本静态提示】" + warnings.joinToString("；"),
                 isError = true,
                 toolCalls = calls,
                 elapsedMs = System.currentTimeMillis() - started,
@@ -92,6 +92,17 @@ class CodeModeSandbox(
         val normalized = normalizeCodeModeScript(code)
         if (normalized.isBlank()) {
             return fail("脚本为空：请在 code 参数里提供要执行的同步 JavaScript 代码。")
+        }
+
+        val codeOnly = CodeScriptSupport.codeOnlyView(normalized)
+        val allToolNames = registry.names.toSet()
+        val unknownDot = CodeScriptSupport.findUnknownDotTools(codeOnly, allToolNames)
+        if (unknownDot.isNotEmpty()) {
+            return fail(CodeScriptSupport.unknownToolsPreflightMessage(unknownDot, allToolNames))
+        }
+        val unsupportedHint = CodeScriptSupport.preflightUnsupportedHint(codeOnly)
+        if (unsupportedHint != null) {
+            return fail("脚本未执行（本地预检拦截，未运行任何工具）：\n" + unsupportedHint)
         }
 
         val guard = SandboxGuard(tracker)
@@ -212,6 +223,13 @@ class CodeModeSandbox(
                 return if (sig.isEmpty()) "" else "\n参数签名参考：" + sig.joinToString(", ")
             }
 
+            /** 参数签名只在参数/用法错误时附上；shell 命令正常执行但业务退出码非零时不再误导模型改参数 */
+            fun errorParamHint(name: String, outcome: ToolOutcome): String {
+                val text = outcome.output.trimStart()
+                if (text.startsWith("退出码 ") || text.startsWith("命令超时") || text.contains("ERROR 2002")) return ""
+                return paramHint(name)
+            }
+
             fun jsonToJs(cx: Context, scope: Scriptable, value: Any?): Any? = when (value) {
                 null, JSONObject.NULL -> null
                 is JSONObject -> {
@@ -259,11 +277,21 @@ class CodeModeSandbox(
                 return obj
             }
 
-            fun parseArgsObject(cx: Context, scope: Scriptable, fnName: String, value: Any?): JSONObject {
-                if (value == null || value is Undefined) return JSONObject()
-                val raw = toArgJson(cx, scope, value)
-                return runCatching { JSONObject(raw) }.getOrNull()
-                    ?: throwScriptError(cx, scope, fnName + " 的参数 args 必须是对象，例如 tools." + fnName + "(\"read_file\", {path:\"a.txt\"})。")
+            /** 统一把 JS 参数转换为工具参数对象：支持工具主参数简写（如 tools.shell("ls")）和常见字段别名容错 */
+            fun coerceToolArgs(toolName: String, value: Any?): JSONObject {
+                val tool = registry.tool(toolName)
+                val props = tool?.spec?.parameters?.optJSONObject("properties")
+                val req = tool?.spec?.parameters?.optJSONArray("required")
+                val obj = when {
+                    value == null || value is Undefined -> JSONObject()
+                    value is CharSequence || value is Number || value is Boolean -> {
+                        val key = CodeScriptSupport.primaryStringParam(props, req)
+                            ?: throwScriptError(cx, scope, "工具 " + toolName + " 需要参数对象 {...}，不能直接传字符串；请按工具参数名传键值。")
+                        JSONObject().put(key, value.toString())
+                    }
+                    else -> JSONObject(toArgJson(cx, scope, value))
+                }
+                return CodeScriptSupport.applyArgAliases(props, obj)
             }
 
             val nativeInvoke = object : BaseFunction() {
@@ -291,7 +319,7 @@ class CodeModeSandbox(
                     )
                     val outcome = runTool(name, parsed)
                     if (outcome.isError) {
-                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" } + paramHint(name))
+                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" } + errorParamHint(name, outcome))
                     }
                     return outcome.output
                 }
@@ -307,11 +335,21 @@ class CodeModeSandbox(
                         thisObj: Scriptable?,
                         args: Array<out Any?>?,
                     ): Any? {
-                        val jsonArgs = toArgJson(cx, scope, args?.getOrNull(0))
+                        val jsonArgs = try {
+                            coerceToolArgs(toolName, args?.getOrNull(0)).toString()
+                        } catch (e: JavaScriptException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            throwScriptError(cx, scope, "工具 " + toolName + " 的参数必须是参数对象，例如 tools." + toolName + "({...})。")
+                        }
                         return nativeInvoke.call(cx, scope, scope, arrayOf<Any?>(toolName, jsonArgs))
                     }
                 }
                 ScriptableObject.putProperty(toolsObj, toolName, fn)
+                // 兼容直接写 工具名({...}) 而不带 tools. 前缀的常见写法（不覆盖 JS 内建全局）
+                if (!ScriptableObject.hasProperty(scope, toolName)) {
+                    ScriptableObject.putProperty(scope, toolName, fn)
+                }
             }
             val genericCall = object : BaseFunction() {
                 override fun call(
@@ -321,7 +359,13 @@ class CodeModeSandbox(
                     args: Array<out Any?>?,
                 ): Any? {
                     val toolName = Context.toString(args?.getOrNull(0)).trim()
-                    val jsonArgs = toArgJson(cx, scope, args?.getOrNull(1))
+                    val jsonArgs = try {
+                        coerceToolArgs(toolName, args?.getOrNull(1)).toString()
+                    } catch (e: JavaScriptException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        throwScriptError(cx, scope, "工具 " + toolName + " 的参数必须是参数对象。")
+                    }
                     return nativeInvoke.call(cx, scope, scope, arrayOf<Any?>(toolName, jsonArgs))
                 }
             }
@@ -332,11 +376,17 @@ class CodeModeSandbox(
                     val name = Context.toString(args?.getOrNull(0)).trim()
                     if (name.isEmpty()) throwScriptError(cx, scope, "tools.data 的工具名不能为空。")
                     if (registry.tool(name) == null) throwScriptError(cx, scope, "没有名为 " + name + " 的工具。")
-                    val parsed = parseArgsObject(cx, scope, "data", args?.getOrNull(1))
+                    val parsed = try {
+                        coerceToolArgs(name, args?.getOrNull(1))
+                    } catch (e: JavaScriptException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        throwScriptError(cx, scope, "tools.data 的 args 参数格式错误，必须是参数对象。")
+                    }
                     toolCalls++
                     val outcome = runTool(name, parsed)
                     if (outcome.isError) {
-                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" } + paramHint(name))
+                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" } + errorParamHint(name, outcome))
                     }
                     return outcomeToJs(cx, scope, outcome)
                 }
@@ -345,16 +395,35 @@ class CodeModeSandbox(
 
             val tryFn = object : BaseFunction() {
                 override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable?, args: Array<out Any?>?): Any? {
-                    val name = Context.toString(args?.getOrNull(0)).trim()
+                    val first = args?.getOrNull(0)
+                    // 支持 tools.try(() => tools.xxx({...})) 闭包写法：任何脚本语句抛错都收敛成 {ok:false, error, text}
+                    if (first is Function) {
+                        return try {
+                            val v = first.call(cx, scope, scope, emptyArray<Any?>())
+                            val text = if (v == null || v is Undefined) "" else toDisplay(cx, scope, v)
+                            outcomeToJs(cx, scope, ToolOutcome(text, false))
+                        } catch (e: CodeSuspended) {
+                            throw e
+                        } catch (e: JavaScriptException) {
+                            val msg = runCatching { Context.toString(e.value) }.getOrNull().orEmpty()
+                                .ifBlank { e.message.orEmpty() }.ifBlank { "执行失败" }
+                            outcomeToJs(cx, scope, ToolOutcome(msg, true))
+                        } catch (e: Throwable) {
+                            outcomeToJs(cx, scope, ToolOutcome(e.message ?: "执行失败", true))
+                        }
+                    }
+                    val name = Context.toString(first).trim()
                     if (name.isEmpty()) {
-                        return outcomeToJs(cx, scope, ToolOutcome("tools.try 的工具名不能为空。", true))
+                        return outcomeToJs(cx, scope, ToolOutcome("tools.try 的工具名不能为空，或传一个函数 tools.try(() => tools.xxx(...))。", true))
                     }
                     if (registry.tool(name) == null) {
                         return outcomeToJs(cx, scope, ToolOutcome("没有名为 " + name + " 的工具，请先用 code_search 查工具名。", true))
                     }
                     val parsed = try {
-                        parseArgsObject(cx, scope, "try", args?.getOrNull(1))
+                        coerceToolArgs(name, args?.getOrNull(1))
                     } catch (e: JavaScriptException) {
+                        throw e
+                    } catch (e: Throwable) {
                         return outcomeToJs(cx, scope, ToolOutcome("tools.try 的 args 参数格式错误，必须是参数对象。", true))
                     }
                     toolCalls++
@@ -395,7 +464,12 @@ class CodeModeSandbox(
                             requests.add(rawName to JSONObject().put("__batch_unknown_tool__", true))
                             continue
                         }
-                        val parsed = parseArgsObject(cx, scope, "batch", ScriptableObject.getProperty(elem, "args"))
+                        val parsed = try {
+                            coerceToolArgs(rawName, ScriptableObject.getProperty(elem, "args"))
+                        } catch (e: Throwable) {
+                            if (e is CodeSuspended) throw e
+                            throwScriptError(cx, scope, "tools.batch 第 " + (i + 1) + " 项 args 必须是参数对象。")
+                        }
                         requests.add(rawName to parsed)
                     }
                     // 未知工具单独走错误项，其余走批量桥；保持输入顺序
@@ -468,13 +542,14 @@ class CodeModeSandbox(
                 else -> runCatching { toDisplay(cx, scope, result) }.getOrDefault("")
             }
             val consoleText = consoleBuilder.toString().trimEnd('\n')
-            val combined = buildString {
+            val combinedBase = buildString {
                 if (consoleText.isNotEmpty()) append(consoleText)
                 if (returned.isNotBlank()) {
                     if (isNotEmpty()) append('\n')
                     append(returned)
                 }
             }
+            val combined = if (warnings.isEmpty()) combinedBase else combinedBase + "\n【脚本静态提示】" + warnings.joinToString("；")
             val elapsed = System.currentTimeMillis() - started
             if (combined.isBlank()) {
                 return CodeExecutionResult(
@@ -539,7 +614,7 @@ class CodeModeSandbox(
             return fail("内存不足，已紧急中止；请缩小处理范围或拆分脚本。", toolCalls, CodeExecutionState.RESOURCE_CRASH)
                 .copy(evidence = evidence)
         } catch (error: Throwable) {
-            return fail(formatFailure(error), toolCalls)
+            return fail(formatFailure(error, normalized), toolCalls)
         } finally {
             watchdog.stop()
             SandboxContextFactory.setGuard(null)
@@ -564,16 +639,17 @@ class CodeModeSandbox(
         return Watchdog(stopped, thread)
     }
 
-    private fun formatFailure(error: Throwable): String {
+    private fun formatFailure(error: Throwable, normalizedCode: String): String {
+        val lines = normalizedCode.split('\n')
         if (error is JavaScriptException) {
             val message = runCatching { Context.toString(error.value) }.getOrNull().orEmpty()
                 .ifBlank { error.message.orEmpty() }
                 .ifBlank { "未知错误" }
-            return "脚本执行失败：" + message.take(1_200)
+            return CodeScriptSupport.formatFailureMessage(message, error.lineNumber(), error.lineSource(), lines)
         }
         if (error is RhinoException) {
-            val message = (error.message ?: error.details()).orEmpty().trim().lineSequence().firstOrNull().orEmpty()
-            return "脚本执行失败：" + message.ifBlank { "语法或运行错误" }.take(1_200)
+            val message = (error.message ?: error.details()).orEmpty().trim()
+            return CodeScriptSupport.formatFailureMessage(message, error.lineNumber(), error.lineSource(), lines)
         }
         return "脚本执行失败：" + (error.message ?: error.javaClass.simpleName).take(1_200)
     }
@@ -670,7 +746,7 @@ internal fun normalizeCodeModeScript(raw: String): String {
     }
     code = stripFunctionWrapper(code)
     code = stripAwaitKeyword(code)
-    return code.trim()
+    return CodeScriptSupport.normalizePunctuationOutsideStrings(code.trim())
 }
 
 private fun stripFunctionWrapper(raw: String): String {

@@ -80,7 +80,9 @@ object ContainerServiceSpec {
             "M=$(command -v mariadbd || command -v mysqld); " +
             "exec \"\$M\" --user=mysql --datadir=/var/lib/mysql " +
             "--socket=/run/mysqld/mysqld.sock --pid-file=/run/mysqld/mysqld.pid " +
-            "--bind-address=127.0.0.1 --port=3306 --skip-networking=0 §INITARG".replace('§', '$')
+            "--bind-address=127.0.0.1 --port=3306 --skip-networking=0 " +
+            "--innodb-buffer-pool-size=64M --performance-schema=OFF --max-connections=40 " +
+            "--innodb-flush-log-at-trx-commit=2 §INITARG".replace('§', '$')
 
     fun mariaReadyScript(): String =
         "if command -v mariadb-admin >/dev/null 2>&1 && " +

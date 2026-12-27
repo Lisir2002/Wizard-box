@@ -65,7 +65,14 @@ static const int kDeniedSyscalls[] = {
     __NR_perf_event_open, __NR_bpf, __NR_userfaultfd,
     __NR_personality, __NR_settimeofday, __NR_clock_settime, __NR_clock_adjtime, __NR_adjtimex,
     __NR_acct, __NR_quotactl, __NR_execveat,
-    /* 以下调用可能绕过 proot 的路径翻译或异步发起文件访问，本地环境用不到，一并拒绝 */
+};
+
+/*
+ * API 探测型调用（openat2 / io_uring / pidfd_getfd）：
+ * 返回 ENOSYS 而不是 EPERM，让 musl / 运行库按「内核不支持该新接口」正常回退到 openat/clone/read 等旧路径，
+ * 同时仍然不放开这些绕过 proot 路径翻译或异步文件访问的通道。
+ */
+static const int kEnosysSyscalls[] = {
 #ifdef __NR_openat2
     __NR_openat2,
 #endif
@@ -185,6 +192,11 @@ static void build_filter(struct filter_builder *builder) {
     for (size_t i = 0; i < sizeof(kDeniedSyscalls) / sizeof(kDeniedSyscalls[0]); i++) {
         put_jump(builder, BPF_JMP | BPF_JEQ | BPF_K, (unsigned int)kDeniedSyscalls[i], 0, 1);
         put_stmt(builder, BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA));
+    }
+
+    for (size_t i = 0; i < sizeof(kEnosysSyscalls) / sizeof(kEnosysSyscalls[0]); i++) {
+        put_jump(builder, BPF_JMP | BPF_JEQ | BPF_K, (unsigned int)kEnosysSyscalls[i], 0, 1);
+        put_stmt(builder, BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (ENOSYS & SECCOMP_RET_DATA));
     }
 
     build_clone_rule(builder);

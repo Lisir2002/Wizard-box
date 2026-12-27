@@ -38,6 +38,7 @@ import com.wizard.wmb.core.agent.SearchProviderConfig
 import com.wizard.wmb.core.agent.StructuredDataInspector
 import com.wizard.wmb.core.agent.ScratchMemory
 import com.wizard.wmb.core.agent.ScratchWorkspace
+import com.wizard.wmb.core.agent.ShellOutputSupport
 import com.wizard.wmb.core.agent.ArchiveExtractor
 import com.wizard.wmb.core.agent.multimodal.AndroidFrameResult
 import com.wizard.wmb.core.agent.multimodal.AndroidVideoSupport
@@ -251,8 +252,41 @@ class AgentToolHost(
     }
 
     override suspend fun runShell(command: String): ToolOutcome {
-        val result = linux.run(command, 120_000L)
-        val body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output).ifEmpty { "（没有输出）" }
+        var result = linux.run(command, 120_000L)
+        var extraNote = ""
+        val initialText = ShellOutputSupport.cleanShellOutput(result.output)
+        val callsDbClient = Regex("(^|[\\s/|;(&])(mysql|mariadb)(\\s|$)").containsMatchIn(command)
+        val is2002 = initialText.contains("ERROR 2002") ||
+            (initialText.contains("Can't connect") && initialText.contains("sock") && initialText.contains("ERROR"))
+        if (result.exitCode != 0 && callsDbClient && is2002) {
+            val reporter = currentCoroutineContext()[ToolProgressReporter]
+            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 10, text = "检测到 MariaDB 未在监听，正在自动拉起服务并重试…"))
+            val recovered = withTimeoutOrNull(75_000L) { runApkService("mariadb", reporter) }
+            if (recovered != null && !recovered.isError) {
+                result = linux.run(command, 120_000L)
+                extraNote = if (result.exitCode == 0) {
+                    "\n（已自动启动/恢复 MariaDB 服务并重试成功）"
+                } else {
+                    "\n（已自动拉起 MariaDB 服务，但重试命令仍失败：请检查 SQL 语法、库名或密码参数）"
+                }
+            } else {
+                extraNote = "\n提示：MariaDB 当前未在 /run/mysqld/mysqld.sock 监听。杀后台、重启或覆盖安装 App 后，之前用后台任务拉起的守护进程会退出，这是无 init 容器的正常现象。\n自动拉起诊断：\n" +
+                    (recovered?.output?.take(800) ?: "自动拉起超时未完成") +
+                    "\n建议：先单独调用 apk_tool(action='service', packages:'mariadb') 启动并验证数据库，再执行 SQL。"
+            }
+        } else if (result.exitCode != 0 && initialText.contains("/dev/stdin") &&
+            (initialText.contains("no such file", ignoreCase = true) || initialText.contains("can't open"))
+        ) {
+            extraNote = "\n提示：本容器未挂载 /proc，/dev/stdin 不存在，shell 也没有 stdin 参数，重试同样写法还会失败。\n" +
+                "正确做法：① 用 write_file 把 SQL/脚本写到临时文件（如 /tmp/init.sql），再执行 mysql -uroot < /tmp/init.sql；" +
+                "② 或用 heredoc：mysql -uroot <<'SQL' 换行 SQL 内容 换行 SQL。若担心上一条语句非零退出影响后续，可单条执行或用 && 明确串联。"
+        }
+        if (result.exitCode != 0 && result.output.contains("No such file") && "/dev/stdin" !in initialText) {
+            extraNote += "\n提示：shell 当前工作目录固定为 /root；若文件由 write_file 写入，请使用其返回的「容器内路径」绝对路径，或先 cd 到对应项目目录。"
+        }
+        val cleanOutput = ShellOutputSupport.cleanShellOutput(result.output)
+        recordShellHistory(command, result.exitCode, cleanOutput)
+        val body = (cleanOutput.ifEmpty { "（没有输出）" } + extraNote)
         val prefix = if (result.exitCode == -1) {
             "命令超时或被中断（退出码 -1）；耗时或常驻任务请改用 job 工具后台运行。\n"
         } else {
@@ -637,7 +671,12 @@ class AgentToolHost(
         val guest = ContainerFiles.resolveWorkPath(cleanedPath)
             ?: return ToolOutcome("路径不合法：" + cleanedPath + "，内容搜索只能位于容器工作目录 /root 内。", true)
         if (!containerIsDirectory(guest)) {
-            return ToolOutcome("搜索路径不存在或不是目录：" + cleanedPath, true)
+            val isFile = linux.run("test -f " + ContainerFiles.quote(guest) + " && echo YES || echo NO", 15_000L).output.trim().endsWith("YES")
+            return if (isFile) {
+                ToolOutcome("路径是文件不是目录：" + displayWorkPath(guest) + "。请改用 read_file 直接读取该文件内容。", false)
+            } else {
+                ToolOutcome("目录尚不存在（首次 write_file 会自动创建父目录）：" + displayWorkPath(guest) + "。当前没有可搜索文件，请勿反复重试该路径。", false)
+            }
         }
         val result = linux.run(ContainerFiles.findFilesCommand(guest, 30, includeHidden), 30_000L)
         val rawCandidates = result.output.lines().map { it.trimEnd('\r') }.filter { it.isNotBlank() }
@@ -1555,7 +1594,7 @@ class AgentToolHost(
         }
 
         reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 55, text = "正在后台拉起 mariadbd 守护进程…"))
-        val jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand())
+        val jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand(), fakeRoot = false)
         if (jobStart.isError) {
             return ToolOutcome("MariaDB 后台守护启动失败：\n" + jobStart.output, true)
         }
@@ -4290,7 +4329,7 @@ class AgentToolHost(
         }
     }
 
-    private suspend fun startBackgroundJob(command: String): ToolOutcome {
+    private suspend fun startBackgroundJob(command: String, fakeRoot: Boolean = true): ToolOutcome {
         val cmd = command.trim()
         if (cmd.isEmpty()) return ToolOutcome("action=start 需要提供 command。", true)
         val active = jobs.values.count { it.status == BackgroundJob.STATUS_RUNNING }
@@ -4314,7 +4353,7 @@ class AgentToolHost(
             val reason = prepared.output.trim().ifEmpty { "退出码 " + prepared.exitCode }.take(600)
             return ToolOutcome("启动后台任务失败：无法写入任务脚本\n" + reason, true)
         }
-        val session = linux.openCommand("/bin/sh " + scriptPath, capture = false)
+        val session = linux.openCommand("/bin/sh " + scriptPath, capture = false, fakeRoot = fakeRoot)
             ?: return ToolOutcome(
                 "后台任务无法启动：隔离进程当前不可用，命令未执行（不会退回应用主进程运行）。",
                 true,
@@ -5150,6 +5189,30 @@ class AgentToolHost(
 
     private fun sqlLiteral(value: String): String = "'" + value.replace("'", "''") + "'"
 
+    /** 宿主侧追加最近 shell 命令与输出摘要到 shell-history.log，供模型复盘核对；全部容错不影响主流程 */
+    private suspend fun recordShellHistory(command: String, exitCode: Int, cleanOutput: String) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val workspaceId = currentWorkspaceId()
+                val taskId = currentTaskId()
+                val workDir = linux.workDir(workspaceId)
+                synchronized(SHELL_HISTORY_LOCK) {
+                    val existingFile = File(
+                        File(ScratchWorkspace.taskDir(workDir, taskId), ScratchWorkspace.LOGS_DIR),
+                        "shell-history.log",
+                    )
+                    val existing = if (existingFile.isFile) existingFile.readText(Charsets.UTF_8) else ""
+                    val stamp = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())
+                    val entry = "--- $stamp exit=$exitCode ---\n$ " + command.replace('\n', ' ').take(160) + "\n" + cleanOutput.take(2_000) + "\n"
+                    val combined = (existing + entry).let { text ->
+                        if (text.length > 256 * 1024) text.takeLast(192 * 1024) else text
+                    }
+                    ScratchWorkspace.writeScratchLog(workDir, taskId, "shell-history.log", combined)
+                }
+            }
+        }
+    }
+
     /** 把过长的工具输出写入当前任务的临时目录 logs/，返回宿主文件；失败时返回 null 不影响原结果 */
     private suspend fun spillToolOutput(kind: String, content: String): File? = withContext(Dispatchers.IO) {
         runCatching {
@@ -5287,6 +5350,7 @@ class AgentToolHost(
     }
 
     private companion object {
+        private val SHELL_HISTORY_LOCK = Any()
         const val JOB_DIR = "/root/.wizard/jobs"
         const val TODO_FILE = "/root/.wizard/todo.json"
         const val MAX_ACTIVE_JOBS = 6

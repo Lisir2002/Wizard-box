@@ -320,11 +320,12 @@ object AgentTools {
         spec = AiToolSpec(
             name = "shell",
             title = "运行命令",
-            description = "在容器的精简 Alpine Linux 环境里执行一条 shell 命令，返回标准输出与退出码。" +
+            description = "在容器的精简 Alpine Linux 环境里执行一条 shell 命令，返回标准输出与退出码（工作目录固定 /root，相对路径相对 /root，不等于 .wizard/scratch/<任务id>）。" +
                 "环境只有 apk 包管理器，严禁 apt / apt-get / dpkg / yum（不存在）；装包优先用专用 apk_tool（先 search 查准包名再 install），不要直接拼 apk 命令。" +
                 "单次最多返回约 8000 字符：成功时保留前段，非零退出时保留头尾以避免漏掉末尾报错；" +
                 "下载大页面或生成大段 JSON/日志时不要直接打印到 stdout，请用 -o 或 > 重定向到临时目录 logs/ 下的文件，" +
-                "再用 extract_data、search_files、grep、python3 提取少量字段或 read_file 分页读取。",
+                "再用 extract_data、search_files、grep、python3 提取少量字段或 read_file 分页读取。" +
+                "最近命令与输出摘要会自动记录到 .wizard/scratch/<任务id>/logs/shell-history.log，需要复盘早期输出时可用 read_file 核对。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
