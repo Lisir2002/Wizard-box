@@ -453,4 +453,24 @@ class CodeModeTest {
             else -> ToolOutcome("ok")
         }
     } as ToolHost
+
+    @Test
+    fun 内层宿主工具长耗时不会误判为JS停滞且返回后正常完成() {
+        val clock = mutableListOf(0L)
+        val tracker = CodeProgressTracker(stallMs = 18_000, longComputeMs = 60_000, graceMs = 0) { clock.first() }
+        tracker.beginToolCall()
+        clock[0] = 120_000L
+        assertNull("内层工具执行 120 秒也不应判为 JS 停滞", tracker.reasonAt())
+        tracker.endToolCall()
+        assertNull(tracker.reasonAt())
+
+        val sandbox = CodeModeSandbox(stallMs = 100, longComputeMs = 3_000, graceMs = 0)
+        val result = sandbox.execute("var r = tools.shell({command:'echo hi'}); return r;", registry) { _, _ ->
+            Thread.sleep(350)
+            ToolOutcome("slow-ok")
+        }
+        assertEquals(CodeExecutionState.COMPLETED, result.state)
+        assertTrue("慢工具成功返回应正常完成，不应被锁存的 STALL 挂起：" + result.output, result.output.contains("slow-ok"))
+    }
+
 }

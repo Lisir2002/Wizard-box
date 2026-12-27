@@ -44,6 +44,9 @@ class ContainerServiceSpecTest {
         assertTrue(daemon.contains("exec "))
 
         assertTrue(shSyntaxOk(ContainerServiceSpec.mariaReadyScript()))
+        assertTrue(shSyntaxOk(ContainerServiceSpec.mariaWaitReadyScript(30)))
+        assertTrue(ContainerServiceSpec.mariaReadyScript().contains("--connect-timeout=2"))
+        assertTrue(ContainerServiceSpec.buildMariaPrecheckScript().contains("--connect-timeout=3"))
         assertTrue(ContainerServiceSpec.isReadyOutput("noise\nREADY\n"))
         assertTrue(!ContainerServiceSpec.isReadyOutput("ERROR 2002"))
     }

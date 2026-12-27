@@ -156,6 +156,9 @@ class ApkPackageNamesProotTest {
                 if (ContainerServiceSpec.isReadyOutput(rOut)) { ready = true; break }
             }
             assertTrue("MariaDB 30秒内未 ping 就绪。守护进程日志：\n" + synchronized(daemonLog) { daemonLog.toString() }, ready)
+            val (waitCode, waitOut) = runInRootfs(dst, ContainerServiceSpec.mariaWaitReadyScript(10), 15)
+            assertEquals("单次会话 mariaWaitReadyScript 应退出码 0：" + waitOut, 0, waitCode)
+            assertTrue("mariaWaitReadyScript 应输出 READY：" + waitOut, ContainerServiceSpec.isReadyOutput(waitOut))
 
             val (verCode, verOut) = runInRootfs(dst, ContainerServiceSpec.mariaVersionScript(), 20)
             assertEquals("版本查询失败：" + verOut, 0, verCode)

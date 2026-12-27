@@ -142,17 +142,22 @@ class CodeModeSandbox(
                 if (outcome.visionRefused) visionRefused = true
                 ledger?.recordEntry(name, rawArgs, outcome, CodeModePolicy.isStateChange(name))
                 tracker.recordCall(name, rawArgs, outcome, CodeModePolicy.isStateChange(name))
+                guard.suspendedReason = tracker.reasonAt()
                 return outcome
             }
 
             fun runTool(name: String, rawArgs: JSONObject): ToolOutcome {
                 val replay = ledger?.replay(name, rawArgs)
                 if (replay != null) return replay
+                tracker.beginToolCall()
                 val outcome = try {
                     invoke(name, rawArgs)
                 } catch (error: Throwable) {
                     ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true)
+                } finally {
+                    tracker.endToolCall()
                 }
+                guard.suspendedReason = null
                 return recordFreshOutcome(name, rawArgs, outcome)
             }
 
@@ -170,22 +175,27 @@ class CodeModeSandbox(
                         pendingCalls.add(name to rawArgs)
                     }
                 }
-                val fresh = if (pendingCalls.isEmpty()) {
-                    emptyList()
-                } else if (batchInvoke != null) {
-                    try {
-                        batchInvoke.invoke(pendingCalls)
-                    } catch (error: Throwable) {
-                        pendingCalls.map { ToolOutcome("批量工具调用异常：" + (error.message ?: "未知原因"), true) }
-                    }
-                } else {
-                    pendingCalls.map { (name, rawArgs) ->
+                val fresh = try {
+                    tracker.beginToolCall()
+                    if (pendingCalls.isEmpty()) {
+                        emptyList()
+                    } else if (batchInvoke != null) {
                         try {
-                            invoke(name, rawArgs)
+                            batchInvoke.invoke(pendingCalls)
                         } catch (error: Throwable) {
-                            ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true)
+                            pendingCalls.map { ToolOutcome("批量工具调用异常：" + (error.message ?: "未知原因"), true) }
+                        }
+                    } else {
+                        pendingCalls.map { (name, rawArgs) ->
+                            try {
+                                invoke(name, rawArgs)
+                            } catch (error: Throwable) {
+                                ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true)
+                            }
                         }
                     }
+                } finally {
+                    tracker.endToolCall()
                 }
                 pendingIndices.forEachIndexed { k, originalIndex ->
                     val (name, rawArgs) = requests[originalIndex]
@@ -614,7 +624,11 @@ class CodeModeSandbox(
             if (Thread.currentThread().isInterrupted) {
                 throw CodeSuspended(CodeProgressReason.ABORTED)
             }
-            val reason = guard.suspendedReason ?: guard.tracker.reasonAt() ?: return
+            val reason = guard.tracker.reasonAt()
+            if (reason == null) {
+                guard.suspendedReason = null
+                return
+            }
             throw CodeSuspended(reason)
         }
     }

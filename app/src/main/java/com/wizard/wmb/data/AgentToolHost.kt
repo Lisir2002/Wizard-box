@@ -1259,10 +1259,10 @@ class AgentToolHost(
         val raw = packages.trim()
         val tokens = if (raw.isEmpty()) emptyList() else raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+        val reporter = currentCoroutineContext()[ToolProgressReporter]
         if (verb == "repair") return repairApkPackages(validName)
         if (verb == "check") return runApkEnvProbe(tokens, validName)
-        if (verb == "service") return runApkService(raw)
-        val reporter = currentCoroutineContext()[ToolProgressReporter]
+        if (verb == "service") return runApkService(raw, reporter)
         val command: String
         val timeout: Long
         when (verb) {
@@ -1394,8 +1394,12 @@ class AgentToolHost(
         val result = linux.run(com.wizard.wmb.core.agent.ApkEnvProbe.buildScript(tokens), 30_000L)
         val elapsed = System.currentTimeMillis() - startedAt
         val clean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
-        if (result.exitCode != 0 && clean.isBlank()) {
-            return ToolOutcome("环境快检执行失败（退出码 " + result.exitCode + "，耗时 " + elapsed + "ms）。", true)
+        if (result.exitCode != 0) {
+            val reason = if (result.exitCode == -1) "已超时终止" else "异常退出"
+            return ToolOutcome(
+                "环境快检未完成（退出码 " + result.exitCode + "，" + reason + "，耗时 " + elapsed + "ms），以下仅为部分输出不可当作完整结论：\n" + clean.takeLast(1_200),
+                true,
+            )
         }
         val hostProcs = com.wizard.wmb.core.agent.ApkEnvProbe.probeHostServiceProcesses()
         return ToolOutcome(
@@ -1476,61 +1480,102 @@ class AgentToolHost(
     }
 
     /** 容器内无 openrc 服务托管：预检初始化数据目录 -> 后台 job 直起守护进程 -> 轮询健康检查直到就绪 */
-    private suspend fun runApkService(rawPackages: String): ToolOutcome {
+    private suspend fun runApkService(rawPackages: String, reporter: ToolProgressReporter? = null): ToolOutcome {
         val service = ContainerServiceSpec.canonicalService(rawPackages)
             ?: return ToolOutcome(
                 "暂不支持托管服务「" + rawPackages + "」。当前支持 mariadb（兼容 mysql 别名）。" +
                     "本容器无 openrc/init，其他服务请勿用 rc-service，改用 job(action='start', command='<前台守护命令>') 启动后用 apk_tool(action='check') 验证进程。",
                 true,
             )
-        val precheck = linux.run(ContainerServiceSpec.buildMariaPrecheckScript(), 180_000L)
-        val cleanPre = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(precheck.output)
-        if (cleanPre.contains("ALREADY_RUNNING")) {
-            val ver = linux.run(ContainerServiceSpec.mariaVersionScript(), 20_000L).output.trim()
-            return ToolOutcome(ContainerServiceSpec.parseReadyServiceMessage("", ver, alreadyRunning = true), false)
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 10, text = "正在检查 MariaDB 安装与运行状态…"))
+        suspend fun runPrecheck(): Pair<Int, String> {
+            val r = linux.run(ContainerServiceSpec.buildMariaPrecheckScript(), 60_000L)
+            return r.exitCode to com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(r.output)
         }
+
+        var (preCode, cleanPre) = runPrecheck()
         if (cleanPre.contains("NEED_PKG:")) {
+            val needLine = cleanPre.lineSequence().firstOrNull { it.contains("NEED_PKG:") }.orEmpty()
+            val pkgs = needLine.substringAfter("NEED_PKG:").trim()
+                .split(Regex("\\s+"))
+                .map { it.trim() }
+                .filter { Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$").matches(it) }
+                .distinct()
+            val toInstall = pkgs.ifEmpty { listOf("mariadb", "mariadb-client") }
+            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 20, text = "正在自动安装缺失组件：" + toInstall.joinToString("、")))
+            val installed = runApkInstallAndCollect(
+                missing = toInstall,
+                skippedNote = "service 自动补齐缺失依赖：",
+                reporter = reporter,
+                originalTokens = toInstall,
+            )
+            if (installed.isError) {
+                return ToolOutcome("MariaDB 所需组件自动安装失败，未继续启动：\n" + installed.output.take(2_200), true)
+            }
+            preCode = -99
+            val again = runPrecheck()
+            preCode = again.first
+            cleanPre = again.second
+            if (cleanPre.contains("NEED_PKG:")) {
+                return ToolOutcome("自动安装后仍缺少服务组件（预检退出码 " + preCode + "）：\n" + cleanPre.takeLast(1_200), true)
+            }
+        }
+
+        if (cleanPre.contains("ALREADY_RUNNING")) {
+            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 85, text = "MariaDB 已在运行，验证版本与连接…"))
+            val ver = linux.run(ContainerServiceSpec.mariaVersionScript(), 20_000L).output.trim()
+            if (ver.isNotBlank()) {
+                linux.run(ContainerServiceSpec.markAuthReadyScript(), 15_000L)
+                return ToolOutcome(ContainerServiceSpec.parseReadyServiceMessage("", ver, alreadyRunning = true), false)
+            }
+            // 旧实例 root 默认 unix_socket 认证在 proot 下报 1698：仅当尚未做过认证标记时安全重启一次做 init-file 初始化
+            val authDone = linux.run("test -f /var/lib/mysql/.wizard-auth-ready && echo YES || echo NO", 15_000L).output.trim()
+            if (!authDone.endsWith("YES")) {
+                reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 40, text = "正在重启旧实例并修正 root socket 认证（一次性）…"))
+                linux.run(ContainerServiceSpec.stopMariaDaemonScript(), 20_000L)
+                linux.run("rm -f /var/lib/mysql/.wizard-init-auth.sql", 10_000L)
+                val (reCode, rePre) = runPrecheck()
+                if (reCode != 0 || !rePre.contains("INIT_OK")) {
+                    return ToolOutcome("MariaDB 认证修复重启前预检未通过（退出码 " + reCode + "）：\n" + rePre.takeLast(1_200), true)
+                }
+            } else {
+                return ToolOutcome(
+                    "MariaDB 进程在运行，但当前 root 密码非空或查询失败（未重置以免覆盖你自改密码）。请使用正确账号密码连接，或确认密码后再试。",
+                    true,
+                )
+            }
+        }
+
+        if (preCode != 0 || !cleanPre.contains("INIT_OK")) {
             return ToolOutcome(
-                "MariaDB 尚未安装。请一次安装正确包名：apk_tool(action='install', packages='mariadb mariadb-client')" +
-                    "（Alpine 服务端包名是 mariadb，不是 mariadb-server），装完再调 action='service'。",
+                "MariaDB 启动前初始化未通过（退出码 " + preCode + "）：\n" + cleanPre.takeLast(1_800) +
+                    "\n建议：先用 apk_tool(action='install', packages='mariadb mariadb-client') 确认包装齐，或把报错日志贴出来定位。",
                 true,
             )
         }
-        if (precheck.exitCode != 0 || !cleanPre.contains("INIT_OK")) {
-            return ToolOutcome(
-                "MariaDB 启动前初始化未通过（退出码 " + precheck.exitCode + "）：\n" + cleanPre.takeLast(1_800) +
-                    "\n建议：先调 apk_tool(action='check', packages='mariadb') 确认包装齐，或用 search 核对。" + recallApkExperiences(listOf("mariadb")),
-                true,
-            )
-        }
+
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 55, text = "正在后台拉起 mariadbd 守护进程…"))
         val jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand())
         if (jobStart.isError) {
             return ToolOutcome("MariaDB 后台守护启动失败：\n" + jobStart.output, true)
         }
-        var ready = false
-        val deadline = System.currentTimeMillis() + 25_000L
-        while (System.currentTimeMillis() < deadline) {
-            delay(1000L)
-            val probe = linux.run(ContainerServiceSpec.mariaReadyScript(), 15_000L)
-            if (probe.exitCode == 0 && ContainerServiceSpec.isReadyOutput(probe.output)) {
-                ready = true
-                break
-            }
-        }
-        if (ready) {
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 70, text = "正在容器内等待服务就绪与 ping 验证（最长 30 秒）…"))
+        val waitRes = linux.run(ContainerServiceSpec.mariaWaitReadyScript(30), 45_000L)
+        if (waitRes.exitCode == 0 && ContainerServiceSpec.isReadyOutput(waitRes.output)) {
             linux.run(ContainerServiceSpec.markAuthReadyScript(), 15_000L)
             val ver = linux.run(ContainerServiceSpec.mariaVersionScript(), 20_000L).output.trim()
-            val expNote = saveServiceExperience()
+            val expNote = withTimeoutOrNull(5_000L) { saveServiceExperience() }.orEmpty()
             return ToolOutcome(ContainerServiceSpec.parseReadyServiceMessage(jobStart.output, ver, alreadyRunning = false) + expNote, false)
         }
         val jobId = Regex("job-\\d+").find(jobStart.output)?.value
         val logTail = if (jobId != null) {
             linux.run("tail -n 25 " + JOB_DIR + "/" + jobId + ".log 2>/dev/null || true", 15_000L).output.trim()
         } else ""
+        val expHint = withTimeoutOrNull(2_500L) { recallApkExperiences(listOf("mariadb")) }.orEmpty()
         return ToolOutcome(
-            "MariaDB 已发起后台启动但 25 秒内未通过 ping 健康检查。\n任务信息：" + jobStart.output.take(400) +
+            "MariaDB 已发起后台启动但 30 秒内未通过 ping 健康检查。\n任务信息：" + jobStart.output.take(400) +
                 "\n真实启动日志尾部：\n" + logTail.take(1_800) +
-                "\n提示：先看具体报错（如数据目录权限/参数冲突），不要盲目重复启动多个实例。" + recallApkExperiences(listOf("mariadb")),
+                "\n提示：先看日志具体报错（如数据目录被其他实例锁定/参数冲突），不要盲目重复启动多个实例。" + expHint,
             true,
         )
     }
@@ -1591,8 +1636,8 @@ class AgentToolHost(
             if (mappingPairs.any { it.first in commonTokens }) {
                 drafts.add(ExperienceMemory.globalPromotionDraft(content, 0.86))
             }
-            val saved = memoryStoreBatch(drafts)
-            if (saved.isError) "" else "\n\n【经验已自动沉淀】本次已验证的包名纠正/清理方案已写入工作区长期记忆（下次 apk 安装会自动召回）" +
+            val saved = withTimeoutOrNull(5_000L) { memoryStoreBatch(drafts) }
+            if (saved == null || saved.isError) "" else "\n\n【经验已自动沉淀】本次已验证的包名纠正/清理方案已写入工作区长期记忆（下次 apk 安装会自动召回）" +
                 (if (drafts.size > 1) "，并已提交 1 条全局经验待审批（memory_review(action='pending') 可查看）。" else "。")
         } catch (_: Throwable) {
             ""
@@ -1614,8 +1659,8 @@ class AgentToolHost(
                 ExperienceMemory.workspaceDraft(content, 0.9),
                 ExperienceMemory.globalPromotionDraft(content, 0.88),
             )
-            val saved = memoryStoreBatch(drafts)
-            if (saved.isError) "" else "\n【排障经验已沉淀】「无 init 容器启动 MariaDB」经验已写入工作区长期记忆并提交全局待审批，下次遇到同类环境可直接命中。"
+            val saved = withTimeoutOrNull(5_000L) { memoryStoreBatch(drafts) }
+            if (saved == null || saved.isError) "" else "\n【排障经验已沉淀】「无 init 容器启动 MariaDB」经验已写入工作区长期记忆并提交全局待审批，下次遇到同类环境可直接命中。"
         } catch (_: Throwable) {
             ""
         }

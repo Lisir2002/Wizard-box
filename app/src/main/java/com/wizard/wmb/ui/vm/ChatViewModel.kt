@@ -2228,7 +2228,7 @@ class ChatViewModel(
         private const val TOOL_LOG_TAG = "WizardAgent"
         private const val CONTEXT_COMPRESS_TOOL = "context_compress"
         private const val ASK_USER_TOOL = "ask_user"
-        private const val SUSPEND_TAKEOVER_TIMEOUT_MS = 3 * 60 * 1000L
+        private const val SUSPEND_TAKEOVER_TIMEOUT_MS = 45_000L
         private val COMMAND_PATTERN = Regex("\"command\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)(?:\"|$)")
 
         /** 一轮回答里最多允许模型来回调用工具的次数，超过后给出提示并保留过程 */

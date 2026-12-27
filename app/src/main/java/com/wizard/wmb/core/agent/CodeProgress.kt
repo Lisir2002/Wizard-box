@@ -100,6 +100,8 @@ class CodeProgressTracker(
 ) {
     private val startedAt = nowMillis()
     private var lastProgressAt = startedAt
+    @Volatile private var inFlightTools: Int = 0
+    @Volatile private var hadToolCall: Boolean = false
     private val fingerprints = mutableMapOf<String, Int>()
     private val actions = mutableListOf<CodeActionRecord>()
     private val outputTail = StringBuilder()
@@ -155,11 +157,23 @@ class CodeProgressTracker(
         return progressed
     }
 
-    /** 当前是否应该挂起；null 表示仍在正常推进或尚在宽限起步期 */
+    /** 标记开始调用宿主工具：宿主工具在飞期间的正常耗时绝不判为模型 JS 死循环停滞 */
+    fun beginToolCall() {
+        hadToolCall = true
+        inFlightTools++
+    }
+
+    fun endToolCall() {
+        inFlightTools = (inFlightTools - 1).coerceAtLeast(0)
+        lastProgressAt = nowMillis()
+    }
+
+    /** 当前是否应该挂起；null 表示仍在正常推进、工具正在执行中或尚在宽限起步期 */
     fun reasonAt(): CodeProgressReason? {
+        if (inFlightTools > 0) return null
         val now = nowMillis()
         val elapsed = now - startedAt
-        if (toolCalls == 0 && elapsed >= longComputeMs) return CodeProgressReason.LONG_COMPUTE
+        if (!hadToolCall && toolCalls == 0 && elapsed >= longComputeMs) return CodeProgressReason.LONG_COMPUTE
         if (elapsed >= graceMs && now - lastProgressAt >= stallMs) return CodeProgressReason.STALL
         return null
     }

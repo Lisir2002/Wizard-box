@@ -23,11 +23,15 @@ object ContainerServiceSpec {
               echo 'NEED_PKG:mariadb mariadb-client'
               exit 10
             fi
-            if command -v mariadb-admin >/dev/null 2>&1 && mariadb-admin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then
+            if ! command -v mariadb-admin >/dev/null 2>&1 && ! command -v mysqladmin >/dev/null 2>&1; then
+              echo 'NEED_PKG:mariadb-client'
+              exit 10
+            fi
+            if command -v mariadb-admin >/dev/null 2>&1 && mariadb-admin --connect-timeout=3 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then
               echo 'ALREADY_RUNNING'
               exit 0
             fi
-            if command -v mysqladmin >/dev/null 2>&1 && mysqladmin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then
+            if command -v mysqladmin >/dev/null 2>&1 && mysqladmin --connect-timeout=3 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then
               echo 'ALREADY_RUNNING'
               exit 0
             fi
@@ -80,10 +84,35 @@ object ContainerServiceSpec {
 
     fun mariaReadyScript(): String =
         "if command -v mariadb-admin >/dev/null 2>&1 && " +
-            "mariadb-admin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo READY; " +
+            "mariadb-admin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo READY; " +
             "elif command -v mysqladmin >/dev/null 2>&1 && " +
-            "mysqladmin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo READY; " +
+            "mysqladmin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo READY; " +
             "else echo NOT_READY; fi"
+
+    /** 在单个容器会话内部循环等待 MariaDB ping 就绪，避免外层每秒新开一个 proot 会话 */
+    fun mariaWaitReadyScript(seconds: Int = 30): String {
+        val n = seconds.coerceIn(5, 60)
+        val script = """
+            i=0
+            while [ §i -lt §N ]; do
+              if mariadb-admin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1 || mysqladmin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then
+                echo READY
+                exit 0
+              fi
+              i=§((i+1))
+              sleep 1
+            done
+            echo NOT_READY
+            exit 1
+        """.trimIndent().replace("§N", n.toString())
+        return script.replace('§', '$')
+    }
+
+    /** 已运行但 root 认证被拒时停止旧守护进程以便用 --init-file 修复认证后重启 */
+    fun stopMariaDaemonScript(): String =
+        "mariadb-admin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock shutdown >/dev/null 2>&1 || true; " +
+            "if [ -f /run/mysqld/mysqld.pid ]; then kill $(cat /run/mysqld/mysqld.pid) 2>/dev/null || true; fi; " +
+            "sleep 2; rm -f /run/mysqld/mysqld.sock /run/mysqld/mysqld.pid"
 
     fun mariaVersionScript(): String {
         val q = "'SELECT VERSION();'"

@@ -50,7 +50,7 @@ class AgentPromptBuilderTest {
         assertTrue(staticText.contains("code_describe"))
         assertTrue(staticText.contains("code_execute"))
         assertTrue(staticText.contains("挂起"))
-        assertTrue(staticText.contains("三分钟"))
+        assertTrue(staticText.contains("挂起 45 秒"))
         assertTrue(staticText.contains("stage"))
         assertTrue(staticText.contains("敏感信息"))
         assertFalse(staticText.contains("/root"))
