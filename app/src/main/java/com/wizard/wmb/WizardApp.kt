@@ -44,6 +44,19 @@ class WizardApp : Application() {
         DownloadMirrors.init(this)
         WizardLogger.i("App", "应用启动，版本 ${packageManager.getPackageInfo(packageName, 0).versionName}")
         container = AppContainer(this)
+        // 应用回到前台时通知隔离服务重试前台保活：后台任务在应用切后台期间启动受限失败后，
+        // 回到前台能立即补上，不会一直处于无保护状态。
+        registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: android.app.Activity) {
+                runCatching { container.repository.linuxEnv.syncBackgroundKeepAlive() }
+            }
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+            override fun onActivityResumed(activity: android.app.Activity) {}
+            override fun onActivityPaused(activity: android.app.Activity) {}
+            override fun onActivityStopped(activity: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+            override fun onActivityDestroyed(activity: android.app.Activity) {}
+        })
         // 站点有访问校验，启动时就把挑战请求发出去，让等待和界面展示重叠
         val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         background.launch {

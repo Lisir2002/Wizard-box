@@ -9,7 +9,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.Parcel
 import android.os.PowerManager
 import android.util.Log
@@ -44,6 +46,14 @@ class LinuxEnvService : Service() {
     private var notifiedCount = -1
     private var wakeLock: PowerManager.WakeLock? = null
 
+    /** 主进程是否还绑定着本服务；主进程被系统回收时解除绑定，但不能因此杀掉 keepAlive 后台任务 */
+    @Volatile
+    private var bound = false
+
+    /** 主线程 Handler：前台服务提升失败（例如后台启动受限）时定时重试 */
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val promoteRetry = Runnable { syncKeepAlive() }
+
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             return try {
@@ -73,6 +83,11 @@ class LinuxEnvService : Service() {
                         true
                     }
 
+                    LinuxEnvBinder.CODE_SYNC_KEEPALIVE -> {
+                        syncKeepAlive()
+                        true
+                    }
+
                     else -> super.onTransact(code, data, reply, flags)
                 }
             } catch (error: Throwable) {
@@ -82,18 +97,31 @@ class LinuxEnvService : Service() {
         }
     }
 
-    override fun onBind(intent: Intent?): IBinder = binder
+    override fun onBind(intent: Intent?): IBinder {
+        bound = true
+        // 主进程重新绑定（例如应用回到前台）时，立即重试把仍在运行的后台任务提升为前台服务
+        syncKeepAlive()
+        return binder
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        closeAll()
+        // 主进程可能因内存压力/厂商清理被回收而解除绑定；后台常驻任务（本地 Web 服务、数据库）
+        // 不能跟着退出，继续保持前台服务与唤醒锁，直到任务自身结束或用户停止。
+        bound = false
+        closeTransientSessions()
         syncKeepAlive()
         return true
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // 用户从最近任务划掉应用：本地后台服务一并收掉，不留下看不见的常驻进程
-        closeAll()
+        // 从最近任务划掉应用：普通会话结束，但带 keepAlive 的本地后台服务继续运行，
+        // 让网页/接口在应用从历史任务消失后仍然可访问；没有后台任务时才收掉自己。
+        closeTransientSessions()
         syncKeepAlive()
+        if (activeKeepAliveCount() == 0) {
+            closeAll()
+            stopSelf()
+        }
         super.onTaskRemoved(rootIntent)
     }
 
@@ -101,6 +129,11 @@ class LinuxEnvService : Service() {
         closeAll()
         releaseForeground()
         super.onDestroy()
+    }
+
+    /** 关闭所有一次性会话，保留 keepAlive 后台任务 */
+    private fun closeTransientSessions() {
+        sessions.values.filter { !it.keepAlive }.forEach { closeSession(it.id) }
     }
 
     /** 起一个进程，把主端描述符留着读写 */
@@ -365,39 +398,70 @@ class LinuxEnvService : Service() {
      */
     private fun syncKeepAlive() {
         val count = activeKeepAliveCount()
+        var retryPromotion = false
         synchronized(keepAliveLock) {
             if (count > 0) {
+                // 先拿唤醒锁：即使前台服务提升暂时失败，也尽量保持 CPU 运行
+                acquireWakeLock()
                 if (!foregroundActive) {
                     if (promoteForeground(count)) {
                         foregroundActive = true
                         notifiedCount = count
-                        acquireWakeLock()
+                        mainHandler.removeCallbacks(promoteRetry)
+                    } else {
+                        // 例如任务在应用已切后台时创建（Android 12+ 后台启动前台服务受限）：
+                        // 定时重试，等应用回到前台时再提升成功，不再静默失效。
+                        retryPromotion = true
                     }
                 } else if (notifiedCount != count) {
                     notifiedCount = count
                     publishKeepAliveNotification(count)
                 }
-            } else if (foregroundActive) {
-                releaseForegroundLocked()
+            } else {
+                mainHandler.removeCallbacks(promoteRetry)
+                if (foregroundActive) {
+                    releaseForegroundLocked()
+                } else {
+                    releaseWakeLock()
+                }
             }
+        }
+        if (retryPromotion) {
+            mainHandler.removeCallbacks(promoteRetry)
+            mainHandler.postDelayed(promoteRetry, PROMOTE_RETRY_MS)
+        } else if (count == 0 && !bound) {
+            stopSelf()
         }
     }
 
-    private fun promoteForeground(count: Int): Boolean = runCatching {
+    private fun promoteForeground(count: Int): Boolean {
         val notification = buildKeepAliveNotification(count)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                KEEP_ALIVE_NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            )
-        } else {
-            startForeground(KEEP_ALIVE_NOTIFICATION_ID, notification)
+            runCatching {
+                startForeground(
+                    KEEP_ALIVE_NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+            }.onFailure {
+                Log.w("LinuxEnvService", "提升前台保活失败", it)
+            }.recoverCatching {
+                // 个别系统对 specialUse 类型校验异常时退回两参形式，至少先把前台身份拿到
+                startForeground(KEEP_ALIVE_NOTIFICATION_ID, notification)
+            }.onSuccess {
+                return true
+            }.onFailure {
+                Log.w("LinuxEnvService", "两参前台保活也失败", it)
+            }
+            return false
         }
-        true
-    }.getOrElse {
-        Log.w("LinuxEnvService", "提升前台保活失败", it)
-        false
+        return runCatching {
+            startForeground(KEEP_ALIVE_NOTIFICATION_ID, notification)
+            true
+        }.getOrElse {
+            Log.w("LinuxEnvService", "提升前台保活失败", it)
+            false
+        }
     }
 
     private fun publishKeepAliveNotification(count: Int) {
@@ -496,5 +560,6 @@ class LinuxEnvService : Service() {
         const val KEEP_ALIVE_CHANNEL_ID = "wmb_local_jobs"
         const val KEEP_ALIVE_NOTIFICATION_ID = 4211
         const val GRACE_KILL_MS = 1_500
+        const val PROMOTE_RETRY_MS = 3_000L
     }
 }

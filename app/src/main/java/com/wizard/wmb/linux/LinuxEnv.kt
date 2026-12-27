@@ -848,6 +848,11 @@ class LinuxEnv(private val context: Context) {
         if (opened) session else null
     }
 
+    /** 应用回到前台时让隔离服务重试同步前台保活（后台任务仍在跑时保持/恢复前台身份） */
+    fun syncBackgroundKeepAlive() {
+        runCatching { client.requestKeepAliveSync() }
+    }
+
     /** 关闭隔离服务 */
     fun shutdown() {
         client.close()

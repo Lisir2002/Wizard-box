@@ -14,6 +14,7 @@ internal object LinuxEnvBinder {
     const val CODE_RESIZE = 3
     const val CODE_CLOSE = 4
     const val CODE_PROBE = 5
+    const val CODE_SYNC_KEEPALIVE = 6
 
     /** 服务 -> 主进程 */
     const val CODE_EVENT = 10

@@ -10,7 +10,7 @@ import org.json.JSONObject
  */
 internal object CodeScriptSupport {
 
-    private val META_HELPERS = setOf("call", "try", "data", "batch")
+    private val META_HELPERS = setOf("call", "try", "data", "batch", "sleep")
 
     /** 字符串外的中文全角标点/弯引号转 ASCII，避免中文输入法顺手写入导致 Rhino SyntaxError */
     fun normalizePunctuationOutsideStrings(code: String): String = transformScan(code, strip=false)
@@ -159,10 +159,10 @@ internal object CodeScriptSupport {
         }
         if (Regex("""\bnew\s+Promise\s*\(""").containsMatchIn(codeOnly)) {
             return "沙箱是纯同步 JS，不支持 Promise 异步回调，工具调用本身就是同步返回的：直接写 var r = tools.工具名({...}); 然后使用 r 即可；" +
-                "需要等几秒（比如等后台服务启动）直接调用同步的 sleep(毫秒)，例如 sleep(2000)。"
+                "需要等几秒（比如等后台服务启动）直接调用同步的 tools.sleep(毫秒)（或 sleep(毫秒)），例如 tools.sleep(2000)。"
         }
         if (Regex("""\bsetTimeout\s*\(|\bsetInterval\s*\(""").containsMatchIn(codeOnly)) {
-            return "沙箱不支持 setTimeout / setInterval 异步定时器：需要等待请直接调用同步的 sleep(毫秒)，例如 sleep(2000)。"
+            return "沙箱不支持 setTimeout / setInterval 异步定时器：需要等待请直接调用同步的 tools.sleep(毫秒)（或 sleep(毫秒)），例如 tools.sleep(2000)。"
         }
         return null
     }
@@ -179,7 +179,7 @@ internal object CodeScriptSupport {
             }
         }
         sb.append("\n全部可用工具名：").append(allNames.sorted().joinToString(" "))
-        sb.append("\n辅助函数：tools.call(名,参数)、tools.try(名,参数 或 函数)、tools.data(名,参数)、tools.batch(数组)。若工具名存在变量里请用 tools.call(变量, {参数})。")
+        sb.append("\n辅助函数：tools.call(名,参数)、tools.try(名,参数 或 函数)、tools.data(名,参数)、tools.batch(数组)、tools.sleep(毫秒)。若工具名存在变量里请用 tools.call(变量, {参数})。")
         return sb.toString()
     }
 

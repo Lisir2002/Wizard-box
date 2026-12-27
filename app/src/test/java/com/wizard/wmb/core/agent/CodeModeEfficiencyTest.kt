@@ -142,7 +142,14 @@ class CodeModeEfficiencyTest {
         val elapsed = ok.output.trim().toLongOrNull() ?: -1L
         assertTrue("sleep 应至少等待约 60ms：" + ok.output, elapsed >= 50L)
 
-        val zero = runWithTools("sleep(-5); sleep('x'); return 'done';")
+        val viaTools = runWithTools(
+            "var t0 = new Date().getTime(); await tools.sleep(40); return new Date().getTime() - t0;",
+        )
+        assertFalse(viaTools.output, viaTools.isError)
+        val viaToolsElapsed = viaTools.output.trim().toLongOrNull() ?: -1L
+        assertTrue("tools.sleep 也应等待且不被未知工具预检拦截：" + viaTools.output, viaToolsElapsed >= 30L)
+
+        val zero = runWithTools("sleep(-5); tools.sleep('x'); return 'done';")
         assertFalse(zero.output, zero.isError)
         assertEquals("done", zero.output.trim())
 

@@ -223,6 +223,19 @@ class LinuxEnvClient(private val context: Context) : SessionTransport {
         sessions.remove(id)
     }
 
+    /** 请求服务按当前后台任务状态重新同步前台保活（应用回到前台时调用，可重试之前受限失败的提升） */
+    fun requestKeepAliveSync() {
+        val service = binder?.takeIf { it.isBinderAlive } ?: return
+        val parcel = Parcel.obtain()
+        try {
+            service.transact(LinuxEnvBinder.CODE_SYNC_KEEPALIVE, parcel, null, 0)
+        } catch (_: Throwable) {
+            // 服务进程重启中，下次绑定会重新同步
+        } finally {
+            parcel.recycle()
+        }
+    }
+
     /** 断开绑定，并释放所有还在表里的会话对象 */
     fun close() {
         sessions.keys.toList().forEach { sessions.remove(it)?.close() }

@@ -1709,7 +1709,8 @@ object AgentTools {
                 "action=logs 读取任务输出，传 offset（上次返回的 next_offset）只取新增内容，不传 offset 返回最近若干行；" +
                 "action=stop 结束任务。构建、下载、长测试、启动服务等耗时命令优先用这个工具，短命令仍用 shell。" +
                 "任务在容器内运行，完整输出保存在容器 /root/.wizard/jobs/<任务编号>.log；" +
-                "任务只随当前应用进程存活，应用被杀后任务会停止。",
+                "后台任务（本地 Web 服务、数据库等）存在时应用会显示常驻通知「本地服务运行中」，切到后台或从最近任务划掉应用仍继续运行，" +
+                "直到命令自行退出、用 action=stop 停止，或应用被系统强行停止/卸载。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(

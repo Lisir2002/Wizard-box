@@ -285,7 +285,12 @@ class AgentToolHost(
         }
         val cleanOutput = ShellOutputSupport.cleanShellOutput(result.output)
         recordShellHistory(command, result.exitCode, cleanOutput)
-        val body = (cleanOutput.ifEmpty { "（没有输出）" } + extraNote)
+        val emptyBody = if (result.exitCode == 1) {
+            "（没有输出；退出码 1 常见于 grep/pkill/test 等命令未匹配到目标或条件为假，不代表 shell 工具不存在或调用失败）"
+        } else {
+            "（没有输出）"
+        }
+        val body = (cleanOutput.ifEmpty { emptyBody } + extraNote)
         val prefix = if (result.exitCode == -1) {
             "命令超时或被中断（退出码 -1）；耗时或常驻任务请改用 job 工具后台运行。\n"
         } else {

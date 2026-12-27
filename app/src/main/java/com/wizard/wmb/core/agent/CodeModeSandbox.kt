@@ -580,6 +580,8 @@ class CodeModeSandbox(
                 }
             }
             ScriptableObject.putProperty(scope, "sleep", sleepFn)
+            // 模型习惯把沙箱助手也挂在 tools 下（tools.sleep(2000)），与全局 sleep(2000) 等价
+            ScriptableObject.putProperty(toolsObj, "sleep", sleepFn)
 
             val wrapped = "(function(){\n" + normalized + "\n})()"
             val result = cx.evaluateString(scope, wrapped, "codemode.js", 1, null)
