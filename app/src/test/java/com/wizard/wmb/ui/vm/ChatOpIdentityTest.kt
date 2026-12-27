@@ -16,6 +16,7 @@ class ChatOpIdentityTest {
     @Test
     fun 搜索与网页工具在界面记录中保留完整证据清单() {
         assertEquals(16_000, innerOpOutputLimit("web_search", false))
+        assertEquals(16_000, innerOpOutputLimit("todo", false))
         assertEquals(16_000, innerOpOutputLimit("web_fetch", false))
         assertEquals(400, innerOpOutputLimit("read_file", false))
         assertEquals(2_000, innerOpOutputLimit("web_search", true))

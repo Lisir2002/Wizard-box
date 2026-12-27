@@ -18,8 +18,8 @@ object TodoResolver {
     fun stateForOp(op: ChatOp): TodoState? {
         if (op.name != TODO_TOOL_NAME || op.state == ChatOpState.Failed) return null
         if (op.state == ChatOpState.Done) {
-            val fromOutput = TodoList.parseRendered(op.output)
-            if (fromOutput != null) return fromOutput
+            // 已完成：以工具实际落盘结果为准；仅当 output 被截断导致严格解析失败时回退完整写入参数
+            TodoList.parseRendered(op.output)?.let { return it }
         }
         return TodoList.parseWriteArgs(op.args)
     }

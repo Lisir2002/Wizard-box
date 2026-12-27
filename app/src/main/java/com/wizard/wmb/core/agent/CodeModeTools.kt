@@ -148,7 +148,7 @@ object CodeModeTools {
                 "1. tools.<工具名>({...}) 同步返回工具输出字符串；失败抛 JS Error（错误文本含原因与参数签名），可用 try/catch 捕获。" +
                 "1b. 进阶函数：tools.data(name,args) 返回 {ok:true,text,data,summary,latex}（优先取卡片结构化 data，免正则解析文本）；tools.try(name,args) 不抛业务异常返回 {ok,text,data,error?}；tools.batch([{tool:\"名\",args:{...}},...]) 批量一次执行（最多32项）并返回按输入顺序排列的 {ok,text,data,...} 数组（全批只读免审批时并发执行，含写/审批时自动串行）。" +
                 "2. 也可以用 tools.call(\"工具名\", {...})；用 console.log/info/warn/error 打印，或用 return 返回结果，展示时输出过长会截断，但不会因为输出截断中止执行。" +
-                "3. 沙箱是同步 JavaScript（ES5/ES6 子集），不支持 async/await、Promise、import/require、fetch、XMLHttpRequest、Node API，也不能直接访问文件系统或网络；文件与网络操作只能通过 tools.* 调宿主工具。" +
+                "3. 沙箱是同步 JavaScript（ES5/ES6 子集），不支持 async/await、Promise、import/require、fetch、XMLHttpRequest、Node API，也不能直接访问文件系统或网络；文件与网络操作只能通过 tools.* 调宿主工具（shell 跑在精简 Alpine Linux，包管理只有 apk，禁 apt/dpkg，装包优先用 apk_tool）。" +
                 "4. 适合把多步操作写进一个脚本：循环、条件、JSON.parse/stringify、数组筛选与汇总；只打印或返回关键字段，不要把大段原始数据带回来。" +
                 "5. 每次工具调用都回到宿主执行，原有的路径限制、结果裁剪和循环保护照常生效；高风险工具每次调用都会逐次弹出用户审批，包在脚本里也不能绕过；用户拒绝时该调用抛错。" +
                 "6. 不设日常步数、调用次数或时长配额；长时间无进展或纯本地计算过久会挂起并附证据，可继续、中止或交模型改写；挂起 3 分钟未操作自动交回模型。多步骤脚本可传 stage 标识做阶段续跑，已完成调用不会重复执行。\n" +

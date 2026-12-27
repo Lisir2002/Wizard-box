@@ -140,6 +140,7 @@ internal fun innerOpId(outerCallId: String, seq: Int): String = outerCallId + "-
  * 不能再按普通工具的短摘要截断；其余工具仍只保留简短摘要，避免对话记录膨胀。
  */
 internal fun innerOpOutputLimit(toolName: String, hasArtifact: Boolean): Int = when {
+    toolName == "todo" -> 16_000
     hasArtifact -> 2_000
     toolName == "web_search" || toolName == "web_fetch" -> 16_000
     else -> 400

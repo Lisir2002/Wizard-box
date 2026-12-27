@@ -73,6 +73,9 @@ private object OrchestrationContributor : PromptContributor {
             append("- 先用 code_search 按简短关键词检索（也可 code_search({names:[...]}) 一次核对多个已知工具签名）；精简签名已带默认值，够用就直接传参，仅复杂嵌套参数再 code_describe。同一对话里已查过且仍在上下文中的签名不要重复搜索，直接写 code_execute。\n")
             append("- 脚本内用 tools.<工具名>({参数对象}) 调用返回输出字符串（失败抛 JS Error，错误文本附参数签名，就地修正即可）；多个只读目标优先合并为 tools.batch([{tool,args},...]) 一次执行；在 JS 里需按字段处理结果时用 tools.data(name,args) 取结构化对象，容错探测用 tools.try(name,args)。\n")
             append("- 脚本使用同步 JavaScript：通过 tools.* 调用宿主工具完成文件与网络操作，使用同步返回、循环和 JSON 处理。\n")
+            if (context.hasTool("shell") || context.hasTool("apk_tool")) {
+                append("- 容器是精简 Alpine Linux：包管理器只有 apk，严禁 apt/dpkg/yum。环境与安装快速规则：①摸底/验证环境或服务状态直接用 apk_tool(action:\"check\", packages:\"php mariadb 等关键词\") 一次拿命令版本、包状态、进程 PID 和 socket 就绪，别连开多个 shell 查或写几十秒盲等循环；②装包先用 apk_tool(search) 核对包名（包名≠命令名，如 mariadb 服务端命令是 mariadbd，PHP CLI 已并入 php83 主包，不存在 php83-cli/php83-json），再把全部缺失包合并成一次 apk_tool(install)（自动跳过已装包），不要拆十几次安装；③install 非零退出不等于全没装上，先用 check 验证已装组件，报 N errors 或 world 残留时用 apk_tool(action:\"repair\") 一键清理；④服务启动等待脚本总上限 ≤15 秒（如每 1 秒查 socket/端口，就绪立即 break），已运行就不要重复启动同一服务。\n")
+            }
             append("- 文件写入成功后保持局部修改；局部调整优先使用编辑工具；专用工具优先处理文件读写、搜索、编辑、补丁、差异和记忆检索，专用工具不足时再使用 shell。\n")
             if (context.hasAnyTool("math_calc", "math_solve", "math_plot")) {
                 append("- 数学任务（求值、化简、解方程与不等式、微积分、线代、统计、数论、优化、函数图象、平面/立体几何、数据图表、单位换算）首次使用前先 code_search（或一次 code_search({names:[...]}) 核对多个 math_* / data_chart / unit_convert 工具），上下文里已有精简签名后不要重复搜索；\n")
@@ -81,7 +84,7 @@ private object OrchestrationContributor : PromptContributor {
                 append("  精确形式优先：题目没有要求小数、近似值或保留几位小数时，结果必须保留分数（如 \\frac{1}{3}）、根号化简后的根式（如 \\sqrt{2}、\\frac{\\sqrt{2}}{2}）与 \\pi 的形式，严禁把分数或根号擅自算成十进制小数；只有题目明确要求时才给出小数（此时 math_calc 传 exact=false 或 decimal_digits=N）。\n")
             }
             if (context.hasTool("todo")) {
-                append("- 多步骤、跨文件或耗时任务用 todo 记录计划，同一时间只保留一项进行中，任务变化时及时更新。\n")
+                append("- 多步骤、跨文件或耗时任务用 todo 工具维护清单（在 Code Mode 脚本里用 tools.todo({action:\"write\", items:[{content,status},...]})）：开始前先写一次；每完成一项或进入下一阶段前立即重写完整 items，把刚完成的标 completed、下一项标 in_progress（同时最多一项），绝不攒到最后一起改；在脚本内执行长跑循环跨阶段时，每完成一个子阶段就先调 tools.todo 更新再进入下一阶段。\n")
             }
             if (context.hasTool("job")) {
                 append("- 常驻、耗时或持续输出的命令用 job 在后台启动，并持续跟踪结果。\n")

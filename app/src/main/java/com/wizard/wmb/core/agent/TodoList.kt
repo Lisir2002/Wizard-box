@@ -140,6 +140,9 @@ object TodoList {
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val headerIndex = lines.indexOfFirst { it.startsWith("任务清单（") && it.endsWith("已完成）") }
         if (headerIndex < 0) return null
+        val headerMatch = Regex("""^任务清单（(\d+)/(\d+) 已完成）$""").matchEntire(lines[headerIndex]) ?: return null
+        val expectedCompleted = headerMatch.groupValues[1].toIntOrNull() ?: return null
+        val expectedTotal = headerMatch.groupValues[2].toIntOrNull() ?: return null
         val itemPattern = Regex("""^(\d+)\.\s*\[(pending|in_progress|completed|cancelled)]\s*(.*)$""")
         val items = mutableListOf<TodoItem>()
         var explanation = ""
@@ -147,17 +150,21 @@ object TodoList {
             val match = itemPattern.matchEntire(line)
             if (match != null) {
                 val content = match.groupValues[3].trim()
-                if (content.isNotEmpty()) {
-                    items += TodoItem(content = content, status = match.groupValues[2])
-                }
+                if (content.isEmpty()) return null
+                items += TodoItem(content = content, status = match.groupValues[2])
                 continue
             }
             if (line.startsWith("说明：")) {
                 explanation = line.removePrefix("说明：").trim().take(MAX_EXPLANATION_CHARS)
+            } else {
+                // 半截被截断的行或不认识的内容一律视为不完整文本，不返回残缺清单
+                return null
             }
         }
         if (items.size > MAX_ITEMS) return null
         if (items.count { it.status == "in_progress" } > 1) return null
+        val progress = progress(items)
+        if (progress.total != expectedTotal || progress.completed != expectedCompleted) return null
         return TodoState(items = items, explanation = explanation)
     }
 

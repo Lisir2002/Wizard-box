@@ -161,7 +161,7 @@ class CodeModeRegistry(val tools: List<AgentTool>) {
         val METADATA: Map<String, CodeToolMeta> = listOf(
             CodeToolMeta("list_tools", "环境与命令", "列出容器内可用的命令与常用工具，确认环境里有什么。", listOf("工具列表", "列出工具", "命令", "容器", "工具", "list", "tools", "command"), true),
             CodeToolMeta("shell", "环境与命令", "在容器里执行一条 shell 命令，返回退出码与输出；输出过长会落盘并截断。", listOf("命令", "终端", "执行", "脚本", "运行命令", "shell", "bash", "sh", "run", "command"), false),
-            CodeToolMeta("apk_tool", "环境与命令", "查询或安装 Alpine apk 软件包，例如 python3、node。", listOf("安装", "安装软件", "软件包", "apk", "package", "python", "依赖", "环境"), false),
+            CodeToolMeta("apk_tool", "环境与命令", "一键检查运行环境（check）、安装 Alpine apk 软件包（自动跳过已装包），或 repair 修复 world 残留报错。", listOf("安装", "安装软件", "软件包", "apk", "package", "python", "依赖", "环境", "环境检查", "检查环境", "php", "mariadb", "修复软件源", "world"), false),
             CodeToolMeta("job", "环境与命令", "管理后台任务：启动、查看状态与日志、停止、列出。", listOf("后台任务", "后台", "任务", "服务", "日志", "常驻", "job", "background", "server"), false),
             CodeToolMeta("read_file", "文件", "按行分页读取容器内文本文件，支持 offset 与 limit。", listOf("读文件", "读取文件", "读取", "文件", "查看", "内容", "read", "file", "cat", "page"), true),
             CodeToolMeta("write_file", "文件", "写入或追加工作区文件，内容较大时分块写入。", listOf("写文件", "写入文件", "写入", "创建", "文件", "保存", "write", "file", "save"), false),

@@ -320,8 +320,9 @@ object AgentTools {
         spec = AiToolSpec(
             name = "shell",
             title = "运行命令",
-            description = "在容器内执行一条 shell 命令，返回标准输出与退出码。" +
-                "单次最多返回约 8000 字符，超出会标记「输出已截断」并只保留前段；" +
+            description = "在容器的精简 Alpine Linux 环境里执行一条 shell 命令，返回标准输出与退出码。" +
+                "环境只有 apk 包管理器，严禁 apt / apt-get / dpkg / yum（不存在）；装包优先用专用 apk_tool（先 search 查准包名再 install），不要直接拼 apk 命令。" +
+                "单次最多返回约 8000 字符：成功时保留前段，非零退出时保留头尾以避免漏掉末尾报错；" +
                 "下载大页面或生成大段 JSON/日志时不要直接打印到 stdout，请用 -o 或 > 重定向到临时目录 logs/ 下的文件，" +
                 "再用 extract_data、search_files、grep、python3 提取少量字段或 read_file 分页读取。",
             parameters = JSONObject()
@@ -914,10 +915,10 @@ object AgentTools {
         spec = AiToolSpec(
             name = "apk_tool",
             title = "安装容器软件包",
-            description = "在容器的 Alpine Linux 环境里查询或安装命令包。当执行命令提示 not found、" +
-                "缺少工具或需要新的系统组件时，先用 apk_tool 的 search 查包名，再用 install 安装，" +
-                "安装成功后重试原来的命令。action 支持 search / info / list / install / update；" +
-                "packages 填空格分隔的包名或搜索关键词，install 必须填写明确包名。",
+            description = "在容器 Alpine Linux 里快速查环境、装包与修复 apk 问题。环境摸底或服务就绪检查首选 action='check'（一次调用返回 OS/软件源/磁盘、相关命令路径与版本、未装命令、运行中进程 PID 和 MariaDB socket 是否就绪，可用 packages 过滤如 'php mariadb'，不要连开十几个 shell 跑 command -v）。" +
+                "安装前不确定包名先用 search 核对（Alpine 包名≠命令名，如 PHP CLI 已并入 php83 主包，不存在 php83-cli/php83-json；MariaDB 服务端包名 mariadb）。" +
+                "action 支持：check（一键环境快检）/ search（查包名）/ info（包详情）/ list（已装查询）/ install（把本次所需包合并一次传入，自动跳过已装包、复用本地索引缓存、失败附精确 simulate 诊断）/ update（刷新索引缓存）/ repair（备份并清理 /etc/apk/world 中不存在于软件源的旧包名残留后执行 apk fix）。" +
+                "当 install 报 N errors 或 world 残留导致反复失败时直接调 repair，不要盲目用 shell 排查；非零退出码不等于所有包都没装上，可用 check 验证已装组件后直接继续。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -926,19 +927,20 @@ object AgentTools {
                         .put(
                             "action",
                             JSONObject().put("type", "string")
-                                .put("description", "search 搜索包、info 查看包信息、list 列出已安装包、install 安装包、update 更新软件源索引"),
+                                .put("enum", JSONArray().put("check").put("search").put("info").put("list").put("install").put("update").put("repair"))
+                                .put("description", "check 一键环境快检（packages 可空或填关键词过滤）、search 搜索包、info 查看包信息、list 列出已安装包、install 安装包、update 刷新索引缓存、repair 清理 world 无效残留包名并修复"),
                         )
                         .put(
                             "packages",
                             JSONObject().put("type", "string")
-                                .put("description", "包名或搜索关键词；安装多个包用空格分隔，例如 curl git"),
+                                .put("description", "包名、命令名或搜索关键词；install 把所需包合并一次传（空格分隔），check 时填过滤关键词（如 php mariadb），repair 时留空"),
                         ),
                 )
                 .put("required", JSONArray().put("action")),
         ),
         approvalCheck = { args ->
             val action = args.optString("action").trim().lowercase()
-            action == "install" || action == "update"
+            action == "install" || action == "update" || action == "repair"
         },
         run = { args ->
             host.apkTool(

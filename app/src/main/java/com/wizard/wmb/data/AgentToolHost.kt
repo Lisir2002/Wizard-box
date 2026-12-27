@@ -248,7 +248,7 @@ class AgentToolHost(
 
     override suspend fun runShell(command: String): ToolOutcome {
         val result = linux.run(command, 120_000L)
-        val body = result.output.trim().ifEmpty { "（没有输出）" }
+        val body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output).ifEmpty { "（没有输出）" }
         val prefix = if (result.exitCode == -1) {
             "命令超时或被中断（退出码 -1）；耗时或常驻任务请改用 job 工具后台运行。\n"
         } else {
@@ -261,6 +261,7 @@ class AgentToolHost(
             body = body,
             limit = outputLimit,
             captureTruncated = result.truncated,
+            preferTail = result.exitCode != 0,
             hint = if (spillPath != null) {
                 "捕获到的内容已自动保存到临时目录 $spillPath；请用 read_file、search_files 或 extract_data 分页/按字段查看，" +
                     "不要再次直接打印整段 HTML、JSON 或日志"
@@ -1254,6 +1255,8 @@ class AgentToolHost(
         val raw = packages.trim()
         val tokens = if (raw.isEmpty()) emptyList() else raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+        if (verb == "repair") return repairApkPackages(validName)
+        if (verb == "check") return runApkEnvProbe(tokens, validName)
         val reporter = currentCoroutineContext()[ToolProgressReporter]
         val command: String
         val timeout: Long
@@ -1262,7 +1265,13 @@ class AgentToolHost(
                 if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要搜索的关键词，例如 curl 或 postgresql", true)
                 val bad = tokens.firstOrNull { !validName.matches(it) }
                 if (bad != null) return ToolOutcome("搜索关键词不合法：" + bad, true)
-                command = "apk search -q " + tokens.joinToString(" ")
+                // 本地索引缓存检索极快；若缓存为空或查询失败，自动刷新一次索引后重查，避免误报“没有该包”
+                val local = linux.run("apk --no-progress search -q " + tokens.joinToString(" ") + " 2>&1", 30_000L)
+                if (local.exitCode == 0 && local.output.isNotBlank()) {
+                    return ToolOutcome("匹配包名（用 install 安装准确包名，别猜版本后缀）：\n" + local.output.trim().take(outputLimit))
+                }
+                linux.runApk("apk --no-progress update 2>&1", 90_000L)
+                command = "apk --no-progress search -q " + tokens.joinToString(" ") + " 2>&1"
                 timeout = 60_000L
             }
 
@@ -1289,20 +1298,37 @@ class AgentToolHost(
                 if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要安装的包名，例如 curl 或 git", true)
                 val bad = tokens.firstOrNull { !validName.matches(it) }
                 if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
-                command = "apk --progress add --no-cache " + tokens.joinToString(" ") + " 2>&1"
-                timeout = 240_000L
+                // 1. 本地已装数据库秒查（无网络）：已装的包直接跳过，全部已装则秒回不触发下载
+                val checkScript = buildString {
+                    append("for p in ").append(tokens.joinToString(" ")).append("; do ")
+                    append("if apk info -e \"\$p\" >/dev/null 2>&1; then echo \"INSTALLED:\$p\"; fi; done")
+                }
+                val localCheck = linux.run(checkScript, 30_000L)
+                val alreadyInstalled = localCheck.output.lines()
+                    .mapNotNull { line -> line.trim().removePrefix("INSTALLED:").takeIf { line.trim().startsWith("INSTALLED:") && it in tokens } }
+                    .distinct()
+                val missing = tokens.filter { it !in alreadyInstalled }
+                if (missing.isEmpty()) {
+                    return ToolOutcome(
+                        "目标包全部已安装，跳过下载与求解（秒回）：" + tokens.joinToString("、") +
+                            "\n提示：无需重复安装，直接调用 apk_tool(action='check', packages='" + tokens.joinToString(" ") + "') 一次查看命令路径、版本、运行中进程与服务 socket 就绪状态。"
+                    )
+                }
+                // 2. 不用 --progress（避免新版进度界面吞掉逐条 ERROR），不用 --no-cache（落盘复用索引，后续安装与 search 走本地索引秒回）
+                val skippedNote = if (alreadyInstalled.isNotEmpty()) "已自动跳过本机已装包：" + alreadyInstalled.joinToString("、") + "；\n" else ""
+                return runApkInstallAndCollect(missing, skippedNote, reporter)
             }
 
             "update" -> {
-                command = "apk --progress update 2>&1"
+                command = "apk --no-progress update 2>&1"
                 timeout = 120_000L
             }
 
-            else -> return ToolOutcome("不支持的 action：" + action + "，可用 search / info / list / install / update", true)
+            else -> return ToolOutcome("不支持的 action：" + action + "，可用 check / search / info / list / install / update / repair", true)
         }
-        val result = if (verb == "install" || verb == "update") {
+        val result = if (verb == "update") {
             val parser = ApkProgressParser()
-            val initial = if (verb == "install") "正在解析软件包索引…" else "正在更新软件包索引…"
+            val initial = if (verb == "install") "正在解析软件包索引…" else "正在更新软件源索引…"
             reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = initial))
             val outcome = linux.runApk(command, timeout) { chunk ->
                 parser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
@@ -1314,13 +1340,10 @@ class AgentToolHost(
         } else {
             linux.run(command, timeout)
         }
-        if (verb == "install" && result.exitCode == 0) {
-            cachedContainerTools = null
-            cachedContainerToolsAt = 0L
-        }
-        val body = result.output.trim().ifEmpty { "（没有输出）" }
-        val prefix = if (verb == "install" && result.exitCode == 0) {
-            "安装完成，可以重新执行刚才缺少命令的操作。\n"
+        val body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output).ifEmpty { "（没有输出）" }
+        val prefix = ""
+        val diagnosis = if (result.exitCode != 0 && verb == "update") {
+            "\n【提示】软件源更新失败：检查当前网络/VPN 与 /etc/apk/repositories 镜像连通性，不要盲目换非 Alpine 系软件源。"
         } else {
             ""
         }
@@ -1329,11 +1352,196 @@ class AgentToolHost(
                 body = body,
                 limit = outputLimit,
                 captureTruncated = result.truncated,
-                hint = "请查看任务日志或缩小命令输出范围",
-            ),
+                preferTail = result.exitCode != 0,
+                hint = "可先用 apk_tool(action='search') 核对包名，或查看完整日志定位失败原因",
+            ) + diagnosis,
             isError = result.exitCode != 0,
         )
     }
+
+    /** action=check：一次容器会话完成 OS/镜像/磁盘、命令路径与版本、包状态、进程与 socket 快检 */
+    private suspend fun runApkEnvProbe(tokens: List<String>, validName: Regex): ToolOutcome {
+        val bad = tokens.firstOrNull { !validName.matches(it) }
+        if (bad != null) return ToolOutcome("check 的过滤词不合法：" + bad + "，请用包名或命令名（空格分隔）", true)
+        val result = linux.run(com.wizard.wmb.core.agent.ApkEnvProbe.buildScript(tokens), 45_000L)
+        val clean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
+        if (result.exitCode != 0 && clean.isBlank()) {
+            return ToolOutcome("环境快检执行失败（退出码 " + result.exitCode + "），可稍后重试。", true)
+        }
+        return ToolOutcome(com.wizard.wmb.core.agent.ApkEnvProbe.formatSummary(clean), isError = false)
+    }
+
+    /** 只安装缺失包：复用本地 APKINDEX 缓存、纯文本输出，失败时自动附本地索引快速 simulate 诊断 */
+    private suspend fun runApkInstallAndCollect(missing: List<String>, skippedNote: String, reporter: ToolProgressReporter?): ToolOutcome {
+        val command = "apk --no-progress add " + missing.joinToString(" ") + " 2>&1"
+        val parser = ApkProgressParser()
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = "正在解析缺失软件包…"))
+        var result = linux.runApk(command, 240_000L) { chunk ->
+            parser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
+        }
+        parser.finish(result.exitCode == 0).let { reporter?.onProgress?.invoke(it) }
+        var selfHealNote = ""
+        var body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
+        val solverFailure = result.exitCode != 0 &&
+            (body.contains("unable to select packages") || body.contains("no such package") || body.contains("world["))
+        if (solverFailure) {
+            // world 残留自动自愈：无需模型再调一轮 repair，原地备份清理后重试一次
+            val (removed, cleanError) = cleanInvalidWorldPackages(Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$"))
+            if (cleanError.isNotEmpty()) {
+                selfHealNote = "【world 自动清理未完成】" + cleanError + "\n"
+            } else if (removed.isNotEmpty()) {
+                val retryParser = ApkProgressParser()
+                reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = "已清理 world 残留，正在重试安装…"))
+                result = linux.runApk(command, 240_000L) { chunk ->
+                    retryParser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
+                }
+                retryParser.finish(result.exitCode == 0).let { reporter?.onProgress?.invoke(it) }
+                selfHealNote = "【自动自愈】已自动清除 /etc/apk/world 中 " + removed.size + " 个不存在包名残留（" +
+                    removed.joinToString("、") + "），原文件备份在 /etc/apk/world.wizard-bak，并已原地重试安装：\n"
+                body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
+            }
+        }
+        if (result.exitCode == 0) {
+            cachedContainerTools = null
+            cachedContainerToolsAt = 0L
+        }
+        val cleanBody = body.ifEmpty { "（没有输出）" }
+        val diagnosis = if (result.exitCode != 0) {
+            buildApkInstallFailureDiagnosis(missing, cleanBody)
+        } else {
+            ""
+        }
+        val prefix = when {
+            result.exitCode == 0 -> selfHealNote + skippedNote + "安装完成（退出码 0，本次仅安装缺失包：" + missing.joinToString("、") + "）。建议下一步用 apk_tool(action='check', packages='" + missing.joinToString(" ") + "') 一次确认命令与运行状态，不要逐个 shell 重查。\n"
+            else -> selfHealNote + skippedNote + "退出码 " + result.exitCode + "\n"
+        }
+        cachedContainerTools = null
+        cachedContainerToolsAt = 0L
+        return ToolOutcome(
+            output = prefix + clipToolBody(
+                body = cleanBody,
+                limit = outputLimit,
+                captureTruncated = result.truncated,
+                preferTail = result.exitCode != 0,
+                hint = "可先用 apk_tool(action='search') 核对包名，或按下方诊断建议处理",
+            ) + diagnosis,
+            isError = result.exitCode != 0,
+        )
+    }
+
+    /** 检查并清除 /etc/apk/world 中软件源已不存在的包名残留（备份并保留版本约束行）。返回 Pair(移除包名集合, 错误说明) */
+    private suspend fun cleanInvalidWorldPackages(validName: Regex): Pair<Set<String>, String> {
+        val worldTokens = readApkWorldTokens()
+        if (worldTokens.isEmpty()) return emptySet<String>() to ""
+        val simKeys = worldTokens.map { worldPackageKey(it) }.filter { validName.matches(it) }.distinct()
+        if (simKeys.isEmpty()) return emptySet<String>() to ""
+        val sim = linux.runApk("apk --no-progress add --simulate " + simKeys.joinToString(" ") + " 2>&1", 90_000L)
+        val simClean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(sim.output)
+        val missing = com.wizard.wmb.core.agent.ApkOutputSupport.missingPackageNames(simClean).filter { it in simKeys }.toSet()
+        if (missing.isEmpty()) return emptySet<String>() to ""
+        linux.run("cp /etc/apk/world /etc/apk/world.wizard-bak 2>/dev/null || true", 20_000L)
+        val (remaining, _) = com.wizard.wmb.core.agent.ApkOutputSupport.cleanWorldLines(worldTokens, missing)
+        val content = if (remaining.isEmpty()) "" else remaining.joinToString("\n", postfix = "\n")
+        val cmds = ContainerFiles.writeCommands("/etc/apk/world", content)
+        val writeResult = linux.run("set -e\n" + cmds.joinToString("\n"), 30_000L)
+        return if (writeResult.exitCode != 0) {
+            emptySet<String>() to "清理 /etc/apk/world 写入失败：" + writeResult.output.take(400)
+        } else {
+            missing to ""
+        }
+    }
+
+    /** 返回 /etc/apk/world 原始有效行（保留版本约束如 curl>=8.0 或标签 @edge，重写时不误删合法行） */
+    private suspend fun readApkWorldTokens(): List<String> {
+        val r = linux.run("cat /etc/apk/world 2>/dev/null || true", 20_000L)
+        if (r.exitCode != 0) return emptyList()
+        return r.output.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.distinct()
+    }
+
+    private fun worldPackageKey(line: String): String = com.wizard.wmb.core.agent.ApkOutputSupport.worldLinePackageKey(line)
+
+    /** 安装失败时补跑一次只读 simulate（不改系统状态），把包名解析失败原因和 world 残留直接附在同一轮结果里 */
+    private suspend fun buildApkInstallFailureDiagnosis(tokens: List<String>, body: String): String = runCatching {
+        val sim = linux.runApk(
+            "apk --no-progress add --simulate " + tokens.joinToString(" ") + " 2>&1",
+            90_000L,
+        )
+        val simClean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(sim.output)
+        val combined = body + "\n" + simClean
+        val missing = com.wizard.wmb.core.agent.ApkOutputSupport.missingPackageNames(combined)
+        val worldForced = com.wizard.wmb.core.agent.ApkOutputSupport.worldConstrainedPackages(combined)
+        val worldKeys = readApkWorldTokens().map { worldPackageKey(it) }.toSet()
+        val worldResidue = missing.filter { it in worldKeys }
+
+        val errors = (com.wizard.wmb.core.agent.ApkOutputSupport.errorLines(simClean) +
+            com.wizard.wmb.core.agent.ApkOutputSupport.errorLines(body)).distinct().take(14)
+        buildString {
+            append("\n\n【apk 自动诊断】")
+            if (missing.isNotEmpty()) {
+                append("\n- 无法解析的包名：").append(missing.joinToString("、"))
+            }
+            if (worldResidue.isNotEmpty() || worldForced.isNotEmpty()) {
+                append("\n- 疑似 /etc/apk/world 残留拖累：")
+                    .append((worldResidue + worldForced).distinct().joinToString("、"))
+                    .append("。world 里存在软件源中已不存在的包名时，每次任何 apk add 都会连带失败（即使其它包已装上）。")
+            }
+            if (errors.isNotEmpty()) {
+                append("\n- 具体报错：\n").append(errors.joinToString("\n"))
+            } else if (simClean.isNotBlank()) {
+                append("\n- 模拟安装输出尾部：\n").append(simClean.takeLast(1_200))
+            }
+            if (worldResidue.isNotEmpty() || worldForced.isNotEmpty()) {
+                append("\n- 处理建议：调用 apk_tool({action:\"repair\"}) 自动备份并清理 /etc/apk/world 里的无效残留包名后重试，无需手动逐行改文件。")
+            } else {
+                append("\n- 处理建议：先用 apk_tool(action:\"search\", packages:\"关键词\") 核对正确包名（Alpine 版本间包名常调整/合并）再重装。若报错是镜像 404、哈希校验或下载超时而非 no such package，先调 apk_tool(action:\"update\") 刷新本地索引缓存后重试。")
+            }
+            append("\n- 提醒：退出码非 0 不等于所有包都没装上！部分依赖收尾失败时大部分包已安装就位。请先调用 apk_tool(action:\"check\", packages:\"关键包名与命令名\") 一次验证命令、进程和 socket 是否已就绪，已可用就直接继续配置服务，不要反复整体重装。")
+        }
+    }.getOrElse { "\n（失败诊断执行异常：" + (it.message ?: "未知原因") + "）" }
+
+    /**
+     * repair：用 apk 模拟解析检查整个 /etc/apk/world，找出软件源已不存在的包名（no such package），
+     * 先备份 /etc/apk/world.wizard-bak，再只移除这些无效行并执行 apk fix。
+     */
+    private suspend fun repairApkPackages(validName: Regex): ToolOutcome {
+        val worldTokens = readApkWorldTokens()
+        val (removed, cleanError) = cleanInvalidWorldPackages(validName)
+        if (cleanError.isNotEmpty()) return ToolOutcome(cleanError + "（原文件备份在 /etc/apk/world.wizard-bak）", true)
+        if (removed.isNotEmpty()) {
+            val remaining = readApkWorldTokens()
+            val fix = linux.runApk("apk --no-progress fix 2>&1", 180_000L)
+            cachedContainerTools = null
+            cachedContainerToolsAt = 0L
+            val fixBody = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(fix.output)
+            return ToolOutcome(
+                output = buildString {
+                    append("已清理 /etc/apk/world 中 ").append(removed.size).append(" 个不存在的包名残留：")
+                        .append(removed.joinToString("、")).append('\n')
+                    append("原文件已备份到 /etc/apk/world.wizard-bak，剩余有效 world 包 ").append(remaining.size).append(" 个。\n")
+                    append("随后 apk fix 退出码 ").append(fix.exitCode).append("\n")
+                    if (fixBody.isNotBlank()) append(ApkOutputSupportClip(fixBody))
+                    if (fix.exitCode != 0) {
+                        append("\n提示：world 无效项已移除；若 fix 仍报错，通常是本次软件源网络/镜像下载问题，可按上面的 ERROR 处理后重试，或重新执行原安装。")
+                    }
+                },
+                isError = fix.exitCode != 0,
+            )
+        }
+            // 未发现 no such package 残留，执行常规 apk fix 并如实返回结果
+        val fix = linux.runApk("apk --no-progress fix 2>&1", 120_000L)
+        val fixBody = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(fix.output)
+        return ToolOutcome(
+            output = buildString {
+                append("未发现 /etc/apk/world 里不存在的包名残留（no such package），world 共 ").append(worldTokens.size).append(" 项。\n")
+                append("常规 apk fix 退出码 ").append(fix.exitCode)
+                if (fixBody.isNotBlank()) append("\n").append(ApkOutputSupportClip(fixBody))
+            },
+            isError = fix.exitCode != 0,
+        )
+    }
+
+    private fun ApkOutputSupportClip(text: String): String =
+        com.wizard.wmb.core.agent.ApkOutputSupport.clipHeadTail(com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(text), 2_000, preferTail = true)
 
     override suspend fun memoryTool(
         action: String,
@@ -4724,11 +4932,20 @@ class AgentToolHost(
         limit: Int,
         captureTruncated: Boolean = false,
         hint: String = "",
+        preferTail: Boolean = false,
     ): String {
         val safeLimit = limit.coerceAtLeast(256)
         val rawLength = body.length
         if (!captureTruncated && rawLength <= safeLimit) return body
-        val cut = body.take(safeLimit).trimEnd()
+        val cut = if (preferTail) {
+            val headBudget = (safeLimit * 3) / 10
+            val tailBudget = (safeLimit * 5) / 10
+            body.take(headBudget).trimEnd() +
+                "\n…（中段已省略，保留头尾；末尾包含退出汇总与报错详情）…\n" +
+                body.takeLast(tailBudget).trimStart()
+        } else {
+            body.take(safeLimit).trimEnd()
+        }
         val reason = if (captureTruncated) {
             "输出超过容器捕获上限（64KB），仅返回前 $safeLimit 字符"
         } else {
