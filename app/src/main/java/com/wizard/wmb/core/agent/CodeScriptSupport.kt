@@ -158,7 +158,11 @@ internal object CodeScriptSupport {
             return "沙箱不支持 fetch / XMLHttpRequest。抓取网页或接口用 tools.web_fetch({url:...})（不支持需自行处理时用 tools.shell({command:'curl ...'})）。"
         }
         if (Regex("""\bnew\s+Promise\s*\(""").containsMatchIn(codeOnly)) {
-            return "沙箱不支持 Promise 异步回调，工具调用本身就是同步返回的：直接写 var r = tools.工具名({...}); 然后使用 r 即可。"
+            return "沙箱是纯同步 JS，不支持 Promise 异步回调，工具调用本身就是同步返回的：直接写 var r = tools.工具名({...}); 然后使用 r 即可；" +
+                "需要等几秒（比如等后台服务启动）直接调用同步的 sleep(毫秒)，例如 sleep(2000)。"
+        }
+        if (Regex("""\bsetTimeout\s*\(|\bsetInterval\s*\(""").containsMatchIn(codeOnly)) {
+            return "沙箱不支持 setTimeout / setInterval 异步定时器：需要等待请直接调用同步的 sleep(毫秒)，例如 sleep(2000)。"
         }
         return null
     }
@@ -281,8 +285,8 @@ internal object CodeScriptSupport {
             }
             msg.contains("is not defined") -> {
                 val name = Regex(""""([^"]+)" is not defined""").find(msg)?.groupValues?.get(1)
-                if (name != null && name in listOf("fetch", "require", "Promise", "XMLHttpRequest", "process", "Buffer")) {
-                    sb.append("\n修复提示：不要调用浏览器/Node 全局 API；网络用 tools.web_fetch 或 tools.shell(curl)，文件用 read_file/write_file。")
+                if (name != null && name in listOf("fetch", "require", "Promise", "XMLHttpRequest", "process", "Buffer", "setTimeout", "setInterval")) {
+                    sb.append("\n修复提示：不要调用浏览器/Node 全局 API；网络用 tools.web_fetch 或 tools.shell(curl)，文件用 read_file/write_file；需要等待用同步 sleep(毫秒)。")
                 } else {
                     sb.append("\n修复提示：检查变量名拼写与声明顺序；调用工具写 tools.工具名({参数})（或直接 工具名({参数})），动态工具名用 tools.call(变量, {参数})。")
                 }

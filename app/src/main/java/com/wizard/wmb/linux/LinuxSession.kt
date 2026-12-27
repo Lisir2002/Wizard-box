@@ -50,6 +50,9 @@ class LinuxSession internal constructor(
     private var pendingUtf8 = ByteArray(0)
     private var truncated = false
 
+    /** 会话是否已经结束（正常退出、启动失败或已被关闭收尾） */
+    fun isFinished(): Boolean = finished.isCompleted
+
     /** 往会话里写一段输入 */
     fun write(data: ByteArray) {
         transport.write(id, data)

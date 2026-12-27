@@ -37,6 +37,7 @@ class PgsqlModule(
         "/usr/bin/pg_ctl",
         "-D", ContainerProvision.PGDATA,
         "-l", "${ContainerProvision.DATA_DIR}/postgres.log",
+        "-o", "-c port=${ContainerProvision.PGPORT} -c unix_socket_directories=${ContainerProvision.SOCKET_DIR} -c listen_addresses=",
         "-w", "start",
     )
 

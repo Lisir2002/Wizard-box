@@ -44,7 +44,8 @@ object NativeExec {
     /**
      * 从伪终端主端读数据，最多阻塞 timeoutMs 毫秒。
      *
-     * 超时返回 -1，读到流末尾返回 -2，读到数据返回字节数。
+     * 超时返回 -1，读到流末尾返回 -2，读到数据返回字节数，
+     * 描述符已失效（被关闭）返回 -4。
      */
     fun read(fd: Int, buffer: ByteArray, offset: Int, length: Int, timeoutMs: Int): Int {
         ensureLoaded()
@@ -58,6 +59,15 @@ object NativeExec {
     fun waitFor(pid: Int): Int {
         ensureLoaded()
         return waitFor(pid, RESERVED)
+    }
+
+    /**
+     * 非阻塞探测子进程是否已退出：仍在运行返回 [STILL_RUNNING]，
+     * 已退出返回退出码（被信号杀死时为负信号编号），查询失败返回 -1。
+     */
+    fun pollExit(pid: Int): Int {
+        ensureLoaded()
+        return pollExit(pid, RESERVED)
     }
 
     /**
@@ -150,6 +160,8 @@ object NativeExec {
 
     private external fun waitFor(pid: Int, reserved: Int): Int
 
+    private external fun pollExit(pid: Int, reserved: Int): Int
+
     private external fun signal(pid: Int, sig: Int, reserved: Int)
 
     private external fun resize(fd: Int, cols: Int, rows: Int, reserved: Int)
@@ -165,4 +177,7 @@ object NativeExec {
 
     /** 原生方法的保留参数，当前固定为 0 */
     private const val RESERVED = 0
+
+    /** pollExit 的哨兵值：子进程仍在运行（与 exec.c 里的 STILL_RUNNING 对应） */
+    const val STILL_RUNNING = -9999
 }

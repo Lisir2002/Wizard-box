@@ -88,6 +88,38 @@ class TodoResolverTest {
     }
 
     @Test
+    fun 当前轮写出新清单后不再混入上一轮未完成清单() {
+        val oldTodo = todoOp()
+        val newItems = listOf(
+            TodoItem("检查环境", "in_progress"),
+            TodoItem("写前端", "pending"),
+        )
+        val newArgs = """{"action":"write","items":[{"content":"检查环境","status":"in_progress"},{"content":"写前端","status":"pending"}]}"""
+        val innerTodo = ChatOp(
+            id = "call-2-inner-1",
+            name = "todo",
+            state = ChatOpState.Done,
+            args = newArgs,
+            output = "任务清单已更新。\n" + TodoList.render(newItems, ""),
+        )
+        val outer = ChatOp(id = "call-2", name = "code_execute", state = ChatOpState.Done, args = "{}")
+        val live = ChatMessage(
+            id = "assistant-2",
+            role = ChatRole.Assistant,
+            blocks = listOf(ChatBlock.Operations(id = "ops-2", items = listOf(outer, innerTodo))),
+        )
+        val history = listOf(
+            assistantMessage(oldTodo),
+            ChatMessage(id = "user-2", role = ChatRole.User, text = "新任务"),
+            live,
+        )
+        val state = TodoResolver.forComposer(history, generating = true)
+        assertNotNull(state)
+        assertEquals(newItems, state!!.items)
+        assertEquals("in_progress", state.items[0].status)
+    }
+
+    @Test
     fun 未完成清单在新一轮等待期间继续显示() {
         val history = listOf(
             assistantMessage(todoOp()),

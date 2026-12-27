@@ -19,8 +19,13 @@ internal object ContainerProvision {
     const val DATABASE = "wizard_memory"
     const val LEGACY_DATABASE = "riolu_memory"
     const val DB_USER = "postgres"
-    /** PostgreSQL 监听的本机 Unix socket 目录，只供容器内本机连接，不对外暴露 */
-    const val SOCKET_DIR = "/tmp"
+    /**
+     * PostgreSQL 监听的本机 Unix socket 目录，只供容器内本机连接，不对外暴露。
+     *
+     * 必须放在 rootfs 内的固定目录而不是 /tmp：容器把 /tmp 按工作区绑定到各自独立的宿主目录，
+     * 放在 /tmp 时跨工作区的常驻数据库连接会看不到 socket。
+     */
+    const val SOCKET_DIR = "/var/lib/wizard/run"
     const val MARKER = "/var/lib/wizard/.provisioned"
     const val RUNTIME_MARKER = "/var/lib/wizard/.runtime"
     const val MIRROR_MARKER = "/var/lib/wizard/.apk-mirror"
@@ -282,10 +287,10 @@ internal object ContainerProvision {
     fun userSetupScript(runtimeUid: Int): String = """
         set -e
         echo "[wizard] 准备容器用户与目录"
-        mkdir -p $DATA_DIR "$PGDATA" $SKILLS_DIR
+        mkdir -p $DATA_DIR "$PGDATA" $SOCKET_DIR $SKILLS_DIR
         grep -q ":x:$runtimeUid:" /etc/passwd 2>/dev/null || echo '${passwdEntry(runtimeUid)}' >> /etc/passwd
         grep -q ":x:$runtimeUid:" /etc/group 2>/dev/null || echo '${groupEntry(runtimeUid)}' >> /etc/group
-        chown $runtimeUid:$runtimeUid $DATA_DIR "$PGDATA" $SKILLS_DIR 2>/dev/null || true
+        chown $runtimeUid:$runtimeUid $DATA_DIR "$PGDATA" $SOCKET_DIR $SKILLS_DIR 2>/dev/null || true
         chmod 755 $DATA_DIR $SKILLS_DIR
         chmod 700 "$PGDATA"
         echo "[wizard] 容器用户与目录准备完成"
@@ -320,7 +325,7 @@ internal object ContainerProvision {
         set -e
         PGDATA="$PGDATA"
         ${shmPreloadExport()}
-        mkdir -p /var/lib/wizard "$PGDATA"
+        mkdir -p /var/lib/wizard "$PGDATA" "$SOCKET_DIR"
         PG_BIN=/usr/libexec/postgresql
         if [ -f "${'$'}PG_BIN/postgres.real" ]; then
           rm -f "${'$'}PG_BIN/postgres"
@@ -336,7 +341,7 @@ internal object ContainerProvision {
           printf '\n# wizard-memory\nlisten_addresses = %s\nport = $PGPORT\nunix_socket_directories = %s\nshared_buffers = 16MB\nmax_connections = 20\n' "''" "'$SOCKET_DIR'" >> "$PGDATA/postgresql.conf"
         fi
         if ! /usr/bin/pg_ctl -D "$PGDATA" status >/dev/null 2>&1; then
-          /usr/bin/pg_ctl -D "$PGDATA" -l /var/lib/wizard/postgres.log -w start >/dev/null || {
+          /usr/bin/pg_ctl -D "$PGDATA" -l /var/lib/wizard/postgres.log -o "-c port=$PGPORT -c unix_socket_directories=$SOCKET_DIR -c listen_addresses=" -w start >/dev/null || {
             tail -n 30 /var/lib/wizard/postgres.log 2>/dev/null || true
             exit 1
           }
@@ -434,22 +439,42 @@ SQL
         printf '%s\n' ${shellQuote(runtimeVersion)} > $RUNTIME_MARKER
     """.trimIndent()
 
-    /** 执行一次记忆库 SQL：启动数据库、跑查询或写入、关闭数据库 */
-    fun queryScript(sql: String, tupleOnly: Boolean = false): String {
+    /**
+     * 记忆库常驻服务启动命令：在一条长会话里前台运行 PostgreSQL。
+     *
+     * 以前每次记忆读写都走 pg_ctl start/stop 冷启动再关库，proot 下光启动就要数秒到数十秒，
+     * 真机繁忙时很容易撞上 60 秒超时。改为由 [MemoryDbRuntime] 维持一条常驻会话，
+     * 查询只发一条 psql；这里负责清理上次异常退出留下的锁文件并以普通容器用户身份 exec 前台进程。
+     */
+    fun memoryServerCommand(): String = """
+        PGDATA="$PGDATA"
+        ${shmPreloadExport()}
+        mkdir -p /var/lib/wizard "$PGDATA" "$SOCKET_DIR"
+        PG_BIN=/usr/libexec/postgresql
+        if [ -f "${'$'}PG_BIN/postgres.real" ]; then
+          rm -f "${'$'}PG_BIN/postgres"
+          mv "${'$'}PG_BIN/postgres.real" "${'$'}PG_BIN/postgres"
+        fi
+        if [ -f "${'$'}PGDATA/postmaster.pid" ]; then
+          pgpid=""
+          read -r pgpid < "${'$'}PGDATA/postmaster.pid" 2>/dev/null || true
+          if [ -z "${'$'}pgpid" ] || ! kill -0 "${'$'}pgpid" 2>/dev/null; then
+            rm -f "${'$'}PGDATA/postmaster.pid" "$SOCKET_DIR/.s.PGSQL.$PGPORT" "$SOCKET_DIR/.s.PGSQL.$PGPORT.lock"
+          fi
+        fi
+        # 显式指定端口、socket 目录并关闭 TCP 监听：兼容旧环境包里写死 /tmp socket 的 postgresql.conf
+        exec /usr/bin/postgres -D "${'$'}PGDATA" -c port=$PGPORT -c unix_socket_directories=$SOCKET_DIR -c listen_addresses= >/var/lib/wizard/postgres.log 2>&1
+    """.trimIndent()
+
+    /** 单条记忆库 SQL：只执行 psql，不再负责启停数据库（连接由 [MemoryDbRuntime] 维持） */
+    fun psqlQueryScript(sql: String, tupleOnly: Boolean = false): String {
         val flags = if (tupleOnly) "-qAt -F '\t'" else "-q -P pager=off"
-        return """
-            set -e
-            PGDATA="$PGDATA"
-            ${shmPreloadExport()}
-            /usr/bin/pg_ctl -D "${'$'}PGDATA" status >/dev/null 2>&1 && /usr/bin/pg_ctl -D "${'$'}PGDATA" -m fast -w stop >/dev/null 2>&1 || true
-            /usr/bin/pg_ctl -D "${'$'}PGDATA" -l /var/lib/wizard/postgres.log -w start >/dev/null
-            cleanup() {
-              /usr/bin/pg_ctl -D "${'$'}PGDATA" -m fast -w stop >/dev/null 2>&1 || true
-            }
-            trap cleanup EXIT
-            PGOPTIONS='-c hnsw.ef_search=80' /usr/bin/psql -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d $DATABASE -v ON_ERROR_STOP=1 $flags -c ${shellQuote(sql)}
-        """.trimIndent()
+        return "PGOPTIONS='-c hnsw.ef_search=80' /usr/bin/psql -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d $DATABASE -v ON_ERROR_STOP=1 $flags -c ${shellQuote(sql)}"
     }
+
+    /** 探测常驻 PostgreSQL 是否已可接受连接（只走本机 Unix socket，不对外暴露端口） */
+    fun pingServerScript(): String =
+        "/usr/bin/pg_isready -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d $DATABASE -q"
 
     private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 }

@@ -204,10 +204,9 @@ fun ChatScreen(
     val detailOp: ChatOp? = remember(messages, detailBlockId, detailOpId) {
         resolveDetailOp(messages, detailBlockId, detailOpId)
     }
-    // 输入框上方任务清单：直接从消息里的 todo 调用推导，工具完成或清单变化时随重组即时更新
-    val todoState = remember(messages, state.generating) {
-        TodoResolver.forComposer(messages, state.generating)
-    }
+    // 输入框上方任务清单：每次重组都直接从消息里的 todo 调用推导；
+    // 不放进 remember，避免流式更新阶段缓存键没变时一直显示上一轮的旧清单
+    val todoState = TodoResolver.forComposer(messages, state.generating)
     var todoExpanded by rememberSaveable(conversation.id) { mutableStateOf(false) }
 
     // 列表滚动到底的状态：只有用户真的滑过才更新跟随标记，避免内容变长被误判为离开底部

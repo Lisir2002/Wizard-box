@@ -188,7 +188,7 @@ class RootfsUpgradeTest {
         assertFalse(script.contains("-c shared_memory_type=mmap"))
         assertTrue(script.contains("mv \"\$PG_BIN/postgres.real\" \"\$PG_BIN/postgres\""))
         assertTrue(script.contains("LD_PRELOAD=\"/usr/lib/libwizard_shm.so"))
-        assertTrue(ContainerProvision.queryScript("SELECT 1").contains("LD_PRELOAD=\"/usr/lib/libwizard_shm.so"))
+        assertTrue(ContainerProvision.memoryServerCommand().contains("LD_PRELOAD=\"/usr/lib/libwizard_shm.so"))
     }
 
     @Test

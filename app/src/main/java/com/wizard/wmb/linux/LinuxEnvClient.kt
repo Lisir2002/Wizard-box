@@ -142,6 +142,7 @@ class LinuxEnvClient(private val context: Context) : SessionTransport {
         cols: Int,
         rows: Int,
         capture: Boolean,
+        keepAlive: Boolean = false,
     ): LinuxSession? {
         val service = binder ?: return null
         val id = "s" + System.currentTimeMillis() + "_" + counter.incrementAndGet()
@@ -165,6 +166,7 @@ class LinuxEnvClient(private val context: Context) : SessionTransport {
             data.writeInt(cols)
             data.writeInt(rows)
             data.writeStrongBinder(callback)
+            data.writeInt(if (keepAlive) LinuxEnvBinder.FLAG_KEEP_ALIVE else 0)
             service.transact(LinuxEnvBinder.CODE_OPEN, data, null, 0)
         } catch (error: Throwable) {
             sessions.remove(id)

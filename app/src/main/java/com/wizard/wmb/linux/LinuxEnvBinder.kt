@@ -22,4 +22,7 @@ internal object LinuxEnvBinder {
     const val EVENT_OUTPUT = 1
     const val EVENT_EXIT = 2
     const val EVENT_FAILURE = 3
+
+    /** CODE_OPEN 末尾附带的会话标志：后台常驻任务，需要前台服务 + 唤醒锁保活 */
+    const val FLAG_KEEP_ALIVE = 1
 }

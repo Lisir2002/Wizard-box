@@ -101,6 +101,7 @@ import com.wizard.wmb.linux.ContainerProvision
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.model.WorkspaceDefaults
 import com.wizard.wmb.linux.LinuxEnv
+import com.wizard.wmb.linux.MemoryDbRuntime
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.linux.LinuxEvent
 import com.wizard.wmb.linux.LinuxSession
@@ -117,8 +118,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
@@ -169,8 +168,8 @@ class AgentToolHost(
         turnRefs = TurnRefs(conversationId, refs)
     }
 
-    /** 记忆库每次操作都会启停 PostgreSQL，串行执行避免并发读写互相打断 */
-    private val memoryDbMutex = Mutex()
+    /** 记忆库常驻 PostgreSQL 运行时：复用同一条后台会话，空闲自动停止，连接失效自动重启 */
+    private val memoryDb = MemoryDbRuntime(linux)
 
     /** 后台任务由宿主统一持有，切换对话或上下文压缩都不会打断 */
     private val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1433,7 +1432,9 @@ class AgentToolHost(
         val result = linux.run(com.wizard.wmb.core.agent.ApkEnvProbe.buildScript(tokens), 30_000L)
         val elapsed = System.currentTimeMillis() - startedAt
         val clean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
-        if (result.exitCode != 0) {
+        // 标记行都跑到最后了说明脚本实际执行完毕，退出码异常（如会话收尾丢失）不再按失败截断
+        val probeFinished = clean.contains("## PROCS") && clean.contains("SOCK_MYSQL")
+        if (result.exitCode != 0 && !probeFinished) {
             val reason = if (result.exitCode == -1) "已超时终止" else "异常退出"
             return ToolOutcome(
                 "环境快检未完成（退出码 " + result.exitCode + "，" + reason + "，耗时 " + elapsed + "ms），以下仅为部分输出不可当作完整结论：\n" + clean.takeLast(1_200),
@@ -1574,8 +1575,9 @@ class AgentToolHost(
                 linux.run(ContainerServiceSpec.stopMariaDaemonScript(), 20_000L)
                 linux.run("rm -f /var/lib/mysql/.wizard-init-auth.sql", 10_000L)
                 val (reCode, rePre) = runPrecheck()
-                if (reCode != 0 || !rePre.contains("INIT_OK")) {
-                    return ToolOutcome("MariaDB 认证修复重启前预检未通过（退出码 " + reCode + "）：\n" + rePre.takeLast(1_200), true)
+                if (!precheckCompleted(rePre)) {
+                    val codeNote = if (reCode == -1) "退出码 -1，60 秒超时被终止" else "退出码 " + reCode
+                    return ToolOutcome("MariaDB 认证修复重启前预检未通过（" + codeNote + "）：\n" + rePre.takeLast(1_200), true)
                 }
             } else {
                 return ToolOutcome(
@@ -1585,9 +1587,10 @@ class AgentToolHost(
             }
         }
 
-        if (preCode != 0 || !cleanPre.contains("INIT_OK")) {
+        if (!precheckCompleted(cleanPre)) {
+            val codeNote = if (preCode == -1) "退出码 -1，60 秒超时被终止" else "退出码 " + preCode
             return ToolOutcome(
-                "MariaDB 启动前初始化未通过（退出码 " + preCode + "）：\n" + cleanPre.takeLast(1_800) +
+                "MariaDB 启动前初始化未通过（" + codeNote + "）：\n" + cleanPre.takeLast(1_800) +
                     "\n建议：先用 apk_tool(action='install', packages='mariadb mariadb-client') 确认包装齐，或把报错日志贴出来定位。",
                 true,
             )
@@ -1618,6 +1621,13 @@ class AgentToolHost(
             true,
         )
     }
+
+    /**
+     * 预检脚本是否真正跑到最后一步：结尾的 INIT_OK 是最后一条输出，
+     * 只要出现就说明前面的建目录、授权与初始化都已成功，即便退出码因会话收尾丢失（-1）也不再误报失败。
+     */
+    private fun precheckCompleted(cleanOutput: String): Boolean =
+        cleanOutput.lineSequence().any { it.trim() == "INIT_OK" }
 
     /** 工具结果侧即时召回已沉淀的排障经验（PG 未就绪时不触发安装初始化，超时不阻塞主链路） */
     private suspend fun recallApkExperiences(tokens: List<String>): String {
@@ -1853,15 +1863,14 @@ class AgentToolHost(
         val conversationId = if (taskId == "default") "" else taskId
 
         suspend fun exec(sqlText: String, timeoutMs: Long = 60_000L): Pair<Int, List<String>> {
-            val result = memoryDbMutex.withLock {
-                linux.runUnprivileged(ContainerProvision.queryScript(sqlText, true), timeoutMs)
-            }
+            val result = memoryDb.query(sqlText, tupleOnly = true, timeoutMs = timeoutMs)
             if (result.exitCode != 0) return result.exitCode to listOf(result.output.trim())
             return 0 to result.output.lines().map { it.trim() }.filter { it.isNotEmpty() }
         }
 
         suspend fun fail(prefix: String, code: Int, lines: List<String>): ToolOutcome {
-            val detail = lines.firstOrNull()?.takeIf { it.isNotBlank() } ?: "退出码 $code"
+            val detail = lines.firstOrNull()?.takeIf { it.isNotBlank() }
+                ?: if (code == -1) "退出码 -1（等待记忆库响应超时，可稍后重试）" else "退出码 $code"
             return ToolOutcome(prefix + detail.take(1200), true)
         }
 
@@ -2109,9 +2118,7 @@ class AgentToolHost(
         }
 
         suspend fun execSchema(sqlText: String, timeoutMs: Long = 60_000L): Pair<Int, List<String>> {
-            val result = memoryDbMutex.withLock {
-                linux.runUnprivileged(ContainerProvision.queryScript(sqlText, true), timeoutMs)
-            }
+            val result = memoryDb.query(sqlText, tupleOnly = true, timeoutMs = timeoutMs)
             if (result.exitCode != 0) return result.exitCode to listOf(result.output.trim())
             return 0 to result.output.lines().map { it.trim() }.filter { it.isNotEmpty() }
         }
@@ -3980,9 +3987,7 @@ class AgentToolHost(
         }
         if (statements.isEmpty()) return ToolOutcome("没有需要写入的有效记忆。", true)
         val batchSql = statements.joinToString("\n")
-        val result = memoryDbMutex.withLock {
-            linux.runUnprivileged(ContainerProvision.queryScript(batchSql, true), 90_000L)
-        }
+        val result = memoryDb.query(batchSql, tupleOnly = true, timeoutMs = 90_000L)
         if (result.exitCode != 0) {
             val detail = result.output.trim().ifEmpty { "退出码 " + result.exitCode }
             return ToolOutcome("写入记忆失败：" + detail.take(1200), true)
@@ -4011,9 +4016,7 @@ class AgentToolHost(
     suspend fun purgeWorkspaceMemories(workspaceId: String) {
         if (workspaceId.isBlank() || workspaceId == WorkspaceDefaults.DEFAULT_ID) return
         if (!linux.isReady() || !linux.isProvisioned()) return
-        val result = memoryDbMutex.withLock {
-            linux.runUnprivileged(ContainerProvision.queryScript(MemorySql.purgeWorkspace(workspaceId), true), 60_000L)
-        }
+        val result = memoryDb.query(MemorySql.purgeWorkspace(workspaceId), tupleOnly = true, timeoutMs = 60_000L)
         if (result.exitCode != 0) {
             WizardLogger.w("AgentToolHost", "清理工作区记忆失败：${result.output.take(300)}")
         }
@@ -4023,12 +4026,11 @@ class AgentToolHost(
     suspend fun purgeConversationMemories(conversationId: String, workspaceId: String) {
         if (conversationId.isBlank() || workspaceId.isBlank()) return
         if (!linux.isReady() || !linux.isProvisioned()) return
-        val result = memoryDbMutex.withLock {
-            linux.runUnprivileged(
-                ContainerProvision.queryScript(MemorySql.purgeConversation(conversationId, workspaceId), true),
-                60_000L,
-            )
-        }
+        val result = memoryDb.query(
+            MemorySql.purgeConversation(conversationId, workspaceId),
+            tupleOnly = true,
+            timeoutMs = 60_000L,
+        )
         if (result.exitCode != 0) {
             WizardLogger.w("AgentToolHost", "清理对话级记忆失败：${result.output.take(300)}")
         }
@@ -4038,12 +4040,11 @@ class AgentToolHost(
     suspend fun conversationMemoriesForRefinement(conversationId: String, workspaceId: String): List<MemoryRecord> {
         if (conversationId.isBlank() || workspaceId.isBlank()) return emptyList()
         if (!linux.isReady() || !linux.isProvisioned()) return emptyList()
-        val result = memoryDbMutex.withLock {
-            linux.runUnprivileged(
-                ContainerProvision.queryScript(MemorySql.conversationMemories(conversationId, workspaceId), true),
-                60_000L,
-            )
-        }
+        val result = memoryDb.query(
+            MemorySql.conversationMemories(conversationId, workspaceId),
+            tupleOnly = true,
+            timeoutMs = 60_000L,
+        )
         if (result.exitCode != 0) {
             WizardLogger.w("AgentToolHost", "读取对话级记忆失败：${result.output.take(300)}")
             return emptyList()
@@ -4347,13 +4348,24 @@ class AgentToolHost(
             appendLine(if (ApkPackageNames.containsApkMutation(cmd)) ApkPackageNames.wrapWithFlock(cmd) else cmd)
             appendLine("} 2>&1 | tee -a " + ContainerFiles.quote(logPath))
         }
-        val prepare = "set -e\n" + ContainerFiles.writeCommands(scriptPath, script).joinToString("\n")
-        val prepared = linux.run(prepare, 30_000L)
-        if (prepared.exitCode != 0) {
-            val reason = prepared.output.trim().ifEmpty { "退出码 " + prepared.exitCode }.take(600)
-            return ToolOutcome("启动后台任务失败：无法写入任务脚本\n" + reason, true)
+        // 与容器 /root 同路径的宿主 .wizard/jobs 目录：直接写脚本，不再进 proot 跑 base64 分块写入
+        val writeError = withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(File(linux.workDir(currentWorkspaceId()), ".wizard"), "jobs")
+                if (!dir.isDirectory && !dir.mkdirs()) return@runCatching "无法创建任务目录 " + dir.absolutePath
+                val scriptFile = File(dir, id + ".sh")
+                scriptFile.writeText(script, Charsets.UTF_8)
+                null
+            }.getOrElse { error -> error.message ?: "未知 IO 错误" }
         }
-        val session = linux.openCommand("/bin/sh " + scriptPath, capture = false, fakeRoot = fakeRoot)
+        if (writeError != null) {
+            return ToolOutcome(
+                "启动后台任务失败：无法写入任务脚本（宿主侧写入 .wizard/jobs/$id.sh 失败）：" + writeError.take(400),
+                true,
+            )
+        }
+        // keepAlive：后台常驻任务存在期间让 :linux 服务提升为前台服务并持有唤醒锁，切后台不被冻结
+        val session = linux.openCommand("/bin/sh " + scriptPath, capture = false, fakeRoot = fakeRoot, keepAlive = true)
             ?: return ToolOutcome(
                 "后台任务无法启动：隔离进程当前不可用，命令未执行（不会退回应用主进程运行）。",
                 true,
@@ -4664,16 +4676,12 @@ class AgentToolHost(
     override suspend fun todoTool(action: String, items: List<TodoItem>, explanation: String): ToolOutcome {
         return when (action.trim().lowercase(Locale.ROOT)) {
             "read" -> {
-                val path = ContainerFiles.quote(TODO_FILE)
-                val result = linux.run(
-                    "if [ -f $path ]; then cat -- $path; else echo '__WIZARD_TODO_EMPTY__'; fi",
-                    30_000L,
-                )
-                if (result.exitCode != 0) {
-                    return ToolOutcome("读取任务清单失败：" + result.output.trim().take(600), true)
+                val raw = withContext(Dispatchers.IO) {
+                    val file = File(File(linux.workDir(currentWorkspaceId()), ".wizard"), "todo.json")
+                    if (!file.isFile) return@withContext null
+                    runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
                 }
-                val raw = result.output.trim()
-                if (raw.isEmpty() || raw == "__WIZARD_TODO_EMPTY__") {
+                if (raw.isNullOrBlank()) {
                     return ToolOutcome("当前没有任务清单。可以用 action=write 写入清单。")
                 }
                 val (state, error) = TodoList.decode(raw)
@@ -4683,10 +4691,24 @@ class AgentToolHost(
 
             "write" -> {
                 val json = TodoList.encode(items, explanation, System.currentTimeMillis())
-                val commands = "set -e\n" + ContainerFiles.writeCommands(TODO_FILE, json).joinToString("\n")
-                val result = linux.run(commands, 30_000L)
-                if (result.exitCode != 0) {
-                    return ToolOutcome("写入任务清单失败：" + result.output.trim().take(600), true)
+                // 容器里的 /root 就是宿主工作区目录，待办清单直接写宿主 .wizard/todo.json，
+                // 不再为一次写入去 proot 里 fork base64/mkdir 子进程（繁忙时很容易 30 秒超时）
+                val writeError = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dir = File(linux.workDir(currentWorkspaceId()), ".wizard")
+                        if (!dir.isDirectory && !dir.mkdirs()) return@runCatching "无法创建目录 " + dir.absolutePath
+                        val file = File(dir, "todo.json")
+                        val tmp = File(dir, "todo.json.tmp")
+                        tmp.writeText(json, Charsets.UTF_8)
+                        if (!tmp.renameTo(file)) {
+                            file.writeText(json, Charsets.UTF_8)
+                            tmp.delete()
+                        }
+                        null
+                    }.getOrElse { error -> error.message ?: "未知 IO 错误" }
+                }
+                if (writeError != null) {
+                    return ToolOutcome("写入任务清单失败（宿主侧写入 .wizard/todo.json 失败）：" + writeError.take(400), true)
                 }
                 if (items.isEmpty()) {
                     ToolOutcome("任务清单已清空。")

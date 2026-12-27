@@ -68,7 +68,7 @@ data class PermissionItem(
  * - 必须权限、可选权限、其他权限均在 [snapshot] 中按分级返回，界面不再自己拼权限列表；
  * - [actionFor] 给出系统申请入口（运行期权限 / 特殊权限 Activity），业务代码只按 id 调用；
  * - [settingsIntent] 提供可选权限被拒绝后的系统设置兜底；
- * - 应用只声明 7 个实际使用到的权限与服务绑定权限，不申请存储、定位、相机、通讯录等权限。
+ * - 应用只声明 8 个实际使用到的权限与服务绑定权限，不申请存储、定位、相机、通讯录等权限。
  */
 object AppPermissions {
 
@@ -82,6 +82,7 @@ object AppPermissions {
         Manifest.permission.POST_NOTIFICATIONS,
         Manifest.permission.FOREGROUND_SERVICE,
         Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE,
+        Manifest.permission.WAKE_LOCK,
         Manifest.permission.REQUEST_INSTALL_PACKAGES,
         Manifest.permission.QUERY_ALL_PACKAGES,
     )
@@ -170,14 +171,15 @@ object AppPermissions {
             PermissionItem(
                 id = PermissionId.ForegroundService,
                 tier = PermissionTier.Required,
-                title = "前台服务",
-                description = "连接期间以前台服务驻留，避免隧道被系统后台回收。安装时由系统自动授予。",
+                title = "前台服务与后台保活",
+                description = "连接 VPN 或运行本地容器后台任务（本地 Web 服务、数据库）时以前台服务驻留并持有唤醒锁，避免切到后台后停止响应。安装时由系统自动授予。",
                 actionLabel = "已授予",
                 state = state(context, PermissionId.ForegroundService),
                 action = null,
                 manifestPermissions = listOf(
                     Manifest.permission.FOREGROUND_SERVICE,
                     Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE,
+                    Manifest.permission.WAKE_LOCK,
                 ),
             ),
             PermissionItem(

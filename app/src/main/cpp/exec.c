@@ -328,9 +328,13 @@ Java_com_wizard_wmb_linux_NativeExec_write(JNIEnv *env, jobject thiz, jint fd,
  * 从伪终端主端读一次数据。
  *
  * 返回读到的字节数，超时返回 -1，流结束返回 -2，
- * 从设备状态不明时返回 -3，交给调用方决定要不要再等。
+ * 从设备状态不明时返回 -3，描述符已失效（被关闭）返回 -4，
+ * 交给调用方决定要不要再等或者立即退出读取循环。
  */
 static jint read_once(int fd, char *buffer, size_t length, int timeout_ms) {
+    if (fd < 0) {
+        return -4;
+    }
     /*
      * 先等可读再读：终端没有数据时不能一直阻塞着，
      * 调用方要能按超时决定是继续等还是先去做别的事。
@@ -348,6 +352,13 @@ static jint read_once(int fd, char *buffer, size_t length, int timeout_ms) {
     if (ready <= 0) {
         return -1;
     }
+    /*
+     * 描述符已经被别的线程关掉时 poll 会立刻返回 POLLNVAL，
+     * 这时必须明确告知调用方描述符失效，否则 read 会一直 EBADF 自旋。
+     */
+    if ((descriptor.revents & POLLNVAL) != 0) {
+        return -4;
+    }
 
     ssize_t got = read(fd, buffer, length);
     if (got > 0) {
@@ -359,6 +370,9 @@ static jint read_once(int fd, char *buffer, size_t length, int timeout_ms) {
     }
     if (errno == EINTR) {
         return -1;
+    }
+    if (errno == EBADF) {
+        return -4;
     }
     if (errno == EIO) {
         /*
@@ -409,6 +423,11 @@ Java_com_wizard_wmb_linux_NativeExec_read(JNIEnv *env, jobject thiz, jint fd,
         /* 从设备一直没出现：子进程已经退出，终端流结束 */
         got = -2;
     }
+    if (got == -4) {
+        /* 描述符已关闭，直接返回专用状态码，让读取循环干净退出 */
+        free(temporary);
+        return -4;
+    }
     if (got <= 0) {
         free(temporary);
         return got;
@@ -435,6 +454,42 @@ Java_com_wizard_wmb_linux_NativeExec_waitFor(JNIEnv *env, jobject thiz, jint pid
         result = waitpid((pid_t)pid, &status, 0);
     } while (result < 0 && errno == EINTR);
 
+    if (result < 0) {
+        return -1;
+    }
+    if (WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    if (WIFSIGNALED(status)) {
+        return -WTERMSIG(status);
+    }
+    return -1;
+}
+
+/*
+ * 非阻塞探测子进程是否已退出：仍在运行返回 STILL_RUNNING(-9999)，
+ * 已退出返回退出码（被信号杀死时为负信号编号），查询失败返回 -1。
+ * 用于在没有新输出时主动发现已经退出的子进程，避免等不到终端 EOF 卡住会话。
+ */
+JNIEXPORT jint JNICALL
+Java_com_wizard_wmb_linux_NativeExec_pollExit(JNIEnv *env, jobject thiz, jint pid,
+                                              jint flags) {
+    (void)env;
+    (void)thiz;
+    (void)flags;
+
+    if (pid <= 0) {
+        return -1;
+    }
+    int status = 0;
+    pid_t result;
+    do {
+        result = waitpid((pid_t)pid, &status, WNOHANG);
+    } while (result < 0 && errno == EINTR);
+
+    if (result == 0) {
+        return -9999;
+    }
     if (result < 0) {
         return -1;
     }

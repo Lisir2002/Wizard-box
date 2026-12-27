@@ -758,7 +758,12 @@ class LinuxEnv(private val context: Context) {
      *
      * 与普通命令一样不允许退回宿主进程；会话由调用方负责关闭。
      */
-    suspend fun openCommand(command: String, capture: Boolean = false, fakeRoot: Boolean = true): LinuxSession? = withContext(Dispatchers.IO) {
+    suspend fun openCommand(
+        command: String,
+        capture: Boolean = false,
+        fakeRoot: Boolean = true,
+        keepAlive: Boolean = false,
+    ): LinuxSession? = withContext(Dispatchers.IO) {
         if (!store.isInstalled()) return@withContext null
         val workspaceId = currentWorkspaceId()
         store.prepareDirs()
@@ -772,6 +777,7 @@ class LinuxEnv(private val context: Context) {
             allowLocalFallback = false,
             fakeRoot = fakeRoot,
             workspaceId = workspaceId,
+            keepAlive = keepAlive,
         )
     }
 
@@ -796,6 +802,7 @@ class LinuxEnv(private val context: Context) {
         allowLocalFallback: Boolean,
         fakeRoot: Boolean = true,
         workspaceId: String? = null,
+        keepAlive: Boolean = false,
     ): LinuxSession? = withContext(Dispatchers.IO) {
         val resolvedWorkspaceId = workspaceId ?: currentWorkspaceId()
         // 宿主进程的工作目录先切到可写目录，guest 里的工作目录由 proot 的 -w 决定
@@ -819,7 +826,7 @@ class LinuxEnv(private val context: Context) {
             )
             if (allowed) {
                 val (prootArgv, env) = host.buildCommand(argv, fakeRoot = fakeRoot, workspaceId = resolvedWorkspaceId)
-                val remote = client.open(prootArgv, env, hostCwd, cols, rows, capture)
+                val remote = client.open(prootArgv, env, hostCwd, cols, rows, capture, keepAlive)
                 if (remote != null) return@withContext remote
                 WizardLogger.w("LinuxEnv", "隔离服务未能打开会话，继续尝试可用模式")
             } else {

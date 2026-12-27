@@ -54,6 +54,9 @@ class CodeModeSandbox(
     private val maxStackDepth: Int = 128,
 ) {
 
+    /** 脚本内同步 sleep(毫秒) 的单次上限，防止一次等待拖满整个执行窗口 */
+    private val maxSleepMs: Long = 30_000L
+
     fun execute(
         code: String,
         registry: CodeModeRegistry,
@@ -223,10 +226,18 @@ class CodeModeSandbox(
                 return if (sig.isEmpty()) "" else "\n参数签名参考：" + sig.joinToString(", ")
             }
 
-            /** 参数签名只在参数/用法错误时附上；shell 命令正常执行但业务退出码非零时不再误导模型改参数 */
+            /**
+             * 参数签名只在确实是参数/用法类错误时附上：
+             * 业务失败（写入任务清单失败、服务启动失败、记忆库退出码 -1 等）不再追加签名，避免误导模型反复改参数。
+             */
             fun errorParamHint(name: String, outcome: ToolOutcome): String {
                 val text = outcome.output.trimStart()
                 if (text.startsWith("退出码 ") || text.startsWith("命令超时") || text.contains("ERROR 2002")) return ""
+                val usageHints = listOf(
+                    "参数", "缺少", "需要提供", "不合法", "只能是", "必填", "未知参数", "不能为空", "取值非法", "用法",
+                )
+                if (usageHints.none { text.contains(it) }) return ""
+                if (text.contains("超时") || text.contains("退出码 ")) return ""
                 return paramHint(name)
             }
 
@@ -533,6 +544,42 @@ class CodeModeSandbox(
                 ScriptableObject.putProperty(consoleObj, name, consoleFn)
             }
             ScriptableObject.putProperty(scope, "console", consoleObj)
+
+            // 同步等待助手：等后台服务起来时直接在脚本里 sleep(毫秒)，
+            // 避免模型绕道用 Promise/setTimeout（沙箱不支持）或多花一轮 shell sleep。
+            val sleepFn = object : BaseFunction() {
+                override fun call(
+                    cx: Context,
+                    scope: Scriptable,
+                    thisObj: Scriptable?,
+                    args: Array<out Any?>?,
+                ): Any? {
+                    val requested = args?.firstOrNull()?.let { raw ->
+                        runCatching { Context.toNumber(raw) }.getOrDefault(0.0)
+                    } ?: 0.0
+                    if (requested.isNaN() || requested <= 0.0) return Undefined.instance
+                    val ms = requested.toLong().coerceAtMost(maxSleepMs)
+                    tracker.beginToolCall()
+                    try {
+                        val deadline = System.currentTimeMillis() + ms
+                        while (true) {
+                            if (Thread.currentThread().isInterrupted) return Undefined.instance
+                            val remaining = deadline - System.currentTimeMillis()
+                            if (remaining <= 0L) break
+                            try {
+                                Thread.sleep(minOf(remaining, 200L))
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                break
+                            }
+                        }
+                    } finally {
+                        tracker.endToolCall()
+                    }
+                    return Undefined.instance
+                }
+            }
+            ScriptableObject.putProperty(scope, "sleep", sleepFn)
 
             val wrapped = "(function(){\n" + normalized + "\n})()"
             val result = cx.evaluateString(scope, wrapped, "codemode.js", 1, null)

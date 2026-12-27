@@ -119,6 +119,44 @@ class CodeModeEfficiencyTest {
     }
 
     @Test
+    fun 业务失败不再附参数签名但参数错误仍然附() {
+        val sandbox = CodeModeSandbox()
+        val business = sandbox.execute("return tools.always_fail({});", sandboxRegistry()) { _, _ ->
+            ToolOutcome("写入任务清单失败（容器命令 30 秒超时被终止）", isError = true)
+        }
+        assertTrue(business.isError)
+        assertFalse("业务失败不应附参数签名：" + business.output, business.output.contains("参数签名参考"))
+
+        val param = sandbox.execute("return tools.always_fail({});", sandboxRegistry()) { _, _ ->
+            ToolOutcome("scope 取值非法：x", isError = true)
+        }
+        assertTrue(param.output.contains("参数签名参考"))
+    }
+
+    @Test
+    fun 沙箱提供同步sleep并拦截setTimeout与Promise异步写法() {
+        val ok = runWithTools(
+            "var t0 = new Date().getTime(); sleep(60); return new Date().getTime() - t0;",
+        )
+        assertFalse(ok.output, ok.isError)
+        val elapsed = ok.output.trim().toLongOrNull() ?: -1L
+        assertTrue("sleep 应至少等待约 60ms：" + ok.output, elapsed >= 50L)
+
+        val zero = runWithTools("sleep(-5); sleep('x'); return 'done';")
+        assertFalse(zero.output, zero.isError)
+        assertEquals("done", zero.output.trim())
+
+        val promise = runWithTools("return await new Promise(function(r){ setTimeout(r, 10); });")
+        assertTrue(promise.isError)
+        assertTrue(promise.output, promise.output.contains("sleep(毫秒)"))
+
+        val timer = runWithTools("setTimeout(function(){ console.log('x'); }, 10); return 1;")
+        assertTrue(timer.isError)
+        assertTrue(timer.output, timer.output.contains("setTimeout"))
+        assertTrue(timer.output, timer.output.contains("sleep(毫秒)"))
+    }
+
+    @Test
     fun batch一次性调用宿主批量桥并按输入顺序返回且支持单项失败() {
         val sandbox = CodeModeSandbox()
         var batchCalls = 0

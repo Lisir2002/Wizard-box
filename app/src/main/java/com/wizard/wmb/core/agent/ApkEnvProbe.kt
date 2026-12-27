@@ -115,7 +115,16 @@ object ApkEnvProbe {
         } else ""
 
         val script = """
-            PKGLIST=$(awk '/^P:/{p=substr($0,3)} /^V:/{printf "%s:%s ", p, substr($0,3)}' /lib/apk/db/installed 2>/dev/null)
+            PKGLIST=""
+            apkg=""
+            if [ -r /lib/apk/db/installed ]; then
+              while IFS= read -r ln; do
+                case "§ln" in
+                  P:*) apkg="§{ln#P:}" ;;
+                  V:*) if [ -n "§apkg" ]; then PKGLIST="§PKGLIST§apkg:§{ln#V:} "; apkg=""; fi ;;
+                esac
+              done < /lib/apk/db/installed
+            fi
             lookup_pkg_ver() {
               VER_OUT=""
               want="§1"
@@ -147,25 +156,47 @@ object ApkEnvProbe {
               esac
             }
             echo '## OS'
-            (. /etc/os-release 2>/dev/null && printf '%s\n' "§PRETTY_NAME") || echo Alpine
-            echo "ARCH §(uname -m)"
+            if [ -r /etc/os-release ]; then . /etc/os-release 2>/dev/null; fi
+            printf '%s
+' "§{PRETTY_NAME:-Alpine Linux}"
+            echo '## ARCH'
+            printf 'ARCH '
+            uname -m 2>/dev/null || echo unknown
             echo '## REPOS'
-            REPO_LINE=$(awk '!/^#/ && NF {printf "%s ", $0}' /etc/apk/repositories 2>/dev/null)
-            echo "§REPO_LINE"
+            if [ -r /etc/apk/repositories ]; then
+              while IFS= read -r ln; do
+                case "§ln" in
+                  ''|'#'*) ;;
+                  *) printf '%s ' "§ln" ;;
+                esac
+              done < /etc/apk/repositories
+              printf '
+'
+            fi
             echo '## DISK'
-            df -h / 2>/dev/null
+            stat -f -c 'DISK_STAT total_blocks=%b free_blocks=%f block_size=%S' / 2>/dev/null || echo 'DISK_UNAVAILABLE'
             echo '## CMDS'
             for c in ${commands.joinToString(" ")}; do
-              if command -v "§c" >/dev/null 2>&1; then
-                p=$(command -v "§c" 2>/dev/null || true)
+              p=""
+              rpath="§PATH:"
+              while [ -n "§rpath" ]; do
+                d="§{rpath%%:*}"
+                rpath="§{rpath#*:}"
+                [ -n "§d" ] || continue
+                if [ -x "§d/§c" ] && [ ! -d "§d/§c" ]; then p="§d/§c"; break; fi
+              done
+              if [ -n "§p" ]; then
                 lookup_cmd_ver "§c"
                 if [ -n "§VER_OUT" ]; then
-                  printf 'OK %s | %s | 版本 %s\n' "§c" "§p" "§VER_OUT"
+                  printf 'OK %s | %s | 版本 %s
+' "§c" "§p" "§VER_OUT"
                 else
-                  printf 'OK %s | %s | 路径已就绪\n' "§c" "§p"
+                  printf 'OK %s | %s | 路径已就绪
+' "§c" "§p"
                 fi
               else
-                printf 'NO %s\n' "§c"
+                printf 'NO %s
+' "§c"
               fi
             done
             $pkgBlock
@@ -173,6 +204,35 @@ object ApkEnvProbe {
             if [ -S /run/mysqld/mysqld.sock ]; then echo 'SOCK_MYSQL READY'; else echo 'SOCK_MYSQL NO'; fi
         """.trimIndent()
         return script.replace('§', '$')
+    }
+
+    /** 解析 stat -f 输出的磁盘信息，兼容旧版 df 原始行与不可用占位 */
+    private fun formatDiskLine(raw: String): String {
+        val text = raw.trim()
+        if (text.isEmpty()) return "未知"
+        if (text == "DISK_UNAVAILABLE") return "未知"
+        if (text.startsWith("DISK_STAT")) {
+            val totalBlocks = Regex("total_blocks=(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull()
+            val freeBlocks = Regex("free_blocks=(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull()
+            val blockSize = Regex("block_size=(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull()
+            if (totalBlocks != null && freeBlocks != null && blockSize != null && blockSize > 0) {
+                return "可用 " + formatDiskSize(freeBlocks * blockSize) + " / 共 " + formatDiskSize(totalBlocks * blockSize)
+            }
+            return "未知"
+        }
+        return text
+    }
+
+    private fun formatDiskSize(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var unit = 0
+        while (value >= 1024.0 && unit < units.size - 1) {
+            value /= 1024.0
+            unit++
+        }
+        return if (unit == 0) bytes.toString() + " B" else String.format(java.util.Locale.US, "%.1f", value) + " " + units[unit]
     }
 
     /** 把探针原始标记行排成紧凑中文摘要，方便模型直接判断缺什么、是否已运行 */
@@ -212,9 +272,12 @@ object ApkEnvProbe {
         }
         val procs = procGroups.map { (name, ids) -> "$name(pid ${ids.joinToString("、")})" } + hostProcesses
         val sockMysql = sections["PROCS"].orEmpty().lastOrNull { it.startsWith("SOCK_MYSQL") }?.endsWith("READY") == true
-        val diskLine = sections["DISK"].orEmpty().lastOrNull {
-            !it.startsWith("Filesystem") && !it.startsWith("文件系统")
-        } ?: ""
+        val diskLine = formatDiskLine(
+            sections["DISK"].orEmpty().lastOrNull { it.startsWith("DISK_STAT") || it.startsWith("DISK_UNAVAILABLE") }
+                ?: sections["DISK"].orEmpty().lastOrNull {
+                    !it.startsWith("Filesystem") && !it.startsWith("文件系统")
+                }.orEmpty(),
+        )
 
         val tips = mutableListOf<String>()
         missing.forEach { m ->

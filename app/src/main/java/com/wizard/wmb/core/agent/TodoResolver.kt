@@ -30,20 +30,31 @@ object TodoResolver {
 
     private data class Located(val state: TodoState, val msgIdx: Int, val blockIdx: Int)
 
-    private fun latestLocated(messages: List<ChatMessage>): Located? {
-        for (mi in messages.indices.reversed()) {
-            val m = messages[mi]
-            for (bi in m.blocks.indices.reversed()) {
-                val b = m.blocks[bi]
-                if (b !is ChatBlock.Operations) continue
-                for (op in b.items.asReversed()) {
-                    val s = stateForOp(op)
-                    if (s != null) return Located(s, mi, bi)
-                }
+    private fun locateInMessage(message: ChatMessage, msgIdx: Int): Located? {
+        for (bi in message.blocks.indices.reversed()) {
+            val b = message.blocks[bi]
+            if (b !is ChatBlock.Operations) continue
+            for (op in b.items.asReversed()) {
+                val s = stateForOp(op)
+                if (s != null) return Located(s, msgIdx, bi)
             }
         }
         return null
     }
+
+    private fun latestLocated(messages: List<ChatMessage>): Located? {
+        for (mi in messages.indices.reversed()) {
+            locateInMessage(messages[mi], mi)?.let { return it }
+        }
+        return null
+    }
+
+    /** 这条消息里是否已有成功的 todo 调用（含 code_execute 脚本里内嵌的 todo） */
+    private fun messageHasTodo(message: ChatMessage): Boolean =
+        message.role == ChatRole.Assistant && message.blocks
+            .filterIsInstance<ChatBlock.Operations>()
+            .flatMap { it.items }
+            .any { it.name == TODO_TOOL_NAME && it.state != ChatOpState.Failed }
 
     /** 查找整个对话里最近一次有效的任务清单 */
     fun latest(messages: List<ChatMessage>): TodoState? = latestLocated(messages)?.state
@@ -53,7 +64,14 @@ object TodoResolver {
      * 除模型显式 todo 外，叠加最近清单之后的模型汇报做确定性单调进度推进。
      */
     fun forComposer(messages: List<ChatMessage>, generating: Boolean): TodoState? {
-        val located = latestLocated(messages) ?: return null
+        val last = messages.lastOrNull()
+        val currentTurnHasTodo = last != null && messageHasTodo(last)
+        // 流式生成期间当前轮已写出自己的清单时只看当前这条助手消息，避免被上一轮的旧清单干扰
+        val located = if (generating && currentTurnHasTodo) {
+            locateInMessage(last!!, messages.lastIndex)
+        } else {
+            latestLocated(messages)
+        } ?: return null
         val base = located.state
         val intermediate = mutableListOf<String>()
         val finalReplies = mutableListOf<String>()
@@ -70,11 +88,7 @@ object TodoResolver {
         }
         val advanced = advanceWithReplies(base, intermediate, finalReplies.lastOrNull().orEmpty())
         if (!generating) return advanced
-        val last = messages.lastOrNull() ?: return advanced
-        val currentTurnHasTodo = last.role == ChatRole.Assistant && last.blocks
-            .filterIsInstance<ChatBlock.Operations>()
-            .flatMap { it.items }
-            .any { it.name == TODO_TOOL_NAME && it.state != ChatOpState.Failed }
+        if (last == null) return advanced
         if (!currentTurnHasTodo && TodoList.progress(advanced.items).allDone) return null
         return advanced
     }
