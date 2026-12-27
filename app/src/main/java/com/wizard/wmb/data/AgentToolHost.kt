@@ -20,6 +20,7 @@ import com.wizard.wmb.core.agent.FileDiff
 import com.wizard.wmb.core.agent.FileDiffResult
 import com.wizard.wmb.core.agent.GitHubSearchPage
 import com.wizard.wmb.core.agent.JobLogBuffer
+import com.wizard.wmb.core.agent.LocalServiceClaimGuard
 import com.wizard.wmb.core.agent.TodoItem
 import com.wizard.wmb.core.agent.TodoList
 import com.wizard.wmb.core.agent.rethrowIfCancellation
@@ -4017,6 +4018,19 @@ class AgentToolHost(
     private suspend fun currentTaskId(): String =
         currentCoroutineContext()[WorkspaceContext]?.taskId?.takeIf { it.isNotBlank() } ?: "default"
 
+    /** 在容器内真实探测模型声称已启动/可访问的本地服务，供最终答复真实性守卫使用 */
+    suspend fun verifyLocalServiceClaim(claim: LocalServiceClaimGuard.ServiceClaim): LocalServiceClaimGuard.ProbeResult {
+        val script = LocalServiceClaimGuard.buildProbeScript(claim)
+        val result = runCatching { linux.run(script, 20_000L) }.getOrElse { error ->
+            return LocalServiceClaimGuard.ProbeResult(
+                ok = false,
+                detail = "容器自动探测执行异常：" + (error.message ?: error.javaClass.simpleName),
+                rawOutput = "",
+            )
+        }
+        return LocalServiceClaimGuard.parseProbeOutput(claim, result.output, result.exitCode)
+    }
+
     /** 删除某个工作区在记忆库里的全部条目：工作区级 + 其下对话级，不影响全局与其他工作区 */
     suspend fun purgeWorkspaceMemories(workspaceId: String) {
         if (workspaceId.isBlank() || workspaceId == WorkspaceDefaults.DEFAULT_ID) return
@@ -4386,9 +4400,26 @@ class AgentToolHost(
         jobs[id] = job
         pruneJobHistory()
         collectJobOutput(job)
-        // 等一小会儿收集启动输出，让立刻失败的命令能在结果里直接看到原因
-        delay(250L)
-        return ToolOutcome(formatJobStart(job))
+        // 等一小会儿收集启动输出：若任务在启动窗口内就失败退出，直接作为失败结果返回，
+        // 不再笼统显示「后台任务已启动」误导模型以为服务已经在运行。
+        var waited = 0L
+        while (waited < 700L && job.status == BackgroundJob.STATUS_RUNNING) {
+            delay(100L)
+            waited += 100L
+        }
+        val startText = formatJobStart(job)
+        if (job.status == BackgroundJob.STATUS_FAILED) {
+            return ToolOutcome(
+                startText + "\n失败：后台任务启动后立即退出（" + (job.error ?: ("退出码 " + (job.exitCode ?: -1))) + "），服务并未保持运行。",
+                true,
+            )
+        }
+        if (job.status == BackgroundJob.STATUS_RUNNING) {
+            return ToolOutcome(
+                startText + "\n提示：job start 只表示进程已拉起，不代表端口已经可访问；若要向用户声称服务已启动/可访问，必须再用 shell 实际请求对应端口或接口验证成功。",
+            )
+        }
+        return ToolOutcome(startText)
     }
 
     private fun collectJobOutput(job: BackgroundJob) {

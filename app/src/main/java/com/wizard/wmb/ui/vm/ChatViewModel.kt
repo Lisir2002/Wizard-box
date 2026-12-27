@@ -671,6 +671,7 @@ class ChatViewModel(
         var extraRoundHint = ""
         var streamRetryCount = 0
         var prematureStopCount = 0
+        var serviceClaimRejects = 0
         val lastUserText = initialHistory.lastOrNull { it.role == ChatRole.User }?.text.orEmpty()
         val isContinuationRequest = Regex(
             """^\s*(继续|请继续|接着做|接着写|继续执行|继续写|接着|继续吧|continue|go on)\s*[。！!.~～]*\s*$""",
@@ -972,6 +973,62 @@ class ChatViewModel(
                     extraRoundHint = "立即调用工具执行你刚才说要做的下一步；严禁只写一句计划或冒号结尾的文字就结束。"
                     round--
                     continue
+                }
+                // 最终答复真实性守卫：模型声称本地服务已启动/可访问时，先在容器里真实探测，
+                // 探测不通过就把虚假成功结论拦截下来并反馈给模型继续修复，避免「服务没启动却说好了」。
+                val serviceClaim = com.wizard.wmb.core.agent.LocalServiceClaimGuard.analyze(replyNow)
+                if (serviceClaim != null) {
+                    val probe = runCatching {
+                        withContext(WorkspaceContext(workspaceId, conversationId)) {
+                            repo.verifyLocalServiceClaim(serviceClaim)
+                        }
+                    }.getOrElse { error ->
+                        com.wizard.wmb.core.agent.LocalServiceClaimGuard.ProbeResult(
+                            ok = false,
+                            detail = "自动探测执行异常：" + (error.message ?: error.javaClass.simpleName),
+                            rawOutput = "",
+                        )
+                    }
+                    if (!probe.ok) {
+                        serviceClaimRejects++
+                        WizardLogger.w(
+                            TOOL_LOG_TAG,
+                            "最终答复服务状态校验未通过（第 " + serviceClaimRejects + " 次）：" + probe.detail,
+                        )
+                        if (serviceClaimRejects <= MAX_SERVICE_CLAIM_REJECTS) {
+                            val warn = "\n\n⚠️ 自动校验未通过：以下状态与你刚才的结论不符\n" + probe.detail
+                            liveReply?.append(warn)
+                            liveReplyKind = ChatReplyKind.Intermediate
+                            finalizeSegment()
+                            history = history + ChatMessage(
+                                id = UUID.randomUUID().toString(),
+                                role = ChatRole.Assistant,
+                                text = replyNow + warn,
+                                createdAt = System.currentTimeMillis(),
+                            )
+                            history = history + ChatMessage(
+                                id = UUID.randomUUID().toString(),
+                                role = ChatRole.User,
+                                text = "［应用自动校验未通过，结论被拦截］你声称本地服务已启动/可访问，但应用在容器里实际探测结果如下：\n" +
+                                    probe.detail +
+                                    "\n请立即用真实工具启动或修复服务（可用 job 启动常驻进程，再 shell 执行 curl/wget 请求本地端口验证返回码），" +
+                                    "并在工具返回真实成功后重新回答；探测通过前禁止再宣称服务已启动、运行中或可访问。",
+                                createdAt = System.currentTimeMillis() + 1L,
+                            )
+                            extraRoundHint = "必须先用工具实际启动/修复本地服务并用 shell curl/wget 验证成功，再回答；禁止未验证就输出成功表格或结论。"
+                            round--
+                            continue
+                        }
+                        // 多次纠正后仍不通过：直接由应用给出真实探测结果，绝不让虚假成功结论作为最终答复交付
+                        liveReply = StringBuilder(
+                            "⚠️ 服务状态自动校验未通过，模型此前的「已启动/可访问」结论不成立。\n\n" +
+                                probe.detail +
+                                "\n\n以上为容器内实际探测结果；需要继续排查或修复请回复「继续」。",
+                        )
+                        liveReplyKind = ChatReplyKind.Final
+                        finalizeSegment()
+                        return
+                    }
                 }
                 // 没有工具调用，这一轮就是最终答复
                 liveReplyKind = ChatReplyKind.Final
@@ -2322,6 +2379,7 @@ class ChatViewModel(
         /** 一轮回答里最多允许模型来回调用工具的次数，超过后给出提示并保留过程 */
         private const val MAX_ROUNDS = 60
         private const val MAX_STREAM_RETRIES = 3
+        private const val MAX_SERVICE_CLAIM_REJECTS = 2
 
         /** 工厂注入 Repository 与当前对话 id，不引入 DI 框架 */
         fun factory(repo: Repository, conversationId: String): ViewModelProvider.Factory =

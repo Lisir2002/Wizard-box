@@ -6,6 +6,7 @@ import com.wizard.wmb.core.agent.AgentTools
 import com.wizard.wmb.core.agent.AttachmentRecord
 import com.wizard.wmb.core.agent.CodeModeRegistry
 import com.wizard.wmb.core.agent.CodeModeTools
+import com.wizard.wmb.core.agent.LocalServiceClaimGuard
 import com.wizard.wmb.core.agent.MemoryAudit
 import com.wizard.wmb.core.agent.MemoryDraft
 import com.wizard.wmb.core.agent.MemoryRecord
@@ -573,6 +574,10 @@ class Repository(
      * 并按用户本轮消息做一次有时限的长期记忆预检索；任何容器读取失败都静默跳过，
      * 不阻塞正常对话。
      */
+    /** 最终答复真实性守卫：交给容器工具宿主真实探测本地服务声称 */
+    suspend fun verifyLocalServiceClaim(claim: LocalServiceClaimGuard.ServiceClaim): LocalServiceClaimGuard.ProbeResult =
+        toolHost.verifyLocalServiceClaim(claim)
+
     suspend fun buildAgentPrompt(
         model: String,
         userText: String,

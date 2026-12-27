@@ -1,0 +1,180 @@
+package com.wizard.wmb.core.agent
+
+/**
+ * 最终答复里「本地服务已启动/已可访问」类断言的真实性守卫。
+ *
+ * 模型有时没有调用任何工具（或工具已失败）就直接输出「服务已重启完成 / 监听 8080 / 接口返回 200」，
+ * 用户实际访问却打不开。这里在最终答复落定前抽取声称的服务信号，交给容器里真实探测：
+ * - HTTP 端口/URL 用 wget 实际请求；
+ * - MariaDB 用进程与 mariadb-admin ping 检查。
+ * 探测不通过时由对话循环拒绝该最终答复并反馈给模型继续修复，避免把未验证的成功结论交付给用户。
+ */
+object LocalServiceClaimGuard {
+
+    data class ServiceClaim(
+        val ports: List<Int>,
+        val urls: List<String>,
+        val checkHttp: Boolean,
+        val checkMariadb: Boolean,
+        val matchedSignals: List<String>,
+    )
+
+    data class ProbeResult(
+        val ok: Boolean,
+        val detail: String,
+        val rawOutput: String,
+    )
+
+    private val LOCAL_SUBJECT = Regex(
+        """(?i)(php\d*|mariadb|mysqld|mysql|nginx|apache|web\s*服务|本地服务|后台服务|服务状态|服务|网站|网页|接口|api|端口|localhost|127\.0\.0\.1|0\.0\.0\.0|https?://)""",
+    )
+
+    private val POSITIVE_CLAIM = Regex(
+        """(已重启|重启完成|重启成功|已重新启动|已启动|启动成功|已恢复|运行中|保持运行|正在运行|运行正常|正常监听|已就绪|无需重启|无需启动|返回\s*(?:HTTP\s*)?200|→\s*200|->\s*200|HTTP\s*200|监听\s*(?:0\.0\.0\.0|127\.0\.0\.1|localhost|端口|\d)|状态[:：]\s*(?:✅|正常))""",
+    )
+
+    /** 强成功信号：即使同一段话里出现「无法访问」等负向词，也仍然认为它在宣称服务可用 */
+    private val STRONG_POSITIVE = Regex(
+        """(已重启|重启完成|重启成功|保持运行|运行中|→\s*200|->\s*200|返回\s*(?:HTTP\s*)?200|HTTP\s*200|监听\s*0\.0\.0\.0)""",
+    )
+
+    private val NEGATIVE = Regex(
+        """(未启动|没有启动|没启动|未运行|没有运行|未监听|启动失败|启动后退出|无法访问|不可访问|打不开|不可达|连接失败|未能启动|已停止|被杀|退出了)""",
+    )
+
+    private val URL_REGEX = Regex(
+        """https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0)(?::\d{2,5})?(?:/[^\s`"'<>）)，,。；;]*)?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val PORT_REGEX = Regex(
+        """(?:127\.0\.0\.1|localhost|0\.0\.0\.0|端口\s*[:：]?)\s*:?\s*(\d{2,5})|:(\d{4,5})\b""",
+    )
+
+    private val PHP_SIGNAL = Regex("""(?i)(php\d*|php-fpm|网站|网页|web\s*服务|本地服务|首页|8080|http://)""")
+
+    private val MARIADB_SIGNAL = Regex("""(?i)(mariadb|mysqld|mysql|数据库)""")
+
+    fun analyze(reply: String): ServiceClaim? {
+        val text = reply.trim()
+        if (text.isEmpty()) return null
+        if (!LOCAL_SUBJECT.containsMatchIn(text)) return null
+        val positives = POSITIVE_CLAIM.findAll(text).map { it.value }.toList()
+        if (positives.isEmpty()) return null
+        val strong = STRONG_POSITIVE.containsMatchIn(text)
+        if (NEGATIVE.containsMatchIn(text) && !strong) return null
+
+        val urls = URL_REGEX.findAll(text)
+            .map { match ->
+                match.value.trimEnd('`', '.', ',', '，', '。', ';', '；', '）', ')', ']', '}', '"', '\'')
+                    .replace("://0.0.0.0", "://127.0.0.1")
+                    .replace("://localhost", "://127.0.0.1")
+            }
+            .filter { it.length > "http://".length + 3 }
+            .distinct()
+            .take(3)
+            .toList()
+        val ports = LinkedHashSet<Int>()
+        urls.forEach { url -> Regex("""127\.0\.0\.1:(\d{2,5})""").find(url)?.groupValues?.get(1)?.toIntOrNull()?.let { ports += it } }
+        PORT_REGEX.findAll(text).forEach { match ->
+            val raw = (match.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
+                ?: match.groupValues.getOrNull(2))?.toIntOrNull()
+            if (raw != null && raw in 1..65535 && raw !in 1900..2100) ports += raw
+        }
+        val checkMariadb = MARIADB_SIGNAL.containsMatchIn(text)
+        val genericService = !checkMariadb && urls.isEmpty() && ports.isEmpty()
+        val checkHttp = PHP_SIGNAL.containsMatchIn(text) || urls.isNotEmpty() ||
+            ports.any { it != 3306 && it != 5432 } || genericService
+
+        // 没有具体端口但声称 PHP/网站/接口可用：按默认 8080 探测，避免漏掉「服务已重启完成」这类含糊成功结论
+        if (checkHttp && urls.isEmpty()) {
+            val httpPorts = ports.filter { it != 3306 && it != 5432 }.ifEmpty { listOf(8080) }
+            ports.addAll(httpPorts)
+        }
+        if (checkHttp && urls.isEmpty()) {
+            val extra = ports.filter { it != 3306 && it != 5432 }.map { "http://127.0.0.1:$it/" }
+            return ServiceClaim(
+                ports = ports.toList(),
+                urls = extra.distinct().take(3),
+                checkHttp = true,
+                checkMariadb = checkMariadb,
+                matchedSignals = positives.distinct().take(6),
+            )
+        }
+        if (checkHttp && urls.isNotEmpty()) {
+            ports.addAll(urls.mapNotNull { Regex("""127\.0\.0\.1:(\d{2,5})""").find(it)?.groupValues?.get(1)?.toIntOrNull() })
+        }
+        return ServiceClaim(
+            ports = ports.toList(),
+            urls = urls,
+            checkHttp = checkHttp,
+            checkMariadb = checkMariadb,
+            matchedSignals = positives.distinct().take(6),
+        )
+    }
+
+    /** 生成容器内真实探测脚本：输出机器可解析的 KEY=值 行 */
+    fun buildProbeScript(claim: ServiceClaim): String = buildString {
+        appendLine("echo __WMB_SERVICE_PROBE__")
+        if (claim.checkMariadb) {
+            appendLine("if pidof mariadbd >/dev/null 2>&1 || pidof mysqld >/dev/null 2>&1 || ps 2>/dev/null | grep -qE '[m]ariadbd|[m]ysqld'; then echo MARIADB_PROC=OK; else echo MARIADB_PROC=MISSING; fi")
+            appendLine("if mariadb-admin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1 || mysqladmin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo MARIADB_PING=OK; else echo MARIADB_PING=FAIL; fi")
+        }
+        if (claim.checkHttp) {
+            appendLine("if pidof php83 >/dev/null 2>&1 || pidof php >/dev/null 2>&1 || pidof php-fpm >/dev/null 2>&1 || pidof nginx >/dev/null 2>&1 || ps 2>/dev/null | grep -qE '[p]hp83|[p]hp -S|[n]ginx'; then echo HTTP_PROC=OK; else echo HTTP_PROC=MISSING; fi")
+            appendLine("probe_http() { if command -v curl >/dev/null 2>&1; then curl -fsS -m 3 -o /dev/null \"\$1\" >/dev/null 2>&1; elif command -v wget >/dev/null 2>&1; then wget -q -T 3 -O /dev/null \"\$1\" >/dev/null 2>&1; else busybox wget -q -T 3 -O /dev/null \"\$1\" >/dev/null 2>&1; fi; }")
+            claim.urls.distinct().take(3).forEachIndexed { index, url ->
+                val quoted = "'" + url.replace("'", "'\\''") + "'"
+                appendLine("if probe_http $quoted; then echo HTTP_OK_$index=$quoted; else echo HTTP_FAIL_$index=$quoted; fi")
+            }
+        }
+    }
+
+    fun parseProbeOutput(claim: ServiceClaim, output: String, exitCode: Int): ProbeResult {
+        val clean = output.replace("\r", "").trim()
+        if (exitCode == -1 || clean.isBlank()) {
+            return ProbeResult(
+                ok = false,
+                detail = "容器自动探测未返回结果（退出码 $exitCode），无法确认服务真实可用。",
+                rawOutput = clean,
+            )
+        }
+        val lines = clean.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        fun value(key: String): String? = lines.firstOrNull { it.startsWith(key + "=") }?.substringAfter("=")
+        fun has(key: String): Boolean = lines.any { it == key }
+
+        val details = mutableListOf<String>()
+        var ok = true
+        if (claim.checkMariadb) {
+            val procOk = value("MARIADB_PROC") == "OK"
+            val pingOk = value("MARIADB_PING") == "OK"
+            if (!procOk && !pingOk) ok = false
+            details += "MariaDB：进程=" + (if (procOk) "存在" else "未找到") + "，连接探测=" + (if (pingOk) "通过" else "失败")
+        }
+        if (claim.checkHttp) {
+            val urls = claim.urls.distinct().take(3)
+            val results = urls.mapIndexed { index, url ->
+                val passed = value("HTTP_OK_$index")?.isNotBlank() == true
+                Triple(url, passed, index)
+            }
+            val anyPassed = results.any { it.second }
+            if (urls.isNotEmpty() && results.none { it.second }) ok = false
+            // 声称了多个地址时，只要有一个已宣称的地址失败就说明结论不实（例如首页 200 但 API 打不开）
+            if (results.any { !it.second }) ok = false
+            val proc = value("HTTP_PROC")
+            results.forEach { (url, passed, _) ->
+                details += "HTTP 访问 $url：" + (if (passed) "成功" else "失败（无法连接或非 2xx 响应）")
+            }
+            details += "Web 进程：" + when {
+                proc == "OK" -> "存在"
+                proc == "MISSING" -> "未找到 php/nginx 进程"
+                else -> "未知"
+            }
+            if (!anyPassed && urls.isNotEmpty()) {
+                details += "结论：服务实际不可访问，不能宣称已启动成功。"
+            }
+        }
+        if (details.isEmpty()) details += "没有可执行的本地服务探测项。"
+        return ProbeResult(ok = ok, detail = details.joinToString("\n"), rawOutput = clean)
+    }
+}
