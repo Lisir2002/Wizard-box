@@ -558,12 +558,12 @@ def make_rig():
     bone("EarL", (px2x(400), 0.0, py2z(310)), (px2x(305), 0.0, py2z(100)), "Head")
     bone("EarR", (px2x(650), 0.0, py2z(310)), (px2x(855), 0.0, py2z(180)), "Head")
     # 手臂：肩 → 肘 → 腕 → 手
-    bone("UpperArmL", (-0.235, 0.0, 0.985), (-0.345, 0.0, 0.765), "Chest")
-    bone("ForearmL", (-0.345, 0.0, 0.765), (-0.425, -0.015, 0.50), "UpperArmL")
-    bone("HandL", (-0.425, -0.015, 0.50), (-0.455, -0.045, 0.32), "ForearmL")
-    bone("UpperArmR", (0.235, 0.0, 0.985), (0.345, 0.0, 0.765), "Chest")
-    bone("ForearmR", (0.345, 0.0, 0.765), (0.425, -0.015, 0.50), "UpperArmR")
-    bone("HandR", (0.425, -0.015, 0.50), (0.455, -0.045, 0.32), "ForearmR")
+    bone("UpperArmL", (-0.245, 0.0, 0.990), (-0.395, 0.0, 0.785), "Chest")
+    bone("ForearmL", (-0.395, 0.0, 0.785), (-0.475, -0.018, 0.560), "UpperArmL")
+    bone("HandL", (-0.475, -0.018, 0.560), (-0.500, -0.040, 0.335), "ForearmL")
+    bone("UpperArmR", (0.245, 0.0, 0.990), (0.395, 0.0, 0.785), "Chest")
+    bone("ForearmR", (0.395, 0.0, 0.785), (0.475, -0.018, 0.560), "UpperArmR")
+    bone("HandR", (0.475, -0.018, 0.560), (0.500, -0.040, 0.335), "ForearmR")
     # 腿：髋 → 膝 → 踝 → 脚
     bone("ThighL", (-0.145, 0.0, 0.56), (-0.16, -0.005, 0.33), "Pelvis")
     bone("ShinL", (-0.16, -0.005, 0.33), (-0.16, 0.0, 0.10), "ThighL")
@@ -860,9 +860,10 @@ def build_limbs():
         # 微胖体型：肩膀随圆胸外移，手臂略缩短并加粗成肉感软管
         arm_ctrl = [
             (sgn * 0.15, 0.0, 1.000), (sgn * 0.265, 0.0, 0.985), (sgn * 0.345, 0.0, 0.885),
-            (sgn * 0.405, 0.0, 0.775), (sgn * 0.445, -0.010, 0.665), (sgn * 0.475, -0.018, 0.555),
+            (sgn * 0.405, 0.0, 0.775), (sgn * 0.452, -0.012, 0.665), (sgn * 0.492, -0.028, 0.548),
         ]
-        arm_radii = [0.060, 0.100, 0.093, 0.085, 0.079, 0.069]
+        # 手臂继续加粗成圆润肉感，手腕与手掌宽幅重叠，不再出现细杆感或腕部勒痕
+        arm_radii = [0.070, 0.118, 0.111, 0.103, 0.097, 0.094]
 
         def arm_w(t, co, side=side):
             if t < 0.34:
@@ -879,25 +880,24 @@ def build_limbs():
 
         build_skinned_tube(f"Arm{side}", arm_ctrl, arm_radii, MATS["fur"], n=34, M=18, weight_fn=arm_w)
 
-        P0 = (sgn * 0.500, -0.038, 0.465)
-        add_sphere(f"Palm{side}", P0, (0.094, 0.075, 0.102), f"Hand{side}", MATS["fur"])
-        for j, (ox, oy) in enumerate([(-0.058, -0.052), (0.0, -0.066), (0.058, -0.052)]):
-            base = (P0[0] + ox, P0[1] + oy, P0[2] - 0.056)
-            mid = (P0[0] + ox * 1.12, P0[1] + oy - 0.026, P0[2] - 0.112)
-            tip = (P0[0] + ox * 1.18, P0[1] + oy - 0.032, P0[2] - 0.158)
-            add_capsule(f"Finger{side}{j}A", base, mid, 0.037, 0.033, f"Hand{side}", MATS["fur"], segs=20, rings=10)
-            add_capsule(f"Finger{side}{j}B", mid, tip, 0.033, 0.027, f"Hand{side}", MATS["fur"], segs=20, rings=10)
-            add_sphere(f"FingerPad{side}{j}", (tip[0], tip[1] - 0.017, tip[2] - 0.008), (0.021, 0.011, 0.022),
-                       f"Hand{side}", MATS["pink_soft"], segs=18, rings=10)
-        tb = (P0[0] - sgn * 0.078, P0[1] - 0.046, P0[2] + 0.005)
-        tm = (P0[0] - sgn * 0.122, P0[1] - 0.076, P0[2] - 0.032)
-        tt = (P0[0] - sgn * 0.136, P0[1] - 0.088, P0[2] - 0.074)
-        add_capsule(f"Thumb{side}A", tb, tm, 0.038, 0.034, f"Hand{side}", MATS["fur"], segs=20, rings=10)
-        add_capsule(f"Thumb{side}B", tm, tt, 0.034, 0.028, f"Hand{side}", MATS["fur"], segs=20, rings=10)
-        add_sphere(f"ThumbPad{side}", (tt[0], tt[1] - 0.016, tt[2] - 0.004), (0.021, 0.011, 0.022),
-                   f"Hand{side}", MATS["pink_soft"], segs=18, rings=10)
-        add_sphere(f"PalmPad{side}", (P0[0] - sgn * 0.010, P0[1] - 0.064, P0[2] - 0.022), (0.036, 0.011, 0.042),
-                   f"Hand{side}", MATS["pink_soft"], segs=20, rings=12)
+        P0 = (sgn * 0.500, -0.042, 0.476)
+        # 圆滚滚的熊掌式猫爪：厚实掌垫 + 三根单节短圆趾 + 短拇指，不露关节折痕
+        add_sphere(f"Palm{side}", P0, (0.112, 0.088, 0.112), f"Hand{side}", MATS["fur"], segs=36, rings=22)
+        add_sphere(f"PalmFront{side}", (P0[0], P0[1] - 0.016, P0[2] - 0.044), (0.104, 0.080, 0.078),
+                   f"Hand{side}", MATS["fur"], segs=32, rings=20)
+        for j, ox in enumerate([-0.068, 0.0, 0.068]):
+            base = (P0[0] + ox * 0.88, P0[1] - 0.046, P0[2] - 0.048)
+            tip = (P0[0] + ox * 1.12, P0[1] - 0.058, P0[2] - 0.124 + abs(ox) * 0.10)
+            add_capsule(f"Finger{side}{j}", base, tip, 0.047, 0.040, f"Hand{side}", MATS["fur"], segs=28, rings=18)
+            add_sphere(f"FingerPad{side}{j}", (tip[0], tip[1] - 0.032, tip[2] + 0.010), (0.027, 0.013, 0.030),
+                       f"Hand{side}", MATS["pink_soft"], segs=22, rings=14)
+        tb = (P0[0] - sgn * 0.082, P0[1] - 0.034, P0[2] + 0.022)
+        tt = (P0[0] - sgn * 0.160, P0[1] - 0.050, P0[2] - 0.038)
+        add_capsule(f"Thumb{side}", tb, tt, 0.051, 0.043, f"Hand{side}", MATS["fur"], segs=28, rings=18)
+        add_sphere(f"ThumbPad{side}", (tt[0], tt[1] - 0.036, tt[2] + 0.004), (0.028, 0.013, 0.031),
+                   f"Hand{side}", MATS["pink_soft"], segs=22, rings=14)
+        add_sphere(f"PalmPad{side}", (P0[0] - sgn * 0.006, P0[1] - 0.086, P0[2] - 0.020), (0.052, 0.015, 0.058),
+                   f"Hand{side}", MATS["pink_soft"], segs=24, rings=14)
 
         # ---- 腿：一条平滑蒙皮软管（埋入髋部→大腿→膝→小腿→踝）----
         # 微胖体型：胯更宽、腿更短粗，脚掌也更厚实

@@ -546,7 +546,7 @@ class WizardVpnService : VpnService() {
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             // 展开后与应用图标保持一致，避免通知里还是旧标识
-            .setLargeIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+            .setLargeIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_momo_avatar))
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(contentIntent)

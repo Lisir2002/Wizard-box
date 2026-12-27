@@ -585,7 +585,8 @@ private fun ChatEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
-            painter = painterResource(R.mipmap.ic_launcher),
+            // API 26+ 上 R.mipmap.ic_launcher 是自适应图标 XML，Compose painterResource 不支持，必须用栅格图
+            painter = painterResource(R.drawable.ic_momo_avatar),
             contentDescription = null,
             modifier = Modifier
                 .size(96.dp)
