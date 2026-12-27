@@ -433,8 +433,10 @@ private fun mathAlgebraTool(): AgentTool = mathTool(
         append(headline)
         if (note.isNotBlank()) append("\n说明：$note")
         if (steps.isNotEmpty() && withSteps) {
-            append("\n步骤：")
-            steps.forEachIndexed { i, s -> append("\n${i + 1}. ${s.title}${if (s.rule.isNotBlank()) "（${s.rule}）" else ""}：${s.latex}") }
+            append("\n步骤（${steps.size} 步，完整推导见卡片）：")
+            val shown = if (steps.size <= 4) steps else steps.take(3)
+            shown.forEachIndexed { i, s -> append("\n${i + 1}. ${s.title}${if (s.rule.isNotBlank()) "（${s.rule}）" else ""}：${s.latex}") }
+            if (steps.size > shown.size) append("\n…（其余 ${steps.size - shown.size} 步已在卡片展示，回复时直接引用上方结果即可）")
         }
         if (verification.isNotBlank()) append("\n校验：$verification")
     }
@@ -512,8 +514,10 @@ private fun mathSolveTool(): AgentTool = mathTool(
         append(outcome.headline)
         if (outcome.solutionPlain.isNotBlank()) append("\n").append(outcome.solutionPlain)
         if (outcome.steps.isNotEmpty() && withSteps) {
-            append("\n步骤：")
-            outcome.steps.forEachIndexed { i, s -> append("\n${i + 1}. ${s.title}：${s.latex}${if (s.rule.isNotBlank()) "（${s.rule}）" else ""}") }
+            append("\n步骤（${outcome.steps.size} 步，完整推导见卡片）：")
+            val shown = if (outcome.steps.size <= 4 || outcome.warnings.isNotEmpty()) outcome.steps else outcome.steps.take(3)
+            shown.forEachIndexed { i, s -> append("\n${i + 1}. ${s.title}：${s.latex}${if (s.rule.isNotBlank()) "（${s.rule}）" else ""}") }
+            if (outcome.steps.size > shown.size) append("\n…（其余 ${outcome.steps.size - shown.size} 步已在卡片展示，回复时直接引用上方解即可）")
         }
         if (outcome.verification.isNotBlank()) append("\n验根：${outcome.verification}")
         if (outcome.warnings.isNotEmpty()) append("\n注意：${outcome.warnings.joinToString("；")}")

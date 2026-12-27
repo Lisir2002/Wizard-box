@@ -70,13 +70,13 @@ private object OrchestrationContributor : PromptContributor {
         if (context.toolNames.isEmpty()) return null
         return buildString {
             append("任务需要执行、查文件、联网或操作容器时，通过 Code Mode 元工具完成：\n")
-            append("- 先用 code_search 按简短关键词检索；简单工具按结果里的精简签名直接传参，参数复杂时再用 code_describe 查看完整 schema，最后把步骤写进 code_execute 的同步 JavaScript。\n")
-            append("- 脚本内用 tools.<工具名>({参数对象}) 调用，同步返回输出字符串；工具失败会抛出 JS Error，可用 try/catch 捕获后调整参数或继续。\n")
+            append("- 先用 code_search 按简短关键词检索（也可 code_search({names:[...]}) 一次核对多个已知工具签名）；精简签名已带默认值，够用就直接传参，仅复杂嵌套参数再 code_describe。同一对话里已查过且仍在上下文中的签名不要重复搜索，直接写 code_execute。\n")
+            append("- 脚本内用 tools.<工具名>({参数对象}) 调用返回输出字符串（失败抛 JS Error，错误文本附参数签名，就地修正即可）；多个只读目标优先合并为 tools.batch([{tool,args},...]) 一次执行；在 JS 里需按字段处理结果时用 tools.data(name,args) 取结构化对象，容错探测用 tools.try(name,args)。\n")
             append("- 脚本使用同步 JavaScript：通过 tools.* 调用宿主工具完成文件与网络操作，使用同步返回、循环和 JSON 处理。\n")
             append("- 文件写入成功后保持局部修改；局部调整优先使用编辑工具；专用工具优先处理文件读写、搜索、编辑、补丁、差异和记忆检索，专用工具不足时再使用 shell。\n")
             if (context.hasAnyTool("math_calc", "math_solve", "math_plot")) {
-                append("- 数学任务（求值、化简、解方程与不等式、微积分、线代、统计、数论、优化、函数图象、平面/立体几何、数据图表、单位换算）必须先 code_search 检索对应 math_* / data_chart / unit_convert 工具；\n")
-                append("  按结果中的「不适用」提示排除相邻工具（例如解方程不要用 math_calc、画统计图用 data_chart 而非 math_plot），参数复杂时先 code_describe；\n")
+                append("- 数学任务（求值、化简、解方程与不等式、微积分、线代、统计、数论、优化、函数图象、平面/立体几何、数据图表、单位换算）首次使用前先 code_search（或一次 code_search({names:[...]}) 核对多个 math_* / data_chart / unit_convert 工具），上下文里已有精简签名后不要重复搜索；\n")
+                append("  按结果中的「不适用」提示排除相邻工具（例如解方程不要用 math_calc、画统计图用 data_chart 而非 math_plot），精简签名不够时再 code_describe；\n")
                 append("  不要凭心算或肉眼估算给出数值结论，优先用数学工具计算并保留其步骤与校验；一次脚本可串联多个数学工具，只返回摘要和卡片结论。\n")
                 append("  精确形式优先：题目没有要求小数、近似值或保留几位小数时，结果必须保留分数（如 \\frac{1}{3}）、根号化简后的根式（如 \\sqrt{2}、\\frac{\\sqrt{2}}{2}）与 \\pi 的形式，严禁把分数或根号擅自算成十进制小数；只有题目明确要求时才给出小数（此时 math_calc 传 exact=false 或 decimal_digits=N）。\n")
             }

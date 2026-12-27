@@ -1,6 +1,7 @@
 package com.wizard.wmb.core.agent
 
 import com.wizard.wmb.core.agent.multimodal.EncodedMedia
+import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.javascript.BaseFunction
 import org.mozilla.javascript.ClassShutter
@@ -8,6 +9,7 @@ import org.mozilla.javascript.Context
 import org.mozilla.javascript.ContextFactory
 import org.mozilla.javascript.Function
 import org.mozilla.javascript.JavaScriptException
+import org.mozilla.javascript.NativeArray
 import org.mozilla.javascript.RhinoException
 import org.mozilla.javascript.Scriptable
 import org.mozilla.javascript.ScriptableObject
@@ -57,6 +59,7 @@ class CodeModeSandbox(
         registry: CodeModeRegistry,
         tracker: CodeProgressTracker = CodeProgressTracker(stallMs, longComputeMs, graceMs),
         ledger: CodeStageLedger? = null,
+        batchInvoke: ((List<Pair<String, JSONObject>>) -> List<ToolOutcome>)? = null,
         invoke: (String, JSONObject) -> ToolOutcome,
     ): CodeExecutionResult {
         val started = System.currentTimeMillis()
@@ -131,14 +134,7 @@ class CodeModeSandbox(
                 throw JavaScriptException(err, "codemode.js", 0)
             }
 
-            fun runTool(name: String, rawArgs: JSONObject): ToolOutcome {
-                val replay = ledger?.replay(name, rawArgs)
-                if (replay != null) return replay
-                val outcome = try {
-                    invoke(name, rawArgs)
-                } catch (error: Throwable) {
-                    ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true)
-                }
+            fun recordFreshOutcome(name: String, rawArgs: JSONObject, outcome: ToolOutcome): ToolOutcome {
                 val images = outcome.media.filter { it.sendableAsImage }
                 if (images.isNotEmpty()) {
                     collectedMedia += images
@@ -147,6 +143,117 @@ class CodeModeSandbox(
                 ledger?.recordEntry(name, rawArgs, outcome, CodeModePolicy.isStateChange(name))
                 tracker.recordCall(name, rawArgs, outcome, CodeModePolicy.isStateChange(name))
                 return outcome
+            }
+
+            fun runTool(name: String, rawArgs: JSONObject): ToolOutcome {
+                val replay = ledger?.replay(name, rawArgs)
+                if (replay != null) return replay
+                val outcome = try {
+                    invoke(name, rawArgs)
+                } catch (error: Throwable) {
+                    ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true)
+                }
+                return recordFreshOutcome(name, rawArgs, outcome)
+            }
+
+            /** 批量执行：先走账本回放，未命中的交宿主批量桥（只读并发/副作用串行），最后统一串行记账 */
+            fun runToolsBatch(requests: List<Pair<String, JSONObject>>): List<ToolOutcome> {
+                val results = arrayOfNulls<ToolOutcome>(requests.size)
+                val pendingIndices = mutableListOf<Int>()
+                val pendingCalls = mutableListOf<Pair<String, JSONObject>>()
+                requests.forEachIndexed { index, (name, rawArgs) ->
+                    val replay = ledger?.replay(name, rawArgs)
+                    if (replay != null) {
+                        results[index] = replay
+                    } else {
+                        pendingIndices.add(index)
+                        pendingCalls.add(name to rawArgs)
+                    }
+                }
+                val fresh = if (pendingCalls.isEmpty()) {
+                    emptyList()
+                } else if (batchInvoke != null) {
+                    try {
+                        batchInvoke.invoke(pendingCalls)
+                    } catch (error: Throwable) {
+                        pendingCalls.map { ToolOutcome("批量工具调用异常：" + (error.message ?: "未知原因"), true) }
+                    }
+                } else {
+                    pendingCalls.map { (name, rawArgs) ->
+                        try {
+                            invoke(name, rawArgs)
+                        } catch (error: Throwable) {
+                            ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true)
+                        }
+                    }
+                }
+                pendingIndices.forEachIndexed { k, originalIndex ->
+                    val (name, rawArgs) = requests[originalIndex]
+                    val outcome = fresh.getOrNull(k)
+                        ?: ToolOutcome("批量调用结果缺失（工具 " + name + "）", true)
+                    results[originalIndex] = recordFreshOutcome(name, rawArgs, outcome)
+                }
+                return results.map { it ?: ToolOutcome("工具调用无返回", true) }
+            }
+
+            fun paramHint(name: String): String {
+                val tool = registry.tool(name) ?: return ""
+                val sig = CodeModeTools.parameterSignature(tool)
+                return if (sig.isEmpty()) "" else "\n参数签名参考：" + sig.joinToString(", ")
+            }
+
+            fun jsonToJs(cx: Context, scope: Scriptable, value: Any?): Any? = when (value) {
+                null, JSONObject.NULL -> null
+                is JSONObject -> {
+                    val obj = cx.newObject(scope)
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        ScriptableObject.putProperty(obj, key, jsonToJs(cx, scope, value.opt(key)))
+                    }
+                    obj
+                }
+                is JSONArray -> {
+                    val items = arrayOfNulls<Any?>(value.length())
+                    for (i in items.indices) items[i] = jsonToJs(cx, scope, value.opt(i))
+                    cx.newArray(scope, items)
+                }
+                is Boolean, is String -> value
+                is Number -> value.toDouble()
+                else -> value.toString()
+            }
+
+            /** 统一结构化视图：{ok, text, data, summary?, latex?, error?}，不抛异常，供 tools.data / try / batch 复用 */
+            fun outcomeToJs(cx: Context, scope: Scriptable, outcome: ToolOutcome): Any? {
+                val obj = cx.newObject(scope)
+                ScriptableObject.putProperty(obj, "ok", !outcome.isError)
+                ScriptableObject.putProperty(obj, "text", outcome.output)
+                var dataValue: Any? = null
+                var summary = ""
+                var latex = ""
+                if (outcome.artifact.isNotBlank()) {
+                    val env = runCatching { JSONObject(outcome.artifact) }.getOrNull()
+                    if (env != null) {
+                        val d = env.opt("data")
+                        if (d is JSONObject || d is JSONArray) {
+                            dataValue = jsonToJs(cx, scope, d)
+                        }
+                        if (env.has("summary")) summary = env.optString("summary")
+                        if (env.has("latex")) latex = env.optString("latex")
+                    }
+                }
+                ScriptableObject.putProperty(obj, "data", dataValue)
+                if (summary.isNotBlank()) ScriptableObject.putProperty(obj, "summary", summary)
+                if (latex.isNotBlank()) ScriptableObject.putProperty(obj, "latex", latex)
+                if (outcome.isError) ScriptableObject.putProperty(obj, "error", outcome.output)
+                return obj
+            }
+
+            fun parseArgsObject(cx: Context, scope: Scriptable, fnName: String, value: Any?): JSONObject {
+                if (value == null || value is Undefined) return JSONObject()
+                val raw = toArgJson(cx, scope, value)
+                return runCatching { JSONObject(raw) }.getOrNull()
+                    ?: throwScriptError(cx, scope, fnName + " 的参数 args 必须是对象，例如 tools." + fnName + "(\"read_file\", {path:\"a.txt\"})。")
             }
 
             val nativeInvoke = object : BaseFunction() {
@@ -174,7 +281,7 @@ class CodeModeSandbox(
                     )
                     val outcome = runTool(name, parsed)
                     if (outcome.isError) {
-                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" })
+                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" } + paramHint(name))
                     }
                     return outcome.output
                 }
@@ -209,6 +316,100 @@ class CodeModeSandbox(
                 }
             }
             ScriptableObject.putProperty(toolsObj, "call", genericCall)
+
+            val dataFn = object : BaseFunction() {
+                override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable?, args: Array<out Any?>?): Any? {
+                    val name = Context.toString(args?.getOrNull(0)).trim()
+                    if (name.isEmpty()) throwScriptError(cx, scope, "tools.data 的工具名不能为空。")
+                    if (registry.tool(name) == null) throwScriptError(cx, scope, "没有名为 " + name + " 的工具。")
+                    val parsed = parseArgsObject(cx, scope, "data", args?.getOrNull(1))
+                    toolCalls++
+                    val outcome = runTool(name, parsed)
+                    if (outcome.isError) {
+                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" } + paramHint(name))
+                    }
+                    return outcomeToJs(cx, scope, outcome)
+                }
+            }
+            ScriptableObject.putProperty(toolsObj, "data", dataFn)
+
+            val tryFn = object : BaseFunction() {
+                override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable?, args: Array<out Any?>?): Any? {
+                    val name = Context.toString(args?.getOrNull(0)).trim()
+                    if (name.isEmpty()) {
+                        return outcomeToJs(cx, scope, ToolOutcome("tools.try 的工具名不能为空。", true))
+                    }
+                    if (registry.tool(name) == null) {
+                        return outcomeToJs(cx, scope, ToolOutcome("没有名为 " + name + " 的工具，请先用 code_search 查工具名。", true))
+                    }
+                    val parsed = try {
+                        parseArgsObject(cx, scope, "try", args?.getOrNull(1))
+                    } catch (e: JavaScriptException) {
+                        return outcomeToJs(cx, scope, ToolOutcome("tools.try 的 args 参数格式错误，必须是参数对象。", true))
+                    }
+                    toolCalls++
+                    return outcomeToJs(cx, scope, runTool(name, parsed))
+                }
+            }
+            ScriptableObject.putProperty(toolsObj, "try", tryFn)
+
+            val batchFn = object : BaseFunction() {
+                override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable?, args: Array<out Any?>?): Any? {
+                    val rawArray = args?.getOrNull(0)
+                    if (rawArray !is NativeArray) {
+                        throwScriptError(cx, scope, "tools.batch 的参数必须是数组：[{tool:\"工具名\", args:{...}}]。")
+                    }
+                    val length = rawArray.length.toInt()
+                    if (length == 0) return cx.newArray(scope, emptyArray<Any?>())
+                    if (length > 32) {
+                        throwScriptError(cx, scope, "tools.batch 一次最多 32 个调用（当前 " + length + " 个），请分批执行。")
+                    }
+                    val requests = ArrayList<Pair<String, JSONObject>>(length)
+                    for (i in 0 until length) {
+                        val elem = rawArray.get(i)
+                        if (elem !is Scriptable) {
+                            throwScriptError(cx, scope, "tools.batch 第 " + (i + 1) + " 项不是对象，应为 {tool:\"工具名\", args:{...}}。")
+                        }
+                        val toolProp = ScriptableObject.getProperty(elem, "tool")
+                        val altProp = ScriptableObject.getProperty(elem, "name")
+                        val rawName = when {
+                            toolProp != null && toolProp !is Undefined -> Context.toString(toolProp).trim()
+                            altProp != null && altProp !is Undefined -> Context.toString(altProp).trim()
+                            else -> ""
+                        }
+                        if (rawName.isEmpty()) {
+                            throwScriptError(cx, scope, "tools.batch 第 " + (i + 1) + " 项缺少 tool 字段（工具名）。")
+                        }
+                        if (registry.tool(rawName) == null) {
+                            // 未知工具放进结果数组作为失败项，而不是中断整批
+                            requests.add(rawName to JSONObject().put("__batch_unknown_tool__", true))
+                            continue
+                        }
+                        val parsed = parseArgsObject(cx, scope, "batch", ScriptableObject.getProperty(elem, "args"))
+                        requests.add(rawName to parsed)
+                    }
+                    // 未知工具单独走错误项，其余走批量桥；保持输入顺序
+                    val results = arrayOfNulls<Any?>(requests.size)
+                    val validIndices = mutableListOf<Int>()
+                    val validRequests = mutableListOf<Pair<String, JSONObject>>()
+                    requests.forEachIndexed { i, (n, a) ->
+                        if (a.optBoolean("__batch_unknown_tool__", false)) {
+                            toolCalls++
+                            results[i] = outcomeToJs(cx, scope, ToolOutcome("没有名为 " + n + " 的工具，请先用 code_search 查工具名。", true))
+                        } else {
+                            validIndices.add(i)
+                            validRequests.add(n to a)
+                        }
+                    }
+                    val outcomes = runToolsBatch(validRequests)
+                    validIndices.forEachIndexed { k, originalIndex ->
+                        toolCalls++
+                        results[originalIndex] = outcomeToJs(cx, scope, outcomes[k])
+                    }
+                    return cx.newArray(scope, results)
+                }
+            }
+            ScriptableObject.putProperty(toolsObj, "batch", batchFn)
             ScriptableObject.putProperty(scope, "tools", toolsObj)
 
             val consoleBuilder = StringBuilder()
@@ -277,9 +478,12 @@ class CodeModeSandbox(
                 )
             }
             val limited = if (combined.length > outputCap) {
-                combined.take(outputCap) +
-                    "\n…（脚本输出已截断展示，原长 " + combined.length + " 字符，仅显示前 " + outputCap +
-                    " 字符；请在脚本里只打印或返回需要的摘要）"
+                val headLen = (outputCap * 2) / 3
+                val tailLen = (outputCap - headLen) / 2
+                combined.take(headLen) +
+                    "\n…（脚本输出过长已省略中段，原长 " + combined.length + " 字符，显示头 " + headLen +
+                    " + 尾 " + tailLen + " 字符；请在脚本里只 return 汇总结论或关键字段）\n" +
+                    combined.takeLast(tailLen)
             } else {
                 combined
             }

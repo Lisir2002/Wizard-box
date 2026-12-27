@@ -406,7 +406,7 @@ class CodeModeTest {
         sandbox: CodeModeSandbox = CodeModeSandbox(),
         tracker: CodeProgressTracker = CodeProgressTracker(),
         ledger: CodeStageLedger? = null,
-    ): CodeExecutionResult = sandbox.execute(code, registry, tracker, ledger, invoke)
+    ): CodeExecutionResult = sandbox.execute(code, registry, tracker, ledger, null, invoke)
 
     @Test
     fun 拆分后的工具按职责转发到对应宿主操作() = runBlocking {

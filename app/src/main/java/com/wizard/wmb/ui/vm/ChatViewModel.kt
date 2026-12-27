@@ -58,6 +58,11 @@ import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.net.AiChatEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -385,6 +390,7 @@ class ChatViewModel(
 
     /** Code Mode 脚本沙箱：单例复用，每次执行都会新建独立的全局作用域与资源限制 */
     private val codeModeSandbox = CodeModeSandbox()
+    private val codeModeResultCache = com.wizard.wmb.core.agent.ToolResultCache()
 
     /** 清掉上一次的错误横幅 */
     fun dismissError() {
@@ -1088,6 +1094,15 @@ class ChatViewModel(
                         foldedRounds = true
                         return compressOutcome
                     }
+                    val cacheScope = "$workspaceId:$conversationId"
+                    val cacheAllowed = codeModeResultCache.isCacheable(name, innerTool.requiresApproval(innerArgs))
+                    if (cacheAllowed) {
+                        val cached = codeModeResultCache.get(cacheScope, name, innerArgs)
+                        if (cached != null) {
+                            appendInnerOp(name, innerArgs, "$summary · 缓存命中", cached)
+                            return cached
+                        }
+                    }
                     setOuterProgress("调用 $name · " + summary.take(80))
                     val innerOutcome = try {
                         withContext(
@@ -1122,8 +1137,97 @@ class ChatViewModel(
                         loopState.record(pseudoCall, innerArgs)
                     }
                     recordCallHistory(name, innerArgs, innerOutcome, callHistory)
+                    if (CodeModePolicy.isStateChange(name)) {
+                        codeModeResultCache.onStateChange()
+                    } else if (cacheAllowed && !innerOutcome.isError) {
+                        codeModeResultCache.put(cacheScope, name, innerArgs, innerOutcome)
+                    }
                     appendInnerOp(name, innerArgs, summary, innerOutcome)
                     return innerOutcome
+                }
+
+                /**
+                 * tools.batch 的宿主侧批量桥：
+                 * - 全部条目均为只读、免审批且非会话控制工具时：循环保护/缓存/界面操作项在主上下文串行记账，
+                 *   仅最耗时的 innerTool.run 放到 IO 并发执行（上限 6），最后按输入顺序返回；
+                 * - 混有任何副作用或需审批工具时：严格按输入顺序逐个走 handleInner，避免副作用乱序或并发弹审批。
+                 */
+                suspend fun handleInnerBatch(batch: List<Pair<String, JSONObject>>): List<ToolOutcome> {
+                    if (batch.isEmpty()) return emptyList()
+                    val allParallelSafe = batch.all { (n, a) ->
+                        val t = repo.codeModeRegistry.tool(n)
+                        t != null && n != ASK_USER_TOOL && n != CONTEXT_COMPRESS_TOOL &&
+                            !CodeModePolicy.isStateChange(n) && !t.requiresApproval(a)
+                    }
+                    if (!allParallelSafe) {
+                        val sequential = ArrayList<ToolOutcome>(batch.size)
+                        for ((n, a) in batch) sequential.add(handleInner(n, a))
+                        return sequential
+                    }
+
+                    val cacheScope = "$workspaceId:$conversationId"
+                    val results = arrayOfNulls<ToolOutcome>(batch.size)
+                    val toRun = mutableListOf<Int>()
+                    batch.forEachIndexed { i, (n, a) ->
+                        val t = repo.codeModeRegistry.tool(n)!!
+                        val pseudoCall = AiToolCall(id = "code_inner", name = n, arguments = a.toString())
+                        val summary = opDetail(t, pseudoCall)
+                        val blocked = checkLoopProtection(n, a, callHistory) ?: loopState.check(pseudoCall, a)
+                        if (blocked != null) {
+                            val blockedOut = ToolOutcome(blocked, false)
+                            appendInnerOp(n, a, summary, blockedOut)
+                            results[i] = blockedOut
+                            return@forEachIndexed
+                        }
+                        if (codeModeResultCache.isCacheable(n, false)) {
+                            val cached = codeModeResultCache.get(cacheScope, n, a)
+                            if (cached != null) {
+                                appendInnerOp(n, a, "$summary · 缓存命中", cached)
+                                results[i] = cached
+                                return@forEachIndexed
+                            }
+                        }
+                        toRun.add(i)
+                    }
+
+                    if (toRun.isNotEmpty()) {
+                        setOuterProgress("批量并发执行 ${toRun.size} 个工具…")
+                        val semaphore = Semaphore(6)
+                        val fresh = coroutineScope {
+                            toRun.map { i ->
+                                val (n, a) = batch[i]
+                                val t = repo.codeModeRegistry.tool(n)!!
+                                async(Dispatchers.IO) {
+                                    semaphore.withPermit {
+                                        try {
+                                            t.run(a)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (error: Throwable) {
+                                            Log.w(TOOL_LOG_TAG, "批量内部工具 $n 执行异常", error)
+                                            ToolOutcome("工具 $n 执行失败：" + (error.message ?: "未知原因"), true)
+                                        }
+                                    }
+                                }
+                            }.awaitAll()
+                        }
+                        toRun.forEachIndexed { k, originalIndex ->
+                            val (n, a) = batch[originalIndex]
+                            val t = repo.codeModeRegistry.tool(n)!!
+                            val pseudoCall = AiToolCall(id = "code_inner", name = n, arguments = a.toString())
+                            val outcome = fresh[k]
+                            if (!outcome.isError) {
+                                loopState.record(pseudoCall, a)
+                                if (codeModeResultCache.isCacheable(n, false)) {
+                                    codeModeResultCache.put(cacheScope, n, a, outcome)
+                                }
+                            }
+                            recordCallHistory(n, a, outcome, callHistory)
+                            appendInnerOp(n, a, opDetail(t, pseudoCall), outcome)
+                            results[originalIndex] = outcome
+                        }
+                    }
+                    return results.map { it ?: ToolOutcome("工具调用无返回", true) }
                 }
 
                 val stageId = args.optString("stage").trim().ifBlank { conversationId }
@@ -1154,7 +1258,15 @@ class ChatViewModel(
                                 handleInner(name, innerArgs)
                             }
                         }
-                        codeModeSandbox.execute(code, repo.codeModeRegistry, tracker, ledger, bridge)
+                        val batchBridge: (List<Pair<String, JSONObject>>) -> List<ToolOutcome> = { requests ->
+                            runInBoundContext(
+                                WorkspaceContext(workspaceId, conversationId),
+                                Dispatchers.Main.immediate,
+                            ) {
+                                handleInnerBatch(requests)
+                            }
+                        }
+                        codeModeSandbox.execute(code, repo.codeModeRegistry, tracker, ledger, batchBridge, bridge)
                     }
                     when (execution.state) {
                         CodeExecutionState.COMPLETED -> {

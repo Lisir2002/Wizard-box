@@ -231,8 +231,18 @@ class CodeStageLedger(
 
     private fun loadRecord(): CodeStageRecord {
         val existing = store.load(stageId) ?: return emptyRecord()
-        if (existing.scriptHash != scriptHash) return emptyRecord()
-        return existing
+        if (existing.scriptHash == scriptHash) return existing
+        // 模型改了脚本重跑：只继承只读且成功的调用记录，副作用与失败条目仍绑定原 scriptHash 不跨脚本回放
+        val readOnlyEntries = existing.entries.filter { !it.sideEffect && !it.isError }
+        if (readOnlyEntries.isEmpty()) return emptyRecord()
+        return CodeStageRecord(
+            stageId = stageId,
+            scriptHash = scriptHash,
+            status = STATUS_RUNNING,
+            entries = readOnlyEntries,
+            finalOutput = "",
+            updatedAt = System.currentTimeMillis(),
+        )
     }
 
     private fun emptyRecord() = CodeStageRecord(
