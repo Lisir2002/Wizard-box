@@ -4,7 +4,7 @@
 # 版本都钉死，仓库索引里的包升级不会悄悄改变产物。升级任何一项都需要重新
 # 生成 rootfs，并同步更新 App 清单里的地址、体积与 SHA-256。
 # python3=3.14.11-r0 及其依赖闭包（libbz2/libexpat/libffi/libpanelw/mpdecimal/
-# sqlite-libs）供容器原生工具 wmb-tool 使用，解析自 Alpine v3.25 main aarch64。
+# sqlite-libs）供容器内 Python 3 运行时（技能脚本等）使用，解析自 Alpine v3.25 main aarch64。
 alpine-baselayout=3.8.0-r0
 alpine-baselayout-data=3.8.0-r0
 alpine-keys=2.6-r0

@@ -94,9 +94,6 @@ class LinuxEnv(private val context: Context) {
     /** 兼容旧调用：当前工作区在宿主侧对应的目录 */
     val workDir: File get() = store.workspaceRoot(activeWorkspaceId)
 
-    /** rootfs 解包目录：宿主侧读取容器内文件（如预置工具信任校验）时使用 */
-    fun rootfsDir(): File = store.rootfsDir
-
     /** 读取协程绑定的工作区；后台没有绑定时回落到当前选中的工作区 */
     private suspend fun currentWorkspaceId(): String =
         currentCoroutineContext()[WorkspaceContext]?.workspaceId ?: activeWorkspaceId
@@ -260,7 +257,7 @@ class LinuxEnv(private val context: Context) {
     /** 容器里是否有 curl；没有时 HTTP 工具会先补装，失败再用 busybox wget 兜底 */
     fun hasCurl(): Boolean = File(store.rootfsDir, "usr/bin/curl").isFile
 
-    /** 容器里是否有 Python 3（wmb-tool 容器原生工具运行时依赖） */
+    /** 容器里是否有 Python 3（供技能脚本等容器内程序使用） */
     fun hasPython3(): Boolean = File(store.rootfsDir, "usr/bin/python3").isFile
 
     /** 最近一次容器 Python 3 安装失败或缺失的诊断信息 */
@@ -284,7 +281,7 @@ class LinuxEnv(private val context: Context) {
             if (pythonInstallFailed) return@withLock false
             store.prepareDirs()
             prepareContainerDns()
-            WizardLogger.i("LinuxEnv", "为容器补充 Python 3 运行时（wmb-tool 容器工具依赖）")
+            WizardLogger.i("LinuxEnv", "为容器补充 Python 3 运行时（供技能脚本使用）")
             val result = apkMutex.withLock {
                 prepareApkMirrorLocked()
                 runInternal(
@@ -319,41 +316,17 @@ class LinuxEnv(private val context: Context) {
         }
     }
 
-    /**
-     * 环境就绪时投放容器原生工具链：wmb-tool、预置工具包与 Python 3。
-     * 任何失败只记录日志/诊断，不阻断记忆库预置。
-     */
-    suspend fun ensureContainerTooling(): Boolean {
-        if (!store.isInstalled()) return false
-        val (toolInstalled, seeded) = withContext(Dispatchers.IO) {
-            val installed = ToolProvisioning.installTool(context.assets, store.rootfsDir)
-            val count = ToolProvisioning.seedPreloaded(context.assets, store.rootfsDir)
-            installed to count
-        }
-        if (toolInstalled) {
-            WizardLogger.i("LinuxEnv", "已更新容器工具运行时 wmb-tool")
-        } else {
-            WizardLogger.w("LinuxEnv", "容器工具运行时 wmb-tool 投放失败")
-        }
-        if (seeded > 0) WizardLogger.i("LinuxEnv", "已预置 $seeded 个容器工具")
-        val pythonReady = ensurePython3()
-        if (!pythonReady) {
-            WizardLogger.w("LinuxEnv", pythonError ?: "容器 Python 3 尚未就绪，wmb-tool 无法运行")
-        }
-        return toolInstalled && pythonReady
-    }
-
-    /** 后台执行一次容器工具链投放；已有任务在跑时不重复启动 */
+    /** 后台检查并补装容器 Python 3（供技能脚本使用）；已有任务在跑时不重复启动 */
     fun ensureToolingAsync() {
         if (toolingJob?.isActive == true) return
         if (!store.isInstalled()) return
         toolingJob = scope.launch {
             try {
-                ensureContainerTooling()
+                ensurePython3()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
-                WizardLogger.w("LinuxEnv", "容器工具链投放异常：" + (error.message ?: "未知原因"))
+                WizardLogger.w("LinuxEnv", "Python 3 运行环境检查异常：" + (error.message ?: "未知原因"))
             }
         }
     }
@@ -411,7 +384,7 @@ class LinuxEnv(private val context: Context) {
         }
         if (!ready) return false
         if (isProvisioned()) {
-            ensureContainerTooling()
+            ensureToolingAsync()
             if (store.state.value !is LinuxEnvState.Ready) store.markReady()
             return true
         }
@@ -509,8 +482,8 @@ class LinuxEnv(private val context: Context) {
         } else {
             WizardLogger.w("LinuxEnv", "容器技能工具 wmb-skill 投放失败")
         }
-        // 容器原生工具链（wmb-tool + 预置工具包）与 Python 3 每次环境就绪时检查，兼容旧 rootfs
-        ensureContainerTooling()
+        // Python 3 运行时每次环境就绪时检查（供技能脚本使用），兼容旧 rootfs
+        ensurePython3()
         if (isProvisioned()) {
             val seeded = SkillProvisioning.seedPreloaded(context.assets, store.rootfsDir)
             if (seeded > 0) WizardLogger.i("LinuxEnv", "已预装 $seeded 个全局技能")

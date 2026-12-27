@@ -39,11 +39,7 @@ import com.wizard.wmb.core.model.UserSummary
 import com.wizard.wmb.core.model.VpnStatus
 import com.wizard.wmb.core.tunnel.TunnelStateHolder
 import com.wizard.wmb.linux.LinuxEnv
-import com.wizard.wmb.linux.ToolProvisioning
 import com.wizard.wmb.linux.WorkspaceContext
-import com.wizard.wmb.hostbridge.HOST_BRIDGE_RUNTIME_RELATIVE_PATH
-import com.wizard.wmb.hostbridge.HostBridgeMethodSpec
-import com.wizard.wmb.hostbridge.HostBridgeServer
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.web.WebAccountManager
 import com.wizard.wmb.core.web.WebAccountSites
@@ -77,7 +73,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.WebSocket
-import java.io.File
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 
@@ -113,8 +108,6 @@ class Repository(
 
     init {
         linuxEnv.setActiveWorkspace(workspace.activeWorkspaceId.value)
-        // 环境已就绪时也在应用启动后投放/更新容器工具链（wmb-tool、预置工具包、Python 3 检查）
-        linuxEnv.ensureToolingAsync()
     }
 
     // —— 项目工作区域转发 ——
@@ -208,37 +201,6 @@ class Repository(
 
     /** 最近一次外部分享进入收件箱的附件，供聊天界面观察并展示附件卡片 */
     val lastIncomingAttachment = MutableStateFlow<AttachmentRecord?>(null)
-
-    /**
-     * 容器与 Android 宿主之间的宿主桥 v1（回环 TCP）。
-     * 首批只暴露只读附件能力；runtime 文件写在 rootfs 固定路径供容器工具连接。
-     * 懒启动由 containerToolRunner 的 beforeExecute 触发，绑定失败不影响其他容器工具。
-     */
-    private val hostBridgeServer = HostBridgeServer(
-        runtimeFile = File(linuxEnv.rootfsDir(), HOST_BRIDGE_RUNTIME_RELATIVE_PATH),
-        methods = buildHostBridgeMethods(
-            HostBridgeHostOps(
-                attachmentList = { toolHost.attachmentList() },
-                attachmentInspect = { id -> toolHost.attachmentInspect(id) },
-                attachmentExtract = { id -> toolHost.attachmentExtract(id) },
-                attachmentRead = { id, startLine, endLine -> toolHost.attachmentRead(id, startLine, endLine) },
-                attachmentImport = { id, targetPath -> toolHost.attachmentImport(id, targetPath) },
-                documentExtract = { path, id, file, format, offset, limit ->
-                    toolHost.documentExtract(path, id, file, format, offset, limit)
-                },
-                imageSlice = { id, region, blockHeight, overlapY, cursor, limit ->
-                    toolHost.imageSlice(id, region, blockHeight, overlapY, cursor, limit)
-                },
-                videoFrames = { id, intervalSeconds, startSeconds, endSeconds, cursor, limit ->
-                    toolHost.videoFrames(id, intervalSeconds, startSeconds, endSeconds, cursor, limit)
-                },
-                jobRun = { action, command, id, offset, lines ->
-                    toolHost.jobTool(action, command, id, offset, lines)
-                },
-            ),
-        ),
-        parentScope = scope,
-    )
 
     /** 进程内保留的源文件 Uri；进程结束或跨进程后授权可能失效，不再用于重试 */
     private val retainedAttachmentUris = mutableMapOf<String, Uri>()
@@ -358,53 +320,17 @@ class Repository(
         lastIncomingAttachment.value = null
     }
 
-    /** 容器原生工具执行器：通过 wmb-tool run 执行 tool.json 工具包；宿主向工具注入当前运行中后台任务数，流式进度工具复用 runApk 锁与镜像 */
-    private val containerToolRunner = ContainerToolRunner(
-        linux = linuxEnv,
-        activeJobCount = { toolHost.activeJobCount() },
-        runApkStream = { command, timeoutMs, onOutput -> linuxEnv.runApk(command, timeoutMs, onOutput) },
-        beforeExecute = { _ ->
-            hostBridgeServer.ensureStarted().onFailure { error ->
-                WizardLogger.w("HostBridge", error.message ?: "宿主桥启动失败")
-            }
-        },
-    )
-
-    /** 容器工具目录：wmb-tool list --json → AgentTool；App 预置且未被改动的全局工具按受信任处理 */
-    private val containerToolCatalog = ContainerToolCatalog(
-        listProvider = {
-            // 每次读取目录前确保 wmb-tool / 预置工具 / Python 3 已就绪（幂等，随包工具只在首次投放）
-            linuxEnv.ensureContainerTooling()
-            containerToolRunner.list()
-        },
-        executor = containerToolRunner,
-        trustProvider = { descriptor ->
-            descriptor.scope == "global" &&
-                ToolProvisioning.isTrustedPreload(linuxEnv.rootfsDir(), descriptor.name, descriptor.path)
-        },
-        diagnosticProvider = { linuxEnv.pythonDiagnostic() },
-    )
-
-    /** 内部全部能力工具（静态 Kotlin 工具）：仅供 Code Mode 沙箱与提示词能力判断使用，不直接暴露给模型 */
+    /** 内部全部能力工具：仅供 Code Mode 沙箱 Broker 与提示词能力判断使用，不直接暴露给模型 */
     val capabilityTools: List<AgentTool> = AgentTools.registry(toolHost)
 
-    /** Code Mode 统一注册表：静态宿主工具 + 动态容器工具（wmb-tool），检索、说明与脚本内调用的唯一来源 */
-    val codeModeRegistry: CodeModeRegistry = CodeModeRegistry(
-        staticTools = capabilityTools,
-        dynamicLoader = { containerToolCatalog.load() },
-    )
+    /** Code Mode 统一注册表：检索、说明与脚本内调用的唯一来源 */
+    val codeModeRegistry: CodeModeRegistry = CodeModeRegistry(capabilityTools)
 
     /** 模型可见的工具清单：只有 Code Mode 元工具，不保留任何直连工具 */
     val agentTools: List<AgentTool> = CodeModeTools.registry(codeModeRegistry)
 
-    /**
-     * 提示词按能力名判断是否输出对应规则，而不是按模型可见的元工具判断。
-     * 已迁移到容器工具包的预置工具（如 shell/read_file）在首次目录刷新前也要算作可用能力。
-     */
-    val agentCapabilityNames: Set<String>
-        get() = capabilityTools.map { it.spec.name }.toSet() +
-            codeModeRegistry.names +
-            ContainerToolCatalog.PRELOAD_TOOL_NAMES
+    /** 提示词按能力名判断是否输出对应规则，而不是按模型可见的元工具判断 */
+    val agentCapabilityNames: Set<String> = capabilityTools.map { it.spec.name }.toSet()
 
     /** 串行执行每轮记忆审计，保证多轮快速发送时写入顺序稳定 */
     private val memoryAuditMutex = Mutex()
@@ -723,7 +649,7 @@ class Repository(
     private suspend fun recallMemoriesForPrompt(query: String): List<String> {
         // 只在记忆库已经初始化时做预检索，不在发消息路径里触发耗时的首次安装
         if (!linuxEnv.isReady() || !linuxEnv.isProvisioned()) return emptyList()
-        val outcome = toolHost.searchMemoriesForPrompt(query.take(500))
+        val outcome = toolHost.memoryTool("search", "", query.take(500), -1L, 8, "", 0.0)
         if (outcome.isError) return emptyList()
         return outcome.output.lines().mapNotNull { line ->
             val text = line.trim()

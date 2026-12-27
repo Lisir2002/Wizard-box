@@ -267,52 +267,37 @@ class VideoSupportTest {
 
     @Test
     fun `video_frames 工具已注册并转发默认参数`() = runBlocking {
-        val descriptor = com.wizard.wmb.TestToolFixtures.descriptor("video_frames")
-        assertEquals("附件与文件", descriptor.group)
-        assertEquals("json", descriptor.output)
-        assertTrue(descriptor.readOnly)
-        assertFalse(descriptor.stateChange)
-        assertEquals("never", descriptor.approvalMode)
-        val meta = descriptor.toMeta()
-        assertEquals("附件与文件", meta.group)
+        val calls = mutableListOf<List<Any?>>()
+        val host = Proxy.newProxyInstance(
+            ToolHost::class.java.classLoader,
+            arrayOf(ToolHost::class.java),
+        ) { _, method, args ->
+            if (method.name == "videoFrames") {
+                calls += args.toList().dropLast(1)
+                ToolOutcome("ok")
+            } else {
+                ToolOutcome("ok")
+            }
+        } as ToolHost
+        val registry = CodeModeRegistry(AgentTools.registry(host))
+        val tool = registry.tool("video_frames")
+        assertNotNull(tool)
+        val meta = registry.meta("video_frames")
+        assertNotNull(meta)
+        assertEquals("附件与文件", meta!!.group)
         assertTrue(meta.readOnly)
-        val props = descriptor.parameters.getJSONObject("properties")
+        val props = tool!!.spec.parameters.getJSONObject("properties")
         listOf("id", "interval_seconds", "start_seconds", "end_seconds", "cursor", "limit").forEach { key ->
             assertTrue("缺少参数 $key", props.has(key))
         }
-        assertTrue(AgentTools.registry(Proxy.newProxyInstance(ToolHost::class.java.classLoader, arrayOf(ToolHost::class.java)) { _, _, _ -> ToolOutcome("ok") } as ToolHost).isEmpty())
-
-        val calls = mutableListOf<List<Any?>>()
-        val methods = com.wizard.wmb.data.buildHostBridgeMethods(
-            com.wizard.wmb.data.HostBridgeHostOps(
-                attachmentList = { ToolOutcome("") },
-                attachmentInspect = { ToolOutcome("") },
-                attachmentExtract = { ToolOutcome("") },
-                attachmentRead = { _, _, _ -> ToolOutcome("") },
-                attachmentImport = { _, _ -> ToolOutcome("") },
-                documentExtract = { _, _, _, _, _, _ -> ToolOutcome("") },
-                imageSlice = { _, _, _, _, _, _ -> ToolOutcome("") },
-                videoFrames = { id, interval, start, end, cursor, limit ->
-                    calls += listOf<Any?>(id, interval, start, end, cursor, limit)
-                    ToolOutcome("ok")
-                },
-                jobRun = { _, _, _, _, _ -> ToolOutcome("") },
-            ),
-        )
-        val ctx = com.wizard.wmb.hostbridge.HostBridgeRequestContext("w", "t", "video.frames")
-        val ok = methods["video.frames"]!!.handler(
-            JSONObject().put("workspace_id", "w").put("task_id", "t").put("id", "att-video"),
-            ctx,
-        )
+        val ok = tool.run(JSONObject().put("id", "att-video"))
         assertFalse(ok.isError)
         assertEquals(1, calls.size)
         assertEquals(listOf<Any?>("att-video", 30, 0, 0, 0, 0), calls[0])
 
-        val invalid = com.wizard.wmb.hostbridge.HostBridgeParams.validate(
-            "video.frames",
-            JSONObject().put("workspace_id", "w").put("task_id", "t"),
-        )
-        assertNotNull(invalid)
+        val empty = tool.run(JSONObject())
+        assertTrue(empty.isError)
+        assertTrue(empty.output.contains("参数名必须是 id"))
     }
 
     // ---------- 合成样本构造 ----------

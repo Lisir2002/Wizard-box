@@ -1142,11 +1142,6 @@ class ChatViewModel(
                 }
 
                 val tracker = CodeProgressTracker()
-                // 执行前刷新容器工具目录（wmb-tool list --json），让脚本里的 tools.<容器工具> 可用；
-                // 容器不可用时保留静态宿主工具与上次快照，并在缺失工具报错里带上原因
-                repo.codeModeRegistry.refresh()?.let { refreshError ->
-                    Log.w(TOOL_LOG_TAG, "刷新容器工具目录失败：" + refreshError.take(300))
-                }
                 var decision = CodeSuspendDecision.CONTINUE
                 var outcome: ToolOutcome = ToolOutcome("脚本未产生结果", true)
                 while (decision == CodeSuspendDecision.CONTINUE) {

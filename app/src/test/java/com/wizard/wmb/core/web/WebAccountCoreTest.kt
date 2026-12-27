@@ -206,24 +206,4 @@ class WebAccountCoreTest {
         assertFalse(file.exists())
         root.deleteRecursively()
     }
-
-    @Test
-    fun 非敏感登录状态文件供容器守卫且权限0600() {
-        val root = Files.createTempDirectory("wmb-web-status-").toFile()
-        assertTrue(WebAccountFiles.writeStatus(root, "github", "logged_in"))
-        val file = File(root, ".cache/wizard-web/github.status")
-        assertTrue(file.isFile)
-        assertEquals("logged_in", file.readText())
-        assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(file.toPath()))
-        assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file.parentFile.toPath())))
-        assertTrue(WebAccountFiles.writeStatus(root, "github", "expired:登录会话已失效"))
-        assertEquals("expired:登录会话已失效", file.readText())
-        // 状态文本不允许多行/超长，且不包含 Cookie 明文
-        assertTrue(WebAccountFiles.writeStatus(root, "github", "logged_in\nsecret"))
-        assertFalse(file.readText().contains("\n"))
-        assertFalse(WebAccountFiles.writeStatus(root, "../evil", "logged_in"))
-        WebAccountFiles.deleteStatus(root, "github")
-        assertFalse(file.exists())
-        root.deleteRecursively()
-    }
 }

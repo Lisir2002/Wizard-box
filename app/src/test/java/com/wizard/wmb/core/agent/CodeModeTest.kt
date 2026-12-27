@@ -1,6 +1,5 @@
 package com.wizard.wmb.core.agent
 
-import com.wizard.wmb.TestToolFixtures
 import com.wizard.wmb.core.agent.multimodal.EncodedMedia
 import com.wizard.wmb.core.agent.multimodal.MediaKind
 import kotlinx.coroutines.runBlocking
@@ -16,11 +15,7 @@ import java.lang.reflect.Proxy
 
 class CodeModeTest {
 
-    // 静态宿主工具 + 随包预置的容器工具（tool.json 驱动的动态目录快照）
-    private val registry = CodeModeRegistry(
-        AgentTools.registry(fakeHost()),
-        dynamicLoader = { TestToolFixtures.dynamicToolSet() },
-    ).also { runBlocking { it.refresh() } }
+    private val registry = CodeModeRegistry(AgentTools.registry(fakeHost()))
 
     @Test
     fun 无直连工具且全部能力工具都已注册元信息() {
@@ -33,17 +28,11 @@ class CodeModeTest {
                 listOf(
                     "shell", "read_file", "write_file", "web_search", "scratch", "ask_user", "context_compress",
                     "memory_search", "memory_save", "memory_review", "task_memory", "workspace_status",
-                    "math_calc", "math_verify", "unit_convert", "math_algebra", "math_solve",
-                    "math_calculus", "math_discrete", "math_optimize", "math_linalg", "math_stats",
-                    "math_plot", "data_chart", "math_geometry2d", "math_solid", "apk_tool",
-                    "attachment_list", "attachment_inspect",
                 ),
             ),
         )
         assertTrue(capabilities.any { it == "extract_data" })
-        // 动态容器工具的元信息来自 tool.json，不再写进静态 METADATA；两边合并后一一对应
-        assertEquals(capabilities, registry.metadataNames())
-        assertEquals(AgentTools.registry(fakeHost()).map { it.spec.name }.toSet(), CodeModeRegistry.METADATA.keys)
+        assertEquals(capabilities, CodeModeRegistry.METADATA.keys)
         // 已拆分或收口的旧工具不再暴露
         listOf("memory", "workspace", "search_and_fetch").forEach { oldName ->
             assertNull("旧工具 $oldName 不应再注册", registry.tool(oldName))
@@ -233,7 +222,7 @@ class CodeModeTest {
             "write_file",
             writeArgs,
             ToolOutcome("written"),
-            CodeModePolicy.isStateChange("write_file", registry.tool("write_file")),
+            CodeModePolicy.isStateChange("write_file"),
         )
         assertTrue(writeProgress)
         assertEquals(1, tracker.stateChanges)
@@ -242,7 +231,7 @@ class CodeModeTest {
             "write_file",
             writeArgs,
             ToolOutcome("written"),
-            CodeModePolicy.isStateChange("write_file", registry.tool("write_file")),
+            CodeModePolicy.isStateChange("write_file"),
         )
         assertFalse(writeRepeat)
 
@@ -363,17 +352,12 @@ class CodeModeTest {
         assertTrue(CodeModePolicy.needsApproval(registry.tool("memory_review")!!, JSONObject().put("action", "approve").put("id", 1), emptySet()))
         assertFalse(CodeModePolicy.needsApproval(registry.tool("memory_review")!!, JSONObject().put("action", "pending"), emptySet()))
         assertFalse(CodeModePolicy.needsApproval(registry.tool("memory_review")!!, JSONObject().put("action", "keep_local").put("id", 1), emptySet()))
-        // 已迁移记忆工具的状态变化由 tool.json 声明，静态表不再硬编码
+        // 副作用分类按新工具粒度判定，只读检索不再算改状态
         assertFalse(CodeModePolicy.isStateChange("memory_search"))
-        assertFalse("静态表不再硬编码 memory_save", CodeModePolicy.isStateChange("memory_save"))
-        assertFalse("静态表不再硬编码 memory_review", CodeModePolicy.isStateChange("memory_review"))
-        assertTrue("memory_save 状态变化由 tool.json 声明", CodeModePolicy.isStateChange("memory_save", registry.tool("memory_save")))
-        assertTrue("memory_review 状态变化由 tool.json 声明", CodeModePolicy.isStateChange("memory_review", registry.tool("memory_review")))
-        assertFalse(CodeModePolicy.isStateChange("memory_search", registry.tool("memory_search")))
-        assertFalse(CodeModePolicy.isStateChange("memory_schema", registry.tool("memory_schema")))
+        assertTrue(CodeModePolicy.isStateChange("memory_save"))
+        assertTrue(CodeModePolicy.isStateChange("memory_review"))
         assertFalse(CodeModePolicy.isStateChange("workspace_status"))
-        assertFalse("静态表不再硬编码已迁移的 task_memory", CodeModePolicy.isStateChange("task_memory"))
-        assertTrue("task_memory 状态变更由 tool.json 声明", CodeModePolicy.isStateChange("task_memory", registry.tool("task_memory")))
+        assertTrue(CodeModePolicy.isStateChange("task_memory"))
 
         var approvals = 0
         val executed = mutableListOf<String>()
@@ -427,27 +411,35 @@ class CodeModeTest {
     @Test
     fun 拆分后的工具按职责转发到对应宿主操作() = runBlocking {
         val calls = mutableListOf<String>()
-        val dynamic = CodeModeRegistry(
-            AgentTools.registry(fakeHost()),
-            dynamicLoader = {
-                TestToolFixtures.dynamicToolSet(executor = { descriptor, args ->
-                    calls += descriptor.name + ":" + args.optString("action")
+        val host = Proxy.newProxyInstance(
+            ToolHost::class.java.classLoader,
+            arrayOf(ToolHost::class.java),
+        ) { proxy, method, args ->
+            when (method.name) {
+                "toString" -> "RecordingHost"
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> false
+                else -> {
+                    calls += method.name + ":" + (args?.firstOrNull()?.toString() ?: "")
                     ToolOutcome("ok")
-                })
-            },
-        )
-        dynamic.refresh()
-        val migrated = listOf(
-            "attachment_list", "attachment_inspect", "attachment_extract", "attachment_read",
-            "attachment_import", "document_extract", "image_slice", "video_frames",
-            "job", "ask_user", "context_compress",
-        )
-        migrated.forEach { assertNotNull("$it 应可由动态目录检索", dynamic.tool(it)) }
-        assertTrue(AgentTools.registry(fakeHost()).isEmpty())
-        dynamic.tool("job")!!.run(JSONObject().put("action", "status"))
-        assertTrue(calls.any { it == "job:status" })
-        dynamic.tool("attachment_list")!!.run(JSONObject())
-        assertTrue(calls.any { it == "attachment_list:" })
+                }
+            }
+        } as ToolHost
+        val tools = CodeModeRegistry(AgentTools.registry(host))
+        tools.tool("memory_search")!!.run(JSONObject().put("action", "search").put("query", "偏好"))
+        tools.tool("memory_save")!!.run(JSONObject().put("content", "记住偏好").put("scope", "workspace"))
+        tools.tool("memory_review")!!.run(JSONObject().put("action", "pending"))
+        tools.tool("task_memory")!!.run(JSONObject().put("action", "write").put("goal", "完成审计"))
+        tools.tool("task_memory")!!.run(JSONObject().put("action", "read"))
+        tools.tool("scratch")!!.run(JSONObject().put("action", "status"))
+        tools.tool("workspace_status")!!.run(JSONObject())
+        assertTrue(calls.contains("memoryTool:search"))
+        assertTrue(calls.contains("memoryTool:store"))
+        assertTrue(calls.contains("memoryTool:pending"))
+        assertTrue(calls.contains("scratchTool:write_memory"))
+        assertTrue(calls.contains("scratchTool:read_memory"))
+        assertTrue(calls.contains("scratchTool:status"))
+        assertTrue(calls.any { it.startsWith("workspaceStatus:") })
     }
 
     private fun fakeHost(): ToolHost = Proxy.newProxyInstance(
