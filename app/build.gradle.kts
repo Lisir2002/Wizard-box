@@ -129,7 +129,6 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:2.2.0")
     implementation("dev.chrisbanes.haze:haze-glass:2.2.0")
     // 3D 品牌形象「墨墨」：SceneView 4.x（Compose + Filament）实时 PBR 渲染
-    implementation("io.github.sceneview:sceneview:4.83.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Code Mode 脚本沙箱：纯 Java 的 Rhino 引擎，Android 与 JVM 单测都可运行
     implementation("org.mozilla:rhino:1.7.15.1")

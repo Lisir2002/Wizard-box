@@ -9,6 +9,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,8 +21,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wizard.wmb.ui.components.Momo3D
+import com.wizard.wmb.R
 import com.wizard.wmb.ui.theme.ColorTokens
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardType
@@ -55,11 +59,10 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * 冷启动品牌动画：3D 魔盒与墨墨从盒中登场，不承载任何网络初始化。
+ * 冷启动品牌动画：应用图标居中淡入落位 + 品牌字标，不承载任何网络初始化。
  *
- * - 等 3D 模型真正落下首帧后才开始品牌字标计时，动画结束或用户跳过即淡出；
- * - 主界面已经在背后完成组合，淡出后立即进入，不等待线路或会话校验；
- * - 3D 不可用时只保留品牌底色与重试 / 跳过入口，不用 2D 墨墨替代。
+ * - 纯 Compose 图标首帧即绘制，无需等待 3D 模型加载；
+ * - 主界面已经在背后完成组合，淡出后立即进入，不等待线路或会话校验。
  */
 @Composable
 fun SplashScreen(
@@ -77,6 +80,9 @@ fun SplashScreen(
     var sceneStarted by remember { mutableStateOf(false) }
     val elapsedMs = clock.value * SPLASH_ANIMATION_MILLIS
 
+    LaunchedEffect(Unit) {
+        sceneStarted = true
+    }
     LaunchedEffect(sceneStarted) {
         if (!sceneStarted) return@LaunchedEffect
         clock.animateTo(1f, tween(SPLASH_ANIMATION_MILLIS, easing = LinearEasing))
@@ -119,15 +125,25 @@ fun SplashScreen(
                     .weight(0.68f),
                 contentAlignment = Alignment.Center,
             ) {
-                Momo3D(
-                    modifier = Modifier.fillMaxSize(),
-                    initialClip = "Splash",
-                    initialLoop = false,
-                    cameraDistance = 4.35f,
-                    cameraHeight = 1.42f,
-                    lookAtY = 1.20f,
-                    onFirstFrame = { sceneStarted = true },
-                    onSkip = skip,
+                val iconIn = FastOutSlowInEasing.transform(phase(elapsedMs, 0f, 720f))
+                Image(
+                    painter = painterResource(R.drawable.ic_momo_avatar),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(148.dp)
+                        .graphicsLayer {
+                            alpha = 0.25f + 0.75f * iconIn
+                            val s = 0.88f + 0.12f * iconIn
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .shadow(
+                            elevation = 22.dp,
+                            shape = RoundedCornerShape(34.dp),
+                            ambientColor = Color(0x449B87F5),
+                            spotColor = Color(0x5572C7FF),
+                        )
+                        .clip(RoundedCornerShape(34.dp)),
                 )
             }
             Column(
@@ -252,7 +268,7 @@ private fun SkipButton(
     }
 }
 
-/** 启动页底景：纵向色温、两团缓慢漂移的星云光、细弧轨道与稀疏星点，托住 3D 墨墨。 */
+/** 启动页底景：纵向色温、两团缓慢漂移的星云光、细弧轨道与稀疏星点，托住品牌图标。 */
 private fun DrawScope.drawSplashBackdrop(tokens: ColorTokens, elapsedMs: Float) {
     drawRect(tokens.bgBase)
     drawRect(
@@ -307,7 +323,7 @@ private fun DrawScope.drawSplashBackdrop(tokens: ColorTokens, elapsedMs: Float) 
         center = azureCenter,
     )
 
-    // 墨墨身后的柔光与缓慢旋转的细弧，给 3D 舞台一个「魔盒宇宙」的纵深
+    // 图标身后的柔光与缓慢旋转的细弧，给品牌舞台一个「魔盒宇宙」的纵深
     val cx = size.width * 0.5f
     val cy = size.height * 0.40f
     val haloRadius = size.width * 0.46f
@@ -395,8 +411,8 @@ private const val BRAND_NAME = "Wizard MagicBox"
 private const val PREFS = "wizard_splash"
 private const val KEY_INTRO_SEEN = "intro_seen"
 
-/** 3D Splash 骨骼动画 2.6s，留 0.5s 落定呼吸；首帧出现后才开始计时 */
-private const val SPLASH_ANIMATION_MILLIS = 3100
+/** 图标落位与字标展开总时长 2.1s，随后淡出进入主界面 */
+private const val SPLASH_ANIMATION_MILLIS = 2100
 private const val EXIT_MILLIS = 380
-private const val WORDMARK_START = 1850f
-private const val TAGLINE_START = 2250f
+private const val WORDMARK_START = 620f
+private const val TAGLINE_START = 920f
