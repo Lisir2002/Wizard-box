@@ -915,10 +915,9 @@ object AgentTools {
         spec = AiToolSpec(
             name = "apk_tool",
             title = "安装容器软件包",
-            description = "在容器 Alpine Linux 里快速查环境、装包与修复 apk 问题。环境摸底或服务就绪检查首选 action='check'（一次调用返回 OS/软件源/磁盘、相关命令路径与版本、未装命令、运行中进程 PID 和 MariaDB socket 是否就绪，可用 packages 过滤如 'php mariadb'，不要连开十几个 shell 跑 command -v）。" +
-                "安装前不确定包名先用 search 核对（Alpine 包名≠命令名，如 PHP CLI 已并入 php83 主包，不存在 php83-cli/php83-json；MariaDB 服务端包名 mariadb）。" +
-                "action 支持：check（一键环境快检）/ search（查包名）/ info（包详情）/ list（已装查询）/ install（把本次所需包合并一次传入，自动跳过已装包、复用本地索引缓存、失败附精确 simulate 诊断）/ update（刷新索引缓存）/ repair（备份并清理 /etc/apk/world 中不存在于软件源的旧包名残留后执行 apk fix）。" +
-                "当 install 报 N errors 或 world 残留导致反复失败时直接调 repair，不要盲目用 shell 排查；非零退出码不等于所有包都没装上，可用 check 验证已装组件后直接继续。",
+            description = "在 Alpine Linux 容器里查环境、装包、修复 apk 和启动数据库服务的一站式工具。环境摸底/服务状态检查首选 action='check'（一次返回 OS/源/磁盘、命令路径版本、进程 PID 与 MariaDB socket，可用 packages 过滤如 'php mariadb'，不要连开 shell 跑 command -v）。" +
+                "action 支持：check（一键快检）/ search（查包名）/ info（包详情）/ list（已装查询）/ install（装包，自动按本地索引把 mariadb-server→mariadb 等错误包名校正成真实包名并剔除不存在的无效名、已装自动跳过、防并发抢锁、world 残留自愈，不把 1 个错名导致整批回滚）/ update（刷新索引）/ repair（清 world 残留并 apk fix）/ service（packages 传 mariadb：自动初始化 /var/lib/mysql、绕过 openrc 后台直起 mariadbd，轮询 ping 到可用才返回）。" +
+                "启动数据库/MariaDB 服务优先用 action='service'，不要用 rc-service（容器无 openrc）或反复 sleep 探测；安装成功时若触发了包名纠正或 world 自愈会自动沉淀排障经验到记忆库。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -927,8 +926,8 @@ object AgentTools {
                         .put(
                             "action",
                             JSONObject().put("type", "string")
-                                .put("enum", JSONArray().put("check").put("search").put("info").put("list").put("install").put("update").put("repair"))
-                                .put("description", "check 一键环境快检（packages 可空或填关键词过滤）、search 搜索包、info 查看包信息、list 列出已安装包、install 安装包、update 刷新索引缓存、repair 清理 world 无效残留包名并修复"),
+                                .put("enum", JSONArray().put("check").put("search").put("info").put("list").put("install").put("update").put("repair").put("service"))
+                                .put("description", "check 一键环境快检、search 搜索包、info 详情、list 已装、install 安装（自动包名纠错与跳过已装）、update 刷新索引、repair 清理 world 残留、service 初始化并启动 MariaDB 服务"),
                         )
                         .put(
                             "packages",
@@ -940,7 +939,7 @@ object AgentTools {
         ),
         approvalCheck = { args ->
             val action = args.optString("action").trim().lowercase()
-            action == "install" || action == "update" || action == "repair"
+            action == "install" || action == "update" || action == "repair" || action == "service"
         },
         run = { args ->
             host.apkTool(
@@ -981,7 +980,7 @@ object AgentTools {
                         .put(
                             "kind",
                             JSONObject().put("type", "string")
-                                .put("description", "可选，action=search 时按记忆类型过滤：preference、fact、task、conclusion、general"),
+                                .put("description", "可选，action=search 时按记忆类型过滤：preference、fact、task、conclusion、experience（已验证排障经验）、general"),
                         )
                         .put(
                             "min_score",
@@ -1016,9 +1015,10 @@ object AgentTools {
             name = "memory_save",
             title = "保存记忆",
             description = "把一条内容保存到容器内的 PostgreSQL 向量记忆库，同一作用域内相似内容会自动去重合并。" +
-                "scope 默认 workspace（当前工作区，适合项目事实、决定与可复用结论），conversation 只在当前对话有效，" +
-                "global 是跨项目长期记忆且必须经用户审批。每轮对话结束后系统会自动审计并写入；" +
-                "只在用户明确要求立刻记住或需要主动记录时调用。",
+                "scope 默认 workspace（当前工作区，适合项目事实、决定与排障经验），conversation 只在当前对话有效，" +
+                "global 是跨项目长期记忆且必须经用户审批。排障经验规则：解决一个非显而易见的坑并【用验证命令确认真正解决后】，" +
+                "主动以 kind='experience' 写入（格式含【环境/主题 + 问题特征（含原始报错关键词）+ 已验证根因 + 已验证解法】，绝不写未验证猜测）；" +
+                "普通一步成功的常规操作不必写，日常偏好事实也无需重复调用（每轮结束后系统另有自动审计）。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -1032,7 +1032,7 @@ object AgentTools {
                         .put(
                             "kind",
                             JSONObject().put("type", "string")
-                                .put("description", "可选，记忆类型：preference 偏好、fact 事实、task 任务、conclusion 结论、general 其他，默认自动判断"),
+                                .put("description", "可选，记忆类型：preference 偏好、fact 事实、task 任务、conclusion 结论、experience 已验证排障经验、general 其他，默认自动判断"),
                         )
                         .put(
                             "scope",
@@ -1054,7 +1054,7 @@ object AgentTools {
             val error = when {
                 content.isEmpty() -> "memory_save 需要提供非空的 content（要记住的内容）。"
                 rawKind.isNotEmpty() && !MemoryRanking.isAllowedKind(rawKind) ->
-                    "memory_save 的 kind 只能是 preference、fact、task、conclusion、general；当前值「$rawKind」不合法。"
+                    "memory_save 的 kind 只能是 preference、fact、task、conclusion、experience、general；当前值「$rawKind」不合法。"
                 rawScope.isNotEmpty() && parsedScope == null ->
                     "memory_save 的 scope 只能是 global、workspace、conversation；当前值「$rawScope」不合法。"
                 else -> null

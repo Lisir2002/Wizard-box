@@ -248,6 +248,18 @@ class AllToolsRealInvocationTest {
                 "info" -> runInAlpine("apk info -a " + toks.joinToString(" ") + " 2>&1")
                 "list" -> runInAlpine(if (toks.isEmpty()) "apk info -v 2>&1" else "apk info -e " + toks.joinToString(" ") + " 2>&1")
                 "update" -> runInAlpine("apk --no-progress update 2>&1", 120)
+                "service" -> {
+                    if (ContainerServiceSpec.canonicalService(packages) == null) {
+                        ToolOutcome("暂不支持托管服务「" + packages + "」。当前支持 mariadb（兼容 mysql 别名）；容器无 openrc，其他服务用 job 直起。", true)
+                    } else {
+                        val pre = runInAlpine(ContainerServiceSpec.buildMariaPrecheckScript(), 120)
+                        when {
+                            pre.output.contains("ALREADY_RUNNING") -> ToolOutcome(ContainerServiceSpec.parseReadyServiceMessage("", "11.x", alreadyRunning = true), false)
+                            pre.output.contains("NEED_PKG:") -> ToolOutcome("MariaDB 尚未安装。请先用 apk_tool(action='install', packages='mariadb mariadb-client') 安装真实包名后再调 service。", true)
+                            else -> ToolOutcome("预检脚本输出：" + pre.output.take(300) + "（isError=" + pre.isError + "）", pre.isError)
+                        }
+                    }
+                }
                 "install" -> {
                     if (toks.isEmpty()) return@guarded ToolOutcome("缺少包名", true)
                     val check = runInAlpine("for p in " + toks.joinToString(" ") + "; do if apk info -e \"\$p\" >/dev/null 2>&1; then echo \"INSTALLED:\$p\"; fi; done")
@@ -676,6 +688,7 @@ class AllToolsRealInvocationTest {
                             invokeAndRecord(tool, "search查包", JSONObject().put("action", "search").put("packages", "curl"), true)
                             invokeAndRecord(tool, "list已装", JSONObject().put("action", "list").put("packages", "curl"), true)
                             invokeAndRecord(tool, "info详情", JSONObject().put("action", "info").put("packages", "curl"), true)
+                            runInAlpineOnHost(host, "apk del --no-progress htop >/dev/null 2>&1 || true")
                             // 先往真实 Alpine 的 /etc/apk/world 投毒两个不存在包名，验证 install 自动自愈 + 真实安装 tree
                             runInAlpineOnHost(host, "printf 'heal-poison-aaa\nheal-poison-bbb\n' >> /etc/apk/world")
                             val htopInstall = tool.run(JSONObject().put("action", "install").put("packages", "htop"))
@@ -684,10 +697,34 @@ class AllToolsRealInvocationTest {
                             if (!htopInstall.output.contains("自动自愈")) failures.add("apk_tool 投毒后未触发自愈清理: ${htopInstall.output.take(200)}")
                             invokeAndRecord(tool, "install重复安装秒回", JSONObject().put("action", "install").put("packages", "htop"), true)
                             invokeAndRecord(tool, "非法action拒绝", JSONObject().put("action", "bogus_action").put("packages", "htop"), false)
+                            invokeAndRecord(tool, "service不支持的服务清晰拒绝", JSONObject().put("action", "service").put("packages", "curl"), false)
+                            invokeAndRecord(tool, "service预检识别未装mariadb并给安装指引", JSONObject().put("action", "service").put("packages", "mariadb"), false)
+                            // 用真实 Alpine BusyBox ash 对生产环境脚本做 sh -n 语法验证，并跑真实预检脚本未装库分支
+                            run {
+                                val scripts = listOf(
+                                    ApkPackageNames.buildResolutionScript(listOf("mariadb-server", "htop")),
+                                    ContainerServiceSpec.buildMariaPrecheckScript(),
+                                    ContainerServiceSpec.mariaDaemonCommand(),
+                                    ContainerServiceSpec.mariaReadyScript(),
+                                )
+                                scripts.forEachIndexed { idx, sc ->
+                                    val b64 = java.util.Base64.getEncoder().encodeToString(sc.toByteArray(Charsets.UTF_8))
+                                    val r = runBlocking { (host as RealJvmHost).runInAlpinePublic("echo '$b64' | base64 -d > /tmp/wmb-sc.sh && /bin/sh -n /tmp/wmb-sc.sh && echo BUSYBOX_SYNTAX_OK; rm -f /tmp/wmb-sc.sh") }
+                                    val ok = !r.isError && r.output.contains("BUSYBOX_SYNTAX_OK")
+                                    records.add(CallRecord(name, "生产脚本#" + idx + " BusyBox sh -n 语法校验", 1, !ok, r.output.take(120), null))
+                                    if (!ok) failures.add("apk_tool 生产脚本 $idx BusyBox sh -n 失败: " + r.output.take(200))
+                                }
+                            }
                             } finally {
                                 runInAlpineOnHost(host, "sed -i '/heal-poison-/d' /etc/apk/world")
                             }
                             } }
+                        }
+                        "memory_save" -> {
+                            invokeAndRecord(tool, "保存已验证排障经验kind=experience", JSONObject()
+                                .put("content", ExperienceMemory.buildContent("Alpine apk 包名", "Alpine 3.25", "mariadb-server 不存在", "真实包名是 mariadb", "用 apk_tool install mariadb"))
+                                .put("kind", "experience").put("scope", "workspace"), true)
+                            invokeAndRecord(tool, "非法kind拒绝并提示experience", JSONObject().put("content", "x").put("kind", "bogus_kind"), false)
                         }
                         "todo" -> {
                             val items = JSONArray()

@@ -19,40 +19,46 @@ class LoopGuardTest {
         JSONObject().put("path", path).put("content", content)
 
     @Test
-    fun 同一路径重复写入被拦截() {
+    fun 同一路径完全相同内容重复写入被拦截但修改后重写放行() {
         val guard = LoopState()
-        val (call, args) = write("/root/index.html", "<html><body>页面内容页面内容页面内容</body></html>")
+        val original = "package blog\n\nfun render(title: String): String = \"<h1>\$title</h1>\"\n".repeat(20)
+        val (call, args) = write("/root/index.php", original)
         assertNull(guard.check(call, args))
         guard.record(call, args)
         assertNotNull(guard.check(call, args))
+
+        // 同一路径做合理修改后整体重写不应被一刀切拦截（允许模型重写自己的代码）
+        val revised = original + "\n// fixed footer\n"
+        assertNull(guard.check(call, write("/root/index.php", revised).second))
     }
 
     @Test
-    fun 换路径写入高度相似页面被拦截而不同文件正常() {
+    fun 不同页面共享模板或连接代码绝不因跨文件相似度被误杀() {
         val guard = LoopState()
-        val html = "<!doctype html><html><head><meta charset=utf-8><title>个人主页</title><style>body{margin:0;font-family:system-ui;background:#111;color:#eee}</style></head><body><header><h1>你好，欢迎来到我的个人主页</h1></header><main><p>这是个人介绍页面内容，展示我的作品、经历和联系方式。</p></main></body></html>"
-        val (call, args) = write("/root/index.html", html)
-        guard.record(call, args)
+        val header = "<?php\nrequire_once 'config.php';\n\$pdo = new PDO(\$dsn, DB_USER, DB_PASS);\n" +
+            "function e(\$s){ return htmlspecialchars(\$s, ENT_QUOTES); }\n?>\n"
+        val adminBody = header + "<div class='admin'><h1>文章列表</h1><table>" + "<tr><td>列表项</td></tr>".repeat(80) + "</table></div>"
+        val editBody = header + "<div class='admin'><h1>编辑文章</h1><form method='post'>" + "<input type='text' name='title'/>".repeat(80) + "</form></div>"
 
-        val (similarCall, similarArgs) = write("/root/site/index.html", html.replace("个人主页", "我的主页"))
-        assertNotNull(guard.check(similarCall, similarArgs))
+        val (adminCall, adminArgs) = write("/root/blog/admin.php", adminBody)
+        guard.record(adminCall, adminArgs)
 
-        val (cssCall, cssArgs) = write("/root/site/style.css", "body { margin: 0; font-family: system-ui; background: #111; color: #f5f5f5; }")
-        assertNull(guard.check(cssCall, cssArgs))
+        val (editCall, editArgs) = write("/root/blog/admin_edit.php", editBody)
+        assertNull("admin_edit.php 不应被误判为与 admin.php 重复", guard.check(editCall, editArgs))
     }
 
     @Test
-    fun 连续环境探测命令被拦截() {
+    fun 环境探测前六次放行第七次拦截且apk检查不拦截() {
         val guard = LoopState()
         val call = AiToolCall("c", "shell", "{}")
-        val first = JSONObject().put("command", "which python3 node git")
-        val second = JSONObject().put("command", "command -v python3")
-        val third = JSONObject().put("command", "which python3")
-        assertNull(guard.check(call, first))
-        guard.record(call, first)
-        assertNull(guard.check(call, second))
-        guard.record(call, second)
-        assertNotNull(guard.check(call, third))
+        repeat(6) { i ->
+            assertNull("第 ${i + 1} 次探测应放行", guard.check(call, JSONObject().put("command", "command -v python3 php")))
+            guard.record(call, JSONObject().put("command", "command -v python3 php"))
+        }
+        assertNotNull("第 7 次探测应拦截", guard.check(call, JSONObject().put("command", "which python3")))
+
+        val apkCmd = JSONObject().put("command", "apk info -e mariadb && which mariadbd")
+        assertNull(guard.check(call, apkCmd))
     }
 
     @Test

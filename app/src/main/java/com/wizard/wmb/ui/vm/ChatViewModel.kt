@@ -164,7 +164,6 @@ internal fun <T> runInBoundContext(
 /** 一次回答内的进度记录，用来识别更换路径或命令后仍然原地打转的调用 */
 internal class LoopState {
     private val writtenPaths = mutableMapOf<String, String>()
-    private val writeSamples = mutableListOf<Pair<String, String>>()
     private var probeCount = 0
 
     fun check(call: AiToolCall, args: JSONObject): String? {
@@ -174,23 +173,12 @@ internal class LoopState {
                 val path = normalizePath(args.optString("path"))
                 val content = args.optString("content")
                 if (path.isEmpty() || content.isBlank()) return null
-                if (path in writtenPaths) {
-                    return "循环保护：文件 $path 已在本轮成功写入，不会重复覆盖。请直接进行下一步（启动服务、验证访问或回复用户）；" +
-                        "需要局部修改请用 edit_file，不要重新生成整份文件。"
-                }
-                if (content.length >= 150) {
-                    val current = bigrams(content)
-                    writeSamples.forEach { (prevPath, prevContent) ->
-                        val prev = bigrams(prevContent)
-                        if (prev.isNotEmpty() && current.isNotEmpty()) {
-                            val common = current.count { it in prev }
-                            val similarity = common.toDouble() / (current.size + prev.size - common).coerceAtLeast(1)
-                            if (similarity >= 0.45) {
-                                return "循环保护：本次写入内容与已写入的 $prevPath 高度相似（重复度约 " +
-                                    ((similarity * 100).toInt()) + "%），已保留原文件，不会重复生成。请基于已有文件继续下一步，" +
-                                    "例如启动服务并验证，不要再次写入相似页面。"
-                            }
-                        }
+                val previous = writtenPaths[path]
+                if (previous != null) {
+                    val similarity = similarity(previous, content)
+                    if (content == previous || similarity >= 0.995) {
+                        return "循环保护：$path 已在本次任务中写入过几乎完全相同的内容，未重复覆盖。若要修改已有文件请用 edit_file 做局部替换，追加内容请用 write_file(append=true)；" +
+                            "不同页面（如 admin.php 与 admin_edit.php）共享样式或连接代码是正常的，其他页面请继续正常写入。"
                     }
                 }
             }
@@ -198,9 +186,9 @@ internal class LoopState {
             "shell" -> {
                 val command = args.optString("command").trim()
                 if (isEnvironmentProbe(command)) {
-                    if (probeCount >= 2) {
-                        return "循环保护：环境探测命令已经执行过多次，结果不会变化。精简容器默认没有 python3、node、git、httpd；" +
-                            "缺少的命令直接用 apk_tool 安装，已安装的工具直接用 job 启动服务，不要继续探测。"
+                    if (probeCount >= 6) {
+                        return "循环保护：环境探测命令已经执行过 6 次以上，环境状态不会凭空变化；缺包请用 apk_tool(action='install')，" +
+                            "启动服务请用 apk_tool(action='service') 或 job 直接跑守护进程并用 ping 工具验证。"
                     }
                 }
             }
@@ -216,10 +204,6 @@ internal class LoopState {
                 val content = args.optString("content")
                 if (path.isEmpty() || content.isBlank()) return
                 writtenPaths[path] = content
-                if (content.length >= 150) {
-                    writeSamples += path to content
-                    if (writeSamples.size > 12) writeSamples.removeAt(0)
-                }
             }
 
             "shell" -> {
@@ -239,10 +223,19 @@ internal class LoopState {
 
     private fun isEnvironmentProbe(command: String): Boolean {
         if (command.isEmpty()) return false
-        return Regex("^(which|type|command\\s+-v|ls\\s+/|find\\s+/)\\b").containsMatchIn(command) ||
+        if (command.contains("apk ") || command.contains("apk_tool")) return false
+        return Regex("^(which|type|command\\s+-v|ls\\s+/|find\\s+)\\b").containsMatchIn(command) ||
             command.contains(" 2>/dev/null; which ") ||
             command.contains("; which ") ||
             command.contains(" && which ")
+    }
+
+    private fun similarity(a: String, b: String): Double {
+        val setA = bigrams(a)
+        val setB = bigrams(b)
+        if (setA.isEmpty() || setB.isEmpty()) return 0.0
+        val common = setA.count { it in setB }
+        return common.toDouble() / (setA.size + setB.size - common).coerceAtLeast(1)
     }
 
     private fun bigrams(text: String): Set<String> {
@@ -607,7 +600,46 @@ class ChatViewModel(
         val usedCallIds = mutableSetOf<String>()
         val loopState = LoopState()
         var consecutiveBlocked = 0
+        var extraRoundHint = ""
+        var streamRetryCount = 0
+        var prematureStopCount = 0
         val lastUserText = initialHistory.lastOrNull { it.role == ChatRole.User }?.text.orEmpty()
+        val isContinuationRequest = Regex(
+            """^\s*(继续|请继续|接着做|接着写|继续执行|继续写|接着|继续吧|continue|go on)\s*[。！!.~～]*\s*$""",
+            RegexOption.IGNORE_CASE,
+        ).matches(lastUserText)
+
+        // 用户发「继续」时，把上一轮中断前的真实进度与未完成清单交给模型，杜绝只回一句“继续写 xxx：”就结束
+        val continuationContext = if (isContinuationRequest) {
+            val lastAssistant = initialHistory.dropLastWhile { it.role != ChatRole.Assistant }.lastOrNull()
+            val autoTodo = com.wizard.wmb.core.agent.TodoResolver.forComposer(initialHistory, true)
+                ?: com.wizard.wmb.core.agent.TodoResolver.latest(initialHistory)
+            val todoLines = autoTodo?.let { st ->
+                val lines = st.items.mapIndexed { i, item ->
+                    val icon = when (item.status) { "completed" -> "✓"; "in_progress" -> "▶"; "cancelled" -> "—"; else -> "○" }
+                    "$icon ${i + 1}. [${item.status}] ${item.content}"
+                }
+                "当前任务清单：\n" + lines.joinToString("\n")
+            }.orEmpty()
+            val lastOpsSummary = lastAssistant?.blocks
+                ?.filterIsInstance<ChatBlock.Operations>()
+                ?.flatMap { it.items }
+                ?.takeLast(8)
+                ?.joinToString("\n") { op ->
+                    "- ${op.name} [${op.state}] ${op.detail.take(80)} => ${op.output.take(180).replace('\n', ' ')}"
+                }.orEmpty()
+            val lastText = lastAssistant?.let { fallbackReplyContext(it).take(1200) }.orEmpty()
+            buildString {
+                appendLine("## 续跑上下文（用户要求「继续」）")
+                appendLine("上一轮回答在执行途中因轮次/输出截断/外部中断暂停。你必须直接接着推进剩余工作：")
+                appendLine("1. 第一轮回复必须立即发起工具调用（code_execute 等），严禁只输出一句计划（如「继续写 xxx：」）就结束本轮。")
+                appendLine("2. 写文件前先检查已有文件内容/大小，避免覆盖已完成代码；单个文件较大时用 write_file 写首段再 edit_file/append 分段追加，或拆成多次脚本。")
+                if (todoLines.isNotEmpty()) appendLine(todoLines)
+                if (lastOpsSummary.isNotEmpty()) appendLine("上一轮末尾操作记录：\n" + lastOpsSummary)
+                if (lastText.isNotBlank()) appendLine("上一轮末尾文本：\n" + lastText)
+            }
+        } else ""
+
         val promptStarted = System.currentTimeMillis()
         val agentPrompt = runCatching {
             repo.buildAgentPrompt(model, lastUserText, workspaceId, conversationId)
@@ -635,9 +667,39 @@ class ChatViewModel(
         var round = 0
         while (true) {
             if (round >= MAX_ROUNDS) {
-                throw IllegalStateException(
-                    "工具调用已达到本轮上限（" + MAX_ROUNDS + " 轮），已暂停继续执行。可以发送「继续」让我接着处理。",
+                // 触顶不再抛异常导致整轮报错中断：给出带真实进度与剩余清单的正常收尾，用户发「继续」即可无缝接上
+                val autoTodo = com.wizard.wmb.core.agent.TodoResolver.forComposer(initialHistory, true)
+                    ?: com.wizard.wmb.core.agent.TodoResolver.latest(initialHistory)
+                val pendingSummary = autoTodo?.items
+                    ?.mapIndexedNotNull { i, item -> if (item.status != "completed" && item.status != "cancelled") "${i + 1}. ${item.content}" else null }
+                    ?.joinToString("\n").orEmpty()
+                currentSegmentId = UUID.randomUUID().toString()
+                liveThinking = null
+                liveReply = StringBuilder(
+                    buildString {
+                        appendLine("已连续推进 $MAX_ROUNDS 轮工具操作，先在这里做一次进度小结（工作区里的文件与服务状态均已保留，不会丢失）。")
+                        val recentOps = toolRounds.takeLast(8).flatMap { r ->
+                            r.calls.mapIndexed { idx, c ->
+                                val res = r.results.getOrNull(idx)
+                                "- ${c.name}：" + (res?.output?.take(100)?.replace('\n', ' ') ?: "已执行")
+                            }
+                        }
+                        if (recentOps.isNotEmpty()) {
+                            appendLine()
+                            appendLine("最近完成的动作：")
+                            recentOps.forEach { appendLine(it) }
+                        }
+                        if (pendingSummary.isNotBlank()) {
+                            appendLine()
+                            appendLine("尚未完成的清单项：")
+                            appendLine(pendingSummary)
+                        }
+                        append("\n直接回复「继续」，我会从当前进度接着往下做（无需重新安装或重写已完成部分）。")
+                    }
                 )
+                liveReplyKind = ChatReplyKind.Final
+                finalizeSegment()
+                return
             }
             round++
             if (round > 1) {
@@ -660,6 +722,7 @@ class ChatViewModel(
             val calls = mutableListOf<AiToolCall>()
             val thinkingBlocks = mutableListOf<String>()
             val reasoningItems = LinkedHashMap<String, String>()
+            var streamIncompleteReason: String? = null
             var streamOpsId: String? = null
             var streamOpsStartedAt = 0L
             val streamOpsItems = LinkedHashMap<String, ChatOp>()
@@ -678,6 +741,14 @@ class ChatViewModel(
                 append(agentPrompt.text)
                 if (scratchUpdate.isNotEmpty()) append(scratchUpdate)
                 if (progress.isNotEmpty()) append(progress)
+                if (round <= 3 && continuationContext.isNotEmpty()) {
+                    append("\n\n")
+                    append(continuationContext)
+                }
+                if (extraRoundHint.isNotEmpty()) {
+                    append("\n\n## 本轮执行约束\n")
+                    append(extraRoundHint)
+                }
             }
             val mediaPlan = repo.resolveMediaPlan(history)
             val projectedHistory = history.map { message ->
@@ -741,6 +812,10 @@ class ChatViewModel(
 
                     is AiChatEvent.ThinkingBlock -> thinkingBlocks += event.raw
 
+                    is AiChatEvent.StreamIncomplete -> {
+                        streamIncompleteReason = event.reason
+                    }
+
                     AiChatEvent.Done -> Unit
 
                     // 模型不支持多模态看图：提示文案已由客户端整理好，登记能力后直接抛给用户看
@@ -749,6 +824,37 @@ class ChatViewModel(
                         throw IllegalStateException(event.message)
                     }
                 }
+            }
+
+            val incompleteReason = streamIncompleteReason
+            if (incompleteReason != null) {
+                // 流提前断开或输出达到 token 上限：半截工具参数绝不执行，保留已流出文字为中间回复并自动续写
+                val partialText = liveReply?.toString().orEmpty()
+                if (partialText.isNotBlank()) {
+                    liveReplyKind = ChatReplyKind.Intermediate
+                    finalizeSegment()
+                } else {
+                    liveThinking = null
+                    liveReply = null
+                }
+                streamRetryCount++
+                if (streamRetryCount > MAX_STREAM_RETRIES) {
+                    throw IllegalStateException(
+                        "模型流式响应连续 ${MAX_STREAM_RETRIES} 次中途截断（$incompleteReason）。" +
+                            "已保留已完成的文字与操作，请发送「继续」接着处理，或把当前任务再拆小一点。",
+                    )
+                }
+                WizardLogger.w(TOOL_LOG_TAG, "流式响应未完成（$incompleteReason），自动续写第 $streamRetryCount 次")
+                extraRoundHint = buildString {
+                    append("上一轮模型响应因「$incompleteReason」未完整结束，其未完整输出的工具调用尚未执行（不要假定它们已执行）。")
+                    append("请立刻直接输出完整、合法的 JSON 参数工具调用推进剩余任务；单个 write_file 的 content 控制在 4000 字符以内，大文件分多次 append=true 或 edit_file 追加，")
+                    append("不要在调用工具前写长篇铺垫文字。")
+                    if (partialText.isNotBlank()) {
+                        append("你上一轮未说完的文字结尾是「${partialText.takeLast(120)}」，如需继续正文请自然衔接，不要重复已输出段落。")
+                    }
+                }
+                round-- // 传输/截断重试不占用户任务的工具轮次预算
+                continue
             }
 
             if (calls.isNotEmpty()) {
@@ -765,7 +871,40 @@ class ChatViewModel(
                 calls.clear()
                 calls.addAll(normalized)
             }
+            extraRoundHint = ""
+            streamRetryCount = 0
+
             if (calls.isEmpty()) {
+                val replyNow = liveReply?.toString().orEmpty().trim()
+                // 防「半截收尾」：续跑请求或未完成任务清单下，模型只说一句「继续写 xxx：」就结束时，自动推它一把继续调工具
+                val autoTodo = com.wizard.wmb.core.agent.TodoResolver.forComposer(initialHistory, true)
+                    ?: com.wizard.wmb.core.agent.TodoResolver.latest(initialHistory)
+                val hasUnfinishedTodo = autoTodo?.items?.any { it.status == "pending" || it.status == "in_progress" } == true
+                val cliffhanger = replyNow.isEmpty() || replyNow.length < 160 ||
+                    replyNow.endsWith("：") || replyNow.endsWith(":") || replyNow.endsWith("，") || replyNow.endsWith(",")
+                val explicitDoneOrQuestion = listOf("全部完成", "已完成并验证", "已完成部署", "请确认", "需要我继续", "请问", "告诉我").any { replyNow.contains(it) }
+                if (prematureStopCount < 2 && (isContinuationRequest || hasUnfinishedTodo) && cliffhanger && !explicitDoneOrQuestion) {
+                    prematureStopCount++
+                    liveReplyKind = ChatReplyKind.Intermediate
+                    finalizeSegment()
+                    if (replyNow.isNotEmpty()) {
+                        history = history + ChatMessage(
+                            id = UUID.randomUUID().toString(),
+                            role = ChatRole.Assistant,
+                            text = replyNow,
+                            createdAt = System.currentTimeMillis(),
+                        )
+                    }
+                    history = history + ChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = ChatRole.User,
+                        text = "［继续执行］你刚才没有发出任何工具调用就停在了半句计划上，任务还没有完成。请立刻调用 code_execute（内部用 write_file/edit_file/shell/apk_tool 等）直接接着执行下一步，不要只输出计划文字。",
+                        createdAt = System.currentTimeMillis() + 1L,
+                    )
+                    extraRoundHint = "立即调用工具执行你刚才说要做的下一步；严禁只写一句计划或冒号结尾的文字就结束。"
+                    round--
+                    continue
+                }
                 // 没有工具调用，这一轮就是最终答复
                 liveReplyKind = ChatReplyKind.Final
                 finalizeSegment()
@@ -795,16 +934,10 @@ class ChatViewModel(
                 it.output.startsWith("循环保护：") || it.output.contains("循环保护：")
             }
             consecutiveBlocked = if (allBlocked) consecutiveBlocked + 1 else 0
-            if (consecutiveBlocked >= 2) {
-                currentSegmentId = UUID.randomUUID().toString()
-                liveThinking = null
-                liveReply = StringBuilder(
-                    "模型连续两轮都在重复请求已经完成的写入或环境探测，已停止空转，避免继续消耗时间和额度。" +
-                        "前面的操作已经保留在当前工作区，请告诉我下一步要做什么，例如「继续启动服务」。",
-                )
-                liveReplyKind = ChatReplyKind.Final
-                finalizeSegment()
-                return
+            if (consecutiveBlocked >= 3) {
+                // 不直接杀死整轮回答，改为下轮强纠偏指令，让模型换 edit_file / append / shell 等正确方式继续完成任务
+                extraRoundHint = "你已连续多轮触发重复调用保护。禁止再发相同参数的调用；若文件已写好请立刻执行启动/验证步骤，若要改文件请用 edit_file 局部替换或 shell 处理。"
+                consecutiveBlocked = 0
             }
             toolRounds += AiToolRound(
                 text = roundText,
@@ -997,9 +1130,9 @@ class ChatViewModel(
                 }
                 val blocked = checkLoopProtection(call.name, args, callHistory)
                 if (blocked != null) {
-                    items[index] = items[index].copy(detail = codeExecuteDetail(args), state = ChatOpState.Done, output = blocked, durationMs = 0L)
+                    items[index] = items[index].copy(detail = codeExecuteDetail(args), state = ChatOpState.Failed, output = blocked, durationMs = 0L)
                     publishOps(opsId, items)
-                    results += AiToolResult(call.id, call.name, blocked, false)
+                    results += AiToolResult(call.id, call.name, blocked, true)
                     return@forEachIndexed
                 }
                 items[index] = items[index].copy(
@@ -1046,8 +1179,8 @@ class ChatViewModel(
                     val pseudoCall = AiToolCall(id = "code_inner", name = name, arguments = innerArgs.toString())
                     val blockedInner = checkLoopProtection(name, innerArgs, callHistory) ?: loopState.check(pseudoCall, innerArgs)
                     if (blockedInner != null) {
-                        appendInnerOp(name, innerArgs, opDetail(innerTool, pseudoCall), ToolOutcome(blockedInner, false))
-                        return ToolOutcome(blockedInner, false)
+                        appendInnerOp(name, innerArgs, opDetail(innerTool, pseudoCall), ToolOutcome(blockedInner, true))
+                        return ToolOutcome(blockedInner, true)
                     }
                     val summary = opDetail(innerTool, pseudoCall)
                     if (CodeModePolicy.needsApproval(innerTool, innerArgs, trustedTools)) {
@@ -1175,7 +1308,7 @@ class ChatViewModel(
                         val summary = opDetail(t, pseudoCall)
                         val blocked = checkLoopProtection(n, a, callHistory) ?: loopState.check(pseudoCall, a)
                         if (blocked != null) {
-                            val blockedOut = ToolOutcome(blocked, false)
+                            val blockedOut = ToolOutcome(blocked, true)
                             appendInnerOp(n, a, summary, blockedOut)
                             results[i] = blockedOut
                             return@forEachIndexed
@@ -1232,18 +1365,29 @@ class ChatViewModel(
                 }
 
                 val stageId = args.optString("stage").trim().ifBlank { conversationId }
-                val ledger = CodeStageLedger(FileCodeStageStore(), stageId, CodeProgressTracker.scriptHash(code))
-                ledger.completedReplayOutput()?.let { replayOutput ->
-                    items[index] = items[index].copy(
-                        detail = codeExecuteDetail(args),
-                        state = ChatOpState.Done,
-                        output = replayOutput,
-                        durationMs = 0L,
-                    )
-                    publishOps(opsId, items)
-                    results += AiToolResult(call.id, call.name, replayOutput, false)
-                    recordCallHistory(call.name, args, ToolOutcome(replayOutput, false), callHistory)
-                    return@forEachIndexed
+                val scriptHash = CodeProgressTracker.scriptHash(code)
+                val stageStore = FileCodeStageStore()
+                val explicitResume = args.optBoolean("resume", false)
+                val priorRecord = runCatching { stageStore.load(stageId) }.getOrNull()
+                val isResumeRun = explicitResume ||
+                    (priorRecord != null && priorRecord.scriptHash == scriptHash &&
+                        (priorRecord.status == CodeStageLedger.STATUS_SUSPENDED || priorRecord.status == CodeStageLedger.STATUS_RUNNING))
+                // 全新执行绝不回放旧账本（即使模型传了同名 stage 且上次已完成，也强制隔离，避免静默不执行还报成功）
+                val effectiveStageId = if (isResumeRun) stageId else "$stageId#run-" + UUID.randomUUID().toString().replace("-", "").take(10)
+                val ledger = CodeStageLedger(stageStore, effectiveStageId, scriptHash)
+                if (isResumeRun) {
+                    ledger.completedReplayOutput()?.let { replayOutput ->
+                        items[index] = items[index].copy(
+                            detail = codeExecuteDetail(args),
+                            state = ChatOpState.Done,
+                            output = replayOutput,
+                            durationMs = 0L,
+                        )
+                        publishOps(opsId, items)
+                        results += AiToolResult(call.id, call.name, replayOutput, false)
+                        recordCallHistory(call.name, args, ToolOutcome(replayOutput, false), callHistory)
+                        return@forEachIndexed
+                    }
                 }
 
                 val tracker = CodeProgressTracker()
@@ -1341,23 +1485,23 @@ class ChatViewModel(
             val blockedOuter = checkLoopProtection(call.name, args, callHistory)
             if (blockedOuter != null) {
                 items[index] = items[index].copy(
-                    state = ChatOpState.Done,
+                    state = ChatOpState.Failed,
                     output = blockedOuter,
                     durationMs = 0L,
                 )
                 publishOps(opsId, items)
-                results += AiToolResult(call.id, call.name, blockedOuter, false)
+                results += AiToolResult(call.id, call.name, blockedOuter, true)
                 return@forEachIndexed
             }
             val loopMessage = loopState.check(call, args)
             if (loopMessage != null) {
                 items[index] = items[index].copy(
-                    state = ChatOpState.Done,
+                    state = ChatOpState.Failed,
                     output = loopMessage,
                     durationMs = 0L,
                 )
                 publishOps(opsId, items)
-                results += AiToolResult(call.id, call.name, loopMessage, false)
+                results += AiToolResult(call.id, call.name, loopMessage, true)
                 return@forEachIndexed
             }
 
@@ -2088,7 +2232,8 @@ class ChatViewModel(
         private val COMMAND_PATTERN = Regex("\"command\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)(?:\"|$)")
 
         /** 一轮回答里最多允许模型来回调用工具的次数，超过后给出提示并保留过程 */
-        private const val MAX_ROUNDS = 24
+        private const val MAX_ROUNDS = 60
+        private const val MAX_STREAM_RETRIES = 3
 
         /** 工厂注入 Repository 与当前对话 id，不引入 DI 框架 */
         fun factory(repo: Repository, conversationId: String): ViewModelProvider.Factory =

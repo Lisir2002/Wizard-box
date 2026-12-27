@@ -742,4 +742,107 @@ class AiChatClientTest {
         width = 800,
         height = 1200,
     )
+
+    @Test
+    fun OpenAI流未收到DONE或finishReason提前EOF时返回StreamIncomplete不触发Done() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"继续写 admin.php：\"}}]}\n\n"),
+        )
+        server.start()
+        try {
+            val provider = AiProvider(id = "s1", name = "test", baseUrl = server.url("/v1").toString(), protocol = AiProtocol.OpenAi)
+            val events = AiChatClient.stream(provider, "m", listOf(userMessage("继续"))).toList()
+            assertTrue(events.any { it is AiChatEvent.Text && it.delta.contains("继续写") })
+            assertTrue("应发出 StreamIncomplete：" + events, events.any { it is AiChatEvent.StreamIncomplete })
+            assertFalse(events.any { it is AiChatEvent.Done })
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun OpenAI输出达到length上限时不执行半截工具参数并发出StreamIncomplete() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{\\\"path\\\":\\\"admin.php\\\"\"}}]}}]}\n\n" +
+                        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n" +
+                        "data: [DONE]\n\n",
+                ),
+        )
+        server.start()
+        try {
+            val provider = AiProvider(id = "s2", name = "test", baseUrl = server.url("/v1").toString(), protocol = AiProtocol.OpenAi)
+            val events = AiChatClient.stream(provider, "m", listOf(userMessage("写文件"))).toList()
+            assertTrue("应发出 StreamIncomplete：" + events, events.any { it is AiChatEvent.StreamIncomplete && it.reason.contains("length") })
+            assertFalse("半截参数工具调用不得下发执行", events.any { it is AiChatEvent.ToolCall })
+            assertFalse(events.any { it is AiChatEvent.Done })
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun OpenAI正常finishReason与DONE返回Done不发StreamIncomplete() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"好的\"}}]}\n\n" +
+                        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+                        "data: [DONE]\n\n",
+                ),
+        )
+        server.start()
+        try {
+            val provider = AiProvider(id = "s3", name = "test", baseUrl = server.url("/v1").toString(), protocol = AiProtocol.OpenAi)
+            val events = AiChatClient.stream(provider, "m", listOf(userMessage("你好"))).toList()
+            assertTrue(events.any { it is AiChatEvent.Done })
+            assertFalse(events.any { it is AiChatEvent.StreamIncomplete })
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun Anthropic的messageDelta的max_tokens触发StreamIncomplete而messageStop触发Done() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(
+                    "event: message_start\ndata: {\"type\":\"message_start\"}\n\n" +
+                        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"部分文字\"}}\n\n" +
+                        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}\n\n" +
+                        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+                ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(
+                    "event: message_start\ndata: {\"type\":\"message_start\"}\n\n" +
+                        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n" +
+                        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+                ),
+        )
+        server.start()
+        try {
+            val provider = AiProvider(id = "s4", name = "test", baseUrl = server.url("").toString().trimEnd('/'), protocol = AiProtocol.Anthropic, apiKey = "k")
+            val e1 = AiChatClient.stream(provider, "m", listOf(userMessage("继续"))).toList()
+            assertTrue(e1.any { it is AiChatEvent.StreamIncomplete })
+            assertFalse(e1.any { it is AiChatEvent.Done })
+            val e2 = AiChatClient.stream(provider, "m", listOf(userMessage("继续"))).toList()
+            assertTrue(e2.any { it is AiChatEvent.Done })
+            assertFalse(e2.any { it is AiChatEvent.StreamIncomplete })
+        } finally {
+            server.shutdown()
+        }
+    }
 }

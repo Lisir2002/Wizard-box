@@ -74,9 +74,9 @@ private object OrchestrationContributor : PromptContributor {
             append("- 脚本内用 tools.<工具名>({参数对象}) 调用返回输出字符串（失败抛 JS Error，错误文本附参数签名，就地修正即可）；多个只读目标优先合并为 tools.batch([{tool,args},...]) 一次执行；在 JS 里需按字段处理结果时用 tools.data(name,args) 取结构化对象，容错探测用 tools.try(name,args)。\n")
             append("- 脚本使用同步 JavaScript：通过 tools.* 调用宿主工具完成文件与网络操作，使用同步返回、循环和 JSON 处理。\n")
             if (context.hasTool("shell") || context.hasTool("apk_tool")) {
-                append("- 容器是精简 Alpine Linux：包管理器只有 apk，严禁 apt/dpkg/yum。环境与安装快速规则：①摸底/验证环境或服务状态直接用 apk_tool(action:\"check\", packages:\"php mariadb 等关键词\") 一次拿命令版本、包状态、进程 PID 和 socket 就绪，别连开多个 shell 查或写几十秒盲等循环；②装包先用 apk_tool(search) 核对包名（包名≠命令名，如 mariadb 服务端命令是 mariadbd，PHP CLI 已并入 php83 主包，不存在 php83-cli/php83-json），再把全部缺失包合并成一次 apk_tool(install)（自动跳过已装包），不要拆十几次安装；③install 非零退出不等于全没装上，先用 check 验证已装组件，报 N errors 或 world 残留时用 apk_tool(action:\"repair\") 一键清理；④服务启动等待脚本总上限 ≤15 秒（如每 1 秒查 socket/端口，就绪立即 break），已运行就不要重复启动同一服务。\n")
+                append("- 容器是精简 Alpine Linux：包管理器只有 apk，严禁 apt/dpkg/yum，无 openrc/init 勿用 rc-service。环境与安装快速规则：①摸底/验证环境或服务状态直接用 apk_tool(action:\"check\", packages:\"php mariadb\") 一次拿版本、包状态、进程与 socket 就绪；②装包直接把全部所需包合并成一次 apk_tool(action:\"install\") 调用（packages 一次给齐），它会按本地索引自动纠正错名（mariadb-server→mariadb、php83-cli→php83）、自动跳过不存在的包避免整批回滚、加锁防并发抢锁；报 N errors 或 world 残留用 apk_tool(action:\"repair\")；③启动/排查数据库服务优先 apk_tool(action:\"service\", packages:\"mariadb\")：自动初始化数据目录、绕过 init 用后台 job 启动 mariadbd 并 ping 验证，已运行直接秒回。\n")
             }
-            append("- 文件写入成功后保持局部修改；局部调整优先使用编辑工具；专用工具优先处理文件读写、搜索、编辑、补丁、差异和记忆检索，专用工具不足时再使用 shell。\n")
+            append("- 文件写入与防截断：不同页面共享样式头/PDO 连接是正常工程实践，放心分别 write_file；局部调整优先 edit_file；单个文件超约 3500 字符时用 write_file 写首段再 write_file(append=true) 或 edit_file 分段追加，避免单次超长输出被 token 上限截断；用户说「继续」时先读已有文件尾部再接着写，禁止只回一句计划就结束。\n")
             if (context.hasAnyTool("math_calc", "math_solve", "math_plot")) {
                 append("- 数学任务（求值、化简、解方程与不等式、微积分、线代、统计、数论、优化、函数图象、平面/立体几何、数据图表、单位换算）首次使用前先 code_search（或一次 code_search({names:[...]}) 核对多个 math_* / data_chart / unit_convert 工具），上下文里已有精简签名后不要重复搜索；\n")
                 append("  按结果中的「不适用」提示排除相邻工具（例如解方程不要用 math_calc、画统计图用 data_chart 而非 math_plot），精简签名不够时再 code_describe；\n")
@@ -101,7 +101,7 @@ private object OrchestrationContributor : PromptContributor {
                 append("- 不同来源冲突时并列说法与各自来源，不强行统一；证据不足、来源过期或仅二手来源时明确说明缺口与不确定性，不编造结论。\n")
             }
             append("- Code Mode 不设日常步数、调用次数或时长配额；长时间无有效进展或纯本地计算过久会挂起并附证据，可继续、中止或交模型改写；挂起三分钟未操作自动交回模型决策。\n")
-            append("- 多步骤脚本可传 stage 标识落账；续跑跳过已成功落账的调用，避免重复写入或重复副作用；循环写清退出条件，只打印或返回摘要。\n")
+            append("- code_execute 默认每次都是全新执行（传 stage 也不回放旧结果）；只有明确要继续上次挂起/中断的同一脚本才同时传 stage 和 resume=true。循环写清退出条件，只打印或返回摘要。\n")
             append("- 仅内存即将崩溃或递归爆栈时触发紧急中止；纯本地计算只按时长判断，不按 CPU 占用或步数判定。\n")
         }
     }
@@ -123,7 +123,7 @@ private object ContextMemoryContributor : PromptContributor {
         return buildString {
             append("记忆与上下文按以下规则管理：\n")
             if (hasMemory) {
-                append("- 长期记忆分三级：conversation（当前对话）、workspace（当前工作区，默认）、global（跨项目背景约束）。回忆用户偏好、历史项目或既往结论时先用 memory_search 检索；项目事实、决定与可复用结论用 memory_save 写入工作区级，只在本次对话有效的细节写入对话级，临时闲聊、模型猜测和网页原文不进入记忆；写入或提升到全局级必须先得到用户批准，待审批提升用 memory_review 查看并请用户决定批准、留在工作区或丢弃；全局记忆只作背景约束，不覆盖当前项目事实。\n")
+                append("- 长期记忆分三级：conversation（当前对话）、workspace（当前工作区，默认）、global（跨项目背景约束）。回忆用户偏好、历史项目或既往结论时先用 memory_search 检索；项目事实、决定与可复用结论用 memory_save 写入工作区级，只在本次对话有效的细节写入对话级，临时闲聊、模型猜测和网页原文不进入记忆；写入或提升到全局级必须先得到用户批准，待审批提升用 memory_review 查看并请用户决定批准、留在工作区或丢弃；全局记忆只作背景约束，不覆盖当前项目事实。非显而易见的坑（装包报错、锁冲突、服务起不来、工具异常）经排查并用验证命令确认解法后，顺手用 memory_save(kind='experience') 保存「环境/主题+问题特征含原始报错词+已验证根因+已验证解法」为工作区经验（同类坑后续会自动召回；apk 类经验系统也会自动沉淀），绝不写未验证猜测。\n")
             }
             if (hasScratch) {
                 append("- 当前任务的目标、已验证结论、下一步和产物用 task_memory 记入任务临时记忆；中断、上下文压缩或新一轮对话先用 task_memory(action=read) 恢复进度；临时目录状态与清理用 scratch；交付文件在任务结束前复制到工作区正式位置。\n")

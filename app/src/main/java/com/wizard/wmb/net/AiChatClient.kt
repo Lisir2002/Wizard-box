@@ -64,6 +64,8 @@ sealed interface AiChatEvent {
      * [message] 已是直接可展示给用户的完整提示；调用方不应再尝试 OCR 等降级路径。
      */
     data class Error(val message: String, val mediaUnsupported: Boolean = false) : AiChatEvent
+    /** 流未正常结束（连接提前关闭未收到结束标记，或输出达到 token 上限被截断），由上层决定自动续写 */
+    data class StreamIncomplete(val reason: String) : AiChatEvent
 }
 
 /**
@@ -98,6 +100,11 @@ object AiChatClient {
         .build()
 
     private class ChatRequestException(message: String) : Exception(message)
+
+    private class StreamTracker(
+        var finishReason: String = "",
+        var sawTerminal: Boolean = false,
+    )
 
     fun stream(
         provider: AiProvider,
@@ -172,9 +179,12 @@ object AiChatClient {
                         } else {
                             val source = resp.body?.source()
                             val contentType = resp.header("Content-Type").orEmpty()
+                            var isJsonResponse = false
+                            var streamTracker = StreamTracker(sawTerminal = true)
                             if (source == null) {
                                 emit(AiChatEvent.Error("上游没有返回内容"))
                             } else if (contentType.contains("application/json", ignoreCase = true)) {
+                                isJsonResponse = true
                                 consumeJson(
                                     provider = provider,
                                     responseApi = provider.responseApi && provider.protocol == AiProtocol.OpenAi,
@@ -183,7 +193,21 @@ object AiChatClient {
                                     emit = { event -> emit(event) },
                                 )
                             } else {
-                                consumeStream(provider, source, calls) { event -> emit(event) }
+                                streamTracker = consumeStream(provider, source, calls) { event -> emit(event) }
+                            }
+                            if (!errorSent && !isJsonResponse) {
+                                val lowerFinish = streamTracker.finishReason.lowercase()
+                                val lengthTruncated = lowerFinish in setOf("length", "max_tokens", "max_output_tokens")
+                                if (!streamTracker.sawTerminal || lengthTruncated) {
+                                    if (turnHasImages) VisionSupport.markSupported(provider.id, model)
+                                    emit(
+                                        AiChatEvent.StreamIncomplete(
+                                            if (lengthTruncated) "模型输出达到 token 上限（$lowerFinish）被截断"
+                                            else "模型流式响应连接提前关闭（未收到完成标记）",
+                                        ),
+                                    )
+                                    return@use
+                                }
                             }
                         }
                         calls.drain().forEach { emit(AiChatEvent.ToolCall(it)) }
@@ -1021,16 +1045,19 @@ object AiChatClient {
         source: BufferedSource,
         calls: ToolCallCollector,
         emit: (AiChatEvent) -> Unit,
-    ) {
+    ): StreamTracker {
+        val tracker = StreamTracker()
         val responseApi = provider.protocol == AiProtocol.OpenAi && provider.responseApi
         val anthropicBlocks = mutableMapOf<Int, JSONObject>()
-        readSse(source) { event, payload ->
-            handleSse(provider.protocol, responseApi, event, payload, calls, emit, anthropicBlocks)
+        val stoppedByEvent = readSse(source) { event, payload ->
+            handleSse(provider.protocol, responseApi, event, payload, calls, emit, anthropicBlocks, tracker)
         }
+        if (stoppedByEvent) tracker.sawTerminal = true
+        return tracker
     }
 
-    /** 依次读 SSE 事件；回调返回 true 表示读到终止事件，可以提前停下 */
-    private fun readSse(source: BufferedSource, onEvent: (String?, String) -> Boolean) {
+    /** 依次读 SSE 事件；返回 true 表示回调要求终止（收到终止事件），false 表示直接读到了 EOF */
+    private fun readSse(source: BufferedSource, onEvent: (String?, String) -> Boolean): Boolean {
         var event: String? = null
         val data = StringBuilder()
         while (true) {
@@ -1040,7 +1067,7 @@ object AiChatClient {
                     val stop = onEvent(event, data.toString())
                     data.setLength(0)
                     event = null
-                    if (stop) return
+                    if (stop) return true
                 } else {
                     event = null
                 }
@@ -1055,7 +1082,8 @@ object AiChatClient {
                 }
             }
         }
-        if (data.isNotEmpty()) onEvent(event, data.toString())
+        if (data.isNotEmpty() && onEvent(event, data.toString())) return true
+        return false
     }
 
     private fun handleSse(
@@ -1066,19 +1094,24 @@ object AiChatClient {
         calls: ToolCallCollector,
         emit: (AiChatEvent) -> Unit,
         anthropicBlocks: MutableMap<Int, JSONObject> = mutableMapOf(),
+        tracker: StreamTracker = StreamTracker(),
     ): Boolean {
-        if (payload.trim() == "[DONE]") return true
+        if (payload.trim() == "[DONE]") {
+            tracker.sawTerminal = true
+            return true
+        }
         val root = runCatching { JSONObject(payload) }.getOrNull() ?: return false
         return when (protocol) {
             AiProtocol.OpenAi ->
                 if (responseApi) {
                     handleResponsesEvent(event, root, calls, emit)
+                        .also { if (it) tracker.sawTerminal = true }
                 } else {
-                    handleOpenAiChunk(root, calls, emit)
+                    handleOpenAiChunk(root, calls, emit, tracker)
                 }
 
-            AiProtocol.Anthropic -> handleAnthropicEvent(event, root, calls, emit, anthropicBlocks)
-            AiProtocol.Gemini -> handleGeminiChunk(root, calls, emit)
+            AiProtocol.Anthropic -> handleAnthropicEvent(event, root, calls, emit, anthropicBlocks, tracker)
+            AiProtocol.Gemini -> handleGeminiChunk(root, calls, emit, tracker)
         }
     }
 
@@ -1086,6 +1119,7 @@ object AiChatClient {
         root: JSONObject,
         calls: ToolCallCollector,
         emit: (AiChatEvent) -> Unit,
+        tracker: StreamTracker = StreamTracker(),
     ): Boolean {
         root.optJSONObject("error")?.let { error ->
             emit(AiChatEvent.Error(error.optString("message").trim().ifBlank { "上游返回错误" }))
@@ -1102,7 +1136,12 @@ object AiChatClient {
             readOpenAiToolCalls(delta, calls)
         }
         val finish = if (choice.isNull("finish_reason")) "" else choice.optString("finish_reason")
-        return finish.isNotBlank() && finish != "null"
+        if (finish.isNotBlank() && finish != "null") {
+            tracker.finishReason = finish
+            tracker.sawTerminal = true
+            return true
+        }
+        return false
     }
 
     /** OpenAI 的工具调用分片：序号定位同一次调用，函数名与参数分别累加 */
@@ -1249,8 +1288,13 @@ object AiChatClient {
         calls: ToolCallCollector,
         emit: (AiChatEvent) -> Unit,
         blocks: MutableMap<Int, JSONObject>,
+        tracker: StreamTracker = StreamTracker(),
     ): Boolean {
         val type = root.optString("type").ifBlank { event.orEmpty() }
+        if (type == "message_delta") {
+            val sr = root.optJSONObject("delta")?.optString("stop_reason").orEmpty()
+            if (sr.isNotBlank() && sr != "null") tracker.finishReason = sr
+        }
         when (type) {
             "content_block_delta" -> {
                 val delta = root.optJSONObject("delta") ?: return false
@@ -1325,7 +1369,10 @@ object AiChatClient {
                 return true
             }
 
-            "message_stop" -> return true
+            "message_stop" -> {
+                tracker.sawTerminal = true
+                return true
+            }
         }
         return false
     }
@@ -1334,6 +1381,7 @@ object AiChatClient {
         root: JSONObject,
         calls: ToolCallCollector,
         emit: (AiChatEvent) -> Unit,
+        tracker: StreamTracker = StreamTracker(),
     ): Boolean {
         root.optJSONObject("error")?.let { error ->
             emit(AiChatEvent.Error(error.optString("message").trim().ifBlank { "上游返回错误" }))
@@ -1367,7 +1415,12 @@ object AiChatClient {
             }
         }
         val finish = if (candidate == null || candidate.isNull("finishReason")) "" else candidate.optString("finishReason")
-        return finish.isNotBlank() && finish != "null"
+        if (finish.isNotBlank() && finish != "null") {
+            tracker.finishReason = finish
+            tracker.sawTerminal = true
+            return true
+        }
+        return false
     }
 
     /** 上游没有按流式返回时，把整段 JSON 当成一次增量读取 */

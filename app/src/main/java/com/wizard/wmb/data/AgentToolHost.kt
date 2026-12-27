@@ -13,6 +13,9 @@ import com.wizard.wmb.core.web.WebLoginOutcome
 import com.wizard.wmb.core.web.WebLoginReason
 import com.wizard.wmb.core.agent.Checkpoints
 import com.wizard.wmb.core.agent.ContainerFiles
+import com.wizard.wmb.core.agent.ApkPackageNames
+import com.wizard.wmb.core.agent.ContainerServiceSpec
+import com.wizard.wmb.core.agent.ExperienceMemory
 import com.wizard.wmb.core.agent.FileDiff
 import com.wizard.wmb.core.agent.FileDiffResult
 import com.wizard.wmb.core.agent.GitHubSearchPage
@@ -111,6 +114,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1257,6 +1261,7 @@ class AgentToolHost(
         val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
         if (verb == "repair") return repairApkPackages(validName)
         if (verb == "check") return runApkEnvProbe(tokens, validName)
+        if (verb == "service") return runApkService(raw)
         val reporter = currentCoroutineContext()[ToolProgressReporter]
         val command: String
         val timeout: Long
@@ -1298,25 +1303,45 @@ class AgentToolHost(
                 if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要安装的包名，例如 curl 或 git", true)
                 val bad = tokens.firstOrNull { !validName.matches(it) }
                 if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
-                // 1. 本地已装数据库秒查（无网络）：已装的包直接跳过，全部已装则秒回不触发下载
-                val checkScript = buildString {
-                    append("for p in ").append(tokens.joinToString(" ")).append("; do ")
-                    append("if apk info -e \"\$p\" >/dev/null 2>&1; then echo \"INSTALLED:\$p\"; fi; done")
-                }
-                val localCheck = linux.run(checkScript, 30_000L)
-                val alreadyInstalled = localCheck.output.lines()
-                    .mapNotNull { line -> line.trim().removePrefix("INSTALLED:").takeIf { line.trim().startsWith("INSTALLED:") && it in tokens } }
-                    .distinct()
-                val missing = tokens.filter { it !in alreadyInstalled }
-                if (missing.isEmpty()) {
+                // 一次本地会话批量探测真实包名/别名/相近建议，1 个错名绝不拖垮整批安装
+                val probe = linux.run(ApkPackageNames.buildResolutionScript(tokens), 60_000L)
+                val resolution = ApkPackageNames.parseResolution(
+                    com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(probe.output), tokens,
+                )
+                val mapText = if (resolution.mappings.isNotEmpty()) {
+                    "已按 Alpine 实际软件源自动纠正包名：" + resolution.mappings.joinToString("、") { (a, b) -> "$a→$b" } + "。\n"
+                } else ""
+                val dropText = if (resolution.dropped.isNotEmpty()) {
+                    "\n【以下请求包名在当前软件源不存在，已跳过以免整批回滚】\n" + resolution.dropped.joinToString("\n") { d ->
+                        "- ${d.requested}" + (if (d.suggestions.isNotEmpty()) "（相近真实包名：${d.suggestions.joinToString("、")}）" else "（无相近建议，建议 search 换关键词）")
+                    }
+                } else ""
+                if (resolution.toInstall.isEmpty()) {
+                    if (resolution.dropped.isEmpty()) {
+                        return ToolOutcome(
+                            mapText + "目标包全部已安装（或已随其他包提供），跳过下载与求解（秒回）：" + tokens.joinToString("、") +
+                                "\n提示：用 apk_tool(action='check', packages='" + tokens.joinToString(" ") + "') 一次确认命令路径、进程与 socket；启动 MariaDB 用 action='service'。",
+                        )
+                    }
                     return ToolOutcome(
-                        "目标包全部已安装，跳过下载与求解（秒回）：" + tokens.joinToString("、") +
-                            "\n提示：无需重复安装，直接调用 apk_tool(action='check', packages='" + tokens.joinToString(" ") + "') 一次查看命令路径、版本、运行中进程与服务 socket 就绪状态。"
+                        mapText + "本次请求的包名经本地索引核对均不存在，未执行下载安装。" + dropText + recallApkExperiences(tokens),
+                        true,
                     )
                 }
-                // 2. 不用 --progress（避免新版进度界面吞掉逐条 ERROR），不用 --no-cache（落盘复用索引，后续安装与 search 走本地索引秒回）
-                val skippedNote = if (alreadyInstalled.isNotEmpty()) "已自动跳过本机已装包：" + alreadyInstalled.joinToString("、") + "；\n" else ""
-                return runApkInstallAndCollect(missing, skippedNote, reporter)
+                val skippedNote = buildString {
+                    if (mapText.isNotEmpty()) append(mapText)
+                    if (resolution.alreadyInstalled.isNotEmpty()) {
+                        append("已自动跳过已装包：").append(resolution.alreadyInstalled.joinToString("、")).append("；\n")
+                    }
+                }
+                return runApkInstallAndCollect(
+                    missing = resolution.toInstall,
+                    skippedNote = skippedNote,
+                    reporter = reporter,
+                    originalTokens = tokens,
+                    mappingPairs = resolution.mappings,
+                    droppedNote = dropText,
+                )
             }
 
             "update" -> {
@@ -1324,7 +1349,7 @@ class AgentToolHost(
                 timeout = 120_000L
             }
 
-            else -> return ToolOutcome("不支持的 action：" + action + "，可用 check / search / info / list / install / update / repair", true)
+            else -> return ToolOutcome("不支持的 action：" + action + "，可用 check / search / info / list / install / update / repair / service", true)
         }
         val result = if (verb == "update") {
             val parser = ApkProgressParser()
@@ -1372,8 +1397,15 @@ class AgentToolHost(
     }
 
     /** 只安装缺失包：复用本地 APKINDEX 缓存、纯文本输出，失败时自动附本地索引快速 simulate 诊断 */
-    private suspend fun runApkInstallAndCollect(missing: List<String>, skippedNote: String, reporter: ToolProgressReporter?): ToolOutcome {
-        val command = "apk --no-progress add " + missing.joinToString(" ") + " 2>&1"
+    private suspend fun runApkInstallAndCollect(
+        missing: List<String>,
+        skippedNote: String,
+        reporter: ToolProgressReporter?,
+        originalTokens: List<String> = missing,
+        mappingPairs: List<Pair<String, String>> = emptyList(),
+        droppedNote: String = "",
+    ): ToolOutcome {
+        val command = "apk --no-progress --wait 30 add " + missing.joinToString(" ") + " 2>&1"
         val parser = ApkProgressParser()
         reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = "正在解析缺失软件包…"))
         var result = linux.runApk(command, 240_000L) { chunk ->
@@ -1381,12 +1413,14 @@ class AgentToolHost(
         }
         parser.finish(result.exitCode == 0).let { reporter?.onProgress?.invoke(it) }
         var selfHealNote = ""
+        var worldRemoved = emptySet<String>()
         var body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
         val solverFailure = result.exitCode != 0 &&
             (body.contains("unable to select packages") || body.contains("no such package") || body.contains("world["))
         if (solverFailure) {
             // world 残留自动自愈：无需模型再调一轮 repair，原地备份清理后重试一次
             val (removed, cleanError) = cleanInvalidWorldPackages(Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$"))
+            worldRemoved = removed
             if (cleanError.isNotEmpty()) {
                 selfHealNote = "【world 自动清理未完成】" + cleanError + "\n"
             } else if (removed.isNotEmpty()) {
@@ -1406,13 +1440,17 @@ class AgentToolHost(
             cachedContainerToolsAt = 0L
         }
         val cleanBody = body.ifEmpty { "（没有输出）" }
+        val experienceNote = if (result.exitCode == 0) {
+            saveApkHealingExperience(originalTokens, missing, mappingPairs, worldRemoved)
+        } else ""
         val diagnosis = if (result.exitCode != 0) {
-            buildApkInstallFailureDiagnosis(missing, cleanBody)
+            buildApkInstallFailureDiagnosis(missing, cleanBody) + recallApkExperiences(originalTokens)
         } else {
             ""
         }
         val prefix = when {
-            result.exitCode == 0 -> selfHealNote + skippedNote + "安装完成（退出码 0，本次仅安装缺失包：" + missing.joinToString("、") + "）。建议下一步用 apk_tool(action='check', packages='" + missing.joinToString(" ") + "') 一次确认命令与运行状态，不要逐个 shell 重查。\n"
+            result.exitCode == 0 -> selfHealNote + skippedNote + "安装完成（退出码 0，本次仅安装缺失包：" + missing.joinToString("、") + "）。" +
+                "建议下一步用 apk_tool(action='check', packages='" + missing.joinToString(" ") + "') 一次确认命令与运行状态；若要启动 MariaDB 直接调 apk_tool(action='service', packages='mariadb')。\n"
             else -> selfHealNote + skippedNote + "退出码 " + result.exitCode + "\n"
         }
         cachedContainerTools = null
@@ -1424,9 +1462,155 @@ class AgentToolHost(
                 captureTruncated = result.truncated,
                 preferTail = result.exitCode != 0,
                 hint = "可先用 apk_tool(action='search') 核对包名，或按下方诊断建议处理",
-            ) + diagnosis,
+            ) + droppedNote + diagnosis + experienceNote,
             isError = result.exitCode != 0,
         )
+    }
+
+    /** 容器内无 openrc 服务托管：预检初始化数据目录 -> 后台 job 直起守护进程 -> 轮询健康检查直到就绪 */
+    private suspend fun runApkService(rawPackages: String): ToolOutcome {
+        val service = ContainerServiceSpec.canonicalService(rawPackages)
+            ?: return ToolOutcome(
+                "暂不支持托管服务「" + rawPackages + "」。当前支持 mariadb（兼容 mysql 别名）。" +
+                    "本容器无 openrc/init，其他服务请勿用 rc-service，改用 job(action='start', command='<前台守护命令>') 启动后用 apk_tool(action='check') 验证进程。",
+                true,
+            )
+        val precheck = linux.run(ContainerServiceSpec.buildMariaPrecheckScript(), 180_000L)
+        val cleanPre = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(precheck.output)
+        if (cleanPre.contains("ALREADY_RUNNING")) {
+            val ver = linux.run(ContainerServiceSpec.mariaVersionScript(), 20_000L).output.trim()
+            return ToolOutcome(ContainerServiceSpec.parseReadyServiceMessage("", ver, alreadyRunning = true), false)
+        }
+        if (cleanPre.contains("NEED_PKG:")) {
+            return ToolOutcome(
+                "MariaDB 尚未安装。请一次安装正确包名：apk_tool(action='install', packages='mariadb mariadb-client')" +
+                    "（Alpine 服务端包名是 mariadb，不是 mariadb-server），装完再调 action='service'。",
+                true,
+            )
+        }
+        if (precheck.exitCode != 0 || !cleanPre.contains("INIT_OK")) {
+            return ToolOutcome(
+                "MariaDB 启动前初始化未通过（退出码 " + precheck.exitCode + "）：\n" + cleanPre.takeLast(1_800) +
+                    "\n建议：先调 apk_tool(action='check', packages='mariadb') 确认包装齐，或用 search 核对。" + recallApkExperiences(listOf("mariadb")),
+                true,
+            )
+        }
+        val jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand())
+        if (jobStart.isError) {
+            return ToolOutcome("MariaDB 后台守护启动失败：\n" + jobStart.output, true)
+        }
+        var ready = false
+        val deadline = System.currentTimeMillis() + 25_000L
+        while (System.currentTimeMillis() < deadline) {
+            delay(1000L)
+            val probe = linux.run(ContainerServiceSpec.mariaReadyScript(), 15_000L)
+            if (probe.exitCode == 0 && ContainerServiceSpec.isReadyOutput(probe.output)) {
+                ready = true
+                break
+            }
+        }
+        if (ready) {
+            linux.run(ContainerServiceSpec.markAuthReadyScript(), 15_000L)
+            val ver = linux.run(ContainerServiceSpec.mariaVersionScript(), 20_000L).output.trim()
+            val expNote = saveServiceExperience()
+            return ToolOutcome(ContainerServiceSpec.parseReadyServiceMessage(jobStart.output, ver, alreadyRunning = false) + expNote, false)
+        }
+        val jobId = Regex("job-\\d+").find(jobStart.output)?.value
+        val logTail = if (jobId != null) {
+            linux.run("tail -n 25 " + JOB_DIR + "/" + jobId + ".log 2>/dev/null || true", 15_000L).output.trim()
+        } else ""
+        return ToolOutcome(
+            "MariaDB 已发起后台启动但 25 秒内未通过 ping 健康检查。\n任务信息：" + jobStart.output.take(400) +
+                "\n真实启动日志尾部：\n" + logTail.take(1_800) +
+                "\n提示：先看具体报错（如数据目录权限/参数冲突），不要盲目重复启动多个实例。" + recallApkExperiences(listOf("mariadb")),
+            true,
+        )
+    }
+
+    /** 工具结果侧即时召回已沉淀的排障经验（PG 未就绪时不触发安装初始化，超时不阻塞主链路） */
+    private suspend fun recallApkExperiences(tokens: List<String>): String {
+        if (tokens.isEmpty()) return ""
+        if (!linux.isReady() || !linux.isProvisioned()) return ""
+        return try {
+            withTimeoutOrNull(2_500L) {
+                val q = (tokens.take(8).joinToString(" ") + " 排障经验 apk mariadb 包名 服务启动").take(240)
+                val outcome = memoryTool("search", "", q, -1L, 6, ExperienceMemory.KIND, 0.0, "workspace")
+                if (outcome.isError) "" else {
+                    val items = ExperienceMemory.summarizeRecalled(outcome.output, maxItems = 2, maxCharsPerItem = 240)
+                    if (items.isEmpty()) "" else "\n\n【历史已验证排障经验（来自记忆库，可直接复用）】\n" +
+                        items.joinToString("\n") { "- $it" }
+                }
+            }.orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    /** 包名纠正或 world 残留清理并安装成功后：自动沉淀已验证经验到工作区记忆，通用坑位同步进入全局待审批队列 */
+    private suspend fun saveApkHealingExperience(
+        originalTokens: List<String>,
+        resolvedTokens: List<String>,
+        mappingPairs: List<Pair<String, String>>,
+        worldRemoved: Set<String>,
+    ): String {
+        if (mappingPairs.isEmpty() && worldRemoved.isEmpty()) return ""
+        if (!linux.isReady()) return ""
+        return try {
+            val mapDesc = mappingPairs.joinToString("、") { (a, b) -> "$a→$b" }
+            val content = ExperienceMemory.buildContent(
+                topic = "Alpine apk 包名与 world 残留排障",
+                environment = "Alpine Linux 3.25 容器（apk-tools 3）",
+                symptom = buildString {
+                    if (originalTokens.isNotEmpty()) append("安装请求包含 ").append(originalTokens.joinToString("、")).append(" 时报 unable to select packages / no such package / 整批失败")
+                    if (worldRemoved.isNotEmpty()) append("；/etc/apk/world 残留无效包名（").append(worldRemoved.joinToString("、")).append("）导致每次 apk add 连带报 N errors 退出码 2")
+                }.ifBlank { "apk 安装报包不存在" },
+                rootCause = buildString {
+                    if (mapDesc.isNotEmpty()) append("请求包名不是当前软件源真实包名（Alpine 包名与 Debian 不同或 cli/json 已并入主包），部分无效名导致整批求解回滚")
+                    if (worldRemoved.isNotEmpty() && length > 0) append("；")
+                    if (worldRemoved.isNotEmpty()) append("world 文件残留软件源已不存在的包名，apk 每次都会重试它们")
+                },
+                solution = buildString {
+                    if (mappingPairs.isNotEmpty()) append("直接使用真实包名安装：apk_tool(action='install', packages='").append(resolvedTokens.joinToString(" ")).append("')")
+                    if (worldRemoved.isNotEmpty()) {
+                        if (isNotEmpty()) append("；同时清理 world：")
+                        append("调用 apk_tool(action='repair') 或在 install 触发自动清理（自动备份到 /etc/apk/world.wizard-bak 并只删 no such package 行）")
+                    }
+                    append("；装完用 apk_tool(action='check') 一次验证，不要因非零退出码盲目重装")
+                },
+            )
+            val drafts = mutableListOf(ExperienceMemory.workspaceDraft(content, 0.88))
+            val commonTokens = setOf("mariadb-server", "mysql-server", "mysql", "php83-cli", "php83-json", "php-cli", "php-json")
+            if (mappingPairs.any { it.first in commonTokens }) {
+                drafts.add(ExperienceMemory.globalPromotionDraft(content, 0.86))
+            }
+            val saved = memoryStoreBatch(drafts)
+            if (saved.isError) "" else "\n\n【经验已自动沉淀】本次已验证的包名纠正/清理方案已写入工作区长期记忆（下次 apk 安装会自动召回）" +
+                (if (drafts.size > 1) "，并已提交 1 条全局经验待审批（memory_review(action='pending') 可查看）。" else "。")
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    /** 首次在无 openrc 容器内把 MariaDB 从零拉起成功后，自动沉淀可复用服务启动经验 */
+    private suspend fun saveServiceExperience(): String {
+        if (!linux.isReady()) return ""
+        return try {
+            val content = ExperienceMemory.buildContent(
+                topic = "Alpine 容器无 openrc 启动 MariaDB",
+                environment = "精简 Alpine 3.25 容器（无运行中的 openrc/init）",
+                symptom = "rc-service mariadb start 起不来；数据目录未初始化导致 mariadbd 报 InnoDB/Aria not initialized 退出；ping 通但 mariadb -uroot 报 ERROR 1698 Access denied for user root@localhost（root 默认 unix_socket 插件与 proot -0 伪造 uid 冲突）",
+                rootCause = "容器不运行 openrc/init，服务脚本不会常驻守护；MariaDB 首次启动必须先 mariadb-install-db 初始化 /var/lib/mysql 并准备 /run/mysqld 权限；默认 root 用 unix_socket 认证在 proot 下 peer uid 不匹配，需用 mariadbd --init-file 临时改为 mysql_native_password 空密码",
+                solution = "直接调用 apk_tool(action='service', packages='mariadb')：自动初始化数据目录、临时 --init-file 配置 root 空密码 native 认证、用后台 job 常驻执行 mariadbd 并轮询 mariadb-admin ping 验证就绪；连接用 mariadb -uroot 或 PDO 127.0.0.1:3306 用户 root 密码空字符串",
+            )
+            val drafts = listOf(
+                ExperienceMemory.workspaceDraft(content, 0.9),
+                ExperienceMemory.globalPromotionDraft(content, 0.88),
+            )
+            val saved = memoryStoreBatch(drafts)
+            if (saved.isError) "" else "\n【排障经验已沉淀】「无 init 容器启动 MariaDB」经验已写入工作区长期记忆并提交全局待审批，下次遇到同类环境可直接命中。"
+        } catch (_: Throwable) {
+            ""
+        }
     }
 
     /** 检查并清除 /etc/apk/world 中软件源已不存在的包名残留（备份并保留版本约束行）。返回 Pair(移除包名集合, 错误说明) */
@@ -1475,8 +1659,14 @@ class AgentToolHost(
 
         val errors = (com.wizard.wmb.core.agent.ApkOutputSupport.errorLines(simClean) +
             com.wizard.wmb.core.agent.ApkOutputSupport.errorLines(body)).distinct().take(14)
+        val lockContention = listOf("Unable to lock database", "Failed to open apk database", "Resource temporarily unavailable", "database is locked")
+            .any { combined.contains(it, ignoreCase = true) }
         buildString {
             append("\n\n【apk 自动诊断】")
+            if (lockContention) {
+                append("\n- 检测到并发包数据库锁冲突（Unable to lock database / Failed to open apk database）：说明当时有另一个 apk 进程正在运行或抢锁中断，后续提取报错与 N errors 多由抢锁引起，而不是包本身有问题。" +
+                    "禁止原样重试 5 次或盲跑 apk fix；app 内 LinuxEnv 已对所有 apk 写操作加互斥锁与 flock，请只保留一次 apk_tool 调用串行执行，并用 ps 检查残留 apk 进程结束后再试。")
+            }
             if (missing.isNotEmpty()) {
                 append("\n- 无法解析的包名：").append(missing.joinToString("、"))
             }
@@ -1490,7 +1680,9 @@ class AgentToolHost(
             } else if (simClean.isNotBlank()) {
                 append("\n- 模拟安装输出尾部：\n").append(simClean.takeLast(1_200))
             }
-            if (worldResidue.isNotEmpty() || worldForced.isNotEmpty()) {
+            if (lockContention) {
+                append("\n- 锁冲突处理：先串行等待当前正在跑的 apk 结束（ps 查看），后续统一走 apk_tool(install) 单入口；不要盲目并行多个 shell 同时执行 apk add。")
+            } else if (worldResidue.isNotEmpty() || worldForced.isNotEmpty()) {
                 append("\n- 处理建议：调用 apk_tool({action:\"repair\"}) 自动备份并清理 /etc/apk/world 里的无效残留包名后重试，无需手动逐行改文件。")
             } else {
                 append("\n- 处理建议：先用 apk_tool(action:\"search\", packages:\"关键词\") 核对正确包名（Alpine 版本间包名常调整/合并）再重装。若报错是镜像 404、哈希校验或下载超时而非 no such package，先调 apk_tool(action:\"update\") 刷新本地索引缓存后重试。")
@@ -1600,7 +1792,7 @@ class AgentToolHost(
                 val kindRaw = kind.trim()
                 if (kindRaw.isNotEmpty() && !MemoryRanking.isAllowedKind(kindRaw)) {
                     return ToolOutcome(
-                        "kind 取值非法：$kindRaw。合法类型为 preference、fact、task、conclusion、general。",
+                        "kind 取值非法：$kindRaw。合法类型为 preference、fact、task、conclusion、experience、general。",
                         true,
                     )
                 }
@@ -4059,7 +4251,8 @@ class AgentToolHost(
             appendLine("#!/bin/sh")
             appendLine("set -o pipefail 2>/dev/null")
             appendLine("{")
-            appendLine(cmd)
+            // 后台 job 内的 apk 安装同样用容器 flock 加锁，避免与前台 apk_tool / shell 抢包数据库锁
+            appendLine(if (ApkPackageNames.containsApkMutation(cmd)) ApkPackageNames.wrapWithFlock(cmd) else cmd)
             appendLine("} 2>&1 | tee -a " + ContainerFiles.quote(logPath))
         }
         val prepare = "set -e\n" + ContainerFiles.writeCommands(scriptPath, script).joinToString("\n")

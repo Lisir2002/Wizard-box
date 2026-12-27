@@ -161,7 +161,7 @@ class CodeModeRegistry(val tools: List<AgentTool>) {
         val METADATA: Map<String, CodeToolMeta> = listOf(
             CodeToolMeta("list_tools", "环境与命令", "列出容器内可用的命令与常用工具，确认环境里有什么。", listOf("工具列表", "列出工具", "命令", "容器", "工具", "list", "tools", "command"), true),
             CodeToolMeta("shell", "环境与命令", "在容器里执行一条 shell 命令，返回退出码与输出；输出过长会落盘并截断。", listOf("命令", "终端", "执行", "脚本", "运行命令", "shell", "bash", "sh", "run", "command"), false),
-            CodeToolMeta("apk_tool", "环境与命令", "一键检查运行环境（check）、安装 Alpine apk 软件包（自动跳过已装包），或 repair 修复 world 残留报错。", listOf("安装", "安装软件", "软件包", "apk", "package", "python", "依赖", "环境", "环境检查", "检查环境", "php", "mariadb", "修复软件源", "world"), false),
+            CodeToolMeta("apk_tool", "环境与命令", "一键检查环境（check）、按 Alpine 真实索引纠正包名并加锁安装（install，跳过无效包与已装包）、repair 修复 world、service 自动初始化并后台托管启动 MariaDB 数据库服务。", listOf("安装", "安装软件", "软件包", "apk", "package", "python", "依赖", "环境", "环境检查", "检查环境", "php", "mariadb", "mysql", "启动数据库", "启动服务", "数据库服务", "service", "修复软件源", "world", "包名错误", "锁冲突"), false),
             CodeToolMeta("job", "环境与命令", "管理后台任务：启动、查看状态与日志、停止、列出。", listOf("后台任务", "后台", "任务", "服务", "日志", "常驻", "job", "background", "server"), false),
             CodeToolMeta("read_file", "文件", "按行分页读取容器内文本文件，支持 offset 与 limit。", listOf("读文件", "读取文件", "读取", "文件", "查看", "内容", "read", "file", "cat", "page"), true),
             CodeToolMeta("write_file", "文件", "写入或追加工作区文件，内容较大时分块写入。", listOf("写文件", "写入文件", "写入", "创建", "文件", "保存", "write", "file", "save"), false),
@@ -183,7 +183,7 @@ class CodeModeRegistry(val tools: List<AgentTool>) {
             CodeToolMeta("web_search", "网页与数据", "网页搜索：支持查询规划、站点与发布时间过滤、深度控制和相关摘录，GitHub 引擎可按 github_type 搜仓库/代码/用户/单仓库（代码搜索需网页账号登录），返回带编号的证据列表。", listOf("搜索网页", "网页搜索", "搜索", "网页", "搜索引擎", "web", "search", "github", "github_type", "代码搜索", "仓库", "用户", "repo", "code", "users", "抖音", "douyin", "queries", "objective", "depth", "exclude_sites", "published_after", "时效", "过滤", "深度"), true),
             CodeToolMeta("web_fetch", "网页与数据", "抓取网页正文为近似 Markdown，保留标题、代码与表格，支持按问题提取摘录和分页读取。", listOf("抓取网页", "网页抓取", "抓取", "网页", "正文", "链接", "fetch", "url", "web", "markdown", "章节", "摘录"), true),
             CodeToolMeta("memory_search", "记忆与任务", "只读检索三级作用域记忆向量库（对话 / 工作区 / 全局），支持语义检索、最近记忆与记忆库状态。", listOf("长期记忆", "记忆", "回忆", "检索记忆", "查询记忆", "搜索记忆", "向量", "pgvector", "数据库", "状态", "memory", "search", "recent", "status"), true),
-            CodeToolMeta("memory_save", "记忆与任务", "保存一条记忆到指定作用域，默认工作区级；写入全局级需用户审批，相似内容自动去重合并。", listOf("保存记忆", "记住", "写入记忆", "长期记忆", "保存偏好", "记忆类型", "作用域", "memory", "save", "store", "remember"), false),
+            CodeToolMeta("memory_save", "记忆与任务", "保存一条记忆到指定作用域，默认工作区级；支持 kind='experience' 保存已验证排障经验供后续自动召回；写入全局级需用户审批，相似内容自动去重合并。", listOf("保存记忆", "记住", "写入记忆", "长期记忆", "排障经验", "踩坑经验", "已验证经验", "经验沉淀", "保存偏好", "记忆类型", "作用域", "memory", "save", "store", "remember", "experience"), false),
             CodeToolMeta("memory_review", "记忆与任务", "整理记忆：查看待审批的全局记忆提升，批准、留在工作区或丢弃，以及按编号删除记忆。", listOf("待审批", "全局记忆", "记忆审批", "删除记忆", "清理记忆", "审批", "memory", "review", "pending", "approve", "delete"), false),
             CodeToolMeta("memory_schema", "记忆与任务", "只读查看两张记忆表的列、类型、可空性、默认值、索引、向量维度与已安装扩展版本，不执行任意 SQL。", listOf("表结构", "数据库结构", "字段", "列", "索引", "向量维度", "向量", "pgvector", "扩展", "schema", "index", "memory"), true),
             CodeToolMeta("attachment_list", "附件与文件", "列出当前会话收件箱内的附件：原始名、类型、标签、大小、处理状态与已生成产物，只读不写工作区。", listOf("附件", "发送文件", "文件清单", "图片", "文档", "收件箱", "attachment", "list", "file", "upload"), true),

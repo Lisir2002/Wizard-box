@@ -57,13 +57,14 @@ data class MemoryRetrieval(
  */
 object MemoryRanking {
 
-    val ALLOWED_KINDS = setOf("preference", "fact", "task", "conclusion", "general")
+    val ALLOWED_KINDS = setOf("preference", "fact", "task", "conclusion", "experience", "general")
 
     /** 各类型接受的中文别名；入口校验时与 [ALLOWED_KINDS] 一起识别合法 kind */
     private val KIND_ALIASES: Map<String, Set<String>> = mapOf(
         "preference" to setOf("偏好", "喜好", "习惯"),
         "task" to setOf("任务", "待办", "目标"),
         "conclusion" to setOf("结论", "决定", "方案"),
+        "experience" to setOf("经验", "踩坑", "排障经验"),
         "general" to setOf("其他", "其它"),
         "fact" to setOf("事实", "info", "information"),
     )
@@ -116,6 +117,7 @@ object MemoryRanking {
             "preference", "偏好", "喜好", "习惯" -> "preference"
             "task", "任务", "待办", "目标" -> "task"
             "conclusion", "结论", "决定", "方案" -> "conclusion"
+            "experience", "经验", "踩坑", "排障经验" -> "experience"
             "general", "其他", "其它" -> "general"
             "fact", "事实", "info", "information" -> "fact"
             else -> cleaned
@@ -124,6 +126,7 @@ object MemoryRanking {
         if (cleaned.isNotEmpty()) return "fact"
         val lower = content.lowercase(Locale.ROOT)
         return when {
+            lower.contains("排障经验") || lower.contains("已验证解法") || lower.contains("踩坑经验") -> "experience"
             preferenceCues.any { lower.contains(it) } -> "preference"
             taskCues.any { lower.contains(it) } -> "task"
             conclusionCues.any { lower.contains(it) } -> "conclusion"
@@ -142,6 +145,7 @@ object MemoryRanking {
         val lower = content.lowercase(Locale.ROOT)
         val base = when (kind) {
             "preference" -> 0.78
+            "experience" -> 0.82
             "conclusion" -> 0.66
             "task" -> 0.64
             "general" -> 0.45

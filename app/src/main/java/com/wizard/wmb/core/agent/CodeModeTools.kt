@@ -151,7 +151,7 @@ object CodeModeTools {
                 "3. 沙箱是同步 JavaScript（ES5/ES6 子集），不支持 async/await、Promise、import/require、fetch、XMLHttpRequest、Node API，也不能直接访问文件系统或网络；文件与网络操作只能通过 tools.* 调宿主工具（shell 跑在精简 Alpine Linux，包管理只有 apk，禁 apt/dpkg，装包优先用 apk_tool）。" +
                 "4. 适合把多步操作写进一个脚本：循环、条件、JSON.parse/stringify、数组筛选与汇总；只打印或返回关键字段，不要把大段原始数据带回来。" +
                 "5. 每次工具调用都回到宿主执行，原有的路径限制、结果裁剪和循环保护照常生效；高风险工具每次调用都会逐次弹出用户审批，包在脚本里也不能绕过；用户拒绝时该调用抛错。" +
-                "6. 不设日常步数、调用次数或时长配额；长时间无进展或纯本地计算过久会挂起并附证据，可继续、中止或交模型改写；挂起 3 分钟未操作自动交回模型。多步骤脚本可传 stage 标识做阶段续跑，已完成调用不会重复执行。\n" +
+                "6. 不设日常步数、调用次数或时长配额；长时间无进展或纯本地计算过久会挂起并附证据，可继续、中止或交模型改写；挂起 3 分钟未操作自动交回模型。默认每次执行都是全新执行（即使传了同名 stage 也不会回放旧结果）；只有明确要继续上一次中断/挂起的同一脚本时才同时传 stage 和 resume=true。\n" +
                 "示例：\n" +
                 "var out = tools.read_file({path: \"README.md\", offset: 1, limit: 40});\n" +
                 "var lines = out.split(\"\\n\").filter(function (line) { return line.trim().length > 0; });\n" +
@@ -175,7 +175,12 @@ object CodeModeTools {
                         .put(
                             "stage",
                             JSONObject().put("type", "string")
-                                .put("description", "可选，阶段标识；同一阶段续跑时跳过已落账的工具调用"),
+                                .put("description", "可选，阶段标识；仅用于标记可续跑阶段，普通执行不会因此跳过工具调用"),
+                        )
+                        .put(
+                            "resume",
+                            JSONObject().put("type", "boolean")
+                                .put("description", "可选，默认 false（全新执行）；仅在明确恢复上次挂起/中断的同一脚本时传 true 回放已落账调用"),
                         ),
                 )
                 .put("required", JSONArray().put("code")),

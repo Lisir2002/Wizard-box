@@ -2,6 +2,7 @@ package com.wizard.wmb.linux
 
 import android.content.Context
 import android.net.ConnectivityManager
+import com.wizard.wmb.core.agent.ApkPackageNames
 import com.wizard.wmb.core.model.WorkspaceDefaults
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.vpn.DownloadMirrors
@@ -406,7 +407,7 @@ class LinuxEnv(private val context: Context) {
         onOutput: (suspend (String) -> Unit)? = null,
     ): RunResult = apkMutex.withLock {
         prepareApkMirrorLocked()
-        runInternal(command, timeoutMs, fakeRoot = true, onOutput = onOutput)
+        runInternal(ApkPackageNames.wrapWithFlock(command), timeoutMs, fakeRoot = true, onOutput = onOutput)
     }
 
     /** 第一次安装包前探测并切换到可用的国内镜像，之后靠标记文件跳过 */
@@ -661,8 +662,16 @@ class LinuxEnv(private val context: Context) {
      * 模型触发的命令不允许退回宿主进程执行：宿主进程用应用自己的 uid 运行，
      * 能读到应用私有数据，隔离服务不可用时宁可失败也不降低隔离级别。
      */
+    /** 普通 shell 入口：若命令里含 apk 安装/更新/修复动作，同样走宿主 apkMutex + 容器 flock，杜绝并发抢数据库锁 */
     suspend fun run(command: String, timeoutMs: Long): RunResult =
-        runInternal(command, timeoutMs, fakeRoot = true)
+        if (ApkPackageNames.containsApkMutation(command)) {
+            apkMutex.withLock {
+                prepareApkMirrorLocked()
+                runInternal(ApkPackageNames.wrapWithFlock(command), timeoutMs, fakeRoot = true)
+            }
+        } else {
+            runInternal(command, timeoutMs, fakeRoot = true)
+        }
 
     /** 以容器普通用户身份运行命令：不启用 fake root，供 PostgreSQL 这类拒绝 root 身份的程序使用 */
     suspend fun runUnprivileged(command: String, timeoutMs: Long): RunResult =
