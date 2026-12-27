@@ -47,6 +47,18 @@ class SecretStore(context: Context) {
         prefs.edit().putString(name, Base64.encodeToString(payload, Base64.NO_WRAP)).apply()
     }
 
+    /**
+     * 同步提交（commit）到磁盘，用于杀后台前必须保证落盘的聊天消息检查点；
+     * 返回系统是否成功写入。
+     */
+    fun putSync(name: String, value: String): Boolean {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val cipherText = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val payload = cipher.iv + cipherText
+        return prefs.edit().putString(name, Base64.encodeToString(payload, Base64.NO_WRAP)).commit()
+    }
+
     fun get(name: String): String? {
         val stored = prefs.getString(name, null) ?: return null
         return runCatching {

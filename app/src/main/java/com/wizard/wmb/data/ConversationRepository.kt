@@ -34,7 +34,7 @@ class ConversationRepository(
     private val legacyMessagePrefs = context.getSharedPreferences(LEGACY_PREFS_MESSAGES, Context.MODE_PRIVATE)
     private val loaded = ConversationCodec.decode(readEncrypted(KEY_LIST, legacyListPrefs))
         .filterNot { it.builtIn || it.id == DemoConversation.ID }
-    private var stored = loaded
+    @Volatile private var stored = loaded
 
     /** 当前工作区下的对话列表：默认工作区带内置演示对话，其余按置顶分组与手动顺序排好 */
     val conversations = MutableStateFlow(visibleOf(loaded))
@@ -168,10 +168,14 @@ class ConversationRepository(
         return ChatCodec.decode(readEncrypted(messageKey(id), legacyMessagePrefs))
     }
 
-    /** 保存某个对话的消息，同时把列表里的预览与更新时间刷新成最后一条内容 */
-    fun saveMessages(id: String, messages: List<ChatMessage>) {
+    /**
+     * 保存某个对话的消息。[touchMeta] 为真时同步刷新列表预览与更新时间；
+     * 启动恢复清洗这类微更新可置假，避免普通打开对话也把列表顺序顶到最前。
+     */
+    @Synchronized fun saveMessages(id: String, messages: List<ChatMessage>, touchMeta: Boolean = true) {
         if (isBuiltIn(id)) return
-        store.put(messageKey(id), ChatCodec.encode(messages))
+        store.putSync(messageKey(id), ChatCodec.encode(messages))
+        if (!touchMeta) return
         val preview = previewOf(messages)
         val current = stored
         if (current.none { it.id == id }) return
@@ -283,7 +287,7 @@ class ConversationRepository(
         WizardLogger.i(TAG, "删除工作区对话：${removed.size} 条")
     }
 
-    private fun persist(list: List<AgentConversation>) {
+    @Synchronized private fun persist(list: List<AgentConversation>) {
         val users = list.filterNot { it.builtIn || it.id == DemoConversation.ID }
         stored = users
         refreshVisible()

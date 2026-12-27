@@ -343,10 +343,26 @@ class ChatViewModel(
     /** 当前对话所属项目工作区，生成与工具执行始终绑定它，不随界面切换标签而改变 */
     private val workspaceId: String = repo.conversationWorkspaceId(conversationId)
 
+    private val rawStoredMessages: List<ChatMessage> = repo.conversationMessages(conversationId)
+
+    /** 启动时对磁盘记录做中断恢复清洗；内置演示对话直接用原始快照 */
+    private val initialStoredMessages: List<ChatMessage> =
+        if (builtIn) rawStoredMessages
+        else com.wizard.wmb.data.ConversationRecovery.recoverInterruptedMessages(rawStoredMessages)
+
     private val _uiState = MutableStateFlow(
-        ChatUiState(messages = repo.conversationMessages(conversationId)),
+        ChatUiState(messages = initialStoredMessages),
     )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    /** 落库版本序号：后写的快照不得被更早的异步落库覆盖 */
+    private val persistLock = Any()
+    private var persistSeq = 0L
+    private var lastWrittenPersistSeq = 0L
+    private var lastPersistedSignature = 0
+    private var lastCheckpointAt = 0L
+    @Volatile private var checkpointInFlight = false
+    @Volatile private var cleared = false
 
     private var job: Job? = null
     private var ticker: Job? = null
@@ -385,6 +401,39 @@ class ChatViewModel(
     /** Code Mode 脚本沙箱：单例复用，每次执行都会新建独立的全局作用域与资源限制 */
     private val codeModeSandbox = CodeModeSandbox()
     private val codeModeResultCache = com.wizard.wmb.core.agent.ToolResultCache()
+
+    init {
+        if (!builtIn && initialStoredMessages != rawStoredMessages) {
+            // 仅当启动清洗确实剔除了空占位 / 关闭了未完结工具项时才回写一次，
+            // 避免普通打开对话也刷新列表预览与更新时间、打乱会话顺序
+            viewModelScope.launch(Dispatchers.IO) {
+                persistMessagesNow(initialStoredMessages)
+            }
+        }
+    }
+
+    private fun captureSnapshotSeq(messages: List<ChatMessage>): Pair<List<ChatMessage>, Long> =
+        synchronized(persistLock) {
+            val snapshot = com.wizard.wmb.data.ConversationRecovery.snapshotForStorage(messages)
+            persistSeq++
+            snapshot to persistSeq
+        }
+
+    private fun writeSnapshotSeq(snapshot: List<ChatMessage>, seq: Long) {
+        synchronized(persistLock) {
+            if (seq < lastWrittenPersistSeq) return
+            repo.saveConversationMessages(conversationId, snapshot)
+            lastWrittenPersistSeq = seq
+            lastPersistedSignature = snapshot.hashCode()
+        }
+    }
+
+    /** 同步立即落库（发送消息、整轮结束、退出清理等关键时点），内部保证单调版本不覆盖新数据 */
+    private fun persistMessagesNow(messages: List<ChatMessage>) {
+        if (builtIn || cleared) return
+        val (snapshot, seq) = captureSnapshotSeq(messages)
+        writeSnapshotSeq(snapshot, seq)
+    }
 
     /** 清掉上一次的错误横幅 */
     fun dismissError() {
@@ -438,6 +487,8 @@ class ChatViewModel(
             blocks = emptyList(),
         )
         val base = _uiState.value.messages + userMessage + placeholder
+        // 用户消息先落库：后续压缩 / 联网请求即使进程被杀，上一条提问也不会丢失
+        persistMessagesNow(base)
         val rawHistory = buildHistory(base)
         // 超过阈值时在发送前自动把更早的对话压成摘要，减少本次请求的上下文占用
         val history = autoCompressHistory(rawHistory)
@@ -471,6 +522,23 @@ class ChatViewModel(
                 if (dirty) {
                     dirty = false
                     publishLive()
+                }
+                val nowMs = System.currentTimeMillis()
+                if (!builtIn && liveMessageId != null && !checkpointInFlight &&
+                    nowMs - lastCheckpointAt >= 1_500L
+                ) {
+                    lastCheckpointAt = nowMs
+                    val (snapshot, seq) = captureSnapshotSeq(_uiState.value.messages)
+                    if (snapshot.hashCode() != lastPersistedSignature) {
+                        checkpointInFlight = true
+                        viewModelScope.launch(Dispatchers.IO) {
+                            try {
+                                writeSnapshotSeq(snapshot, seq)
+                            } finally {
+                                checkpointInFlight = false
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1970,28 +2038,8 @@ class ChatViewModel(
     }
 
     /** 停止或出错时把还没跑完的操作标记为中断，避免卡片仍停在「执行中 / 等待确认」 */
-    private fun closeInterruptedOps(blocks: List<ChatBlock>): List<ChatBlock> = blocks.map { block ->
-        if (block !is ChatBlock.Operations) return@map block
-        block.copy(
-            items = block.items.map { op ->
-                val waitingApproval = op.approval == ChatApproval.Pending
-                val inProgress = op.state == ChatOpState.Running || op.state == ChatOpState.Generating
-                if (!inProgress && !waitingApproval) return@map op
-                op.copy(
-                    state = ChatOpState.Failed,
-                    approval = if (waitingApproval) ChatApproval.Denied else op.approval,
-                    progress = "",
-                    progressPercent = null,
-                    output = when {
-                        waitingApproval -> "已停止，未执行这次调用。"
-                        op.state == ChatOpState.Generating -> "已停止，没有生成完整参数，这次调用未执行。"
-                        op.output.isNotBlank() -> op.output
-                        else -> "已停止，没有拿到完整结果。"
-                    },
-                )
-            },
-        )
-    }
+    private fun closeInterruptedOps(blocks: List<ChatBlock>): List<ChatBlock> =
+        com.wizard.wmb.data.ConversationRecovery.closeInterruptedOps(blocks)
 
     private fun finishLive(stopped: Boolean, failure: String?) {
         ticker?.cancel()
@@ -2056,7 +2104,7 @@ class ChatViewModel(
                 error = finalFailure,
             )
             if (!builtIn) {
-                repo.saveConversationMessages(conversationId, messages)
+                persistMessagesNow(messages)
                 if (!stopped && finalFailure == null) {
                     val assistant = messages.firstOrNull { it.id == id }
                     val assistantText = assistant?.finalReplyText()?.trim().orEmpty().ifBlank {
@@ -2091,6 +2139,46 @@ class ChatViewModel(
         liveThinking = null
         liveReply = null
         dirty = false
+    }
+
+    override fun onCleared() {
+        ticker?.cancel()
+        ticker = null
+        pendingApproval?.let { if (!it.isCompleted) it.complete(false) }
+        pendingApproval = null
+        pendingToolName = null
+        pendingQuestion?.let { if (!it.isCompleted) it.complete(null) }
+        pendingQuestion = null
+        pendingSuspend?.let { if (!it.isCompleted) it.complete(CodeSuspendDecision.ABORT) }
+        pendingSuspend = null
+        suspendTakeoverJob?.cancel()
+        suspendTakeoverJob = null
+        val wasGenerating = _uiState.value.generating
+        if (wasGenerating) {
+            job?.cancel(CancellationException("对话页已退出，结束未完成的生成"))
+        }
+        if (!builtIn && wasGenerating) {
+            val id = liveMessageId
+            val msgs = if (id != null) {
+                _uiState.value.messages.map { m ->
+                    if (m.id == id) {
+                        m.copy(
+                            blocks = com.wizard.wmb.data.ConversationRecovery.closeInterruptedOps(
+                                m.blocks,
+                                "已停止，页面退出中断。",
+                            ),
+                            stopped = true,
+                        )
+                    } else m
+                }
+            } else {
+                _uiState.value.messages
+            }
+            // 退出时的中断快照先落库；随后异步收尾的 finishLive 不再回写，避免覆盖停止标记
+            persistMessagesNow(msgs)
+        }
+        cleared = true
+        super.onCleared()
     }
 
     /** 没有正式回复的中断消息（停止或超限）用最近一段文字或操作摘要接上，方便「继续」时模型知道做到哪了 */
