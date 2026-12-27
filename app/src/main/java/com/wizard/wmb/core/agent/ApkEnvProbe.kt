@@ -3,7 +3,11 @@ package com.wizard.wmb.core.agent
 /**
  * 一次容器会话完成环境与运行时快检的脚本构造和紧凑结果排版。
  *
- * 目标：替代模型连开十几次 shell 跑 command -v / apk info -e / pgrep，单次 1–3 秒返回结构化清单。
+ * 性能设计：在 proot（PROOT_NO_SECCOMP=1 纯 ptrace 路径翻译）下，真跑 mariadbd(23MB)/php83(8.4MB)
+ * 的 --version 或逐个起 pidof / apk info / timeout / head 子进程都要承担昂贵的 fork/exec 与动态库加载。
+ * 因此快检脚本只使用 shell 内建能力：版本号一次从 /lib/apk/db/installed 文本读入内存，命令路径用内建
+ * command -v 探测，不执行任何被查程序的 --version。进程检查由宿主侧按应用 UID 读 /proc 合并提供
+ * （proot 内有意不绑宿主 /proc 以防 /proc/self/root 暴露宿主路径，安全边界保持不变）。
  */
 object ApkEnvProbe {
 
@@ -33,6 +37,11 @@ object ApkEnvProbe {
         "g++" to listOf("g++", "gcc", "make"),
     )
 
+    /** 快检关注的服务进程名前缀 */
+    private val watchedServicePrefixes = listOf(
+        "mariadbd", "mysqld", "postgres", "nginx", "httpd", "apache2", "php-fpm",
+    )
+
     fun selectCommands(filterTokens: List<String>): List<String> {
         val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
         val cleanTokens = filterTokens.map { it.trim().lowercase() }.filter { it.matches(validName) }
@@ -46,7 +55,33 @@ object ApkEnvProbe {
         return selected.toList()
     }
 
-    /** 生成纯 POSIX sh 脚本；模板用 § 代表 shell 的 $，避免 Kotlin 字符串模板误解析，命令名全部白名单校验 */
+    /**
+     * 宿主侧按 Android 应用独立 UID 扫描 /proc，找出本应用容器内正在运行的服务进程。
+     * 只读 status 的 Uid 行与 comm 文件，零 fork/exec，毫秒级完成，无需在 guest 里绑定 /proc。
+     */
+    fun probeHostServiceProcesses(procRoot: java.io.File = java.io.File("/proc"), appUid: Int? = null): List<String> {
+        val uid = appUid ?: runCatching { android.os.Process.myUid() }.getOrNull() ?: return emptyList()
+        return runCatching {
+            val dirs = procRoot.listFiles { f -> f.isDirectory && f.name.all { it.isDigit() } } ?: return emptyList()
+            val byName = linkedMapOf<String, MutableList<String>>()
+            dirs.forEach { dir ->
+                runCatching {
+                    val status = java.io.File(dir, "status")
+                    val firstLineUid = status.useLines { lines ->
+                        lines.firstOrNull { it.startsWith("Uid:") }?.split(Regex("\\s+"))?.getOrNull(1)?.toIntOrNull()
+                    } ?: return@forEach
+                    if (firstLineUid != uid) return@forEach
+                    val comm = java.io.File(dir, "comm").readText().trim()
+                    if (comm.isEmpty()) return@forEach
+                    if (watchedServicePrefixes.none { comm.startsWith(it) }) return@forEach
+                    byName.getOrPut(comm) { mutableListOf() }.add(dir.name)
+                }
+            }
+            byName.entries.sortedBy { it.key }.map { (name, ids) -> "$name(pid ${ids.sorted().joinToString("、")})" }
+        }.getOrDefault(emptyList())
+    }
+
+    /** 生成纯 POSIX sh 快检脚本；模板用 § 代表 shell 的 $，避免 Kotlin 字符串模板误解析，命令名全部白名单校验 */
     fun buildScript(filterTokens: List<String>): String {
         val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
         val cleanTokens = filterTokens.filter { it.matches(validName) }
@@ -55,47 +90,98 @@ object ApkEnvProbe {
             """
             echo '## PKGS'
             for pkg in ${cleanTokens.joinToString(" ")}; do
-              pv=$(apk info -v -e "§pkg" 2>/dev/null | head -n 1)
-              if [ -n "§pv" ]; then printf 'PKG_OK %s | %s\n' "§pkg" "§pv"; else printf 'PKG_NO %s\n' "§pkg"; fi
+              hit=""
+              for mode in exact main prefix; do
+                for entry in §PKGLIST; do
+                  name=§{entry%%:*}
+                  case "§mode" in
+                    exact) [ "§name" = "§pkg" ] || continue ;;
+                    main) case "§name" in "§pkg"[0-9]*) case "§name" in *-*) continue ;; esac ;; *) continue ;; esac ;;
+                    prefix) case "§name" in "§pkg"-*) ;; *) continue ;; esac ;;
+                  esac
+                  hit="§entry"
+                  break
+                done
+                [ -n "§hit" ] && break
+              done
+              if [ -n "§hit" ]; then
+                n=§{hit%%:*}; v=§{hit#*:}
+                printf 'PKG_OK %s | %s-%s\n' "§pkg" "§n" "§v"
+              else
+                printf 'PKG_NO %s\n' "§pkg"
+              fi
             done
             """.trimIndent()
         } else ""
 
         val script = """
+            PKGLIST=$(awk '/^P:/{p=substr($0,3)} /^V:/{printf "%s:%s ", p, substr($0,3)}' /lib/apk/db/installed 2>/dev/null)
+            lookup_pkg_ver() {
+              VER_OUT=""
+              want="§1"
+              for e in §PKGLIST; do
+                n=§{e%%:*}
+                if [ "§n" = "§want" ]; then VER_OUT=§{e#*:}; return 0; fi
+              done
+              for e in §PKGLIST; do
+                n=§{e%%:*}
+                case "§n" in "§want"[0-9]*) case "§n" in *-*) ;; *) VER_OUT=§{e#*:}; return 0 ;; esac ;; esac
+              done
+              for e in §PKGLIST; do
+                n=§{e%%:*}
+                case "§n" in "§want"-*) VER_OUT=§{e#*:}; return 0 ;; esac
+              done
+              return 0
+            }
+            lookup_cmd_ver() {
+              VER_OUT=""
+              case "§1" in
+                mariadbd|mysqld) lookup_pkg_ver mariadb ;;
+                mysql|mariadb) lookup_pkg_ver mariadb-client; [ -z "§VER_OUT" ] && lookup_pkg_ver mariadb ;;
+                mysqladmin|mariadb-admin) lookup_pkg_ver mariadb-client ;;
+                php|php-cli) lookup_pkg_ver php ;;
+                php-fpm83|php-fpm84|php-fpm85) lookup_pkg_ver "php§{1#php-fpm}" ;;
+                php-fpm) lookup_pkg_ver php ;;
+                python|python3) lookup_pkg_ver python3 ;;
+                *) lookup_pkg_ver "§1" ;;
+              esac
+            }
             echo '## OS'
-            (. /etc/os-release 2>/dev/null && echo "§PRETTY_NAME") || uname -sr
+            (. /etc/os-release 2>/dev/null && printf '%s\n' "§PRETTY_NAME") || echo Alpine
             echo "ARCH §(uname -m)"
             echo '## REPOS'
-            tr '\n' ' ' < /etc/apk/repositories 2>/dev/null; echo ''
+            REPO_LINE=$(awk '!/^#/ && NF {printf "%s ", $0}' /etc/apk/repositories 2>/dev/null)
+            echo "§REPO_LINE"
             echo '## DISK'
-            df -h / 2>/dev/null | tail -n 1
+            df -h / 2>/dev/null
             echo '## CMDS'
             for c in ${commands.joinToString(" ")}; do
-              p=$(command -v "§c" 2>/dev/null || true)
-              if [ -n "§p" ]; then
-                case "§c" in httpd|apache2) vf=-v ;; *) vf=--version ;; esac
-                if command -v timeout >/dev/null 2>&1; then v=$(timeout 3 "§c" "§vf" 2>&1 | head -n 1); else v=$("§c" "§vf" 2>&1 | head -n 1); fi
-                printf 'OK %s | %s | %s\n' "§c" "§p" "§v"
+              if command -v "§c" >/dev/null 2>&1; then
+                p=$(command -v "§c" 2>/dev/null || true)
+                lookup_cmd_ver "§c"
+                if [ -n "§VER_OUT" ]; then
+                  printf 'OK %s | %s | 版本 %s\n' "§c" "§p" "§VER_OUT"
+                else
+                  printf 'OK %s | %s | 路径已就绪\n' "§c" "§p"
+                fi
               else
                 printf 'NO %s\n' "§c"
               fi
             done
             $pkgBlock
             echo '## PROCS'
-            found=0
-            for proc in mariadbd mysqld postgres nginx httpd apache2 php-fpm83 php-fpm python3 node java; do
-              ids=$(pidof "§proc" 2>/dev/null || true)
-              if [ -n "§ids" ]; then printf 'RUN %s | %s\n' "§proc" "§ids"; found=1; fi
-            done
-            if [ "§found" = "0" ]; then echo 'NONE'; fi
             if [ -S /run/mysqld/mysqld.sock ]; then echo 'SOCK_MYSQL READY'; else echo 'SOCK_MYSQL NO'; fi
         """.trimIndent()
         return script.replace('§', '$')
     }
 
     /** 把探针原始标记行排成紧凑中文摘要，方便模型直接判断缺什么、是否已运行 */
-    fun formatSummary(cleanOutput: String): String {
-        val sections = mutableMapOf<String, MutableList<String>>()
+    fun formatSummary(
+        cleanOutput: String,
+        hostProcesses: List<String> = emptyList(),
+        elapsedMs: Long? = null,
+    ): String {
+        val sections = linkedMapOf<String, MutableList<String>>()
         var current = ""
         cleanOutput.lines().forEach { raw ->
             val line = raw.trim()
@@ -112,21 +198,46 @@ object ApkEnvProbe {
             val parts = body.split("|").map { it.trim() }
             if (parts.size >= 3) "${parts[0]} -> ${parts[1]}（${parts[2].take(60)}）" else body
         }
+        val okCmdNames = sections["CMDS"].orEmpty().filter { it.startsWith("OK ") }.map {
+            it.removePrefix("OK ").substringBefore(" |").trim()
+        }
         val pkgOk = sections["PKGS"].orEmpty().filter { it.startsWith("PKG_OK") }.map { line ->
             line.removePrefix("PKG_OK").trim().replace(" | ", " 版本 ")
         }
         val pkgNo = sections["PKGS"].orEmpty().filter { it.startsWith("PKG_NO") }.map { it.removePrefix("PKG_NO").trim() }
-        val procs = sections["PROCS"].orEmpty().filter { it.startsWith("RUN ") }.map { line ->
-            val p = line.removePrefix("RUN ").split("|").map { it.trim() }
-            "${p[0]}(pid ${p.getOrElse(1) { "" }})"
+        val procGroups = linkedMapOf<String, MutableList<String>>()
+        sections["PROCS"].orEmpty().filter { it.startsWith("RUN ") }.forEach { line ->
+            val parts = line.removePrefix("RUN ").split("|").map { it.trim() }
+            if (parts.size >= 2) procGroups.getOrPut(parts[0]) { mutableListOf() }.add(parts[1])
         }
+        val procs = procGroups.map { (name, ids) -> "$name(pid ${ids.joinToString("、")})" } + hostProcesses
         val sockMysql = sections["PROCS"].orEmpty().lastOrNull { it.startsWith("SOCK_MYSQL") }?.endsWith("READY") == true
+        val diskLine = sections["DISK"].orEmpty().lastOrNull {
+            !it.startsWith("Filesystem") && !it.startsWith("文件系统")
+        } ?: ""
+
+        val tips = mutableListOf<String>()
+        missing.forEach { m ->
+            if (m.any { it.isDigit() }) return@forEach
+            val versioned = okCmdNames.filter { ok -> ok.length > m.length && ok.startsWith(m) && ok[m.length].isDigit() }
+            if (versioned.isNotEmpty()) {
+                tips.add("$m 无同名软链接，但可直接调用已安装的版本化命令：${versioned.joinToString("、")}（不要据此判定未安装）")
+            }
+        }
+        if ("mariadb" in missing && "mariadbd" in okCmdNames) {
+            tips.add("MariaDB 服务端 mariadbd 已装，但 mariadb 客户端命令缺失（客户端在 mariadb-client 包）：SQL 建库建表可装 mariadb-client，或用 apk_tool(action:'service', packages:'mariadb') 自动检查/补齐并拉起服务")
+        }
+        if (procs.isEmpty() && sockMysql) {
+            tips.add("MariaDB socket 文件存在但未枚举到 mariadbd 进程（可能是残留 socket），可用 mariadb-admin ping 确认是否真正存活")
+        }
 
         return buildString {
-            append("环境快检（单次容器会话完成）：\n")
+            append("环境快检（单次容器会话完成")
+            if (elapsedMs != null) append("，耗时 ").append(String.format(java.util.Locale.US, "%.2f", elapsedMs / 1000.0)).append(" 秒")
+            append("）：\n")
             append("- 系统：").append(sections["OS"].orEmpty().joinToString(" / ")).append('\n')
-            append("- 软件源：").append(sections["REPOS"].orEmpty().firstOrNull().orEmpty().take(160)).append('\n')
-            append("- 磁盘剩余：").append(sections["DISK"].orEmpty().firstOrNull().orEmpty()).append('\n')
+            append("- 软件源：").append(sections["REPOS"].orEmpty().firstOrNull { it.trim().isNotEmpty() }.orEmpty().trim().take(160)).append('\n')
+            append("- 磁盘剩余：").append(diskLine).append('\n')
             append("- 已找到命令（").append(okCmds.size).append("）：")
             if (okCmds.isEmpty()) {
                 append("无\n")
@@ -143,7 +254,11 @@ object ApkEnvProbe {
                 append('\n')
             }
             append("- 运行中服务进程：").append(if (procs.isEmpty()) "未检测到 mariadbd/postgres/nginx 等服务进程" else procs.joinToString("、")).append('\n')
-            append("- MariaDB/MySQL socket：").append(if (sockMysql) "已就绪 /run/mysqld/mysqld.sock" else "未检测到 socket（未启动或目录不同）").append('\n')
+            append("- MariaDB/MySQL socket：").append(if (sockMysql) "已就绪 /run/mysqld/mysqld.sock" else "未检测到 socket（未启动或目录不同）")
+            if (tips.isNotEmpty()) {
+                append("\n- 直接结论提示：\n")
+                tips.forEach { append("  * ").append(it).append('\n') }
+            }
         }.trimEnd()
     }
 }

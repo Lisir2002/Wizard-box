@@ -131,7 +131,10 @@ class ApkAndTodoProgressTest {
         assertFalse(script.contains("§"))
         assertFalse(script.contains("bad;touch"))
         assertTrue(script.contains("## PKGS"))
-        assertTrue(script.contains("pidof"))
+        assertFalse("快检不再使用 pidof 子进程循环，进程由宿主按 UID 扫描", script.contains("pidof"))
+        assertFalse("快检不再执行二进制 --version", script.contains("--version"))
+        assertTrue("版本信息直接读本地包数据库", script.contains("/lib/apk/db/installed"))
+        assertFalse("proot 下禁止 shell while read 逐字节慢循环", script.contains("while "))
         assertTrue(script.contains("/run/mysqld/mysqld.sock"))
 
         val sample = """
@@ -180,4 +183,53 @@ class ApkAndTodoProgressTest {
         ).staticText
         assertTrue("默认预算下 Alpine 基线提示仍存在: length=" + staticText.length, staticText.contains("严禁 apt/dpkg"))
     }
+
+    @Test
+    fun 环境快检版本化命令提示与宿主UID进程扫描准确() {
+        val sample = """
+            ## OS
+            Alpine Linux v3.25
+            ## REPOS
+            https://dl-cdn.alpinelinux.org/alpine/v3.25/main
+            ## DISK
+            Filesystem Size Used Avail Use% Mounted on
+            /dev/loop0 10G 4G 6G 40% /
+            ## CMDS
+            OK php83 | /usr/bin/php83 | 版本 8.3.38-r0
+            OK mariadbd | /usr/bin/mariadbd | 版本 11.8.10-r0
+            NO php
+            NO mariadb
+            ## PKGS
+            PKG_OK php | php83-8.3.38-r0
+            PKG_OK mariadb | mariadb-11.8.10-r0
+            ## PROCS
+            SOCK_MYSQL NO
+        """.trimIndent()
+        val summary = ApkEnvProbe.formatSummary(sample, hostProcesses = listOf("mariadbd(pid 777)"), elapsedMs = 640L)
+        assertTrue(summary, summary.contains("php83 -> /usr/bin/php83（版本 8.3.38-r0）"))
+        assertTrue(summary, summary.contains("php 无同名软链接，但可直接调用已安装的版本化命令：php83"))
+        assertTrue(summary, summary.contains("mariadb 客户端命令缺失（客户端在 mariadb-client 包）"))
+        assertTrue(summary, summary.contains("mariadbd(pid 777)"))
+        assertTrue(summary, summary.contains("6.00G") == false && summary.contains("6G"))
+        assertTrue(summary, summary.contains("0.64 秒"))
+
+        // 模拟 /proc 目录结构验证 UID 过滤与 comm 匹配（不依赖真实 Android）
+        val root = java.nio.file.Files.createTempDirectory("fake_proc").toFile()
+        try {
+            fun mkProc(pid: String, uid: Int, comm: String) {
+                val d = java.io.File(root, pid).apply { mkdirs() }
+                java.io.File(d, "status").writeText("Name:\t$comm\nUid:\t$uid\t$uid\t$uid\t$uid\n")
+                java.io.File(d, "comm").writeText("$comm\n")
+            }
+            mkProc("101", 10500, "mariadbd")
+            mkProc("102", 10500, "php-fpm83")
+            mkProc("103", 10501, "nginx")
+            mkProc("104", 10500, "sh")
+            val found = ApkEnvProbe.probeHostServiceProcesses(root, appUid = 10500)
+            assertTrue("应只找到本 UID 的服务进程：" + found, found == listOf("mariadbd(pid 101)", "php-fpm83(pid 102)"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }

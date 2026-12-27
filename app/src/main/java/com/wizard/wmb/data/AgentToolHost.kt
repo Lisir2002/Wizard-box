@@ -1388,12 +1388,20 @@ class AgentToolHost(
     private suspend fun runApkEnvProbe(tokens: List<String>, validName: Regex): ToolOutcome {
         val bad = tokens.firstOrNull { !validName.matches(it) }
         if (bad != null) return ToolOutcome("check 的过滤词不合法：" + bad + "，请用包名或命令名（空格分隔）", true)
-        val result = linux.run(com.wizard.wmb.core.agent.ApkEnvProbe.buildScript(tokens), 45_000L)
+        val reporter = currentCoroutineContext()[ToolProgressReporter]
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 15, text = "正在读取容器本地包库与命令路径（免跑二进制版本命令）…"))
+        val startedAt = System.currentTimeMillis()
+        val result = linux.run(com.wizard.wmb.core.agent.ApkEnvProbe.buildScript(tokens), 30_000L)
+        val elapsed = System.currentTimeMillis() - startedAt
         val clean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
         if (result.exitCode != 0 && clean.isBlank()) {
-            return ToolOutcome("环境快检执行失败（退出码 " + result.exitCode + "），可稍后重试。", true)
+            return ToolOutcome("环境快检执行失败（退出码 " + result.exitCode + "，耗时 " + elapsed + "ms）。", true)
         }
-        return ToolOutcome(com.wizard.wmb.core.agent.ApkEnvProbe.formatSummary(clean), isError = false)
+        val hostProcs = com.wizard.wmb.core.agent.ApkEnvProbe.probeHostServiceProcesses()
+        return ToolOutcome(
+            com.wizard.wmb.core.agent.ApkEnvProbe.formatSummary(clean, hostProcesses = hostProcs, elapsedMs = elapsed),
+            isError = false,
+        )
     }
 
     /** 只安装缺失包：复用本地 APKINDEX 缓存、纯文本输出，失败时自动附本地索引快速 simulate 诊断 */
