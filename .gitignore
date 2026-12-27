@@ -25,3 +25,7 @@ keys/
 # 原始素材：字体与内核本体体积大，仓库里只保留已裁剪的子集与发布页上的压缩包
 fonts-original/
 kernel-original/
+
+# 3D 角色建模中间产物
+design/mascot/momo3d/__pycache__/
+*.blend1

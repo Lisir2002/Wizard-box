@@ -1,0 +1,35 @@
+{
+  "silhouette_iou_visible_head": 0.9585,
+  "icon_eyeL_bbox": [
+    233,
+    379,
+    423,
+    574
+  ],
+  "render_eyeL_bbox": [
+    241,
+    379,
+    416,
+    573
+  ],
+  "icon_eyeR_bbox": [
+    567,
+    424,
+    769,
+    626
+  ],
+  "render_eyeR_bbox": [
+    572,
+    424,
+    763,
+    625
+  ],
+  "icon_nose_center": [
+    476.4,
+    551.6
+  ],
+  "icon_tongue_center": [
+    472.5,
+    624.5
+  ]
+}

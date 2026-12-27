@@ -123,9 +123,9 @@ fun SplashScreen(
                     modifier = Modifier.fillMaxSize(),
                     initialClip = "Splash",
                     initialLoop = false,
-                    cameraDistance = 4.75f,
+                    cameraDistance = 4.35f,
                     cameraHeight = 1.42f,
-                    lookAtY = 1.28f,
+                    lookAtY = 1.20f,
                     onFirstFrame = { sceneStarted = true },
                     onSkip = skip,
                 )

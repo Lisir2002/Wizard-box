@@ -80,9 +80,9 @@ fun Momo3D(
     modifier: Modifier = Modifier,
     initialClip: String = "Idle",
     initialLoop: Boolean = true,
-    cameraDistance: Float = 4.2f,
+    cameraDistance: Float = 3.6f,
     cameraHeight: Float = 1.32f,
-    lookAtY: Float = 1.18f,
+    lookAtY: Float = 1.10f,
     interactive: Boolean = false,
     onFirstFrame: (() -> Unit)? = null,
     onReady: (() -> Unit)? = null,
@@ -129,8 +129,9 @@ private fun Momo3DContent(
     val environment = rememberEnvironment(environmentLoader, isOpaque = false)
     val modelState = rememberModelLoadState(modelLoader, MODEL_ASSET)
     val cameraNode = rememberCameraNode(engine) {
-        position = Position(0.10f, cameraHeight, cameraDistance)
-        lookAt(Position(0.10f, lookAtY, 0f))
+        // 新模型含右侧魔盒的水平包围盒 [-0.70, 1.18]，镜头右移 0.14 使猫身与魔盒整体居中
+        position = Position(CAMERA_X, cameraHeight, cameraDistance)
+        lookAt(Position(CAMERA_X, lookAtY, 0f))
     }
     val mainLight = rememberMainLightNode(engine) {
         intensity = 14_000f
@@ -341,3 +342,6 @@ private fun MomoLoadFailed(
 }
 
 private const val MODEL_ASSET = "models/momo.glb"
+
+/** 模型包围盒中心略偏右（魔盒在 +X 侧），相机 X 轴随之对齐。 */
+private const val CAMERA_X = 0.14f

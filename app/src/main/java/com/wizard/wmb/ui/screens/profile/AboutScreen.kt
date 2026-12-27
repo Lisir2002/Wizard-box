@@ -391,9 +391,9 @@ private fun BrandHeroCard(
                     modifier = Modifier.fillMaxWidth().height(260.dp),
                     initialClip = "Idle",
                     initialLoop = true,
-                    cameraDistance = 3.9f,
+                    cameraDistance = 3.35f,
                     cameraHeight = 1.40f,
-                    lookAtY = 1.18f,
+                    lookAtY = 1.10f,
                     interactive = true,
                     onReaction = { reaction ->
                         val pool = phrases[reaction].orEmpty()
