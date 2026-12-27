@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wizard.wmb.core.math.MathText
+import com.wizard.wmb.core.model.LatexSupport
+import com.wizard.wmb.ui.chat.MarkdownText
 import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardType
@@ -71,6 +73,7 @@ private val DATA_LABELS = mapOf(
     "variance_sample" to "样本方差", "variance_population" to "总体方差", "q1" to "Q1", "q3" to "Q3", "iqr" to "IQR",
     "total_weight" to "总权重", "distance" to "距离", "point" to "点", "status" to "状态", "message" to "信息",
     "diff" to "公差", "ratio" to "公比", "first" to "首项", "value_latex" to "数值", "gcd_lcm" to "最大公约数/最小公倍数",
+    "passed" to "是否通过", "details" to "校验依据",
 )
 
 private val HIDDEN_DATA_KEYS = setOf(
@@ -369,20 +372,22 @@ internal fun MathCanvasScreen(
 private fun SummarySection(summary: String, latex: String, env: JSONObject, kind: String, data: JSONObject) {
     val t = LocalTokens.current
     if (summary.isNotBlank()) {
-        SelectionContainer {
-            Text(
-                text = summary,
-                style = WizardType.bodyStrong.copy(fontSize = 17.sp, lineHeight = 25.sp),
-                color = t.textPrimary,
-            )
-        }
+        // 使用正文原始行高（不强写小行高），并由 MarkdownText 渲染摘要中的行内公式，避免首行被切与裸 LaTeX
+        MarkdownText(
+            markdown = summary,
+            baseStyle = WizardType.bodyStrong,
+            color = t.textPrimary,
+        )
     }
     if (latex.isNotBlank()) {
         MathFormulaBlock(latex = latex, fontSizeSp = 18f, maxLinesHint = 3)
     }
     if (kind !in setOf("plot", "geometry2d", "solid", "chart", "table") ) {
         val keys = data.keys().asSequence().filter { key ->
-            key !in HIDDEN_DATA_KEYS && data.opt(key) != null && !data.isNull(key) && data.opt(key) !is JSONObject
+            key !in HIDDEN_DATA_KEYS && data.opt(key) != null && !data.isNull(key) &&
+                data.opt(key) !is JSONObject &&
+                // verify 的 passed / details 已在下方绿色校验卡里完整展示，不再以英文键名或长串重复出现
+                !(kind == "verify" && (key == "passed" || key == "details"))
         }.toList()
         if (keys.isNotEmpty()) {
             Column(
@@ -400,8 +405,16 @@ private fun SummarySection(summary: String, latex: String, env: JSONObject, kind
                     val label = DATA_LABELS[key] ?: key
                     Row(verticalAlignment = Alignment.Top) {
                         Text(label, style = WizardType.caption, color = t.textTertiary, modifier = Modifier.width(92.dp))
-                        SelectionContainer(modifier = Modifier.weight(1f)) {
-                            Text(text, style = WizardType.captionLarge.copy(fontFamily = FontFamily.Monospace), color = t.textPrimary)
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (text.contains('\\') || text.contains('$')) {
+                                MarkdownText(
+                                    markdown = LatexSupport.wrapRichMath(text),
+                                    baseStyle = WizardType.captionLarge,
+                                    color = t.textPrimary,
+                                )
+                            } else {
+                                Text(text, style = WizardType.captionLarge, color = t.textPrimary)
+                            }
                         }
                     }
                 }
@@ -462,10 +475,23 @@ private fun VerifyHero(data: JSONObject) {
             Text(if (passed) "校验通过" else "校验未通过", style = WizardType.bodyStrong, color = color)
         }
         if (details != null) for (i in 0 until details.length()) {
-            Text("· ${details.optString(i)}", style = WizardType.captionLarge, color = t.textSecondary)
+            MarkdownText(
+                markdown = LatexSupport.wrapRichMath("· " + details.optString(i)),
+                baseStyle = WizardType.captionLarge,
+                color = t.textSecondary,
+            )
         }
         if (counter != null) {
-            Text("反例/差异：${counter.toString()}", style = WizardType.captionLarge.copy(fontFamily = FontFamily.Monospace), color = t.textPrimary)
+            val counterText = "反例/差异：" + counter.toString()
+            if (counterText.contains('\\')) {
+                MarkdownText(
+                    markdown = LatexSupport.wrapRichMath(counterText),
+                    baseStyle = WizardType.captionLarge,
+                    color = t.textPrimary,
+                )
+            } else {
+                Text(counterText, style = WizardType.captionLarge, color = t.textPrimary)
+            }
         }
     }
 }
@@ -501,8 +527,20 @@ private fun StepsSection(steps: List<JSONObject>) {
                     }
                 }
                 if (latex.isNotBlank()) MathFormulaBlock(latex = latex, fontSizeSp = 15f, maxLinesHint = 2)
-                if (rule.isNotBlank()) Text("依据：$rule", style = WizardType.caption, color = t.textTertiary)
-                if (detail.isNotBlank()) Text(detail, style = WizardType.caption, color = t.textTertiary)
+                if (rule.isNotBlank()) {
+                    MarkdownText(
+                        markdown = LatexSupport.wrapRichMath("依据：$rule"),
+                        baseStyle = WizardType.caption,
+                        color = t.textTertiary,
+                    )
+                }
+                if (detail.isNotBlank()) {
+                    MarkdownText(
+                        markdown = LatexSupport.wrapRichMath(detail),
+                        baseStyle = WizardType.caption,
+                        color = t.textTertiary,
+                    )
+                }
             }
         }
     }
@@ -535,7 +573,13 @@ private fun VerificationSection(verification: String) {
             modifier = Modifier.size(14.dp).padding(top = 1.dp),
         )
         Spacer(Modifier.width(7.dp))
-        Text(verification, style = WizardType.caption, color = t.textSecondary, modifier = Modifier.weight(1f))
+        Box(modifier = Modifier.weight(1f)) {
+            MarkdownText(
+                markdown = LatexSupport.wrapRichMath(verification),
+                baseStyle = WizardType.caption,
+                color = t.textSecondary,
+            )
+        }
     }
 }
 

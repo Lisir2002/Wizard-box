@@ -269,6 +269,143 @@ object LatexSupport {
 
 
     /**
+     * 面向数学结果/校验详情等「中文说明 + 可能很长的 LaTeX」混排文本：
+     * 先用 [wrapBareLatex] 包裹裸公式，再把超长单行公式在安全运算符边界切成多个短行内公式块，
+     * 避免整条公式渲染成一张超宽位图后被缩小到看不清或无法换行。
+     */
+    fun wrapRichMath(source: String, maxChunkChars: Int = 56): String {
+        if (source.isBlank()) return source
+        var text = wrapBareLatex(source)
+        // 把紧贴公式左侧的负号并进公式内部（如「差：-$x$」→「差：$-x$」），避免负号以文本形式游离
+        text = text.replace(Regex("""(^|[\s：:，,（(])-\$""")) { m -> m.groupValues[1] + "$-" }
+
+        val out = StringBuilder(text.length + 32)
+        var i = 0
+        while (i < text.length) {
+            if (text.startsWith("$$", i)) {
+                val close = text.indexOf("$$", i + 2)
+                if (close > i) {
+                    out.append(text, i, close + 2)
+                    i = close + 2
+                    continue
+                }
+            }
+            if (text[i] == '$') {
+                val close = closingDollar(text, i + 1)
+                if (close > i) {
+                    val latex = text.substring(i + 1, close)
+                    if (latex.length > maxChunkChars && !latex.contains("\\begin")) {
+                        val chunks = splitLongMathLatex(latex, maxChunkChars)
+                        if (chunks.size > 1) {
+                            out.append(chunks.joinToString(" ") { chunk -> "$" + chunk + "$" })
+                        } else {
+                            out.append(text, i, close + 1)
+                        }
+                    } else {
+                        out.append(text, i, close + 1)
+                    }
+                    i = close + 1
+                    continue
+                }
+            }
+            out.append(text[i])
+            i++
+        }
+        return out.toString()
+    }
+
+    /**
+     * 只在花括号深度为 0 的位置切分公式：优先按二元加减号切，超长乘积再按 \cdot 切；
+     * 移除 \left/\right 后括号为基础字号，且绝不拆进 \frac{...}{...} 等花括号组内部。
+     */
+    internal fun splitLongMathLatex(rawLatex: String, maxChunkChars: Int = 56): List<String> {
+        val clean = rawLatex.replace("\\left", "").replace("\\right", "").trim()
+        val plusMinus = topLevelOperatorIndices(clean, listOf(" + ", " - "))
+        var parts = splitAtIndices(clean, plusMinus)
+        if (parts.any { it.length > maxChunkChars }) {
+            val refined = mutableListOf<String>()
+            parts.forEach { part ->
+                if (part.length > maxChunkChars) {
+                    val cdot = topLevelOperatorIndices(part, listOf(" \\cdot "))
+                    refined += splitAtIndices(part, cdot)
+                } else {
+                    refined += part
+                }
+            }
+            parts = refined
+        }
+        val chunks = mutableListOf<String>()
+        var current = StringBuilder()
+        parts.map { it.trim() }.filter { it.isNotEmpty() }.forEach { part ->
+            val candidateLen = if (current.isEmpty()) part.length else current.length + 1 + part.length
+            if (current.isNotEmpty() && candidateLen > maxChunkChars) {
+                chunks += current.toString()
+                current = StringBuilder(part)
+            } else {
+                if (current.isNotEmpty()) current.append(' ')
+                current.append(part)
+            }
+        }
+        if (current.isNotEmpty()) chunks += current.toString()
+        return chunks.ifEmpty { listOf(clean) }
+    }
+
+    /** 返回指定运算符字符串中起始位置的索引（仅在 {} 深度为 0 处） */
+    private fun topLevelOperatorIndices(source: String, operators: List<String>): List<Int> {
+        val result = mutableListOf<Int>()
+        var depth = 0
+        var i = 0
+        while (i < source.length) {
+            val c = source[i]
+            if (c == '\\') {
+                if (i + 1 < source.length && source[i + 1] in "{}") {
+                    i += 2
+                    continue
+                }
+            }
+            if (c == '{') {
+                depth++
+                i++
+                continue
+            }
+            if (c == '}') {
+                if (depth > 0) depth--
+                i++
+                continue
+            }
+            if (depth == 0) {
+                val op = operators.firstOrNull { source.startsWith(it, i) }
+                if (op != null) {
+                    // 跳过运算符内前导空格，让下一段从符号本身开始（+ / - / \cdot）
+                    result += (i + (op.length - op.trimStart().length))
+                    i += op.length
+                    continue
+                }
+            }
+            i++
+        }
+        return result.sorted()
+    }
+
+    private fun splitAtIndices(source: String, indices: List<Int>): List<String> {
+        if (indices.isEmpty()) return listOf(source)
+        val out = mutableListOf<String>()
+        var start = 0
+        indices.forEach { idx ->
+            if (idx in (start + 1) until source.length) {
+                val piece = source.substring(start, idx).trim()
+                if (piece.isNotEmpty()) out += piece
+                start = idx
+            }
+        }
+        if (start < source.length) {
+            val tail = source.substring(start).trim()
+            if (tail.isNotEmpty()) out += tail
+        }
+        return out
+    }
+
+    /**
      * 去掉模型在证明末尾附带的 QED 结束符（`\blacksquare` / `\qed`）。
      *
      * JLatexMath 会把这类单独成式的结束符渲染成一个与正文等高的实心黑块，在聊天流里很像
