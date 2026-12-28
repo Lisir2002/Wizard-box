@@ -66,19 +66,34 @@ echo data-layout-ok
      * 的真实挂载状态为准，避免旧 /data/.wmb-layout 或日志误差造成假阳性。
      */
     val VERIFY_SCRIPT: String = """
+seen=" "
+while read -r _dev mp _rest; do
+  seen="${'$'}seen${'$'}mp "
+done < /proc/mounts
 missing=""
 for mp in /var/lib/wizard /var/lib/mysql /var/lib/postgresql /var/www /etc/nginx /etc/php83 /etc/php85; do
-  if [ ! -d "${'$'}mp" ] || ! grep -q " ${'$'}mp " /proc/mounts 2>/dev/null; then
+  if [ ! -d "${'$'}mp" ]; then
     missing="${'$'}missing ${'$'}mp"
+  else
+    case "${'$'}seen" in
+      *" ${'$'}mp "*) ;;
+      *) missing="${'$'}missing ${'$'}mp" ;;
+    esac
   fi
 done
 for mp in /etc/mysql /var/cache/apk; do
-  if [ -d "${'$'}mp" ] && ! grep -q " ${'$'}mp " /proc/mounts 2>/dev/null; then
-    missing="${'$'}missing ${'$'}mp"
+  if [ -d "${'$'}mp" ]; then
+    case "${'$'}seen" in
+      *" ${'$'}mp "*) ;;
+      *) missing="${'$'}missing ${'$'}mp" ;;
+    esac
   fi
 done
-if [ -f /etc/apk/world ] && ! grep -q ' /etc/apk/world ' /proc/mounts 2>/dev/null; then
-  missing="${'$'}missing /etc/apk/world"
+if [ -f /etc/apk/world ]; then
+  case "${'$'}seen" in
+    *" /etc/apk/world "*) ;;
+    *) missing="${'$'}missing /etc/apk/world" ;;
+  esac
 fi
 if [ -n "${'$'}missing" ]; then
   echo "missing data bind mounts:${'$'}missing"

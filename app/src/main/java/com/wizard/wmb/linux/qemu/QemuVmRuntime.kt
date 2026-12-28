@@ -125,6 +125,7 @@ class QemuVmRuntime(
 
     private val procSampler = HostProcessSampler()
     @Volatile private var lastBootTimings: VmBootTimings? = null
+    @Volatile private var lastReadyGuestUptimeMs: Long = -1L
     @Volatile private var lastCrashInfo: VmCrashInfo? = null
     @Volatile private var lastHeartbeatRttMs: Long? = null
 
@@ -267,6 +268,7 @@ class QemuVmRuntime(
         val agentConnectStartedAt = System.currentTimeMillis()
         val hello = connectAgentForBoot(launched, paths.agentSocket, launchedAt, agentConnectStartedAt + BOOT_TIMEOUT_MS)
         val agentReadyAt = System.currentTimeMillis()
+        lastReadyGuestUptimeMs = hello.optLong("uptimeMs", -1L)
         val workspaceMounted = hello.optBoolean("workspaceMounted", true)
         val dataMounted = hello.optBoolean("dataMounted", true)
         if (!workspaceMounted) {
@@ -1139,7 +1141,43 @@ class QemuVmRuntime(
     override suspend fun logs(tail: Int): List<RuntimeLogEntry> = diagnostics.logs(tail)
 
     override suspend fun exportDiagnostics(): Result<File> = withContext(Dispatchers.IO) {
-        diagnostics.exportDiagnostics(diagnosticsSummary())
+        val guestExtra = collectGuestDiagnostics()
+        diagnostics.exportDiagnostics(diagnosticsSummary(), guestExtra)
+    }
+
+    /** 导出时尽量抓取 guest 启动日志；Agent 不可用不影响宿主诊断包导出。 */
+    private suspend fun collectGuestDiagnostics(): Map<String, String> {
+        if (!agent.isConnected) return emptyMap()
+        val script = """
+echo '=== /run/wmb-mounts ==='
+cat /run/wmb-mounts 2>/dev/null
+echo '=== /run/wmb-fast-boot.log ==='
+tail -n 120 /run/wmb-fast-boot.log 2>/dev/null
+echo '=== /run/wmb-data-layout.log ==='
+tail -n 120 /run/wmb-data-layout.log 2>/dev/null
+echo '=== /run/openrc-bg.log ==='
+tail -n 200 /run/openrc-bg.log 2>/dev/null
+echo '=== /var/log/wmb-agent.log ==='
+tail -n 120 /var/log/wmb-agent.log 2>/dev/null
+echo '=== dmesg tail ==='
+dmesg 2>/dev/null | tail -n 120
+echo '=== ps ==='
+ps 2>/dev/null
+""".trimIndent()
+        val result = runCatching {
+            withTimeout(6_000) {
+                agent.requestOk(
+                    GuestAgentProtocol.METHOD_EXEC_RUN,
+                    JSONObject()
+                        .put("argv", JSONArray().put("/bin/sh").put("-c").put(script))
+                        .put("timeoutMs", 5_000),
+                    timeoutMs = 6_000,
+                )
+            }
+        }.getOrNull() ?: return emptyMap()
+        val out = result.optString("stdout")
+        if (out.isBlank()) return emptyMap()
+        return mapOf("logs/guest-boot.log" to out.takeLast(96 * 1024))
     }
 
     /** 运行时指标快照：宿主 QEMU 进程占用、guest 内存/磁盘、端口、活跃会话、心跳延迟与重启信息。 */
@@ -1187,6 +1225,7 @@ class QemuVmRuntime(
             put("restartAttemptsInWindow", restartPolicy.attemptsInWindow())
             if (metrics != null) put("metrics", metrics.toJson())
             lastBootTimings?.let { put("lastBoot", it.toJson()) }
+            if (lastReadyGuestUptimeMs >= 0L) put("guestReadyUptimeMs", lastReadyGuestUptimeMs)
             lastCrashInfo?.let { put("lastCrash", it.toJson()) }
         }
     }

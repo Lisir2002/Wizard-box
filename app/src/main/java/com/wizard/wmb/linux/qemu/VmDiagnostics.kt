@@ -57,7 +57,10 @@ class VmDiagnostics(private val paths: VmPaths) {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun exportDiagnostics(summaryExtra: JSONObject? = null): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun exportDiagnostics(
+        summaryExtra: JSONObject? = null,
+        extraTextFiles: Map<String, String> = emptyMap(),
+    ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             paths.diagnosticsDir.mkdirs()
             val out = File(paths.diagnosticsDir, "wmb-vm-diagnostics-" + System.currentTimeMillis() + ".zip")
@@ -98,6 +101,9 @@ class VmDiagnostics(private val paths: VmPaths) {
                 addTail("logs/serial.log", paths.serialLog)
                 addTail("logs/agent.log", paths.agentLog)
                 addTail("logs/launch.txt", File(paths.logsDir, "launch.txt"))
+                extraTextFiles.forEach { (name, text) ->
+                    if (text.isNotBlank()) addText(name, text)
+                }
             }
             out
         }
