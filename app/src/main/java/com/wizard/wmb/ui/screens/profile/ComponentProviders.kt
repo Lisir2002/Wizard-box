@@ -5,8 +5,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.wizard.wmb.core.model.formatBytes
 import com.wizard.wmb.core.model.formatSpeed
-import com.wizard.wmb.linux.LinuxEnvPhase
-import com.wizard.wmb.linux.LinuxEnvState
+import com.wizard.wmb.linux.RootfsPhase
+import com.wizard.wmb.linux.RootfsState
 import com.wizard.wmb.ui.fonts.FontPack
 import com.wizard.wmb.ui.fonts.FontPackState
 import com.wizard.wmb.ui.fonts.FontStore
@@ -109,7 +109,7 @@ internal object LinuxEnvComponentProvider : ComponentProvider {
 
     @Composable
     override fun entries(host: ComponentHost): List<ComponentEntry> {
-        val env = host.repo.linuxEnv
+        val env = host.repo.linuxRuntime
         val state by env.state.collectAsState()
         val manifest = env.manifest()
         val version = manifest?.rootfsVersion ?: env.rootfsVersion()
@@ -118,46 +118,46 @@ internal object LinuxEnvComponentProvider : ComponentProvider {
         val ready = env.isReady()
 
         val phase = when (state) {
-            is LinuxEnvState.Absent -> ComponentPhase.Available
-            is LinuxEnvState.Paused -> ComponentPhase.Paused
-            is LinuxEnvState.Installing -> ComponentPhase.Working
-            is LinuxEnvState.Ready -> if (upgradePending) ComponentPhase.UpdateAvailable else ComponentPhase.Installed
-            is LinuxEnvState.Failed -> ComponentPhase.Failed
+            is RootfsState.Absent -> ComponentPhase.Available
+            is RootfsState.Paused -> ComponentPhase.Paused
+            is RootfsState.Installing -> ComponentPhase.Working
+            is RootfsState.Ready -> if (upgradePending) ComponentPhase.UpdateAvailable else ComponentPhase.Installed
+            is RootfsState.Failed -> ComponentPhase.Failed
         }
 
         val statusLabel = when (val s = state) {
-            is LinuxEnvState.Absent -> "未安装"
-            is LinuxEnvState.Paused -> "已暂停 ${s.progress}%"
-            is LinuxEnvState.Installing -> when (s.phase) {
-                LinuxEnvPhase.Provisioning -> "初始化记忆库"
+            is RootfsState.Absent -> "未安装"
+            is RootfsState.Paused -> "已暂停 ${s.progress}%"
+            is RootfsState.Installing -> when (s.phase) {
+                RootfsPhase.Provisioning -> "初始化记忆库"
                 else -> "${s.phase.label} ${s.progress}%"
             }
-            is LinuxEnvState.Ready -> if (upgradePending) "有更新" else "已就绪"
-            is LinuxEnvState.Failed -> if (upgradePending) "升级失败" else "安装失败"
+            is RootfsState.Ready -> if (upgradePending) "有更新" else "已就绪"
+            is RootfsState.Failed -> if (upgradePending) "升级失败" else "安装失败"
         }
 
         val progress = when (val s = state) {
-            is LinuxEnvState.Installing -> (s.progress / 100f).coerceIn(0f, 1f)
-            is LinuxEnvState.Paused -> (s.progress / 100f).coerceIn(0f, 1f)
+            is RootfsState.Installing -> (s.progress / 100f).coerceIn(0f, 1f)
+            is RootfsState.Paused -> (s.progress / 100f).coerceIn(0f, 1f)
             else -> null
         }
         val progressText = when (val s = state) {
-            is LinuxEnvState.Installing -> if (s.total > 0L) {
+            is RootfsState.Installing -> if (s.total > 0L) {
                 val base = "${formatBytes(s.downloaded)} / ${formatBytes(s.total)}"
                 if (s.speedBps > 0L) "$base · ${formatSpeed(s.speedBps)}" else base
             } else s.message
-            is LinuxEnvState.Paused -> "${formatBytes(s.downloaded)} / ${formatBytes(s.total)}"
+            is RootfsState.Paused -> "${formatBytes(s.downloaded)} / ${formatBytes(s.total)}"
             else -> null
         }
 
         val detail = when (val s = state) {
-            is LinuxEnvState.Failed -> s.message
-            is LinuxEnvState.Ready -> if (upgradePending) {
+            is RootfsState.Failed -> s.message
+            is RootfsState.Ready -> if (upgradePending) {
                 "检测到新环境包；升级前会备份并校验记忆数据，失败自动回滚。"
             } else null
-            is LinuxEnvState.Paused -> "已下载的部分会保留，继续后从断点接着下。"
-            is LinuxEnvState.Installing -> s.message
-            is LinuxEnvState.Absent -> if (packageSize > 0L) "首次安装约需下载 ${formatBytes(packageSize)} 的环境包。" else null
+            is RootfsState.Paused -> "已下载的部分会保留，继续后从断点接着下。"
+            is RootfsState.Installing -> s.message
+            is RootfsState.Absent -> if (packageSize > 0L) "首次安装约需下载 ${formatBytes(packageSize)} 的环境包。" else null
         }
 
         val primary = when (phase) {

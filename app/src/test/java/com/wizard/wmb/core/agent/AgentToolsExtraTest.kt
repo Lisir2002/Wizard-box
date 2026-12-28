@@ -1,6 +1,6 @@
 package com.wizard.wmb.core.agent
 
-import com.wizard.wmb.linux.ContainerProvision
+import com.wizard.wmb.linux.MemoryDbProvision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,7 +71,7 @@ class AgentToolsExtraTest {
 
     @Test
     fun 容器初始化脚本包含PostgreSQL与向量扩展() {
-        val pkg = ContainerProvision.packageScript(10123)
+        val pkg = MemoryDbProvision.packageScript(10123)
         assertTrue(pkg.contains("postgresql19"))
         assertTrue(pkg.contains("postgresql-pgvector"))
         assertTrue(pkg.contains("curl"))
@@ -80,19 +80,19 @@ class AgentToolsExtraTest {
         assertTrue(pkg.contains("--timeout 60"))
         assertTrue(pkg.contains("--cache-dir /var/lib/wizard/apk-cache"))
         assertTrue(pkg.contains("tee -a /var/lib/wizard/apk.log"))
-        val mirror = ContainerProvision.mirrorScript()
+        val mirror = MemoryDbProvision.mirrorScript()
         assertTrue(mirror.contains("/community/"))
-        val official = ContainerProvision.officialRepositoriesScript()
-        assertTrue(official.contains(ContainerProvision.OFFICIAL_REPOS))
-        val init = ContainerProvision.databaseInitScript("1.0.0")
+        val official = MemoryDbProvision.officialRepositoriesScript()
+        assertTrue(official.contains(MemoryDbProvision.OFFICIAL_REPOS))
+        val init = MemoryDbProvision.databaseInitScript("1.0.0")
         assertTrue(init.contains("initdb"))
         assertTrue(init.contains("/usr/lib/wizard") == false)
         assertTrue(init.contains("pg_ctl -D \"/var/lib/wizard/pgdata\" status"))
         assertTrue(init.contains("/var/lib/wizard/.runtime"))
         assertTrue(init.contains("printf '%s\\n' '1.0.0'"))
-        assertTrue(ContainerProvision.BUNDLED_PG_MAJOR == 19)
+        assertTrue(MemoryDbProvision.BUNDLED_PG_MAJOR == 19)
         assertTrue(init.contains("CREATE EXTENSION IF NOT EXISTS vector"))
-        assertTrue(ContainerProvision.SCHEMA_VERSION == 5)
+        assertTrue(MemoryDbProvision.SCHEMA_VERSION == 5)
         assertTrue(init.contains("ADD COLUMN IF NOT EXISTS kind"))
         assertTrue(init.contains("ADD COLUMN IF NOT EXISTS workspace_id"))
         assertTrue(init.contains("ADD COLUMN IF NOT EXISTS scope"))
@@ -104,17 +104,17 @@ class AgentToolsExtraTest {
         assertTrue(init.contains("wizard_memories_scope_idx"))
         assertTrue(init.contains("content_hash"))
         assertTrue(init.contains("m = 16, ef_construction = 128"))
-        val queryScript = ContainerProvision.psqlQueryScript("SELECT 1;")
+        val queryScript = MemoryDbProvision.psqlQueryScript("SELECT 1;")
         assertTrue(queryScript.contains("hnsw.ef_search=80"))
         assertTrue(queryScript.contains("-c 'SELECT 1;'"))
         assertTrue("单条查询不再启停数据库", !queryScript.contains("pg_ctl"))
         assertTrue(init.contains("vector(256)"))
         assertTrue(init.contains("hnsw"))
-        val server = ContainerProvision.memoryServerCommand()
+        val server = MemoryDbProvision.memoryServerCommand()
         assertTrue(server.contains("exec /usr/bin/postgres"))
         assertTrue(server.contains("/var/lib/wizard/pgdata"))
         assertTrue(server.contains("postmaster.pid"))
-        val ping = ContainerProvision.pingServerScript()
+        val ping = MemoryDbProvision.pingServerScript()
         assertTrue(ping.contains("pg_isready"))
         assertTrue(ping.contains("54329"))
     }

@@ -101,7 +101,7 @@ internal fun ComponentsScreen(
     LaunchedEffect(Unit) {
         vm.refreshKernelStatus()
         vm.refreshFonts(context)
-        repo.linuxEnv.refreshState()
+        repo.linuxRuntime.refreshState()
     }
 
     BackHandler(enabled = current != null) { page = null }
@@ -188,7 +188,7 @@ internal fun ComponentsScreen(
                         checking = true
                         vm.checkKernelUpdate()
                         vm.refreshFonts(context)
-                        repo.linuxEnv.refreshState()
+                        repo.linuxRuntime.refreshState()
                         scope.launch {
                             delay(1800)
                             checking = false

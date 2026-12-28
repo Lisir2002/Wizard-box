@@ -19,7 +19,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.wizard.wmb.data.Repository
-import com.wizard.wmb.linux.LinuxEnvState
+import com.wizard.wmb.linux.RootfsState
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
 import com.wizard.wmb.ui.components.LocalBarReserve
@@ -66,7 +66,7 @@ internal fun ChatSettingsScreen(
         is com.wizard.wmb.core.web.WebAccountState.Expired -> t.warningColor
         com.wizard.wmb.core.web.WebAccountState.LoggedOut -> null
     }
-    val linuxEnvState by repo.linuxEnv.state.collectAsState()
+    val linuxEnvState by repo.linuxRuntime.state.collectAsState()
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val current = page?.let { name -> ChatSettingPage.entries.firstOrNull { it.name == name } }
 
@@ -92,17 +92,17 @@ internal fun ChatSettingsScreen(
         return
     }
 
-    val envUpgradePending = repo.linuxEnv.upgradePending()
+    val envUpgradePending = repo.linuxRuntime.upgradePending()
     val envValue = when (val envState = linuxEnvState) {
-        is LinuxEnvState.Absent -> if (envUpgradePending) "可升级" else "未安装"
-        is LinuxEnvState.Paused -> if (envUpgradePending) "升级已暂停" else "已暂停"
-        is LinuxEnvState.Installing -> "安装中 ${envState.progress}%"
-        is LinuxEnvState.Ready -> if (envUpgradePending) "可升级" else "已就绪"
-        is LinuxEnvState.Failed -> if (envUpgradePending) "升级失败" else "安装失败"
+        is RootfsState.Absent -> if (envUpgradePending) "可升级" else "未安装"
+        is RootfsState.Paused -> if (envUpgradePending) "升级已暂停" else "已暂停"
+        is RootfsState.Installing -> "安装中 ${envState.progress}%"
+        is RootfsState.Ready -> if (envUpgradePending) "可升级" else "已就绪"
+        is RootfsState.Failed -> if (envUpgradePending) "升级失败" else "安装失败"
     }
     val envColor = when {
-        linuxEnvState is LinuxEnvState.Failed -> t.dangerColor
-        linuxEnvState is LinuxEnvState.Absent && envUpgradePending -> t.warningColor
+        linuxEnvState is RootfsState.Failed -> t.dangerColor
+        linuxEnvState is RootfsState.Absent && envUpgradePending -> t.warningColor
         else -> null
     }
 

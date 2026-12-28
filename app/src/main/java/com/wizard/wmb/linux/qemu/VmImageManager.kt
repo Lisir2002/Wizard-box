@@ -1,20 +1,31 @@
 package com.wizard.wmb.linux.qemu
 
 import android.content.Context
+import com.wizard.wmb.linux.RootfsRemoteAsset
+import com.wizard.wmb.linux.RootfsStore
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 object VmPathConstants {
     const val ROOT_DIR = "linux-vm"
-    const val SHARED_DOCUMENTS_DIR = "WizardMagicBox"
     const val DEFAULT_WORKSPACE_GUEST = "/root"
     const val HOSTSHARE_GUEST = "/mnt/host"
     const val DATA_MOUNT = "/data"
     const val AGENT_PORT_NAME = "org.wizard.agent"
     const val DATA_DISK_LABEL = "wmb-data"
+    const val SYSTEM_DISK_LABEL = "wmb-system"
 }
 
 data class VmPaths(
@@ -36,27 +47,15 @@ data class VmPaths(
     val agentLog: File get() = File(logsDir, "agent.log")
     val manifestFile: File get() = File(rootDir, "manifest.json")
     val portRulesFile: File get() = File(rootDir, "port-rules.json")
+    val systemMarkerFile: File get() = File(disksDir, "system.marker.json")
 }
 
-data class VmAsset(
-    val url: String,
-    val mirrors: List<String> = emptyList(),
-    val sha256: String = "",
-    val size: Long = 0,
-)
-
-data class QemuVmManifest(
-    val version: String,
-    val alpine: String,
-    val qemuVersion: String,
-    val kernel: VmAsset,
-    val initramfs: VmAsset,
-    val system: VmAsset,
-    val dataTemplate: VmAsset? = null,
-    val dataTemplateSizeBytes: Long = 8L * 1024 * 1024 * 1024,
-)
-
-enum class ImageInstallPhase { DOWNLOADING, VERIFYING, STAGING, COMMITTING }
+enum class ImageInstallPhase(val label: String) {
+    DOWNLOADING("下载 QEMU 运行时"),
+    VERIFYING("校验运行时资源"),
+    STAGING("生成虚拟机系统盘"),
+    COMMITTING("写入虚拟机镜像标记"),
+}
 
 data class VmImageStatus(
     val installed: Boolean,
@@ -75,149 +74,170 @@ data class VmInstallResult(
 
 interface VmImageManager {
     suspend fun status(): VmImageStatus
-    suspend fun install(
-        manifest: QemuVmManifest,
+
+    /**
+     * 确保 QEMU 运行时就绪：
+     * 1. 若 rootfs 尚未安装则先从 GitHub Release 安装（与极速模式共用同一 rootfs 包）；
+     * 2. 从同一个 GitHub Release 下载/校验内核与 initramfs；
+     * 3. 用已安装 rootfs 通过 mke2fs 生成持久系统盘（rootfs 更新时自动重建）；
+     * 4. 准备空数据盘文件系统。
+     */
+    suspend fun prepare(
         onProgress: (phase: ImageInstallPhase, doneBytes: Long, totalBytes: Long) -> Unit = { _, _, _ -> },
     ): Result<VmInstallResult>
 
-    suspend fun upgrade(
-        manifest: QemuVmManifest,
-        onProgress: (ImageInstallPhase) -> Unit = {},
-    ): Result<Unit>
-
-    suspend fun rollbackToPrevious(): Result<Unit>
     suspend fun ensureDataDisk(sizeBytes: Long): Result<Unit>
     suspend fun resizeDataDisk(newSizeBytes: Long): Result<Unit>
     fun paths(): VmPaths
 }
 
 /**
- * QEMU 镜像与数据盘管理（Phase 1 内置资产版）。
+ * 从单一 rootfs 包派生的 QEMU 镜像管理器。
  *
- * Phase 1 先使用 APK 内置的 kernel/initramfs/system/data 模板完成系统层闭环；
- * 接口与 manifest 字段按正式设计保留，Phase 2 切换为远端 Release 下载与断点续传。
+ * 不再内置第二套精简 system.ext4：VM 的内核/initramfs 从 GitHub Release 下载，
+ * 持久化系统盘直接由已安装的 rootfs 目录通过 mke2fs -d 生成，两个引擎因此共享同一份
+ * 系统内容；工作区由宿主统一目录经 9p 挂载给 guest。
  */
-class BundledVmImageManager(
+class RootfsVmImageManager(
     private val context: Context,
-    private val rootDir: File = File(context.filesDir, VmPathConstants.ROOT_DIR),
+    private val rootfs: RootfsStore,
+    private val diskBuilder: suspend (dest: File, label: String, sizeBytes: Long, sourceDir: File?) -> Result<Unit>,
 ) : VmImageManager {
 
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followSslRedirects(true)
+        .build()
+
     private val _paths = VmPaths(
-        rootDir = rootDir,
-        imagesDir = File(rootDir, "images"),
-        disksDir = File(rootDir, "disks"),
-        backupsDir = File(rootDir, "backups"),
-        runDir = File(rootDir, "run"),
-        logsDir = File(rootDir, "logs"),
-        systemDisk = File(File(rootDir, "disks"), "system.ext4"),
-        dataDisk = File(File(rootDir, "disks"), "data.ext4"),
+        rootDir = File(context.filesDir, VmPathConstants.ROOT_DIR),
+        imagesDir = File(File(context.filesDir, VmPathConstants.ROOT_DIR), "images"),
+        disksDir = File(File(context.filesDir, VmPathConstants.ROOT_DIR), "disks"),
+        backupsDir = File(File(context.filesDir, VmPathConstants.ROOT_DIR), "backups"),
+        runDir = File(File(context.filesDir, VmPathConstants.ROOT_DIR), "run"),
+        logsDir = File(File(context.filesDir, VmPathConstants.ROOT_DIR), "logs"),
+        systemDisk = File(File(File(context.filesDir, VmPathConstants.ROOT_DIR), "disks"), "system.ext4"),
+        dataDisk = File(File(File(context.filesDir, VmPathConstants.ROOT_DIR), "disks"), "data.ext4"),
     )
 
     override fun paths(): VmPaths = _paths
 
+    private fun currentVersion(): String {
+        val manifest = rootfs.manifest()
+        val rootfsVer = manifest?.rootfsVersion?.takeIf { it.isNotBlank() } ?: "unknown"
+        val vmVer = manifest?.vmVersion?.takeIf { it.isNotBlank() }
+        return if (vmVer != null) "$rootfsVer+vm$vmVer" else rootfsVer
+    }
+
     override suspend fun status(): VmImageStatus = withContext(Dispatchers.IO) {
-        val manifest = readManifest()
-        val active = manifest?.optString("activeSystemVersion")?.takeIf { it.isNotBlank() }
-        val previous = manifest?.optString("previousSystemVersion")?.takeIf { it.isNotBlank() }
-        val systemOk = active != null && File(File(_paths.imagesDir, active), "vmlinuz").isFile &&
-            File(File(_paths.imagesDir, active), "initramfs.cpio").isFile &&
-            File(File(_paths.imagesDir, active), "system.ext4").isFile
+        val version = currentVersion()
+        val versionDir = File(_paths.imagesDir, version)
+        val kernel = File(versionDir, "vmlinuz")
+        val initramfs = File(versionDir, "initramfs.cpio")
+        val rootfsSha = rootfs.manifest()?.rootfsSha256.orEmpty()
+        val marker = readJson(_paths.systemMarkerFile)
+        val systemFresh = _paths.systemDisk.isFile && _paths.systemDisk.length() > 0L &&
+            marker?.optString("rootfsSha256") == rootfsSha && marker?.optString("rootfsVersion") == rootfs.manifest()?.rootfsVersion
+        val installed = rootfs.isInstalled() && rootfsSha.isNotBlank() &&
+            kernel.isFile && initramfs.isFile && systemFresh
+        val active = readJson(_paths.manifestFile)?.optString("activeSystemVersion")?.takeIf { it.isNotBlank() }
         VmImageStatus(
-            installed = systemOk,
-            activeVersion = active,
-            previousVersion = previous,
+            installed = installed,
+            activeVersion = active ?: version,
+            previousVersion = null,
             dataDiskExists = _paths.dataDisk.isFile,
             dataDiskBytes = if (_paths.dataDisk.isFile) _paths.dataDisk.length() else 0L,
-            dataFormatVersion = manifest?.optInt("dataFormatVersion")?.takeIf { it > 0 } ?: 1,
+            dataFormatVersion = 1,
         )
     }
 
-    override suspend fun install(
-        manifest: QemuVmManifest,
-        onProgress: (ImageInstallPhase, Long, Long) -> Unit,
+    override suspend fun prepare(
+        onProgress: (phase: ImageInstallPhase, doneBytes: Long, totalBytes: Long) -> Unit,
     ): Result<VmInstallResult> = withContext(Dispatchers.IO) {
         runCatching {
             ensureDirs()
-            val versionDir = File(_paths.imagesDir, manifest.version)
-            val total = listOf(manifest.kernel.size, manifest.initramfs.size, manifest.system.size)
-                .sum().takeIf { it > 0 } ?: 1L
-            var done = 0L
-            onProgress(ImageInstallPhase.DOWNLOADING, 0, total)
-            val staging = File(_paths.imagesDir, ".staging-${manifest.version}")
-            staging.deleteRecursively()
-            staging.mkdirs()
-            copyAssetTo(manifest.kernel, File(staging, "vmlinuz")) { done += it; onProgress(ImageInstallPhase.DOWNLOADING, done, total) }
-            copyAssetTo(manifest.initramfs, File(staging, "initramfs.cpio")) { done += it; onProgress(ImageInstallPhase.DOWNLOADING, done, total) }
-            copyAssetTo(manifest.system, File(staging, "system.ext4")) { done += it; onProgress(ImageInstallPhase.DOWNLOADING, done, total) }
-            onProgress(ImageInstallPhase.VERIFYING, done, total)
-            listOf("vmlinuz", "initramfs.cpio", "system.ext4").forEach { name ->
-                val file = File(staging, name)
-                require(file.isFile && file.length() > 0) { "镜像组件缺失或为空：$name" }
+            if (!rootfs.isInstalled()) {
+                WizardLogger.i("RootfsVmImageManager", "rootfs 尚未安装，先从 GitHub Release 安装单一 rootfs 包")
+                val installed = rootfs.install()
+                check(installed) { "rootfs 包下载或安装失败，请重试" }
             }
-            onProgress(ImageInstallPhase.STAGING, done, total)
-            val oldActive = readManifest()?.optString("activeSystemVersion")?.takeIf { it.isNotBlank() }
-            if (versionDir.exists()) versionDir.deleteRecursively()
-            if (!staging.renameTo(versionDir)) {
-                staging.copyRecursively(versionDir, overwrite = true)
-                staging.deleteRecursively()
-            }
-            if (_paths.systemDisk.exists()) _paths.systemDisk.delete()
-            val systemCopy = File(versionDir, "system.ext4")
-            // 系统盘是 512MB 稀疏 ext4 模板；按空洞复制，避免把未使用块实际写入 App 私有目录
-            copyFileSparse(systemCopy, _paths.systemDisk)
-            val dataCreated = ensureDataDiskLocked(manifest)
-            onProgress(ImageInstallPhase.COMMITTING, total, total)
-            val previous = oldActive?.takeIf { it != manifest.version }
-            if (previous != null) {
-                val oldSystem = File(File(_paths.imagesDir, previous), "system.ext4")
-                if (oldSystem.isFile) runCatching {
-                    copyFileSparse(oldSystem, File(_paths.backupsDir, "system-$previous.ext4"))
+            val manifest = rootfs.manifest() ?: error("rootfs 清单缺失")
+            val kernelAsset = manifest.vmKernel ?: error("rootfs 清单缺少 QEMU 内核下载地址（vm.kernel）")
+            val initramfsAsset = manifest.vmInitramfs ?: error("rootfs 清单缺少 QEMU initramfs 下载地址（vm.initramfs）")
+            val version = currentVersion()
+            val versionDir = File(_paths.imagesDir, version).apply { mkdirs() }
+            val totalBytes = (kernelAsset.size + initramfsAsset.size).coerceAtLeast(1L)
+            var lastReported = -1L
+            var doneBytes = 0L
+            fun report(phase: ImageInstallPhase) {
+                if (doneBytes != lastReported || phase != ImageInstallPhase.DOWNLOADING) {
+                    lastReported = doneBytes
+                    onProgress(phase, doneBytes, totalBytes)
                 }
             }
+            report(ImageInstallPhase.DOWNLOADING)
+            downloadAsset(kernelAsset, File(versionDir, "vmlinuz")) { delta ->
+                doneBytes += delta
+                report(ImageInstallPhase.DOWNLOADING)
+            }
+            downloadAsset(initramfsAsset, File(versionDir, "initramfs.cpio")) { delta ->
+                doneBytes += delta
+                report(ImageInstallPhase.DOWNLOADING)
+            }
+            report(ImageInstallPhase.VERIFYING)
+            require(kernelAsset.sha256.isBlank() || sha256(File(versionDir, "vmlinuz")) == kernelAsset.sha256) {
+                "QEMU 内核 SHA-256 校验失败"
+            }
+            require(initramfsAsset.sha256.isBlank() || sha256(File(versionDir, "initramfs.cpio")) == initramfsAsset.sha256) {
+                "QEMU initramfs SHA-256 校验失败"
+            }
+            report(ImageInstallPhase.STAGING)
+            val dataCreated = ensureDataDiskLocked(DEFAULT_DATA_DISK_BYTES)
+            val rootfsVer = manifest.rootfsVersion
+            val marker = readJson(_paths.systemMarkerFile)
+            val systemFresh = _paths.systemDisk.isFile && marker?.optString("rootfsSha256") == manifest.rootfsSha256 &&
+                marker?.optString("rootfsVersion") == rootfsVer
+            if (!systemFresh) {
+                val sourceBytes = rootfsTreeBytes(rootfs.rootfsDir)
+                val targetBytes = ((sourceBytes + 768L * 1024 * 1024) / (256L * 1024 * 1024) * (256L * 1024 * 1024))
+                    .coerceAtLeast(2L * 1024 * 1024 * 1024)
+                WizardLogger.i(
+                    "RootfsVmImageManager",
+                    "由同一 rootfs 生成持久系统盘：${rootfsVer}，源 ${sourceBytes} 字节，逻辑大小 ${targetBytes} 字节",
+                )
+                diskBuilder(_paths.systemDisk, VmPathConstants.SYSTEM_DISK_LABEL, targetBytes, rootfs.rootfsDir)
+                    .getOrElse { error("生成 QEMU 系统盘失败：${it.message}") }
+                writeJson(
+                    _paths.systemMarkerFile,
+                    JSONObject()
+                        .put("rootfsVersion", rootfsVer)
+                        .put("rootfsSha256", manifest.rootfsSha256)
+                        .put("builtAtMs", System.currentTimeMillis()),
+                )
+            }
+            report(ImageInstallPhase.COMMITTING)
             val now = System.currentTimeMillis()
-            writeManifest(
+            writeJson(
+                _paths.manifestFile,
                 JSONObject()
-                    .put("activeSystemVersion", manifest.version)
-                    .put("previousSystemVersion", previous ?: JSONObject.NULL)
-                    .put("kernelSha256", manifest.kernel.sha256)
-                    .put("initramfsSha256", manifest.initramfs.sha256)
-                    .put("systemSha256", manifest.system.sha256)
+                    .put("activeSystemVersion", version)
+                    .put("rootfsVersion", rootfsVer)
+                    .put("rootfsSha256", manifest.rootfsSha256)
+                    .put("kernelSha256", kernelAsset.sha256)
+                    .put("initramfsSha256", initramfsAsset.sha256)
                     .put("dataFormatVersion", 1)
                     .put("installedAtMs", now),
             )
-            WizardLogger.i("VmImageManager", "QEMU 镜像已安装：${manifest.version}（dataCreated=$dataCreated）")
-            VmInstallResult(manifest.version, now, dataCreated)
-        }
-    }
-
-    override suspend fun upgrade(
-        manifest: QemuVmManifest,
-        onProgress: (ImageInstallPhase) -> Unit,
-    ): Result<Unit> = install(manifest) { phase, _, _ -> onProgress(phase) }.map { Unit }
-
-    override suspend fun rollbackToPrevious(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val manifest = readManifest() ?: throw IllegalStateException("没有可回滚的镜像记录")
-            val current = manifest.optString("activeSystemVersion")
-            val previous = manifest.optString("previousSystemVersion")
-            if (previous.isBlank()) throw IllegalStateException("没有上一版系统镜像")
-            val prevDir = File(_paths.imagesDir, previous)
-            val prevSystem = File(prevDir, "system.ext4")
-            if (!prevSystem.isFile) throw IllegalStateException("上一版系统盘不存在：$previous")
-            copyFileSparse(prevSystem, _paths.systemDisk)
-            manifest.put("activeSystemVersion", previous)
-            manifest.put("previousSystemVersion", current)
-            writeManifest(manifest)
+            WizardLogger.i("RootfsVmImageManager", "QEMU 运行时就绪：$version（dataCreated=$dataCreated）")
+            VmInstallResult(version, now, dataCreated)
         }
     }
 
     override suspend fun ensureDataDisk(sizeBytes: Long): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             ensureDirs()
-            if (!_paths.dataDisk.exists()) {
-                val template = bundledDataTemplate()
-                template.copyTo(_paths.dataDisk, overwrite = false)
-            }
+            ensureDataDiskLocked(DEFAULT_DATA_DISK_BYTES)
             val target = sizeBytes.coerceAtLeast(_paths.dataDisk.length())
             if (target > _paths.dataDisk.length()) {
                 java.io.RandomAccessFile(_paths.dataDisk, "rw").use { it.setLength(target) }
@@ -237,58 +257,74 @@ class BundledVmImageManager(
         }
     }
 
-    private fun ensureDataDiskLocked(manifest: QemuVmManifest): Boolean {
-        if (_paths.dataDisk.isFile) return false
-        val template = manifest.dataTemplate ?: BUNDLED_MANIFEST.dataTemplate
-            ?: error("数据盘模板缺失")
-        copyAssetTo(template, _paths.dataDisk) {}
+    private suspend fun ensureDataDiskLocked(sizeBytes: Long): Boolean {
+        if (_paths.dataDisk.isFile && _paths.dataDisk.length() > 0L) return false
+        val target = sizeBytes.coerceAtLeast(2L * 1024 * 1024 * 1024)
+        diskBuilder(_paths.dataDisk, VmPathConstants.DATA_DISK_LABEL, target, null)
+            .getOrElse { error("生成 QEMU 数据盘失败：${it.message}") }
         return true
     }
 
-    private fun bundledDataTemplate(): File {
-        val dest = File(File(context.cacheDir, "qemu-template"), "data.ext4")
-        if (dest.isFile && dest.length() > 0) return dest
+    private suspend fun downloadAsset(asset: RootfsRemoteAsset, dest: File, onBytes: (Long) -> Unit) {
+        currentCoroutineContext().ensureActive()
         dest.parentFile?.mkdirs()
-        context.assets.open("qemu/phase0/data.ext4").use { input ->
-            dest.outputStream().use { output -> input.copyTo(output) }
-        }
-        return dest
-    }
-
-    private fun copyFileSparse(source: File, dest: File) {
-        dest.parentFile?.mkdirs()
-        java.io.RandomAccessFile(dest, "rw").use { out ->
-            out.setLength(0)
-            source.inputStream().use { input -> SparseFileCopy.copy(input, out) }
-            out.setLength(source.length())
-        }
-    }
-
-    private fun copyAssetTo(asset: VmAsset, dest: File, onBytes: (Long) -> Unit) {
-        dest.parentFile?.mkdirs()
-        val url = asset.url
-        if (url.startsWith("asset://")) {
-            val assetPath = url.removePrefix("asset://")
-            context.assets.open(assetPath).use { input ->
-                java.io.RandomAccessFile(dest, "rw").use { out ->
-                    out.setLength(0)
-                    // 512MB 模板按 4MB 聚合进度，避免数千次 Preparing 状态更新阻塞主线程
-                    var pending = 0L
-                    SparseFileCopy.copy(input, out) { read ->
-                        pending += read
-                        if (pending >= PROGRESS_REPORT_BYTES) {
-                            onBytes(pending)
-                            pending = 0
-                        }
-                    }
-                    if (pending > 0) onBytes(pending)
-                    if (out.length() <= 0L) error("资产为空：$assetPath")
-                }
+        if (dest.isFile && dest.length() > 0L && (asset.sha256.isBlank() || sha256(dest) == asset.sha256)) return
+        if (asset.url.startsWith("asset://")) {
+            val path = asset.url.removePrefix("asset://")
+            context.assets.open(path).use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
             }
+            dest.setReadable(true, false)
             return
         }
-        throw UnsupportedOperationException("Phase 1 仅支持 APK 内置镜像资产，远端下载在 Phase 2 接入：$url")
+        val part = File(dest.parentFile, dest.name + ".part")
+        var existing = if (part.isFile) part.length() else 0L
+        if (asset.size > 0 && existing >= asset.size) {
+            if (asset.sha256.isBlank() || sha256(part) == asset.sha256) {
+                part.renameTo(dest)
+                return
+            }
+            part.delete()
+            existing = 0L
+        }
+        val builder = Request.Builder().url(asset.url).header("User-Agent", "Wizard MagicBox")
+        if (existing > 0) builder.header("Range", "bytes=$existing-")
+        val call = client.newCall(builder.build())
+        val job = currentCoroutineContext().job
+        val cancelHandle = job?.invokeOnCompletion { cause -> if (cause != null) runCatching { call.cancel() } }
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("下载失败 HTTP ${response.code}：${asset.url}")
+                val append = response.code == 206 && existing > 0
+                if (!append) existing = 0L
+                val body = response.body ?: throw IOException("下载内容为空")
+                FileOutputStream(part, append).use { output ->
+                    body.source().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            onBytes(read.toLong())
+                        }
+                    }
+                }
+            }
+            if (!part.renameTo(dest)) {
+                dest.delete()
+                if (!part.renameTo(dest)) part.copyTo(dest, overwrite = true)
+                part.delete()
+            }
+            dest.setReadable(true, false)
+        } finally {
+            cancelHandle?.dispose()
+        }
     }
+
+    private fun rootfsTreeBytes(dir: File): Long = runCatching {
+        dir.walkTopDown().filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() }
+    }.getOrDefault(0L)
 
     private fun ensureDirs() {
         listOf(
@@ -297,27 +333,29 @@ class BundledVmImageManager(
         ).forEach { it.mkdirs() }
     }
 
-    private fun readManifest(): JSONObject? = runCatching {
-        if (!_paths.manifestFile.isFile) null else JSONObject(_paths.manifestFile.readText())
+    private fun readJson(file: File): JSONObject? = runCatching {
+        if (!file.isFile) null else JSONObject(file.readText())
     }.getOrNull()
 
-    private fun writeManifest(json: JSONObject) {
-        _paths.rootDir.mkdirs()
-        _paths.manifestFile.writeText(json.toString(2))
+    private fun writeJson(file: File, json: JSONObject) {
+        file.parentFile?.mkdirs()
+        file.writeText(json.toString(2))
     }
 
-    companion object {
-        private const val PROGRESS_REPORT_BYTES = 4L * 1024 * 1024
-        const val BUNDLED_VERSION = "phase1-1"
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
-        val BUNDLED_MANIFEST = QemuVmManifest(
-            version = BUNDLED_VERSION,
-            alpine = "3.25.1",
-            qemuVersion = "11.1.2",
-            kernel = VmAsset("asset://qemu/phase0/vmlinuz", sha256 = "53f822dc351163cb7390fcee702a6f89edcac0d26a6224f9d861592eeea4873c", size = 15_094_764),
-            initramfs = VmAsset("asset://qemu/phase0/initramfs.cpio", sha256 = "c85c7f5e90e7efe663430d991787b0a72d8947fe1877e2319da4117188523910", size = 4_631_779),
-            system = VmAsset("asset://qemu/phase0/system.ext4", sha256 = "0e526f09c15b74ae902801be11776297d9e1a83e21968fb07c81b0bdd04e4c43", size = 536_870_912),
-            dataTemplate = VmAsset("asset://qemu/phase0/data.ext4", sha256 = "556cc950a8f7cf125fd6357928990ee8ae6d594b9aa05e22da4e0b65e513c738", size = 33_554_432),
-        )
+    private companion object {
+        const val DEFAULT_DATA_DISK_BYTES = 8L * 1024 * 1024 * 1024
     }
 }

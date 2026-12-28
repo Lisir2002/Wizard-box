@@ -72,13 +72,13 @@ class QemuLauncherTest {
     }
 
     @Test
-    fun `buildSpec falls back to bundled version and clamps minimum resources`() {
+    fun `buildSpec falls back to unified rootfs version and clamps minimum resources`() {
         val root = tmp.newFolder("vm2")
         val vmPaths = paths(root)
         val launcher = AndroidQemuLauncher(File(root, "native"), File(root, "home"), File(root, "tmp"))
         val config = RuntimeConfig(vcpu = 0, memoryMb = 64, dataDiskSizeBytes = 0, workspaceMode = WorkspaceShareMode.SHARED)
         val argv = launcher.buildSpec(config, vmPaths, emptyList(), File(root, "share")).argv
-        assertTrue(argv.windowed(2, 1).any { it[0] == "-kernel" && it[1].endsWith("images/${BundledVmImageManager.BUNDLED_VERSION}/vmlinuz") })
+        assertTrue(argv.windowed(2, 1).any { it[0] == "-kernel" && it[1].endsWith("images/rootfs/vmlinuz") })
         assertTrue(argv.windowed(2, 1).any { it[0] == "-smp" && it[1] == "1" })
         assertTrue(argv.windowed(2, 1).any { it[0] == "-m" && it[1] == "256" })
         assertTrue(argv.any { it == "tcg,thread=multi,tb-size=256" })

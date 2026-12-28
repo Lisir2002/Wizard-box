@@ -1,5 +1,7 @@
 # Wizard MagicBox QEMU 虚拟机系统层设计
 
+> **实现更新（rootfs 1.2.0 / 新框架）**：旧 `LinuxEnv` proot 容器框架已移除，由 `LinuxRuntimeHost` 统一托管。只维护一个从 GitHub Release 安装的 rootfs 包（含 OpenRC、e2fsprogs、wmb-agent 与 guest 脚本）；极速模式由 `ProotFastShell` 直接执行 proot-rs，QEMU 虚拟机从同一 rootfs 通过 `mke2fs -d` 生成持久 `system.ext4`，内核与 initramfs 同样从该 Release 下载。两引擎共用应用私有统一工作区 `files/linux/workspace-root`（默认 `workspace/`，其它项目 `workspaces/<id>/`），不再有独立共享目录或旧 proot 数据迁移包袱。
+
 - 状态：设计草案 v0.2（2026-12-28，补充双引擎共存与任务路由）
 - 范围：QEMU 虚拟机运行时的系统层设计；GPU、MediaCodec、看屏调度、热感知调度不在本阶段实现，只预留接口。
 - 关联文档：[QEMU 虚拟机系统层接口定义](qemu-vm-interfaces.md)、[Linux 环境 rootfs 构建与维护](linux-rootfs.md)

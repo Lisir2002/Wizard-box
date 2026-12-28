@@ -1,7 +1,6 @@
 package com.wizard.wmb.linux.proot
 
-import com.wizard.wmb.linux.LinuxEnv
-import com.wizard.wmb.linux.LinuxEnvState
+import com.wizard.wmb.linux.RootfsState
 import com.wizard.wmb.linux.LinuxEvent
 import com.wizard.wmb.linux.LinuxSession
 import com.wizard.wmb.linux.WorkspaceContext
@@ -28,9 +27,8 @@ import com.wizard.wmb.linux.runtime.RuntimeLogEntry
 import com.wizard.wmb.linux.runtime.RuntimeState
 import com.wizard.wmb.linux.runtime.ServiceAction
 import com.wizard.wmb.linux.runtime.ServiceInfo
+import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
 import com.wizard.wmb.linux.runtime.WorkspaceShareMode
-import com.wizard.wmb.linux.qemu.AndroidWorkspaceShareManager
-import com.wizard.wmb.linux.runtime.WorkspaceLockMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -52,22 +50,23 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 极速模式（proot-rs）对 LinuxRuntime 的适配器。
  *
- * 包裹现有 [LinuxEnv]：不改变现有工具默认执行路径；会话仍跑在隔离服务内，记忆库继续由本引擎独占。
+ * 由新框架 [LinuxRuntimeHost] 直接驱动 [com.wizard.wmb.linux.ProotFastShell]，
+ * 与 QEMU 共用同一份 rootfs 包和同一份应用私有工作区。
  */
 class ProotRsRuntime(
-    private val env: LinuxEnv,
+    private val host: LinuxRuntimeHost,
     private val scope: CoroutineScope,
     private val diagnosticsDir: File,
 ) : LinuxRuntime {
 
     override val engine: RuntimeEngine = RuntimeEngine.PROOT_RS
-    private val _state = MutableStateFlow<RuntimeState>(mapEnvState(env.state.value))
+    private val _state = MutableStateFlow<RuntimeState>(mapEnvState(host.state.value))
     override val state: StateFlow<RuntimeState> = _state.asStateFlow()
     private val sessions = ConcurrentHashMap<String, LinuxSession>()
 
     init {
         scope.launch(Dispatchers.IO) {
-            env.state.collect { envState ->
+            host.state.collect { envState ->
                 val mapped = mapEnvState(envState)
                 val current = _state.value
                 // 用户主动 stop 后保持 Stopped，不因环境仍已安装而自动回到 Ready
@@ -77,17 +76,17 @@ class ProotRsRuntime(
         }
     }
 
-    private fun mapEnvState(value: LinuxEnvState): RuntimeState = when (value) {
-        LinuxEnvState.Ready -> RuntimeState.Ready(
+    private fun mapEnvState(value: RootfsState): RuntimeState = when (value) {
+        RootfsState.Ready -> RuntimeState.Ready(
             startedAtMs = 0L,
-            imageVersion = env.rootfsVersion(),
+            imageVersion = host.rootfsVersion(),
             workspaceMode = WorkspaceShareMode.LOCAL,
         )
 
-        LinuxEnvState.Absent -> RuntimeState.NotInstalled
-        is LinuxEnvState.Paused -> RuntimeState.Stopped(System.currentTimeMillis())
-        is LinuxEnvState.Installing -> RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, value.phase.label)
-        is LinuxEnvState.Failed -> RuntimeState.Error(
+        RootfsState.Absent -> RuntimeState.NotInstalled
+        is RootfsState.Paused -> RuntimeState.Stopped(System.currentTimeMillis())
+        is RootfsState.Installing -> RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, value.phase.label)
+        is RootfsState.Failed -> RuntimeState.Error(
             code = RuntimeErrorCode.IMAGE_CORRUPT,
             message = value.message,
             recoverable = true,
@@ -95,11 +94,11 @@ class ProotRsRuntime(
     }
 
     override suspend fun start(): Result<Unit> = withContext(Dispatchers.IO) {
-        env.refreshState()
-        if (env.isReady()) {
+        host.refreshState()
+        if (host.isReady()) {
             _state.value = RuntimeState.Ready(
                 startedAtMs = System.currentTimeMillis(),
-                imageVersion = env.rootfsVersion(),
+                imageVersion = host.rootfsVersion(),
                 workspaceMode = WorkspaceShareMode.LOCAL,
             )
             Result.success(Unit)
@@ -118,10 +117,10 @@ class ProotRsRuntime(
 
     override suspend fun exec(request: ExecRequest): Result<ExecSession> = withContext(Dispatchers.IO) {
         try {
-            if (!env.isReady()) throw IllegalStateException("极速模式环境尚未安装")
+            if (!host.isReady()) throw IllegalStateException("极速模式环境尚未安装")
             val script = buildScript(request.command, request.cwd, request.env, request.workspaceId)
             val session = withContext(WorkspaceContext(request.workspaceId)) {
-                env.openCommand(
+                host.openCommand(
                     command = script,
                     capture = request.timeoutMs != null,
                     fakeRoot = true,
@@ -137,16 +136,16 @@ class ProotRsRuntime(
 
     override suspend fun openPty(request: PtyRequest): Result<PtySession> = withContext(Dispatchers.IO) {
         try {
-            if (!env.isReady()) throw IllegalStateException("极速模式环境尚未安装")
+            if (!host.isReady()) throw IllegalStateException("极速模式环境尚未安装")
             val useDefaultShell = request.command.isEmpty() ||
                 request.command == listOf("/bin/bash", "-l") ||
                 request.command == listOf("/bin/sh", "-l")
             val session = if (useDefaultShell) {
-                env.openInteractive(request.cols, request.rows, request.workspaceId)
+                host.openInteractive(request.cols, request.rows, request.workspaceId)
             } else {
                 val script = buildScript(request.command, request.cwd, request.env, request.workspaceId)
                 withContext(WorkspaceContext(request.workspaceId)) {
-                    env.openCommand(script, capture = false, fakeRoot = true, keepAlive = false)
+                    host.openCommand(script, capture = false, fakeRoot = true, keepAlive = false)
                 }
             } ?: throw IllegalStateException("隔离服务当前不可用，无法打开极速模式终端")
             sessions[session.id] = session
@@ -185,7 +184,7 @@ class ProotRsRuntime(
         return RuntimeInspection(
             engine = RuntimeEngine.PROOT_RS,
             state = current,
-            imageVersion = env.rootfsVersion(),
+            imageVersion = host.rootfsVersion(),
             dataFormatVersion = 1,
             startedAtMs = (current as? RuntimeState.Ready)?.startedAtMs,
             uptimeMs = null,
@@ -195,7 +194,7 @@ class ProotRsRuntime(
             diskDataUsedBytes = null,
             diskDataTotalBytes = null,
             workspaceMode = WorkspaceShareMode.LOCAL,
-            workspaceMounted = env.workDir.isDirectory,
+            workspaceMounted = host.workDir.isDirectory,
             ports = emptyList(),
             lastError = current as? RuntimeState.Error,
         )
@@ -221,7 +220,7 @@ class ProotRsRuntime(
         }
         val result = runCatching {
             withContext(WorkspaceContext("default")) {
-                env.run("apk info -e '$name' >/dev/null 2>&1 && apk info -v '$name' 2>/dev/null | head -n 1", 10_000)
+                host.run("apk info -e '$name' >/dev/null 2>&1 && apk info -v '$name' 2>/dev/null | head -n 1", 10_000)
             }
         }.getOrNull()
         val version = result?.output?.trim()?.takeIf { result.exitCode == 0 && it.isNotBlank() }
@@ -240,7 +239,7 @@ class ProotRsRuntime(
         if (port !in 1..65535) return false
         val flag = if (proto.equals("udp", ignoreCase = true)) "-lun" else "-ltn"
         val result = runCatching {
-            env.run("netstat $flag 2>/dev/null | grep -q ':$port '", 5_000)
+            host.run("netstat $flag 2>/dev/null | grep -q ':$port '", 5_000)
         }.getOrNull() ?: return false
         return result.exitCode == 0
     }
@@ -311,9 +310,9 @@ class ProotRsRuntime(
                 buildString {
                     appendLine("engine=proot-rs")
                     appendLine("state=${_state.value}")
-                    appendLine("rootfsVersion=${env.rootfsVersion()}")
-                    appendLine("workspace=${env.workDir.absolutePath}")
-                    appendLine("rootfs=${env.rootfsDirectory().absolutePath}")
+                    appendLine("rootfsVersion=${host.rootfsVersion()}")
+                    appendLine("workspace=${host.workDir.absolutePath}")
+                    appendLine("rootfs=${host.rootfsDirectory().absolutePath}")
                 },
             )
             file
@@ -323,12 +322,12 @@ class ProotRsRuntime(
     private fun mapPath(path: String): File? {
         if (path.isBlank()) return null
         val normalized = "/" + path.trim().trimStart('/')
-        val workspaceId = env.activeWorkspaceId
-        if (normalized == "/root") return env.workDir(workspaceId)
-        if (normalized.startsWith("/root/")) return File(env.workDir(workspaceId), normalized.removePrefix("/root/"))
-        if (normalized == "/tmp") return env.workspaceTmpDir(workspaceId)
-        if (normalized.startsWith("/tmp/")) return File(env.workspaceTmpDir(workspaceId), normalized.removePrefix("/tmp/"))
-        val rootfs = env.rootfsDirectory().canonicalFile
+        val workspaceId = host.activeWorkspaceId
+        if (normalized == "/root") return host.workDir(workspaceId)
+        if (normalized.startsWith("/root/")) return File(host.workDir(workspaceId), normalized.removePrefix("/root/"))
+        if (normalized == "/tmp") return host.workspaceTmpDir(workspaceId)
+        if (normalized.startsWith("/tmp/")) return File(host.workspaceTmpDir(workspaceId), normalized.removePrefix("/tmp/"))
+        val rootfs = host.rootfsDirectory().canonicalFile
         val candidate = File(rootfs, normalized.trimStart('/')).canonicalFile
         // 防越界：proot rootfs 内解析后的真实路径必须仍在 rootfs 目录里
         if (candidate != rootfs && !candidate.path.startsWith(rootfs.path + File.separator)) return null

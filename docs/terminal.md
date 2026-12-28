@@ -21,7 +21,7 @@
 
 ## 多会话实现
 
-底层 `LinuxEnvClient` 按会话 id 管理多个 `LinuxSession`，服务侧也按 id 独立保存会话。终端页为每个标签保留独立的 `LinuxSession`、退出监听任务、输入草稿与命令历史；WebView 内的 `terminal.js` 为每个标签创建独立的 xterm 面板，切换时只改变面板显隐与尺寸上报，因此各自输出、回滚缓冲与滚动位置都会保留。
+底层由 `ProotFastShell` 直接在应用进程通过 proot-rs 按会话 id 管理多个 `LinuxSession`，不再经过旧的 `:linux` 服务；工作区统一绑定到 `LinuxRuntimeHost` 的应用私有工作区。终端页为每个标签保留独立的 `LinuxSession`、退出监听任务、输入草稿与命令历史；WebView 内的 `terminal.js` 为每个标签创建独立的 xterm 面板，切换时只改变面板显隐与尺寸上报，因此各自输出、回滚缓冲与滚动位置都会保留。
 
 ## 单测覆盖
 

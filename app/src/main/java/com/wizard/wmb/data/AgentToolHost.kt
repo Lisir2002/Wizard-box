@@ -98,10 +98,9 @@ import com.wizard.wmb.core.agent.ToolProgressUpdate
 import com.wizard.wmb.core.agent.UrlGuard
 import com.wizard.wmb.core.agent.WebSearchHit
 import com.wizard.wmb.core.agent.WebSearchParser
-import com.wizard.wmb.linux.ContainerProvision
+import com.wizard.wmb.linux.MemoryDbProvision
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.model.WorkspaceDefaults
-import com.wizard.wmb.linux.LinuxEnv
 import com.wizard.wmb.linux.MemoryDbRuntime
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.linux.LinuxEvent
@@ -160,15 +159,16 @@ import org.json.JSONObject
  * 应用进程只做参数校验、命令构造和结果整理，不再使用宿主文件 API 或宿主 OkHttp 代替工具执行。
  */
 class AgentToolHost(
-    private val linux: LinuxEnv,
+    private val runtime: LinuxRuntimeHost,
     private val appContext: Context,
     /** 历史消息中的附件引用；收件箱记录缺失时用于形成影子占位项 */
     private val shadowRefs: suspend (conversationId: String) -> List<ShadowRef> = { emptyList() },
     /** 多站点网页账号会话：加密 Cookie 容器与登录守卫 */
     private val webAccounts: WebAccountManager,
-    /** 双引擎宿主：为空时所有工具保持原有 proot-rs 单引擎行为（单测与旧装配兼容） */
-    private val runtime: LinuxRuntimeHost? = null,
 ) : ToolHost {
+
+    /** 新框架统一宿主：极速模式入口保持旧字段名，内部就是同一个 LinuxRuntimeHost */
+    private val linux: LinuxRuntimeHost get() = runtime
 
     /**
      * 当前轮尚未持久化的内存消息附件引用。
@@ -272,7 +272,7 @@ class AgentToolHost(
 
     override suspend fun runShellWithEngine(command: String, engine: String): ToolOutcome {
         val preference = RuntimeToolRouting.parseEngine(engine)
-        if (runtime != null && preference != EnginePreference.PROOT_RS) {
+        if (preference != EnginePreference.PROOT_RS) {
             val routeVm = preference == EnginePreference.QEMU_VM ||
                 (preference == EnginePreference.AUTO && (
                     RuntimeToolRouting.shellRequiresVm(command) ||
@@ -435,7 +435,7 @@ class AgentToolHost(
         outputCharLimit: Int = 512_000,
         onChunk: (suspend (String) -> Unit)? = null,
     ): Result<VmCommandResult> {
-        val host = runtime ?: return Result.failure(IllegalStateException("虚拟机运行时未接入当前工具宿主"))
+        val host = runtime
         if (!qemuReady()) {
             currentCoroutineContext()[ToolProgressReporter]?.onProgress?.invoke(
                 ToolProgressUpdate(percent = 5, text = "正在启动虚拟机并准备命令执行环境…"),
@@ -451,7 +451,7 @@ class AgentToolHost(
         )
     }
 
-    private fun qemuReady(): Boolean = runtime?.qemu?.state?.value is RuntimeState.Ready
+    private fun qemuReady(): Boolean = runtime.qemu.state.value is RuntimeState.Ready
 
     override suspend fun readFile(path: String, offset: Int, limit: Int): ToolOutcome {
         val cleaned = path.trim()
@@ -1439,9 +1439,6 @@ class AgentToolHost(
     override suspend fun apkToolWithEngine(action: String, packages: String, engine: String): ToolOutcome {
         val preference = RuntimeToolRouting.parseEngine(engine)
         val verb = action.trim().lowercase()
-        if (runtime == null) {
-            return withEngineFooter(apkToolInProot(action, packages), RuntimeEngine.PROOT_RS)
-        }
         return when (val route = RuntimeToolRouting.apkRoute(verb, preference, qemuReady())) {
             is ApkRouteDecision.Rejected -> ToolOutcome(route.message, true)
             is ApkRouteDecision.Proot -> withEngineFooter(apkToolInProot(action, packages), RuntimeEngine.PROOT_RS)
@@ -2250,7 +2247,7 @@ class AgentToolHost(
             append("\n\n【apk 自动诊断】")
             if (lockContention) {
                 append("\n- 检测到并发包数据库锁冲突（Unable to lock database / Failed to open apk database）：说明当时有另一个 apk 进程正在运行或抢锁中断，后续提取报错与 N errors 多由抢锁引起，而不是包本身有问题。" +
-                    "禁止原样重试 5 次或盲跑 apk fix；app 内 LinuxEnv 已对所有 apk 写操作加互斥锁与 flock，请只保留一次 apk_tool 调用串行执行，并用 ps 检查残留 apk 进程结束后再试。")
+                    "禁止原样重试 5 次或盲跑 apk fix；app 内 LinuxRuntimeHost 已对所有 apk 写操作加互斥锁与 flock，请只保留一次 apk_tool 调用串行执行，并用 ps 检查残留 apk 进程结束后再试。")
             }
             if (missing.isNotEmpty()) {
                 append("\n- 无法解析的包名：").append(missing.joinToString("、"))
@@ -2509,8 +2506,8 @@ class AgentToolHost(
                 val globalCount = parts.getOrNull(2)?.toLongOrNull() ?: 0L
                 val pendingCount = parts.getOrNull(3)?.toLongOrNull() ?: 0L
                 val visibleCount = parts.getOrNull(4)?.toLongOrNull() ?: (convCount + wsCount + globalCount)
-                val connectLine = "容器内连接：psql -h ${ContainerProvision.SOCKET_DIR} -p ${ContainerProvision.PGPORT} " +
-                    "-U ${ContainerProvision.DB_USER} -d ${ContainerProvision.DATABASE}" +
+                val connectLine = "容器内连接：psql -h ${MemoryDbProvision.SOCKET_DIR} -p ${MemoryDbProvision.PGPORT} " +
+                    "-U ${MemoryDbProvision.DB_USER} -d ${MemoryDbProvision.DATABASE}" +
                     "（仅本机 Unix socket 可用，外部不可连；本机受信任连接，未配置密码，不要在记忆或日志里记录口令）"
                 ToolOutcome(
                     "容器记忆库已连接：PostgreSQL + pgvector。对话级 $convCount 条，工作区级 $wsCount 条，" +
@@ -4828,10 +4825,8 @@ class AgentToolHost(
         val cleanAction = action.trim().lowercase(Locale.ROOT)
         if (cleanAction != "start") return jobToolInProot(action, command, id, offset, lines)
         val preference = RuntimeToolRouting.parseEngine(engine)
-        val routeVm = runtime != null && (
-            preference == EnginePreference.QEMU_VM ||
-                (preference == EnginePreference.AUTO && RuntimeToolRouting.jobRequiresVm(command))
-            )
+        val routeVm = preference == EnginePreference.QEMU_VM ||
+            (preference == EnginePreference.AUTO && RuntimeToolRouting.jobRequiresVm(command))
         return if (routeVm) {
             withEngineFooter(startBackgroundJobInVm(command), RuntimeEngine.QEMU_VM)
         } else {
@@ -4937,7 +4932,7 @@ class AgentToolHost(
         if (active >= MAX_ACTIVE_JOBS) {
             return ToolOutcome("后台任务已有 $active 个在运行，最多同时运行 $MAX_ACTIVE_JOBS 个；请先停止不需要的任务。", true)
         }
-        val host = runtime ?: return ToolOutcome("后台任务无法启动：虚拟机运行时未接入当前工具宿主。", true)
+        val host = runtime
         val id = "job-" + jobCounter.incrementAndGet()
         val logPath = JOB_DIR + "/" + id + ".log"
         val wrapped = "mkdir -p " + ContainerFiles.quote(JOB_DIR) + "; set -o pipefail 2>/dev/null; {\n" +

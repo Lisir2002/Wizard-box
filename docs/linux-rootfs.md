@@ -1,6 +1,6 @@
 # Linux 环境 rootfs 构建与维护
 
-Linux 环境使用的 Alpine rootfs 由项目自己构建、校验和发布，不随 APK 打包，首次使用时从 GitHub Release 下载并校验。rootfs 预置进阶阶段所需的完整运行时（335 个固定版本包），安装后无需再为 PHP、MariaDB、nginx、Python、Node.js 或常用命令行工具联网 `apk add`。
+Linux 环境使用的 Alpine rootfs 由项目自己构建、校验和发布，不随 APK 打包，首次使用时从 GitHub Release 下载并校验。rootfs 预置进阶阶段所需的完整运行时（341 个固定版本包，含 OpenRC / e2fsprogs / QEMU guest 运行时），安装后无需再为 PHP、MariaDB、nginx、Python、Node.js 或常用命令行工具联网 `apk add`。
 
 ## 预置内容
 
@@ -11,14 +11,15 @@ Linux 环境使用的 Alpine rootfs 由项目自己构建、校验和发布，�
 | 脚本 / JS | Python 3.14.11 + pip 26.2.1 / virtualenv / requests / PyYAML / pytest、Node.js 26.15.1 + npm 12.2.3 |
 | 命令行工具 | bash 5.3、coreutils、findutils、grep、sed、gawk、diffutils、patch、file、which、less、tree、jq、procps-ng、psmisc、util-linux、tar/gzip/bzip2/xz/zstd、zip/unzip、rsync、openssl、curl、wget、git、openssh-client、gnupg、sqlite、tmux、iproute2、bind-tools、netcat-openbsd、lsof、strace、ca-certificates、tzdata |
 | 基础层 | Alpine 3.25.1 aarch64（busybox、apk-tools、musl、alpine-baselayout/keys 等） |
+| 双引擎运行时 | OpenRC 0.64.3-r1、e2fsprogs 1.47.4-r0（`mke2fs`/`resize2fs`）、ifupdown-ng 0.13.0-r0、`wmb-agent` 与 `/etc/init.d/wmb-guest`、`wmb-agent`；同一 rootfs 既供 proot-rs 极速模式使用，也作为 QEMU 虚拟机持久系统盘来源 |
 
-不包含 openrc/systemd；`mariadbd` 等长期进程由应用的 job 托管或 `apk_tool(action:"service", packages:"mariadb")` 直接拉起。安装包清单见 `scripts/rootfs/packages.txt`，每一项都固定到精确版本，依赖闭包从 Alpine v3.25 main/community aarch64 APKINDEX 实际解析后导出。
+不包含 systemd；极速模式下的 `mariadbd` 等长期进程仍由应用的 job 托管或 `apk_tool(action:"service", packages:"mariadb")` 直接拉起，QEMU 虚拟机内由 OpenRC 托管 `wmb-guest`、`wmb-agent` 等系统服务。安装包清单见 `scripts/rootfs/packages.txt`，每一项都固定到精确版本，依赖闭包从 Alpine v3.25 main/community aarch64 APKINDEX 实际解析后导出。
 
 ## 目录与产物
 
 | 路径 | 作用 |
 | --- | --- |
-| `scripts/rootfs/packages.txt` | 固定全部 Alpine 软件包与精确版本（335 个），注释行以 `#` 开头 |
+| `scripts/rootfs/packages.txt` | 固定全部 Alpine 软件包与精确版本（350 个），注释行以 `#` 开头 |
 | `scripts/rootfs/Dockerfile` | 固定基础镜像摘要，安装全部包并校验 PostgreSQL 19/pgvector、PHP 8.5/8.3 及扩展、Composer、MariaDB、nginx、Python、Node/npm 与常用命令 |
 | `scripts/rootfs/build-rootfs.sh` | 构建/导出 rootfs，归一化压缩包并生成 SHA-256、文件清单与清单 JSON |
 | `.github/workflows/rootfs.yml` | 云端构建 arm64 rootfs，发布 `rootfs-v<version>` Release |
@@ -30,17 +31,18 @@ Linux 环境使用的 Alpine rootfs 由项目自己构建、校验和发布，�
 - `wizard-rootfs-<version>-aarch64.tar.gz.sha256`：压缩包 SHA-256
 - `wizard-rootfs-<version>-aarch64.files.txt`：按路径排序的文件清单（路径、类型、权限、体积）
 - `wizard-rootfs-manifest.json`：版本、Alpine 版本、架构、SHA-256、体积、文件数、各运行时版本、全部包版本映射
+- `vmlinuz`、`initramfs.cpio`：QEMU 虚拟机内核与 initramfs，由同一 `rootfs-v<version>` Release 提供，App 首次启动虚拟机时下载并 SHA-256 校验
 
 rootfs 内同时写入 `/etc/wizard-rootfs-release`，记录版本、Alpine、架构、PostgreSQL/pgvector、Python、PHP、Composer、MariaDB、nginx、Node.js 与 npm 版本。
 
-> 已发布的 `rootfs-v1.0.0` 资产仍沿用历史文件名 `riolu-rootfs-*`；新构建统一使用 `wizard-rootfs-*`。App 侧会兼容旧 rootfs 中的 `/var/lib/riolu` 数据目录并迁移到 `/var/lib/wizard`。
+> 已发布的 `rootfs-v1.0.0` 资产仍沿用历史文件名 `riolu-rootfs-*`；新构建统一使用 `wizard-rootfs-*`。`rootfs-v1.2.0` 起统一为一个 rootfs 包：安装一次即可同时启用 proot-rs 极速模式与 QEMU 虚拟机；VM 的持久系统盘由该 rootfs 通过 `mke2fs -d` 生成，两引擎共享应用私有统一工作区。
 
 ## 构建与发布
 
 云端构建（推荐）：
 
 ```bash
-gh workflow run rootfs.yml -R Lisir2002/Wizard-box --ref main -f version=1.1.0
+gh workflow run rootfs.yml -R Lisir2002/Wizard-box --ref main -f version=1.2.0
 ```
 
 也可以推送 `rootfs-v1.1.0` 标签触发构建。工作流会启用 arm64 仿真，用固定镜像摘要安装全部固定版本包，执行版本、扩展与文件存在性检查，导出的压缩包经过时间戳、属主和 gzip 头归一化，重复构建结果稳定。
@@ -61,6 +63,7 @@ bash scripts/rootfs/build-rootfs.sh --version 1.1.0 --arch aarch64 --from-dir /p
 - `alpine`、`postgres`、`pgvector`：界面展示与兼容性说明
 - `url`、`sha256`、`size`：GitHub 直连地址与校验信息
 - `mirrors`：GitHub 前缀代理线路；设置里关闭公共下载镜像时只使用直连地址
+- `vm`：`version`、`kernel`（URL/SHA-256/体积）、`initramfs`（URL/SHA-256/体积），指向同一个 GitHub Release 的 VM 资源
 
 产物更新后把真实的 SHA-256、体积与 URL 回填到清单；应用更新逻辑会忽略 `rootfs-*` 标签，避免环境包发布被误判为应用新版本。
 

@@ -48,7 +48,7 @@ class WizardApp : Application() {
         // 回到前台能立即补上，不会一直处于无保护状态。
         registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: android.app.Activity) {
-                runCatching { container.repository.linuxEnv.syncBackgroundKeepAlive() }
+                runCatching { container.repository.linuxRuntime.syncBackgroundKeepAlive() }
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
             override fun onActivityResumed(activity: android.app.Activity) {}

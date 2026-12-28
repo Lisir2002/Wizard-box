@@ -20,7 +20,7 @@ app/src/main/java/com/wizard/wmb/linux/runtime/
   PerformancePolicy.kt     资源策略钩子（GPU/热调度前置接口）
 
 app/src/main/java/com/wizard/wmb/linux/proot/
-  ProotRsRuntime.kt        proot-rs 对 LinuxRuntime 的适配（包装现有 LinuxEnvHost/LinuxEnvService）
+  ProotRsRuntime.kt        proot-rs 对 LinuxRuntime 的适配（驱动新框架 ProotFastShell，与 QEMU 共用 rootfs 与统一工作区）
 
 app/src/main/java/com/wizard/wmb/linux/qemu/
   QemuVmRuntime.kt         QEMU 运行时门面与状态机
@@ -34,7 +34,7 @@ app/src/main/java/com/wizard/wmb/linux/qemu/
   VmDiagnostics.kt         日志、启动耗时、诊断包
 ```
 
-现有 `LinuxEnvHost`、`LinuxEnvClient`、`LinuxEnvService` 保留，由 `ProotRsRuntime` 包装并逐步把现有工具调用迁移到 `LinuxRuntime`；不要在 QEMU 实现里直接调用 `LinuxEnvHost`。
+旧 `LinuxEnvHost`、`LinuxEnvClient`、`LinuxEnvService` 已移除；新框架由 `LinuxRuntimeHost` 统一持有 `RootfsStore`、`WorkspaceStore`、`ProotFastShell` 与 `RootfsVmImageManager`，`ProotRsRuntime` 直接驱动应用内 proot-rs，QEMU 从同一 rootfs 派生 `system.ext4`；不要在 QEMU 实现里绕过 `WorkspaceShareManager` 自行拼工作区路径。
 
 ## 2. 统一运行时接口
 

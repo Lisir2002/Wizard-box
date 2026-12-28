@@ -28,7 +28,7 @@ import com.wizard.wmb.core.web.WebAccountState
 import com.wizard.wmb.core.web.WebLoginGate
 import com.wizard.wmb.core.web.WebLoginReason
 import com.wizard.wmb.core.web.WebLoginRequirement
-import com.wizard.wmb.linux.LinuxEnv
+import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -56,7 +56,7 @@ import java.util.Locale
  * 搜索只负责给出候选与证据片段，阅读细节仍由 web_fetch 或容器内脚本按需完成。
  */
 internal class WebSearchHost(
-    private val linux: LinuxEnv,
+    private val linux: LinuxRuntimeHost,
     private val mobileUserAgent: String,
     private val workspaceId: suspend () -> String,
     private val taskId: suspend () -> String,

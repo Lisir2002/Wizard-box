@@ -94,7 +94,7 @@ class QemuVmRuntime(
     private var heartbeatJob: Job? = null
     private var exitWatcherJob: Job? = null
     private var activeConfig: RuntimeConfig = configProvider()
-    private var activeImageVersion: String = BundledVmImageManager.BUNDLED_VERSION
+    private var activeImageVersion: String = "rootfs"
     private var lastReadyStartedAt: Long = 0L
 
     /** 启动前调用一次，把初始状态从 NotInstalled 校正为 Stopped；不自动启动 VM。 */
@@ -106,7 +106,7 @@ class QemuVmRuntime(
                 _state.value = RuntimeState.NotInstalled
             }
         } else if (current is RuntimeState.NotInstalled) {
-            activeImageVersion = status.activeVersion ?: BundledVmImageManager.BUNDLED_VERSION
+            activeImageVersion = status.activeVersion ?: "rootfs"
             _state.value = RuntimeState.Stopped(System.currentTimeMillis())
         }
     }
@@ -139,24 +139,18 @@ class QemuVmRuntime(
         _state.value = RuntimeState.Preparing(PreparePhase.LOCKING, "单实例检查")
         val status = imageManager.status()
         if (!status.installed) {
-            _state.value = RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, "首次释放内置镜像")
-            imageManager.install(BundledVmImageManager.BUNDLED_MANIFEST) { phase, done, total ->
-                val detail = if (total > 0) "$phase ${done * 100 / total}%" else phase.name
+            _state.value = RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, "准备单一 rootfs 与 QEMU 系统盘")
+            imageManager.prepare { phase, done, total ->
+                val detail = if (total > 0 && phase == ImageInstallPhase.DOWNLOADING) {
+                    phase.label + " " + (done * 100 / total) + "%"
+                } else {
+                    phase.label
+                }
                 _state.value = RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, detail)
-            }.getOrElse { throw VmStartException(RuntimeErrorCode.IMAGE_MISSING, "释放镜像失败：${it.message}", logTail()) }
-            activeImageVersion = BundledVmImageManager.BUNDLED_VERSION
-        } else if (status.activeVersion != BundledVmImageManager.BUNDLED_VERSION) {
-            // 内置镜像随 APK 升级：替换系统盘并保留数据盘；旧版模板进入 backups 供回滚
-            _state.value = RuntimeState.Preparing(
-                PreparePhase.VERIFYING_IMAGES,
-                "升级内置系统镜像 ${status.activeVersion} → ${BundledVmImageManager.BUNDLED_VERSION}",
-            )
-            imageManager.upgrade(BundledVmImageManager.BUNDLED_MANIFEST) { phase ->
-                _state.value = RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, "准备系统镜像：${phase.name}")
-            }.getOrElse { throw VmStartException(RuntimeErrorCode.IMAGE_MISSING, "升级内置镜像失败：${it.message}", logTail()) }
-            activeImageVersion = BundledVmImageManager.BUNDLED_VERSION
+            }.getOrElse { throw VmStartException(RuntimeErrorCode.IMAGE_MISSING, "准备 QEMU 运行时失败：${it.message}", logTail()) }
+            activeImageVersion = imageManager.status().activeVersion ?: "rootfs"
         } else {
-            activeImageVersion = status.activeVersion ?: BundledVmImageManager.BUNDLED_VERSION
+            activeImageVersion = status.activeVersion ?: "rootfs"
         }
 
         _state.value = RuntimeState.Preparing(PreparePhase.CHECKING_DISKS, "检查数据盘")
@@ -164,12 +158,9 @@ class QemuVmRuntime(
             .getOrElse { throw VmStartException(RuntimeErrorCode.DISK_ALLOC_FAILED, "准备数据盘失败：${it.message}") }
 
         _state.value = RuntimeState.Preparing(PreparePhase.PREPARING_WORKSPACE, requested.workspaceMode.label())
-        if (requested.workspaceMode == WorkspaceShareMode.SHARED) {
-            when (val access = shareManager.checkAccess(WorkspaceShareMode.SHARED)) {
-                ShareAccess.Available -> Unit
-                is ShareAccess.PermissionRequired -> throw VmStartException(RuntimeErrorCode.WORKSPACE_UNAVAILABLE, access.reason)
-                is ShareAccess.Unavailable -> throw VmStartException(RuntimeErrorCode.WORKSPACE_UNAVAILABLE, access.reason)
-            }
+        when (val access = shareManager.checkAccess(requested.workspaceMode)) {
+            ShareAccess.Available -> Unit
+            is ShareAccess.Unavailable -> throw VmStartException(RuntimeErrorCode.WORKSPACE_UNAVAILABLE, access.reason)
         }
         shareManager.prepare(requested.workspaceMode)
             .getOrElse { throw VmStartException(RuntimeErrorCode.WORKSPACE_UNAVAILABLE, "工作区准备失败：${it.message}") }
@@ -500,8 +491,8 @@ class QemuVmRuntime(
         timeoutMs: Long?,
     ): PtySession {
         require(command.isNotEmpty()) { "command 不能为空" }
-        val safeWorkspace = AndroidWorkspaceShareManager.safeWorkspaceId(workspaceId)
-        val guestCwd = shareManager.guestCwd(RuntimeEngine.QEMU_VM, safeWorkspace)
+        val safeWorkspace = com.wizard.wmb.linux.WorkspaceStore.safeId(workspaceId)
+        val guestCwd = shareManager.guestCwd(activeConfig.workspaceMode, RuntimeEngine.QEMU_VM, safeWorkspace)
         val resolvedCwd = when {
             cwd.isNullOrBlank() -> guestCwd
             cwd.startsWith("/") -> cwd
@@ -842,10 +833,7 @@ class QemuVmRuntime(
         is RuntimeState.Stopping -> "停止中"
     }
 
-    private fun WorkspaceShareMode.label(): String = when (this) {
-        WorkspaceShareMode.SHARED -> "Documents/WizardMagicBox"
-        WorkspaceShareMode.LOCAL -> "本地私有工作区"
-    }
+    private fun WorkspaceShareMode.label(): String = "统一工作区（应用私有，双引擎共用）"
 
     companion object {
         const val BOOT_TIMEOUT_MS = 90_000L

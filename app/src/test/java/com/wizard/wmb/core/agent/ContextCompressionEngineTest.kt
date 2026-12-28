@@ -196,7 +196,7 @@ class ContextCompressionEngineTest {
             msg(
                 "1",
                 ChatRole.User,
-                "请检查 /var/lib/wizard/pgdata 和 https://github.com/Lisir2002/Wizard-box ，版本 v0.0.1-rc55，参考 ContainerProvision.kt。",
+                "请检查 /var/lib/wizard/pgdata 和 https://github.com/Lisir2002/Wizard-box ，版本 v0.0.1-rc55，参考 MemoryDbProvision.kt。",
             ),
             msg("2", ChatRole.Assistant, "重复日志行".repeat(20)),
             msg("3", ChatRole.Assistant, "重复日志行".repeat(20)),

@@ -1,7 +1,6 @@
 package com.wizard.wmb.linux
 
 import android.content.Context
-import com.wizard.wmb.core.model.WorkspaceDefaults
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.vpn.DownloadMirrors
 import kotlinx.coroutines.CancellationException
@@ -36,7 +35,7 @@ import java.util.zip.GZIPInputStream
 import javax.net.ssl.SSLException
 
 /** 安装进行到哪一阶段 */
-enum class LinuxEnvPhase(val label: String) {
+enum class RootfsPhase(val label: String) {
     Connecting("连接下载源"),
     Downloading("正在下载"),
     Verifying("正在校验"),
@@ -45,16 +44,16 @@ enum class LinuxEnvPhase(val label: String) {
 }
 
 /** 本地 Linux 环境的状态 */
-sealed interface LinuxEnvState {
+sealed interface RootfsState {
     /** 还没装 rootfs，也没有残留的下载 */
-    data object Absent : LinuxEnvState
+    data object Absent : RootfsState
 
     /** 下载到一半取消了，已下载的部分留着下次接着下 */
-    data class Paused(val progress: Int, val downloaded: Long, val total: Long) : LinuxEnvState
+    data class Paused(val progress: Int, val downloaded: Long, val total: Long) : RootfsState
 
     /** 正在下载、校验或解包 */
     data class Installing(
-        val phase: LinuxEnvPhase,
+        val phase: RootfsPhase,
         val progress: Int,
         val message: String,
         val downloaded: Long = 0L,
@@ -63,38 +62,48 @@ sealed interface LinuxEnvState {
         val source: String = "",
         val attempt: Int = 1,
         val attemptMax: Int = 1,
-    ) : LinuxEnvState
+    ) : RootfsState
 
     /** 可以用了 */
-    data object Ready : LinuxEnvState
+    data object Ready : RootfsState
 
     /** 出问题了 */
-    data class Failed(val message: String) : LinuxEnvState
+    data class Failed(val message: String) : RootfsState
 }
 
 /** 清单里的一项资源 */
-data class LinuxEnvAsset(
+data class RootfsAsset(
     val file: String,
     val sha256: String,
 )
 
 /** 下载来源：名称 + 地址，内容都用同一份 SHA-256 校验 */
-data class LinuxEnvSource(
+data class RootfsSource(
     val name: String,
     val url: String,
 )
 
+/** GitHub Release 上的 VM 运行时资源（内核与 initramfs），与 rootfs 同包发布 */
+data class RootfsRemoteAsset(
+    val url: String,
+    val sha256: String = "",
+    val size: Long = 0L,
+)
+
 /** 环境清单：rootfs 的来源与校验，以及随包运行时的校验值 */
-data class LinuxEnvManifest(
+data class RootfsManifest(
     val rootfsVersion: String,
     val rootfsUrl: String,
     val rootfsSha256: String,
     val rootfsSize: Long,
-    val sources: List<LinuxEnvSource>,
-    val runtime: Map<String, LinuxEnvAsset>,
+    val sources: List<RootfsSource>,
+    val runtime: Map<String, RootfsAsset>,
     val alpineVersion: String = "",
     val postgresVersion: String = "",
     val pgvectorVersion: String = "",
+    val vmVersion: String = "",
+    val vmKernel: RootfsRemoteAsset? = null,
+    val vmInitramfs: RootfsRemoteAsset? = null,
 )
 
 /**
@@ -104,7 +113,7 @@ data class LinuxEnvManifest(
  * 下载支持断点续传与换源，校验通过后先解包到暂存目录再整体替换，
  * 解包后的目录要让隔离进程能读到，所以目录权限与普通应用数据不同。
  */
-class LinuxEnvStore(private val context: Context) {
+class RootfsStore(private val context: Context) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -113,50 +122,9 @@ class LinuxEnvStore(private val context: Context) {
         .followSslRedirects(false)
         .build()
 
-    val envDir: File = File(context.filesDir, "env")
+    val envDir: File = File(context.filesDir, "linux")
     val rootfsDir: File = File(envDir, "rootfs")
-    val workDir: File = File(envDir, "work")
-    val workspacesDir: File = File(envDir, "workspaces")
     val libDir: File = File(envDir, "lib")
-    val tmpDir: File = File(envDir, "tmp")
-
-    /** 某个项目工作区在容器 /root 下挂载的宿主目录；默认工作区沿用旧的 work 目录 */
-    fun workspaceRoot(workspaceId: String): File =
-        if (workspaceId == WorkspaceDefaults.DEFAULT_ID) workDir
-        else File(File(workspacesDir, safeWorkspaceId(workspaceId)), "root")
-
-    /** 某个项目工作区的容器 /tmp 绑定目录，避免临时文件跨项目可见 */
-    fun workspaceTmp(workspaceId: String): File =
-        if (workspaceId == WorkspaceDefaults.DEFAULT_ID) tmpDir
-        else File(File(workspacesDir, safeWorkspaceId(workspaceId)), "tmp")
-
-    private fun safeWorkspaceId(id: String): String =
-        id.trim().takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }
-            ?: id.trim().filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64).ifEmpty { "workspace" }
-
-    /** 准备工作区目录与权限：新建的工作区首次执行命令或开终端前调用 */
-    fun prepareWorkspaceDirs(workspaceId: String): Boolean = runCatching {
-        val root = workspaceRoot(workspaceId)
-        if (!root.isDirectory) root.mkdirs()
-        WorkspaceRuntimeDirs.migrate(root)
-        if (workspaceId != WorkspaceDefaults.DEFAULT_ID) {
-            envDir.setExecutable(true, false)
-            workspacesDir.mkdirs()
-            workspacesDir.setReadable(true, false)
-            workspacesDir.setExecutable(true, false)
-            val tmp = workspaceTmp(workspaceId).apply { mkdirs() }
-            root.setReadable(true, false)
-            root.setWritable(true, false)
-            root.setExecutable(true, false)
-            tmp.setReadable(true, false)
-            tmp.setWritable(true, false)
-            tmp.setExecutable(true, false)
-        }
-        true
-    }.getOrElse {
-        WizardLogger.e(TAG, "工作区目录准备失败", it)
-        false
-    }
 
     /** 容器 /etc/resolv.conf 绑定的 DNS 配置，由 LinuxEnv 按当前网络生成 */
     val resolvConfFile: File = File(envDir, "resolv.conf")
@@ -167,10 +135,10 @@ class LinuxEnvStore(private val context: Context) {
     private val backupDir: File = File(envDir, "rootfs.old")
     private val upgradeMarkerFile: File = File(envDir, "rootfs.marker.old")
 
-    private val _state = MutableStateFlow<LinuxEnvState>(LinuxEnvState.Absent)
-    val state: StateFlow<LinuxEnvState> = _state.asStateFlow()
+    private val _state = MutableStateFlow<RootfsState>(RootfsState.Absent)
+    val state: StateFlow<RootfsState> = _state.asStateFlow()
 
-    private val manifestCache: LinuxEnvManifest? by lazy { loadManifest() }
+    private val manifestCache: RootfsManifest? by lazy { loadManifest() }
 
     init {
         migrateLegacyArchive()
@@ -179,34 +147,35 @@ class LinuxEnvStore(private val context: Context) {
     }
 
     /** 读随包清单 */
-    private fun loadManifest(): LinuxEnvManifest? = runCatching {
+    private fun loadManifest(): RootfsManifest? = runCatching {
         val text = context.assets.open("linux-env.json").use { it.readBytes().toString(Charsets.UTF_8) }
         val root = JSONObject(text)
         val rootfs = root.getJSONObject("rootfs")
         val runtime = root.getJSONObject("runtime")
-        val files = mutableMapOf<String, LinuxEnvAsset>()
+        val vm = root.optJSONObject("vm") ?: JSONObject()
+        val files = mutableMapOf<String, RootfsAsset>()
         runtime.keys().forEach { key ->
             val item = runtime.getJSONObject(key)
-            files[item.getString("file")] = LinuxEnvAsset(
+            files[item.getString("file")] = RootfsAsset(
                 file = item.getString("file"),
                 sha256 = item.optString("sha256"),
             )
         }
-        val sources = mutableListOf<LinuxEnvSource>()
+        val sources = mutableListOf<RootfsSource>()
         rootfs.optJSONArray("mirrors")?.let { mirrors ->
             for (index in 0 until mirrors.length()) {
                 val item = mirrors.optJSONObject(index) ?: continue
                 val url = item.optString("url")
                 if (url.isNotEmpty()) {
-                    sources.add(LinuxEnvSource(item.optString("name", "镜像"), url))
+                    sources.add(RootfsSource(item.optString("name", "镜像"), url))
                 }
             }
         }
         val primaryUrl = rootfs.getString("url")
         if (sources.none { it.url == primaryUrl }) {
-            sources.add(LinuxEnvSource("GitHub 直连", primaryUrl))
+            sources.add(RootfsSource("GitHub 直连", primaryUrl))
         }
-        LinuxEnvManifest(
+        RootfsManifest(
             rootfsVersion = rootfs.optString("version"),
             rootfsUrl = primaryUrl,
             rootfsSha256 = rootfs.getString("sha256"),
@@ -216,11 +185,21 @@ class LinuxEnvStore(private val context: Context) {
             alpineVersion = rootfs.optString("alpine", "3.25.1"),
             postgresVersion = rootfs.optString("postgres", "19.0"),
             pgvectorVersion = rootfs.optString("pgvector", "0.8.7"),
+            vmVersion = vm.optString("version", ""),
+            vmKernel = parseVmAsset(vm.optJSONObject("kernel")),
+            vmInitramfs = parseVmAsset(vm.optJSONObject("initramfs")),
         )
     }.getOrNull()
 
+    private fun parseVmAsset(item: JSONObject?): RootfsRemoteAsset? {
+        if (item == null) return null
+        val url = item.optString("url")
+        if (url.isBlank()) return null
+        return RootfsRemoteAsset(url = url, sha256 = item.optString("sha256"), size = item.optLong("size", 0L))
+    }
+
     /** 随包清单，读不到返回 null */
-    fun manifest(): LinuxEnvManifest? = manifestCache
+    fun manifest(): RootfsManifest? = manifestCache
 
     /** rootfs 版本号，展示用 */
     fun rootfsVersion(): String = manifest()?.rootfsVersion ?: "—"
@@ -241,32 +220,20 @@ class LinuxEnvStore(private val context: Context) {
         context.filesDir.setExecutable(true, false)
         envDir.mkdirs()
         rootfsDir.mkdirs()
-        workDir.mkdirs()
-        workspacesDir.mkdirs()
         libDir.mkdirs()
-        tmpDir.mkdirs()
         envDir.setReadable(true, false)
         envDir.setExecutable(true, false)
-        workspacesDir.setReadable(true, false)
-        workspacesDir.setExecutable(true, false)
         rootfsDir.setReadable(true, false)
         rootfsDir.setExecutable(true, false)
-        workDir.setReadable(true, false)
-        workDir.setWritable(true, false)
-        workDir.setExecutable(true, false)
-        WorkspaceRuntimeDirs.migrate(workDir)
         // 运行时库直接使用安装包的原生库目录（只读且受签名保护），数据目录里不再存放可执行副本
         libDir.setReadable(true, true)
         libDir.setWritable(true, true)
         libDir.setExecutable(true, true)
         clearLegacyRuntimeLibs()
-        tmpDir.setReadable(true, false)
-        tmpDir.setWritable(true, false)
-        tmpDir.setExecutable(true, false)
         true
     }.getOrElse {
         WizardLogger.e(TAG, "环境目录准备失败", it)
-        _state.value = LinuxEnvState.Failed("环境目录准备失败：" + (it.message ?: "未知原因"))
+        _state.value = RootfsState.Failed("环境目录准备失败：" + (it.message ?: "未知原因"))
         false
     }
 
@@ -306,7 +273,7 @@ class LinuxEnvStore(private val context: Context) {
      * 旧版没有放开目录的穿越权限，还把相对符号链接写成了宿主绝对路径，
      * 隔离进程里起不来；这里就地修正目录权限与符号链接，补上新的布局标记。
      */
-    private fun repairLegacyRootfs(manifest: LinuxEnvManifest): Boolean = runCatching {
+    private fun repairLegacyRootfs(manifest: RootfsManifest): Boolean = runCatching {
         if (!rootfsDir.isDirectory) return@runCatching false
         val rootPath = rootfsDir.absolutePath
         val prefix = rootPath + File.separator
@@ -353,33 +320,28 @@ class LinuxEnvStore(private val context: Context) {
     }.getOrDefault(false)
 
     /** 根据磁盘上的现状算状态：已装好 / 待初始化记忆库 / 有未下完的部分 / 什么都没有 */
-    private fun initialState(): LinuxEnvState {
-        if (isInstalled()) {
-            val manifest = manifest()
-            val provisioned = manifest != null &&
-                ContainerProvision.isProvisioned(rootfsDir, manifest.rootfsVersion)
-            return if (provisioned) LinuxEnvState.Ready else LinuxEnvState.Failed("记忆库尚未初始化完成，点击重试")
-        }
+    private fun initialState(): RootfsState {
+        if (isInstalled()) return RootfsState.Ready
         return pausedState()
     }
 
     /** 把当前已下载的部分写成暂停状态 */
-    private fun pausedState(): LinuxEnvState {
+    private fun pausedState(): RootfsState {
         val partial = if (partFile.exists()) partFile.length() else 0L
-        if (partial <= 0L) return LinuxEnvState.Absent
+        if (partial <= 0L) return RootfsState.Absent
         val total = manifest()?.rootfsSize ?: 0L
         val percent = if (total > 0L && partial < total) {
             ((partial * 100) / total).toInt().coerceIn(0, 99)
         } else {
             99
         }
-        return LinuxEnvState.Paused(percent, partial, if (total > 0L) total else partial)
+        return RootfsState.Paused(percent, partial, if (total > 0L) total else partial)
     }
 
     /** 重新读一遍磁盘状态，安装中或已有失败诊断时保持原样 */
     fun refreshState() {
         val current = _state.value
-        if (current is LinuxEnvState.Installing || current is LinuxEnvState.Failed) return
+        if (current is RootfsState.Installing || current is RootfsState.Failed) return
         _state.value = initialState()
     }
 
@@ -393,12 +355,13 @@ class LinuxEnvStore(private val context: Context) {
     suspend fun install(): Boolean = withContext(Dispatchers.IO) {
         if (isInstalled()) {
             runCatching { prepareDirs() }
+            _state.value = RootfsState.Ready
             return@withContext true
         }
         val manifest = manifest()
         if (manifest == null) {
             WizardLogger.e(TAG, "环境清单缺失，无法安装")
-            _state.value = LinuxEnvState.Failed("环境清单缺失，请重新安装应用")
+            _state.value = RootfsState.Failed("环境清单缺失，请重新安装应用")
             return@withContext false
         }
         if (!prepareDirs()) return@withContext false
@@ -407,9 +370,9 @@ class LinuxEnvStore(private val context: Context) {
         backupDir.deleteRecursively()
         val manifestTotal = manifest.rootfsSize
         val sources = if (DownloadMirrors.enabled) {
-            manifest.sources.ifEmpty { listOf(LinuxEnvSource("GitHub 直连", manifest.rootfsUrl)) }
+            manifest.sources.ifEmpty { listOf(RootfsSource("GitHub 直连", manifest.rootfsUrl)) }
         } else {
-            listOf(LinuxEnvSource("GitHub 直连", manifest.rootfsUrl))
+            listOf(RootfsSource("GitHub 直连", manifest.rootfsUrl))
         }
         val maxAttempts = sources.size.coerceAtLeast(1)
         var lastError = "下载失败，请检查网络后重试"
@@ -422,8 +385,8 @@ class LinuxEnvStore(private val context: Context) {
             // 上次已经下完（例如取消在解包阶段）时先本地校验，通过就直接解包，不联网
             val existing = if (partFile.exists()) partFile.length() else 0L
             if (existing > 0L && (manifestTotal <= 0L || existing >= manifestTotal)) {
-                _state.value = LinuxEnvState.Installing(
-                    phase = LinuxEnvPhase.Verifying,
+                _state.value = RootfsState.Installing(
+                    phase = RootfsPhase.Verifying,
                     progress = 82,
                     message = "正在校验已下载的文件",
                     downloaded = existing,
@@ -435,6 +398,7 @@ class LinuxEnvStore(private val context: Context) {
                 if (sha256(partFile) == manifest.rootfsSha256) {
                     WizardLogger.i(TAG, "本地缓存校验通过，直接解包：$existing 字节")
                     extract(manifest)
+                    _state.value = RootfsState.Ready
                     WizardLogger.i(TAG, "Linux 环境安装完成")
                     return@withContext true
                 }
@@ -451,8 +415,8 @@ class LinuxEnvStore(private val context: Context) {
                 } else {
                     5
                 }
-                _state.value = LinuxEnvState.Installing(
-                    phase = LinuxEnvPhase.Connecting,
+                _state.value = RootfsState.Installing(
+                    phase = RootfsPhase.Connecting,
                     progress = startProgress,
                     message = "正在连接 " + source.name,
                     downloaded = current,
@@ -468,8 +432,8 @@ class LinuxEnvStore(private val context: Context) {
                 try {
                     downloadFrom(source, manifest, attempt, maxAttempts)
                     val downloadedTotal = if (partFile.exists()) partFile.length() else 0L
-                    _state.value = LinuxEnvState.Installing(
-                        phase = LinuxEnvPhase.Verifying,
+                    _state.value = RootfsState.Installing(
+                        phase = RootfsPhase.Verifying,
                         progress = 82,
                         message = "正在校验文件完整性",
                         downloaded = downloadedTotal,
@@ -486,6 +450,7 @@ class LinuxEnvStore(private val context: Context) {
                     }
                     WizardLogger.i(TAG, "文件校验通过，开始解包：$downloadedTotal 字节")
                     extract(manifest)
+                    _state.value = RootfsState.Ready
                     WizardLogger.i(TAG, "Linux 环境安装完成")
                     return@withContext true
                 } catch (cancel: CancellationException) {
@@ -504,13 +469,13 @@ class LinuxEnvStore(private val context: Context) {
                     attempt += 1
                 } catch (error: ExtractionError) {
                     WizardLogger.e(TAG, "解包失败：${error.message}", error.cause ?: error)
-                    _state.value = LinuxEnvState.Failed("解包失败：" + (error.message ?: "未知原因"))
+                    _state.value = RootfsState.Failed("解包失败：" + (error.message ?: "未知原因"))
                     return@withContext false
                 }
             }
             val message = if (lastError.contains("请")) lastError else lastError + "，请稍后重试"
             WizardLogger.e(TAG, "Linux 环境安装失败：$message")
-            _state.value = LinuxEnvState.Failed(message)
+            _state.value = RootfsState.Failed(message)
             false
         } catch (cancel: CancellationException) {
             WizardLogger.i(TAG, "安装已取消，保留已下载部分")
@@ -518,19 +483,19 @@ class LinuxEnvStore(private val context: Context) {
             throw cancel
         } catch (error: ExtractionError) {
             WizardLogger.e(TAG, "解包失败：${error.message}", error.cause ?: error)
-            _state.value = LinuxEnvState.Failed("解包失败：" + (error.message ?: "未知原因"))
+            _state.value = RootfsState.Failed("解包失败：" + (error.message ?: "未知原因"))
             false
         } catch (error: Throwable) {
             WizardLogger.e(TAG, "Linux 环境安装异常", error)
-            _state.value = LinuxEnvState.Failed("环境安装失败：" + (error.message ?: "未知原因"))
+            _state.value = RootfsState.Failed("环境安装失败：" + (error.message ?: "未知原因"))
             false
         }
     }
 
     /** 从某个来源下载到 .part 文件，支持从已有长度续传；是否完整以 SHA-256 为准 */
     private suspend fun downloadFrom(
-        source: LinuxEnvSource,
-        manifest: LinuxEnvManifest,
+        source: RootfsSource,
+        manifest: RootfsManifest,
         attempt: Int,
         maxAttempts: Int,
     ) {
@@ -613,8 +578,8 @@ class LinuxEnvStore(private val context: Context) {
                                 } else {
                                     5
                                 }
-                                _state.value = LinuxEnvState.Installing(
-                                    phase = LinuxEnvPhase.Downloading,
+                                _state.value = RootfsState.Installing(
+                                    phase = RootfsPhase.Downloading,
                                     progress = progress,
                                     message = "正在下载 Linux 环境",
                                     downloaded = downloaded,
@@ -641,8 +606,8 @@ class LinuxEnvStore(private val context: Context) {
                 } else {
                     5
                 }
-                _state.value = LinuxEnvState.Installing(
-                    phase = LinuxEnvPhase.Downloading,
+                _state.value = RootfsState.Installing(
+                    phase = RootfsPhase.Downloading,
                     progress = progress,
                     message = "正在下载 Linux 环境",
                     downloaded = downloaded,
@@ -659,7 +624,7 @@ class LinuxEnvStore(private val context: Context) {
     }
 
     /** 校验通过后解包到暂存目录，再整体替换正式目录 */
-    private suspend fun extract(manifest: LinuxEnvManifest) {
+    private suspend fun extract(manifest: RootfsManifest) {
         val archiveLength = partFile.length().coerceAtLeast(1L)
         stagingDir.deleteRecursively()
         if (!stagingDir.mkdirs() && !stagingDir.isDirectory) {
@@ -692,8 +657,8 @@ class LinuxEnvStore(private val context: Context) {
                     if (now - lastPublish >= 100L) {
                         lastPublish = now
                         val progress = (84 + (consumed * 15 / archiveLength).toInt()).coerceIn(84, 99)
-                        _state.value = LinuxEnvState.Installing(
-                            phase = LinuxEnvPhase.Extracting,
+                        _state.value = RootfsState.Installing(
+                            phase = RootfsPhase.Extracting,
                             progress = progress,
                             message = "正在解包 Linux 环境",
                             downloaded = consumed.coerceAtMost(archiveLength),
@@ -725,7 +690,7 @@ class LinuxEnvStore(private val context: Context) {
         // 升级前先校验 PGDATA 主版本，并把 /var/lib/wizard 完整复制到新目录逐文件校验。
         val hadOld = rootfsDir.exists()
         if (hadOld) {
-            RootfsUpgrade.pgVersionError(rootfsDir, ContainerProvision.BUNDLED_PG_MAJOR)?.let { message ->
+            RootfsUpgrade.pgVersionError(rootfsDir, MemoryDbProvision.BUNDLED_PG_MAJOR)?.let { message ->
                 stagingDir.deleteRecursively()
                 throw ExtractionError(message)
             }
@@ -798,8 +763,8 @@ class LinuxEnvStore(private val context: Context) {
 
     /** 容器解包完成后先展示记忆库预置阶段，预置完成前不把环境标成可用 */
     fun markProvisioning() {
-        _state.value = LinuxEnvState.Installing(
-            phase = LinuxEnvPhase.Provisioning,
+        _state.value = RootfsState.Installing(
+            phase = RootfsPhase.Provisioning,
             progress = 99,
             message = "正在容器内初始化内置记忆库…",
         )
@@ -807,13 +772,13 @@ class LinuxEnvStore(private val context: Context) {
 
     /** 记忆库也预置完成，整个容器安装才算结束 */
     fun markReady() {
-        _state.value = LinuxEnvState.Ready
+        _state.value = RootfsState.Ready
     }
 
     /** 记忆库预置失败时让安装页显示失败原因和重试入口 */
     fun markProvisionFailed(message: String) {
         val detail = message.ifBlank { "内置记忆库初始化失败，请重试或查看运行日志" }
-        _state.value = LinuxEnvState.Failed(detail)
+        _state.value = RootfsState.Failed(detail)
     }
 
     /** 环境升级与记忆库迁移都成功后，清理旧环境备份与下载缓存 */
@@ -900,7 +865,7 @@ class LinuxEnvStore(private val context: Context) {
     private class ExtractionError(message: String, cause: Throwable? = null) : Exception(message, cause)
 
     private companion object {
-        const val TAG = "LinuxEnv"
+        const val TAG = "RootfsStore"
 
         /** rootfs 目录布局版本：符号链接与目录权限的修正方案 */
         const val ROOTFS_LAYOUT = 2

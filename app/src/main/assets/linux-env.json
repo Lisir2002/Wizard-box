@@ -1,37 +1,37 @@
 {
   "schema": 1,
   "rootfs": {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "alpine": "3.25.1",
     "postgres": "19.0",
     "pgvector": "0.8.7",
-    "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.1.0/wizard-rootfs-1.1.0-aarch64.tar.gz",
-    "sha256": "a4b43bff780f640a48e378eeb4312206a4ffff9ed3731004569293b059ce3dc7",
-    "size": 191395854,
+    "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/wizard-rootfs-1.2.0-aarch64.tar.gz",
+    "sha256": "650e5155ed6c07f9433c768fcae946e542cf8d3aee3ee50aaf9141357bf6eec2",
+    "size": 194918984,
     "mirrors": [
       {
         "name": "gh-proxy 代理",
-        "url": "https://gh-proxy.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.1.0/wizard-rootfs-1.1.0-aarch64.tar.gz"
+        "url": "https://gh-proxy.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/wizard-rootfs-1.2.0-aarch64.tar.gz"
       },
       {
         "name": "ghfast 代理",
-        "url": "https://ghfast.top/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.1.0/wizard-rootfs-1.1.0-aarch64.tar.gz"
+        "url": "https://ghfast.top/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/wizard-rootfs-1.2.0-aarch64.tar.gz"
       },
       {
         "name": "fastgit 代理",
-        "url": "https://fastgit.cc/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.1.0/wizard-rootfs-1.1.0-aarch64.tar.gz"
+        "url": "https://fastgit.cc/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/wizard-rootfs-1.2.0-aarch64.tar.gz"
       },
       {
         "name": "ghproxy.imciel 代理",
-        "url": "https://ghproxy.imciel.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.1.0/wizard-rootfs-1.1.0-aarch64.tar.gz"
+        "url": "https://ghproxy.imciel.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/wizard-rootfs-1.2.0-aarch64.tar.gz"
       },
       {
         "name": "tvv.tw 代理",
-        "url": "https://tvv.tw/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.1.0/wizard-rootfs-1.1.0-aarch64.tar.gz"
+        "url": "https://tvv.tw/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/wizard-rootfs-1.2.0-aarch64.tar.gz"
       },
       {
         "name": "gh-proxy.net 代理",
-        "url": "https://gh-proxy.net/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.1.0/wizard-rootfs-1.1.0-aarch64.tar.gz"
+        "url": "https://gh-proxy.net/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/wizard-rootfs-1.2.0-aarch64.tar.gz"
       }
     ]
   },
@@ -55,6 +55,19 @@
       "version": "0.7",
       "file": "libandroid-shmem.so",
       "sha256": "84475798e07c8174dbbfaec70a827fdb02f19ffa69a589380c13e7507fd0e731"
+    }
+  },
+  "vm": {
+    "version": "1.2.0",
+    "kernel": {
+      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/vmlinuz",
+      "sha256": "53f822dc351163cb7390fcee702a6f89edcac0d26a6224f9d861592eeea4873c",
+      "size": 15094764
+    },
+    "initramfs": {
+      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/initramfs.cpio",
+      "sha256": "c85c7f5e90e7efe663430d991787b0a72d8947fe1877e2319da4117188523910",
+      "size": 4631779
     }
   }
 }

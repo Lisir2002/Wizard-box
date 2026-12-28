@@ -172,8 +172,8 @@ class AndroidQemuLauncher(
 
     private fun activeVersion(paths: VmPaths): String = runCatching {
         val manifest = org.json.JSONObject(paths.manifestFile.readText())
-        manifest.optString("activeSystemVersion").ifBlank { BundledVmImageManager.BUNDLED_VERSION }
-    }.getOrDefault(BundledVmImageManager.BUNDLED_VERSION)
+        manifest.optString("activeSystemVersion").ifBlank { "rootfs" }
+    }.getOrDefault("rootfs")
 
     /** Android 的 java.lang.Process 没有公开 pid()；反射读取 UnixProcess.pid，失败时用稳定合成值作内部句柄。 */
     private fun resolvePid(process: Process): Int {

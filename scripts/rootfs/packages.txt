@@ -16,7 +16,7 @@
 # - JS/Node：Node.js 26.15 + npm 12.2；
 # - 基础进程管理不依赖 openrc/systemd：mariadbd 等由应用 job 或 apk_tool service 直接拉起。
 #
-# 依赖闭包从 Alpine v3.25 main/community aarch64 APKINDEX 实际安装后导出（335 包）。
+# 依赖闭包从 Alpine v3.25 main/community aarch64 APKINDEX 实际安装后导出（350 包）。
 7zip=26.06-r0
 acl-libs=2.3.2-r1
 ada-libs=4.1.1-r0

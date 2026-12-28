@@ -39,7 +39,6 @@ import com.wizard.wmb.core.model.TestProgress
 import com.wizard.wmb.core.model.UserSummary
 import com.wizard.wmb.core.model.VpnStatus
 import com.wizard.wmb.core.tunnel.TunnelStateHolder
-import com.wizard.wmb.linux.LinuxEnv
 import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.log.WizardLogger
@@ -105,14 +104,11 @@ class Repository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var trafficSocket: WebSocket? = null
 
-    /** 本地 Linux 环境：模型的命令在这里跑 */
-    val linuxEnv: LinuxEnv = LinuxEnv(appContext)
-
-    /** 双引擎宿主：proot-rs 极速模式 + QEMU 全功能虚拟机，可同时存活并按任务路由 */
-    val linuxRuntime: LinuxRuntimeHost = LinuxRuntimeHost(appContext, linuxEnv)
+    /** 新框架唯一 Linux 宿主：单一 rootfs 包驱动 proot-rs 极速引擎与 QEMU 虚拟机 */
+    val linuxRuntime: LinuxRuntimeHost = LinuxRuntimeHost(appContext)
 
     init {
-        linuxEnv.setActiveWorkspace(workspace.activeWorkspaceId.value)
+        linuxRuntime.setActiveWorkspace(workspace.activeWorkspaceId.value)
     }
 
     // —— 项目工作区域转发 ——
@@ -121,14 +117,14 @@ class Repository(
 
     fun selectWorkspace(id: String): Boolean {
         if (!workspace.select(id)) return false
-        linuxEnv.setActiveWorkspace(id)
+        linuxRuntime.setActiveWorkspace(id)
         conversation.onWorkspaceChanged()
         return true
     }
 
     fun createWorkspace(name: String): ProjectWorkspace {
         val created = workspace.create(name)
-        linuxEnv.setActiveWorkspace(created.id)
+        linuxRuntime.setActiveWorkspace(created.id)
         conversation.onWorkspaceChanged()
         return created
     }
@@ -139,12 +135,10 @@ class Repository(
         if (!workspace.delete(id)) return false
         conversation.deleteByWorkspace(id)
         val active = workspace.activeWorkspaceId.value
-        linuxEnv.setActiveWorkspace(active)
+        linuxRuntime.setActiveWorkspace(active)
         conversation.onWorkspaceChanged()
-        val root = linuxEnv.workDir(id)
-        val projectDir = if (root.name == "root") root.parentFile else null
         scope.launch(Dispatchers.IO) {
-            runCatching { projectDir?.deleteRecursively() }
+            runCatching { linuxRuntime.deleteWorkspaceData(id) }
             runCatching { toolHost.purgeWorkspaceMemories(id) }
         }
         return true
@@ -194,7 +188,7 @@ class Repository(
 
     /** 工具宿主：工具调用与后台记忆审计共用同一个实例，数据库访问统一串行 */
     private val toolHost = AgentToolHost(
-        linuxEnv,
+        linuxRuntime,
         appContext,
         shadowRefs = { conversationId ->
             conversation.messages(conversationId).flatMap { message ->
@@ -202,7 +196,6 @@ class Repository(
             }
         },
         webAccounts = webAccounts,
-        runtime = linuxRuntime,
     )
 
     /** 最近一次外部分享进入收件箱的附件，供聊天界面观察并展示附件卡片 */
@@ -504,7 +497,7 @@ class Repository(
             }
         }.getOrDefault("")
         conversation.delete(id)
-        val workDir = linuxEnv.workDir(workspaceId)
+        val workDir = linuxRuntime.workDir(workspaceId)
         scope.launch(Dispatchers.IO) {
             // 先提炼对话级记忆，再清理该对话自己的对话级条目；工作区级与全局级不受影响
             runCatching { refineAndPurgeConversationMemories(id, workspaceId, recentContext) }
@@ -590,8 +583,8 @@ class Repository(
         taskId: String = "",
     ): AgentPrompt = withContext(Dispatchers.IO) {
         val toolNames = agentCapabilityNames
-        val ready = linuxEnv.isReady()
-        val workDir = linuxEnv.workDir(workspaceId)
+        val ready = linuxRuntime.isReady()
+        val workDir = linuxRuntime.workDir(workspaceId)
         // 工作区规则与任务清单直接读容器工作目录文件，不启动 proot，避免拖慢首包
         val workspaceRules = if (ready) {
             runCatching { AgentPromptFiles.readWorkspaceRules(workDir) }.getOrDefault("")
@@ -649,7 +642,7 @@ class Repository(
     /** 读取当前任务临时记忆摘要，供工具轮次之间实时同步到系统提示词 */
     suspend fun scratchPromptSummary(workspaceId: String, taskId: String): String = withContext(Dispatchers.IO) {
         if (taskId.isBlank()) return@withContext ""
-        val workDir = linuxEnv.workDir(workspaceId)
+        val workDir = linuxRuntime.workDir(workspaceId)
         runCatching {
             ScratchWorkspace.ensureTask(workDir, taskId)
             ScratchWorkspace.readSummary(workDir, taskId)
@@ -658,7 +651,7 @@ class Repository(
 
     private suspend fun recallMemoriesForPrompt(query: String): List<String> {
         // 只在记忆库已经初始化时做预检索，不在发消息路径里触发耗时的首次安装
-        if (!linuxEnv.isReady() || !linuxEnv.isProvisioned()) return emptyList()
+        if (!linuxRuntime.isReady() || !linuxRuntime.isProvisioned()) return emptyList()
         val outcome = toolHost.memoryTool("search", "", query.take(500), -1L, 8, "", 0.0)
         if (outcome.isError) return emptyList()
         return outcome.output.lines().mapNotNull { line ->
@@ -783,7 +776,7 @@ class Repository(
         assistantText: String,
         recentContext: String,
     ) {
-        if (!linuxEnv.isReady()) {
+        if (!linuxRuntime.isReady()) {
             WizardLogger.i("MemoryAudit", "跳过自动记忆审计：本地 Linux 环境尚未安装")
             return
         }

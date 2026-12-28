@@ -113,7 +113,7 @@ class RootfsUpgradeTest {
 
     @Test
     fun 升级前停服脚本优雅停止PostgreSQL与MariaDB() {
-        val script = ContainerProvision.stopRuntimeServicesScript()
+        val script = MemoryDbProvision.stopRuntimeServicesScript()
         assertTrue(script.contains("-m fast -w -t 15 stop"))
         assertTrue(script.contains("postmaster.pid"))
         assertTrue(script.contains("mariadb-admin"))
@@ -203,13 +203,13 @@ class RootfsUpgradeTest {
         try {
             val rootfs = File(base, "rootfs")
             rootfs.write("var/lib/wizard/.provisioned", "5\n")
-            assertFalse(ContainerProvision.isProvisioned(rootfs, "1.0.0"))
+            assertFalse(MemoryDbProvision.isProvisioned(rootfs, "1.0.0"))
             rootfs.write("var/lib/wizard/.runtime", "1.0.0\n")
-            assertTrue(ContainerProvision.isProvisioned(rootfs, "1.0.0"))
-            assertFalse(ContainerProvision.isProvisioned(rootfs, "1.0.1"))
+            assertTrue(MemoryDbProvision.isProvisioned(rootfs, "1.0.0"))
+            assertFalse(MemoryDbProvision.isProvisioned(rootfs, "1.0.1"))
             rootfs.write("var/lib/wizard/.provisioned", "3\n")
-            assertFalse(ContainerProvision.isProvisioned(rootfs, "1.0.0"))
-            val status = ContainerProvision.provisionStatus(rootfs, "1.0.0")
+            assertFalse(MemoryDbProvision.isProvisioned(rootfs, "1.0.0"))
+            val status = MemoryDbProvision.provisionStatus(rootfs, "1.0.0")
             assertTrue(status.contains("schema=3"))
             assertTrue(status.contains("环境记录=1.0.0"))
         } finally {
@@ -223,14 +223,14 @@ class RootfsUpgradeTest {
         try {
             val rootfs = File(base, "rootfs")
             val uid = 10447
-            assertTrue(ContainerProvision.ensureContainerUser(rootfs, uid))
-            assertTrue(ContainerProvision.hasContainerUser(rootfs, uid))
+            assertTrue(MemoryDbProvision.ensureContainerUser(rootfs, uid))
+            assertTrue(MemoryDbProvision.hasContainerUser(rootfs, uid))
             val passwd = File(rootfs, "etc/passwd")
             val group = File(rootfs, "etc/group")
             assertEquals(1, passwd.readLines().count { it.startsWith("wizard:x:$uid:") })
             assertEquals(1, group.readLines().count { it.startsWith("wizard:x:$uid:") })
 
-            assertTrue(ContainerProvision.ensureContainerUser(rootfs, uid))
+            assertTrue(MemoryDbProvision.ensureContainerUser(rootfs, uid))
             assertEquals(1, passwd.readLines().count { it.startsWith("wizard:x:$uid:") })
             assertEquals(1, group.readLines().count { it.startsWith("wizard:x:$uid:") })
             assertTrue(File(rootfs, "var/lib/wizard/pgdata").isDirectory)
@@ -242,7 +242,7 @@ class RootfsUpgradeTest {
     @Test
     fun 容器准备脚本补齐用户归属与目录权限() {
         val uid = 10447
-        val setup = ContainerProvision.userSetupScript(uid)
+        val setup = MemoryDbProvision.userSetupScript(uid)
         assertTrue(setup.contains("grep -q \":x:$uid:\" /etc/passwd"))
         assertTrue(setup.contains("grep -q \":x:$uid:\" /etc/group"))
         assertTrue(setup.contains("chown $uid:$uid /var/lib/wizard"))
@@ -250,20 +250,20 @@ class RootfsUpgradeTest {
         assertTrue(setup.contains("[wizard] 容器用户与目录准备完成"))
         assertTrue(setup.contains("chmod 700 \"/var/lib/wizard/pgdata\""))
 
-        val packageScript = ContainerProvision.packageScript(uid)
+        val packageScript = MemoryDbProvision.packageScript(uid)
         assertTrue(packageScript.contains(setup))
         assertTrue(packageScript.contains("postgresql19"))
     }
 
     @Test
     fun 数据库初始化依赖共享内存兼容库并还原原始postgres() {
-        val script = ContainerProvision.databaseInitScript("1.0.0")
+        val script = MemoryDbProvision.databaseInitScript("1.0.0")
         assertFalse(script.contains("postgres.wrap"))
         assertFalse(script.contains("exec /usr/libexec/postgresql/postgres.real"))
         assertFalse(script.contains("-c shared_memory_type=mmap"))
         assertTrue(script.contains("mv \"\$PG_BIN/postgres.real\" \"\$PG_BIN/postgres\""))
         assertTrue(script.contains("LD_PRELOAD=\"/usr/lib/libwizard_shm.so"))
-        assertTrue(ContainerProvision.memoryServerCommand().contains("LD_PRELOAD=\"/usr/lib/libwizard_shm.so"))
+        assertTrue(MemoryDbProvision.memoryServerCommand().contains("LD_PRELOAD=\"/usr/lib/libwizard_shm.so"))
     }
 
     @Test
@@ -274,14 +274,14 @@ class RootfsUpgradeTest {
             val source = File(base, "libriolu_shm.so")
             source.writeBytes(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
 
-            assertTrue(ContainerProvision.installShim(rootfs, source))
+            assertTrue(MemoryDbProvision.installShim(rootfs, source))
             val target = File(rootfs, "usr/lib/libwizard_shm.so")
             assertTrue(target.isFile)
             assertEquals(source.readBytes().toList(), target.readBytes().toList())
             assertTrue(target.canRead())
             assertTrue(target.canExecute())
 
-            assertFalse(ContainerProvision.installShim(rootfs, File(base, "missing.so")))
+            assertFalse(MemoryDbProvision.installShim(rootfs, File(base, "missing.so")))
         } finally {
             base.deleteRecursively()
         }
@@ -292,10 +292,10 @@ class RootfsUpgradeTest {
         val base = tempDir("components")
         try {
             val rootfs = File(base, "rootfs")
-            val missing = ContainerProvision.missingBundledComponents(rootfs)
+            val missing = MemoryDbProvision.missingBundledComponents(rootfs)
             assertTrue(missing.contains("/usr/libexec/postgresql/postgres"))
             assertTrue(missing.contains("/usr/share/postgresql19/extension/vector.control"))
-            assertFalse(ContainerProvision.hasPostgresRuntime(rootfs))
+            assertFalse(MemoryDbProvision.hasPostgresRuntime(rootfs))
 
             listOf(
                 "usr/libexec/postgresql/postgres",
@@ -305,8 +305,8 @@ class RootfsUpgradeTest {
                 "usr/lib/postgresql19/vector.so",
                 "usr/share/postgresql19/extension/vector.control",
             ).forEach { path -> rootfs.write(path, "stub") }
-            assertTrue(ContainerProvision.missingBundledComponents(rootfs).isEmpty())
-            assertTrue(ContainerProvision.hasPostgresRuntime(rootfs))
+            assertTrue(MemoryDbProvision.missingBundledComponents(rootfs).isEmpty())
+            assertTrue(MemoryDbProvision.hasPostgresRuntime(rootfs))
         } finally {
             base.deleteRecursively()
         }
@@ -324,7 +324,7 @@ class RootfsUpgradeTest {
             rootfs.write("etc/group", "root:x:0:\nriolu:x:$uid:\n")
             File(rootfs, "var/lib/wizard").mkdirs()
 
-            assertTrue(ContainerProvision.ensureContainerUser(rootfs, uid))
+            assertTrue(MemoryDbProvision.ensureContainerUser(rootfs, uid))
             assertFalse(File(rootfs, "var/lib/riolu").exists())
             assertEquals("19", File(rootfs, "var/lib/wizard/pgdata/PG_VERSION").readText().trim())
             assertEquals("4", File(rootfs, "var/lib/wizard/.provisioned").readText().trim())
@@ -362,7 +362,7 @@ class RootfsUpgradeTest {
 
     @Test
     fun 数据库迁移脚本重命名旧品牌数据库与表并保留数据() {
-        val script = ContainerProvision.databaseInitScript("1.0.0")
+        val script = MemoryDbProvision.databaseInitScript("1.0.0")
         assertTrue(script.contains("ALTER DATABASE riolu_memory RENAME TO wizard_memory"))
         assertTrue(script.contains("ALTER TABLE public.riolu_memories RENAME TO wizard_memories"))
         assertTrue(script.contains("ALTER TABLE public.riolu_memory_promotions RENAME TO wizard_memory_promotions"))

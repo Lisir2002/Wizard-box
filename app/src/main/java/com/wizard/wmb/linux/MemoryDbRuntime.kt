@@ -1,5 +1,6 @@
 package com.wizard.wmb.linux
 
+import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 常驻进程作为普通容器用户运行（postgres 拒绝 root 身份），数据仍在 rootfs 的
  * /var/lib/wizard/pgdata，仅监听 /tmp 下的本机 Unix socket。
  */
-internal class MemoryDbRuntime(private val linux: LinuxEnv) {
+internal class MemoryDbRuntime(private val linux: LinuxRuntimeHost) {
 
     private val mutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -70,7 +71,7 @@ internal class MemoryDbRuntime(private val linux: LinuxEnv) {
     }
 
     private suspend fun runPsql(sqlText: String, tupleOnly: Boolean, timeoutMs: Long): RunResult =
-        linux.runUnprivileged(ContainerProvision.psqlQueryScript(sqlText, tupleOnly), timeoutMs)
+        linux.runUnprivileged(MemoryDbProvision.psqlQueryScript(sqlText, tupleOnly), timeoutMs)
 
     /** 确保常驻 PostgreSQL 已启动且可连接；返回 null 表示成功，否则返回失败原因 */
     private suspend fun ensureServerRunning(): String? {
@@ -108,13 +109,13 @@ internal class MemoryDbRuntime(private val linux: LinuxEnv) {
         val current = session ?: return false
         if (current.isFinished()) return false
         return runCatching {
-            linux.runUnprivileged(ContainerProvision.pingServerScript(), PING_TIMEOUT_MS).exitCode == 0
+            linux.runUnprivileged(MemoryDbProvision.pingServerScript(), PING_TIMEOUT_MS).exitCode == 0
         }.getOrDefault(false)
     }
 
     private suspend fun startSessionLocked(): Boolean {
         val started = linux.openCommand(
-            command = ContainerProvision.memoryServerCommand(),
+            command = MemoryDbProvision.memoryServerCommand(),
             capture = false,
             fakeRoot = false,
         )
@@ -128,7 +129,7 @@ internal class MemoryDbRuntime(private val linux: LinuxEnv) {
             val current = session
             if (current == null || current.isFinished()) return false
             val ping = runCatching {
-                linux.runUnprivileged(ContainerProvision.pingServerScript(), PING_TIMEOUT_MS)
+                linux.runUnprivileged(MemoryDbProvision.pingServerScript(), PING_TIMEOUT_MS)
             }.getOrNull()
             if (ping?.exitCode == 0) return true
             delay(READY_POLL_INTERVAL_MS)

@@ -10,7 +10,7 @@ import java.io.File
  * /var/lib/wizard/pgdata、启动数据库并建库建表；旧 rootfs 缺少组件时才走 apk
  * 兜底安装。终端、工具和记忆功能共用同一个容器。
  */
-internal object ContainerProvision {
+internal object MemoryDbProvision {
 
     const val DATA_DIR = "/var/lib/wizard"
     const val LEGACY_DATA_DIR = "/var/lib/riolu"

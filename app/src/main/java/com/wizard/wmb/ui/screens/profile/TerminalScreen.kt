@@ -177,7 +177,7 @@ internal fun TerminalScreen(
     fun historyFor(id: String): TerminalCommandHistory = histories.getOrPut(id) { TerminalCommandHistory() }
 
     fun startSession(tabId: String, showBanner: Boolean) {
-        val env = repo.linuxEnv
+        val env = repo.linuxRuntime
         if (!env.isReady()) {
             updateTab(tabId) {
                 it.copy(phase = TerminalPhase.NeedInstall, session = null, job = null, modeLabel = "")
@@ -209,7 +209,7 @@ internal fun TerminalScreen(
                 it.copy(
                     session = opened,
                     phase = TerminalPhase.Running,
-                    modeLabel = if (opened.mode == LinuxSession.MODE_ISOLATED) "独立进程" else "兼容模式",
+                    modeLabel = "proot-rs 极速模式",
                 )
             }
             WizardLogger.i("Terminal", "终端会话已启动 tab=$tabId mode=${opened.mode}")
@@ -574,7 +574,7 @@ internal fun TerminalScreen(
 
             when (val current = phase) {
                 TerminalPhase.NeedInstall -> {
-                    val upgradePending = repo.linuxEnv.upgradePending()
+                    val upgradePending = repo.linuxRuntime.upgradePending()
                     TerminalOverlayCard(
                         icon = WizardIcons.download,
                         title = if (upgradePending) "需要先升级 Linux 环境" else "还没有本地 Linux 环境",

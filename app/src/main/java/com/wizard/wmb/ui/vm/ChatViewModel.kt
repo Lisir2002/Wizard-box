@@ -2304,7 +2304,7 @@ class ChatViewModel(
     /** 把 Code Mode 阶段账本落到会话 scratch 目录，续跑时跳过已完成的工具调用 */
     private inner class FileCodeStageStore : CodeStageStore {
         private val dir = File(
-            ScratchWorkspace.taskDir(repo.linuxEnv.workDir(workspaceId), conversationId),
+            ScratchWorkspace.taskDir(repo.linuxRuntime.workDir(workspaceId), conversationId),
             "codemode",
         )
 

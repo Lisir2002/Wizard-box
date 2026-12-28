@@ -62,21 +62,6 @@
                 android:value="vpn_tunnel" />
         </service>
 
-        <!-- 本地 Linux 环境：跑在独立私有进程里，只隔离崩溃和阻塞，不是 uid 安全边界；
-             与应用主进程共享同一 UID，因此不能把它当作对抗恶意命令的沙箱。
-             不使用 isolatedProcess：系统会给它单独 uid 并拒绝读取应用目录里的 rootfs；
-             proot 侧已不再绑定宿主 /proc。 -->
-        <!-- 本地 Linux 容器服务：存在后台常驻任务时自行提升为前台服务并持有唤醒锁，避免切后台被冻结 -->
-        <service
-            android:name=".linux.LinuxEnvService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse"
-            android:process=":linux">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="local_container_service" />
-        </service>
-
         <!-- 安装包只放在缓存目录，交给系统安装器时临时授权读取 -->
         <provider
             android:name="androidx.core.content.FileProvider"
