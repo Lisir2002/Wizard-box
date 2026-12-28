@@ -48,15 +48,53 @@ object CoreManager {
     @Volatile
     private var logcatSubscribed = false
 
+    /** 内核最近日志（带序号与级别），用于捕获 nativeStartTun 被丢弃的失败原因 */
+    private data class CoreLogEntry(val seq: Long, val level: String, val message: String)
+
+    private val coreLogLock = Any()
+    private val coreLogEntries = ArrayDeque<CoreLogEntry>()
+    private var coreLogSeq = 0L
+
+    private fun recordCoreLog(level: String, message: String) {
+        synchronized(coreLogLock) {
+            coreLogSeq++
+            coreLogEntries.addLast(CoreLogEntry(coreLogSeq, level.lowercase(), message))
+            while (coreLogEntries.size > MAX_CORE_LOG_ENTRIES) coreLogEntries.removeFirst()
+        }
+    }
+
+    internal fun coreLogCursor(): Long = synchronized(coreLogLock) { coreLogSeq }
+
+    /**
+     * 取出游标之后内核在建立 TUN 时输出的错误。
+     *
+     * CMFA 桥接层的 nativeStartTun 丢弃了 Go 侧 startTun 的返回值，失败时只会经内核日志
+     * 输出一条 `TUN: <原因>`；这里根据 logcat 回调把它识别出来，避免失败后仍继续做数据面探测。
+     */
+    internal fun tunStartErrorsSince(cursor: Long): List<String> = synchronized(coreLogLock) {
+        coreLogEntries
+            .filter { it.seq > cursor && isTunStartFailure(it.level, it.message) }
+            .map { it.message }
+    }
+
+    internal fun isTunStartFailure(level: String, message: String): Boolean {
+        if (level != "error" && level != "fatal") return false
+        val upper = message.uppercase()
+        return upper.contains("TUN:") || upper.contains("TUN ") ||
+            message.contains("sing-tun", ignoreCase = true) ||
+            message.contains("tun interface", ignoreCase = true) ||
+            message.contains("file descriptor", ignoreCase = true)
+    }
+
     /** 内核原生日志（含 sing-tun / 配置加载错误）直接转存到应用日志，便于真机定位 */
     private val logcatCallback = object : LogcatInterface {
         override fun received(jsonPayload: String) {
-            val message = runCatching {
-                val obj = JSONObject(jsonPayload)
-                val level = obj.optString("level", "info")
-                "[$level] " + obj.optString("message")
-            }.getOrElse { jsonPayload }
-            WizardLogger.i("core", message.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"), "").trim())
+            val obj = runCatching { JSONObject(jsonPayload) }.getOrNull()
+            val level = obj?.optString("level", "info")?.takeIf { it.isNotBlank() } ?: "info"
+            val rawMessage = obj?.optString("message").orEmpty().ifBlank { jsonPayload }
+            val cleanMessage = rawMessage.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"), "").trim()
+            recordCoreLog(level, cleanMessage)
+            WizardLogger.i("core", "[$level] $cleanMessage")
         }
     }
 
@@ -264,6 +302,7 @@ object CoreManager {
 
     private suspend fun startNativeTun(tunFd: Int, tun: TunInterface, stack: String): CoreStartResult {
         WizardLogger.i(TAG, "启动虚拟网卡：fd=$tunFd stack=$stack gateway=$TUN_GATEWAY portal=$TUN_PORTAL dns=$TUN_DNS")
+        val logCursor = coreLogCursor()
         val tunResult = runCatching {
             Bridge.nativeStartTun(tunFd, stack, TUN_GATEWAY, TUN_PORTAL, TUN_DNS, tun)
         }
@@ -274,6 +313,13 @@ object CoreManager {
         }
         // 给 sing-tun 一点时间完成协议栈与 TUN 读写协程的启动
         delay(300)
+        // 桥接层不会把 Go 侧 startTun 的失败抛回 Kotlin，只能从内核日志确认是否真的挂接成功
+        val tunErrors = tunStartErrorsSince(logCursor)
+        if (tunErrors.isNotEmpty()) {
+            val message = "虚拟网卡启动失败：${tunErrors.last()}"
+            WizardLogger.e(TAG, message)
+            return CoreStartResult(false, message)
+        }
         return CoreStartResult(true)
     }
 
@@ -415,4 +461,5 @@ object CoreManager {
     }
 
     private const val CONFIG_LOAD_TIMEOUT_MILLIS = 20_000L
+    private const val MAX_CORE_LOG_ENTRIES = 200
 }

@@ -126,4 +126,59 @@ class LocalServiceClaimGuardTest {
         assertFalse(result.ok)
         assertTrue(result.detail.contains("失败"))
     }
+
+    @Test
+    fun `配置清单与容器概况不会误触发服务探测`() {
+        assertNull(
+            LocalServiceClaimGuard.analyze(
+                """
+                本地容器配置：
+                - 系统镜像：Alpine Linux 3.22（已安装 PHP 8.5、Nginx、MariaDB、PostgreSQL）
+                - 任务已启动，工作区：本地私有
+                - 端口映射：8080 -> 8080，访问地址 http://127.0.0.1:8080/
+                - nginx 配置为监听端口 8080，配置状态：正常
+                """.trimIndent(),
+            ),
+        )
+        assertNull(
+            LocalServiceClaimGuard.analyze(
+                "容器已启动，内部已安装 MariaDB、PHP 与 Nginx，默认访问地址 http://127.0.0.1:8080/。",
+            ),
+        )
+        assertNull(
+            LocalServiceClaimGuard.analyze(
+                "本地容器服务运行正常，内核 7.3.0，内存 1.8 GB 可用，数据盘已挂载。",
+            ),
+        )
+    }
+
+    @Test
+    fun `代码块里的示例文本不作为回复成功断言`() {
+        val reply = """
+            下面是一段配置示例：
+            ```ini
+            ; MariaDB 已启动并监听 0.0.0.0:8080
+            ; http://127.0.0.1:8080/ 返回 200
+            ```
+            以上只是配置文件内容，当前没有启动服务。
+        """.trimIndent()
+        assertNull(LocalServiceClaimGuard.analyze(reply))
+    }
+
+    @Test
+    fun `按句匹配后只探测真正被声明的服务`() {
+        val claim = LocalServiceClaimGuard.analyze("MariaDB 保持运行；PHP 网站尚未启动，稍后处理。")
+        assertNotNull(claim)
+        assertTrue(claim!!.checkMariadb)
+        assertFalse(claim.checkHttp)
+        assertTrue(claim.urls.isEmpty())
+
+        val explicit = LocalServiceClaimGuard.analyze(
+            "服务已启动，配置文件位于 /etc/nginx/nginx.conf，访问地址 http://127.0.0.1:8080/。",
+        )
+        assertNotNull(explicit)
+        assertTrue(explicit!!.checkHttp)
+        assertTrue(explicit.urls.any { it.contains("127.0.0.1:8080") })
+        assertFalse(explicit.checkMariadb)
+    }
 }

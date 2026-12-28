@@ -36,7 +36,7 @@ import okhttp3.WebSocket
  * 隧道服务。
  *
  * 路由与地址由 VpnService 建立，描述符交给内核接管；
- * 本应用自身排除在隧道之外，否则内核出站连接会绕回隧道形成回环。
+ * 本应用自身始终排除在隧道之外，避免控制接口/节点出站连接绕回虚拟网卡形成回环。
  * 连接期间以常驻通知驻留前台，避免系统后台管控回收隧道。
  */
 class WizardVpnService : VpnService() {
@@ -206,16 +206,18 @@ class WizardVpnService : VpnService() {
                 return@launch
             }
             connectStage = STAGE_SELF_TEST
-            // 内核出站连接与应用自身隔离在隧道之外，不能再用应用自身的 HTTPS 请求模拟隧道流量；
-            // 这里改为校验内核已真实挂接 TUN，并让内核重新经当前节点请求一次 204，确认节点在接管网卡后仍可用
+            // 应用自身始终排除在隧道外，不能再用应用自身发起的 HTTPS 请求验证隧道；
+            // 这里校验描述符有效、内核运行中且节点经内核出口仍可达，内核 TUN 启动错误已在 startTun 内拦截
             if (!verifyDataPlane(api, picked.node)) {
                 WizardLogger.w("VpnService", "接管网卡后数据面校验未通过（stack=mips），尝试切换协议栈 mixed 重建隧道")
                 if (switchStackAndRetry(tunInterface, "mixed") && verifyDataPlane(api, picked.node)) {
                     WizardLogger.i("VpnService", "协议栈 mixed 下数据面校验通过")
                 } else {
-                    WizardLogger.e("VpnService", "数据面校验失败：内核未挂接虚拟网卡或节点在接管网卡后不可达")
+                    val detail = lastDataPlaneError ?: "虚拟网卡未就绪或节点在接管网卡后不可达"
+                    WizardLogger.e("VpnService", "数据面校验失败：$detail")
                     CoreManager.stop()
-                    abandon("隧道未能转发流量（数据面校验失败），请查看日志", startId)
+                    tunnelFd = null
+                    abandon("隧道未能转发流量：$detail", startId)
                     return@launch
                 }
             }
@@ -232,43 +234,46 @@ class WizardVpnService : VpnService() {
 
     private data class NodePick(val node: String, val delayMs: Int)
 
+    /** 最近一次数据面校验失败的具体原因，用于错误日志与界面提示 */
+    @Volatile
+    private var lastDataPlaneError: String? = null
+
     /**
      * 接管网卡后的数据面校验。
      *
-     * /configs 返回的是 profile 的静态配置，原生 startTun 接管 fd 不会回写这里，
-     * 因此不能拿 tun.enable/file-descriptor 判断运行态。本应用自身已纳入 VPN，
-     * 这里改走真实链路：
-     * 1. 系统虚拟网卡描述符仍然有效；
-     * 2. 应用进程发起一次全新 HTTPS 204 探针，请求经虚拟网卡进入内核并最终经当前节点出站；
-     * 3. 再经内核控制接口探测当前节点，确认节点在网卡接管后仍可用。
+     * 应用自身始终排除在 VPN 之外，因此不能从本进程发起「经隧道」的 HTTPS 探针；改为确认：
+     * 1. 系统虚拟网卡描述符仍然指向有效对象；
+     * 2. 内核仍在运行（startTun 的失败已由 CoreManager 从内核日志识别并拦截）；
+     * 3. 经内核控制接口重新探测当前节点，确认节点在网卡接管后仍可出站。
+     * 控制接口与内核出站都走底层网络，不会被虚拟网卡再次捕获形成回环。
      */
     private suspend fun verifyDataPlane(api: CoreApi, node: String): Boolean {
         val started = System.currentTimeMillis()
+        lastDataPlaneError = null
         val fd = tunnelFd
         val fdInfo = fd?.let { NativeWorkDir.inspectFd(it) } ?: "unavailable"
         if (fd == null || fdInfo == "unavailable" || fdInfo.startsWith("error:")) {
-            WizardLogger.w("VpnService", "数据面校验失败：虚拟网卡描述符无效（fd=${fd ?: "无"}，状态=$fdInfo）")
+            val reason = "虚拟网卡描述符无效（fd=${fd ?: "无"}，状态=$fdInfo）"
+            lastDataPlaneError = reason
+            WizardLogger.e("VpnService", "数据面校验失败：$reason")
             return false
         }
-        val probe = DataPlaneProbe.probe()
-        if (!probe.ok) {
-            WizardLogger.w(
-                "VpnService",
-                "数据面校验失败：应用经虚拟网卡访问 ${DataPlaneProbe.PROBE_URL} 失败（${probe.error ?: "超时"}，${probe.elapsedMs}ms，fd=$fd $fdInfo）",
-            )
+        if (!CoreManager.running()) {
+            val reason = "内核未在运行"
+            lastDataPlaneError = reason
+            WizardLogger.e("VpnService", "数据面校验失败：$reason（fd=$fd $fdInfo）")
             return false
         }
         val delay = api.delayDetail(node, PROBE_TIMEOUT_MILLIS)
         if (!delay.ok) {
-            WizardLogger.w(
-                "VpnService",
-                "数据面校验失败：节点 $node 在网卡接管后探测失败（${delay.error ?: "超时"}，fd=$fd $fdInfo）",
-            )
+            val reason = "节点 $node 在网卡接管后不可达（${delay.error ?: "超时"}）"
+            lastDataPlaneError = reason
+            WizardLogger.e("VpnService", "数据面校验失败：$reason（fd=$fd $fdInfo）")
             return false
         }
         WizardLogger.i(
             "VpnService",
-            "数据面校验通过（${System.currentTimeMillis() - started}ms）：HTTPS 204 经隧道 ${probe.elapsedMs}ms，fd=$fd $fdInfo，节点 $node ${delay.delayMs}ms",
+            "数据面校验通过（${System.currentTimeMillis() - started}ms）：虚拟网卡 fd=$fd $fdInfo 有效，节点 $node ${delay.delayMs}ms",
         )
         return true
     }
@@ -571,7 +576,7 @@ class WizardVpnService : VpnService() {
                     WizardLogger.i("VpnService", "内核日志级别已临时调到 info")
                 }
             }
-            WizardLogger.i("VpnService", "内核日志已订阅，数据面以 HTTPS 探针实时校验")
+            WizardLogger.i("VpnService", "内核日志已订阅，数据面以描述符与节点探测实时校验")
         }
     }
 
@@ -605,7 +610,7 @@ class WizardVpnService : VpnService() {
                     }
                 }
                 tick++
-                // 连接后每 20 秒经真实 HTTPS 探针校验一次：应用流量能否经虚拟网卡与内核出站
+                // 连接后每 20 秒校验一次：描述符有效、内核运行且经内核出口探测节点可达
                 if (tick % 10 == 0) {
                     val current = (TunnelStateHolder.status.value as? VpnStatus.Connected)?.node
                         ?: lastConnectedNode.orEmpty()
@@ -647,6 +652,7 @@ class WizardVpnService : VpnService() {
     private fun abandon(message: String, startId: Int) {
         connectInFlight = false
         connectStage = STAGE_FAILED
+        tunnelFd = null
         WizardLogger.w("VpnService", "连接放弃：$message")
         stopTelemetry()
         TunnelStateHolder.setStatus(VpnStatus.Failed(message))
@@ -662,6 +668,7 @@ class WizardVpnService : VpnService() {
      */
     private suspend fun shutdown(reason: String, startId: Int?, stopWhenDone: Boolean = true) {
         connectInFlight = false
+        tunnelFd = null
         WizardLogger.i("VpnService", "断开隧道（${reason}）")
         stopTelemetry()
         logSocket?.cancel()
@@ -704,7 +711,8 @@ class WizardVpnService : VpnService() {
     private fun establish(): ParcelFileDescriptor? {
         // 对齐 CMFA TunService：172.19.0.1/30 + 虚拟 DNS/网关 172.19.0.2，
         // 只声明 IPv4 默认路由（订阅 DNS 已关闭 ipv6，避免无 IPv6 网络时直连失败）；
-        // 网关/portal/DNS 与 CoreManager 传给原生 startTun 的参数严格一致
+        // 网关/portal/DNS 与 CoreManager 传给原生 startTun 的参数严格一致；
+        // 自身始终排除在隧道外，避免内核出站连接与宿主流量回环
         val builder = Builder()
             .setSession("Wizard MagicBox")
             .setMtu(TUN_MTU)

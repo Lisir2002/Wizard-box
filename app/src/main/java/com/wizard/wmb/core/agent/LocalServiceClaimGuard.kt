@@ -26,11 +26,17 @@ object LocalServiceClaimGuard {
     )
 
     private val LOCAL_SUBJECT = Regex(
-        """(?i)(php\d*|mariadb|mysqld|mysql|nginx|apache|web\s*服务|本地服务|后台服务|服务状态|服务|网站|网页|接口|api|端口|localhost|127\.0\.0\.1|0\.0\.0\.0|https?://)""",
+        """(?i)(php\d*|mariadb|mysqld|mysql|nginx|apache|web\s*服务|本地服务|后台服务|服务状态|服务(?!器)|网站|网页|接口|api|端口|localhost|127\.0\.0\.1|0\.0\.0\.0|https?://)""",
     )
 
     private val POSITIVE_CLAIM = Regex(
-        """(已重启|重启完成|重启成功|已重新启动|已启动|启动成功|已恢复|运行中|保持运行|正在运行|运行正常|正常监听|无需重启|无需启动|返回\s*(?:HTTP\s*)?200|→\s*200|->\s*200|HTTP\s*200|监听\s*(?:0\.0\.0\.0|127\.0\.0\.1|localhost|端口|\d)|状态[:：]\s*(?:✅|正常))""",
+        """(已重启|重启完成|重启成功|已重新启动|已启动|启动成功|已恢复|运行中|保持运行|正在运行|运行正常|正常监听|无需重启|无需启动|返回\s*(?:HTTP\s*)?200|→\s*200|->\s*200|HTTP\s*200|状态[:：]\s*(?:✅|正常))""",
+    )
+
+    /** 只有明确给出监听地址/端口的句子才算运行声明；配置说明里的「配置为监听端口 8080」不算 */
+    private val LISTEN_CLAIM = Regex(
+        """(监听\s*(?:0\.0\.0\.0|127\.0\.0\.1|localhost)(?::\d{2,5})?|(?:新进程|PID)\s*\d*\s*监听\s*:?\d{2,5})""",
+        RegexOption.IGNORE_CASE,
     )
 
     /** 「已就绪」可能只是在说命令/工具列表已就绪，只有紧挨着服务或数据库主语时才当作服务成功声明 */
@@ -39,13 +45,18 @@ object LocalServiceClaimGuard {
         """(?i)(mariadb|mysqld|mysql|postgres|php\d*|php-fpm|nginx|apache|数据库|服务|网站|网页|接口|端口|localhost|127\.0\.0\.1)\s*$""",
     )
 
-    /** 强成功信号：即使同一段话里出现「无法访问」等负向词，也仍然认为它在宣称服务可用 */
+    /** 强成功信号：即使同一句里出现「无法访问」等负向词，也仍然认为它在宣称服务可用 */
     private val STRONG_POSITIVE = Regex(
         """(已重启|重启完成|重启成功|保持运行|运行中|→\s*200|->\s*200|返回\s*(?:HTTP\s*)?200|HTTP\s*200|监听\s*0\.0\.0\.0)""",
     )
 
     private val NEGATIVE = Regex(
         """(未启动|没有启动|没启动|未运行|没有运行|未监听|启动失败|启动后退出|无法访问|不可访问|打不开|不可达|连接失败|未能启动|已停止|被杀|退出了)""",
+    )
+
+    /** 配置清单/文件说明语境：仅在只有弱成功词时跳过，避免把「配置为…状态：正常」当成运行声明 */
+    private val CONFIG_CONTEXT = Regex(
+        """(?i)(配置|已安装|安装包|系统镜像|目录|路径|参数|字段|示例|说明|文档|脚本|默认|挂载|端口映射|映射|启动参数|命令)""",
     )
 
     private val URL_REGEX = Regex(
@@ -59,68 +70,128 @@ object LocalServiceClaimGuard {
 
     private val PHP_SIGNAL = Regex("""(?i)(php\d*|php-fpm|网站|网页|web\s*服务|本地服务|首页|8080|http://)""")
 
+    /** 只在弱成功词时跳过配置说明的控制模式 */
+    private val WEAK_ONLY_CLAIM = Regex("""^(状态[:：]\s*(?:✅|正常)|已就绪|无需重启|无需启动|正常监听)$""")
+
+    /** 虚拟机/容器自身服务不是本地 Web 服务，除非同句明确出现 PHP/数据库/URL 等线索 */
+    private val NON_WEB_SERVICE_CONTEXT = Regex(
+        """(?i)(容器服务|虚拟机服务|qemu\s*服务|linux\s*服务|系统服务|wmb-agent|agent\s*服务)""",
+    )
+
     private val MARIADB_SIGNAL = Regex("""(?i)(mariadb|mysqld|mysql|数据库)""")
 
-    fun analyze(reply: String): ServiceClaim? {
-        val text = reply.trim()
-        if (text.isEmpty()) return null
-        if (!LOCAL_SUBJECT.containsMatchIn(text)) return null
-        val positives = POSITIVE_CLAIM.findAll(text).map { it.value }.toMutableList()
-        READY_CLAIM.findAll(text).forEach { match ->
-            val start = (match.range.first - 12).coerceAtLeast(0)
-            val prefix = text.substring(start, match.range.first)
-            if (READY_SUBJECT.containsMatchIn(prefix)) positives.add(match.value)
+    /** 去掉代码块与行内代码，配置内容/命令输出里的字样不当作对用户的自然语言结论 */
+    private fun stripCode(text: String): String = buildString {
+        var inFence = false
+        text.lineSequence().forEach { line ->
+            if (line.trimStart().startsWith("```")) {
+                inFence = !inFence
+                append('\n')
+            } else if (!inFence) {
+                append(line).append('\n')
+            }
         }
-        if (positives.isEmpty()) return null
-        val strong = STRONG_POSITIVE.containsMatchIn(text)
-        if (NEGATIVE.containsMatchIn(text) && !strong) return null
+    }.replace(Regex("`[^`]*`"), " ")
 
-        val urls = URL_REGEX.findAll(text)
+    private fun extractUrls(text: String): List<String> =
+        URL_REGEX.findAll(text)
             .map { match ->
                 match.value.trimEnd('`', '.', ',', '，', '。', ';', '；', '）', ')', ']', '}', '"', '\'')
                     .replace("://0.0.0.0", "://127.0.0.1")
                     .replace("://localhost", "://127.0.0.1")
             }
             .filter { it.length > "http://".length + 3 }
-            .distinct()
-            .take(3)
             .toList()
-        val ports = LinkedHashSet<Int>()
-        urls.forEach { url -> Regex("""127\.0\.0\.1:(\d{2,5})""").find(url)?.groupValues?.get(1)?.toIntOrNull()?.let { ports += it } }
+
+    private fun extractPorts(text: String): List<Int> {
+        val result = LinkedHashSet<Int>()
+        extractUrls(text).forEach { url ->
+            Regex("""127\.0\.0\.1:(\d{2,5})""").find(url)?.groupValues?.get(1)?.toIntOrNull()?.let { result += it }
+        }
         PORT_REGEX.findAll(text).forEach { match ->
             val raw = (match.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
                 ?: match.groupValues.getOrNull(2))?.toIntOrNull()
-            if (raw != null && raw in 1..65535 && raw !in 1900..2100) ports += raw
+            if (raw != null && raw in 1..65535 && raw !in 1900..2100) result += raw
         }
-        val checkMariadb = MARIADB_SIGNAL.containsMatchIn(text)
-        val genericService = !checkMariadb && urls.isEmpty() && ports.isEmpty()
-        val checkHttp = PHP_SIGNAL.containsMatchIn(text) || urls.isNotEmpty() ||
-            ports.any { it != 3306 && it != 5432 } || genericService
+        return result.toList()
+    }
 
-        // 没有具体端口但声称 PHP/网站/接口可用：按默认 8080 探测，避免漏掉「服务已重启完成」这类含糊成功结论
+    /** 把回复拆成按行/分句的声明单元：只从含有本地服务主语且带成功断言的分句里提取结论 */
+    private fun claimUnits(text: String): List<String> =
+        // ASCII 问号/逗号只在后跟空白时分句，避免切断 URL 查询参数（如 ?action=prizes）
+        stripCode(text).split(Regex("""[\n。！？；，]+|[!?;,]+(?=\s)"""))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    fun analyze(reply: String): ServiceClaim? {
+        val text = reply.trim()
+        if (text.isEmpty()) return null
+
+        val allSignals = mutableListOf<String>()
+        val allUrls = LinkedHashSet<String>()
+        val allPorts = LinkedHashSet<Int>()
+        var checkMariadb = false
+        var httpSpecific = false
+        var genericService = false
+
+        for (unit in claimUnits(text)) {
+            if (!LOCAL_SUBJECT.containsMatchIn(unit)) continue
+            val positives = POSITIVE_CLAIM.findAll(unit).map { it.value }.toMutableList()
+            LISTEN_CLAIM.findAll(unit).forEach { positives.add(it.value) }
+            READY_CLAIM.findAll(unit).forEach { match ->
+                val start = (match.range.first - 12).coerceAtLeast(0)
+                val prefix = unit.substring(start, match.range.first)
+                if (READY_SUBJECT.containsMatchIn(prefix)) positives.add(match.value)
+            }
+            if (positives.isEmpty()) continue
+            val strong = STRONG_POSITIVE.containsMatchIn(unit) || LISTEN_CLAIM.containsMatchIn(unit)
+            if (NEGATIVE.containsMatchIn(unit) && !strong) continue
+
+            val unitUrls = extractUrls(unit)
+            val unitPorts = extractPorts(unit)
+            val unitMaria = MARIADB_SIGNAL.containsMatchIn(unit)
+            val unitHttp = PHP_SIGNAL.containsMatchIn(unit) || unitUrls.isNotEmpty() ||
+                unitPorts.any { it != 3306 && it != 5432 }
+            if (NON_WEB_SERVICE_CONTEXT.containsMatchIn(unit) && !unitMaria && !unitHttp) continue
+
+            // 配置清单（配置文件/目录/端口映射）里仅有「状态正常/已就绪/正常监听」等弱词时不当作运行结论；
+            // 「已启动/已重启/运行中/返回 200」等明确运行断言仍然会触发真实探测。
+            val onlyWeak = positives.all { WEAK_ONLY_CLAIM.matches(it.trim()) }
+            if (CONFIG_CONTEXT.containsMatchIn(unit) && onlyWeak) continue
+
+            allSignals += positives
+            if (unitMaria) checkMariadb = true
+            if (unitUrls.isNotEmpty()) allUrls += unitUrls
+            allPorts += unitPorts
+            if (unitHttp) {
+                httpSpecific = true
+            } else if (!unitMaria) {
+                // 「服务已重启完成」这类没点明具体类型的成功结论按本地 Web 服务验证
+                genericService = true
+            }
+        }
+
+        if (allSignals.isEmpty()) return null
+        val checkHttp = httpSpecific || genericService
+        val ports = LinkedHashSet(allPorts)
+        val urls = LinkedHashSet(allUrls)
+
+        // 没有具体端口但声称 PHP/网站/服务可用：按默认 8080 探测，避免漏掉含糊成功结论
         if (checkHttp && urls.isEmpty()) {
             val httpPorts = ports.filter { it != 3306 && it != 5432 }.ifEmpty { listOf(8080) }
             ports.addAll(httpPorts)
+            httpPorts.forEach { port -> urls += "http://127.0.0.1:$port/" }
         }
-        if (checkHttp && urls.isEmpty()) {
-            val extra = ports.filter { it != 3306 && it != 5432 }.map { "http://127.0.0.1:$it/" }
-            return ServiceClaim(
-                ports = ports.toList(),
-                urls = extra.distinct().take(3),
-                checkHttp = true,
-                checkMariadb = checkMariadb,
-                matchedSignals = positives.distinct().take(6),
-            )
+        urls.forEach { url ->
+            Regex("""127\.0\.0\.1:(\d{2,5})""").find(url)?.groupValues?.get(1)?.toIntOrNull()?.let { ports += it }
         }
-        if (checkHttp && urls.isNotEmpty()) {
-            ports.addAll(urls.mapNotNull { Regex("""127\.0\.0\.1:(\d{2,5})""").find(it)?.groupValues?.get(1)?.toIntOrNull() })
-        }
+
         return ServiceClaim(
             ports = ports.toList(),
-            urls = urls,
+            urls = urls.distinct().take(3),
             checkHttp = checkHttp,
             checkMariadb = checkMariadb,
-            matchedSignals = positives.distinct().take(6),
+            matchedSignals = allSignals.distinct().take(6),
         )
     }
 

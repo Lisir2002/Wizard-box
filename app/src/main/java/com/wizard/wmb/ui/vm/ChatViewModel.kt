@@ -1019,11 +1019,14 @@ class ChatViewModel(
                             round--
                             continue
                         }
-                        // 多次纠正后仍不通过：直接由应用给出真实探测结果，绝不让虚假成功结论作为最终答复交付
+                        // 纠正后仍不通过：保留原始回复（配置说明等有效信息不能被整段丢弃），
+                        // 但紧跟着附上容器真实探测结果，明确撤销其中不成立的服务成功结论。
+                        val originalReply = replyNow.trim()
+                        val warning = "⚠️ 服务状态自动校验未通过：以上回复中关于本地服务已启动/可访问的结论不成立。\n\n" +
+                            probe.detail +
+                            "\n\n以上为容器内实际探测结果；需要继续排查或修复请回复「继续」。"
                         liveReply = StringBuilder(
-                            "⚠️ 服务状态自动校验未通过，模型此前的「已启动/可访问」结论不成立。\n\n" +
-                                probe.detail +
-                                "\n\n以上为容器内实际探测结果；需要继续排查或修复请回复「继续」。",
+                            if (originalReply.isEmpty()) warning else originalReply + "\n\n---\n" + warning,
                         )
                         liveReplyKind = ChatReplyKind.Final
                         finalizeSegment()
@@ -2379,7 +2382,7 @@ class ChatViewModel(
         /** 一轮回答里最多允许模型来回调用工具的次数，超过后给出提示并保留过程 */
         private const val MAX_ROUNDS = 60
         private const val MAX_STREAM_RETRIES = 3
-        private const val MAX_SERVICE_CLAIM_REJECTS = 2
+        private const val MAX_SERVICE_CLAIM_REJECTS = 1
 
         /** 工厂注入 Repository 与当前对话 id，不引入 DI 框架 */
         fun factory(repo: Repository, conversationId: String): ViewModelProvider.Factory =
