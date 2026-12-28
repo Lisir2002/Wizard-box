@@ -2,7 +2,7 @@
 description="Wizard MagicBox QEMU Guest Agent"
 
 command="/usr/local/bin/wmb-agent"
-command_args="-http :8080"
+command_args="-http 127.0.0.1:18080"
 command_background="yes"
 pidfile="/run/wmb-agent.pid"
 output_log="/var/log/wmb-agent.log"
