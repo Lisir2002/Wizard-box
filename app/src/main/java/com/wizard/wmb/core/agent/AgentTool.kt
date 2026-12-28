@@ -56,10 +56,10 @@ interface ToolHost {
     /** 列出容器内可用的命令与工具 */
     suspend fun listContainerTools(): ToolOutcome
 
-    /** 在 Linux 环境里跑一条命令（默认极速模式；auto 路由见 AgentToolHost） */
+    /** 在 QEMU 虚拟机里跑一条命令 */
     suspend fun runShell(command: String): ToolOutcome
 
-    /** 按引擎偏好执行 shell 命令：auto / proot-rs / qemu-vm；未实现双引擎的宿主忽略该参数 */
+    /** 执行 shell 命令；engine 参数仅为兼容旧调用保留，统一落到 QEMU 虚拟机 */
     suspend fun runShellWithEngine(command: String, engine: String): ToolOutcome = runShell(command)
 
     /** 在容器内读取文件：相对路径限定在 /root，也允许读取沙箱系统绝对路径；按行分页 */
@@ -352,8 +352,8 @@ object AgentTools {
                     ).put(
                         "engine",
                         JSONObject().put("type", "string")
-                            .put("enum", JSONArray().put("auto").put("proot-rs").put("qemu-vm"))
-                            .put("description", "可选执行引擎：auto 默认按任务路由（普通命令极速模式，改系统盘/OpenRC 服务走虚拟机模式），也可显式指定 proot-rs 或 qemu-vm"),
+                            .put("enum", JSONArray().put("qemu-vm"))
+                            .put("description", "可选执行引擎，固定为 qemu-vm（应用只保留 QEMU 虚拟机引擎，可省略）"),
                     ),
                 )
                 .put("required", JSONArray().put("command")),
@@ -964,8 +964,8 @@ object AgentTools {
                         .put(
                             "engine",
                             JSONObject().put("type", "string")
-                                .put("enum", JSONArray().put("auto").put("proot-rs").put("qemu-vm"))
-                                .put("description", "可选执行引擎：auto 默认把装包/服务/快检路由到 qemu-vm 持久系统盘，只读查询在虚拟机未启动时走 proot-rs 极速模式；也可显式指定"),
+                                .put("enum", JSONArray().put("qemu-vm"))
+                                .put("description", "可选执行引擎，固定为 qemu-vm（全部动作在 QEMU 虚拟机内执行，可省略）"),
                         ),
                 )
                 .put("required", JSONArray().put("action")),
@@ -1778,8 +1778,8 @@ object AgentTools {
                         .put(
                             "engine",
                             JSONObject().put("type", "string")
-                                .put("enum", JSONArray().put("auto").put("proot-rs").put("qemu-vm"))
-                                .put("description", "可选执行引擎：auto 默认普通后台命令走极速模式，数据库/Web 服务守护进程与系统级命令走虚拟机模式；也可显式指定"),
+                                .put("enum", JSONArray().put("qemu-vm"))
+                                .put("description", "可选执行引擎，固定为 qemu-vm（后台任务全部运行在 QEMU 虚拟机内，可省略）"),
                         ),
                 )
                 .put("required", JSONArray().put("action")),

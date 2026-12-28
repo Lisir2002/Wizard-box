@@ -11,65 +11,35 @@ import org.junit.Test
 class RuntimeToolRoutingTest {
 
     @Test
-    fun parseEngineAcceptsAliasesAndFallsBackToAuto() {
+    fun parseEngineAcceptsQemuAndIgnoresLegacyProot() {
         assertEquals(EnginePreference.AUTO, RuntimeToolRouting.parseEngine(""))
         assertEquals(EnginePreference.AUTO, RuntimeToolRouting.parseEngine("auto"))
-        assertEquals(EnginePreference.PROOT_RS, RuntimeToolRouting.parseEngine("proot-rs"))
-        assertEquals(EnginePreference.PROOT_RS, RuntimeToolRouting.parseEngine("极速模式"))
+        assertEquals(EnginePreference.AUTO, RuntimeToolRouting.parseEngine("proot-rs"))
+        assertEquals(EnginePreference.AUTO, RuntimeToolRouting.parseEngine("极速模式"))
         assertEquals(EnginePreference.QEMU_VM, RuntimeToolRouting.parseEngine("qemu-vm"))
         assertEquals(EnginePreference.QEMU_VM, RuntimeToolRouting.parseEngine("VM"))
         assertEquals(EnginePreference.AUTO, RuntimeToolRouting.parseEngine("unknown"))
     }
 
     @Test
-    fun shellRoutingKeepsShortCommandsOnProotAndMovesSystemMutationsToVm() {
-        assertFalse(RuntimeToolRouting.shellRequiresVm("ls -la /root"))
-        assertFalse(RuntimeToolRouting.shellRequiresVm("echo \"apk add is just text\""))
-        assertTrue(RuntimeToolRouting.shellRequiresVm("apk add nginx"))
-        assertTrue(RuntimeToolRouting.shellRequiresVm("apk --no-progress --wait 30 add curl"))
-        assertTrue(RuntimeToolRouting.shellRequiresVm("echo hi; rc-service mariadb start"))
-        assertTrue(RuntimeToolRouting.shellRequiresVm("/etc/init.d/nginx restart"))
+    fun apkRoutingSendsEveryValidActionToQemuVm() {
+        for (verb in listOf("search", "list", "install", "update", "repair", "service", "check", "info")) {
+            for (pref in listOf(EnginePreference.AUTO, EnginePreference.QEMU_VM)) {
+                for (ready in listOf(true, false)) {
+                    assertTrue(
+                        "动作 $verb 应固定走 QEMU 虚拟机",
+                        RuntimeToolRouting.apkRoute(verb, pref, qemuReady = ready) is ApkRouteDecision.Vm,
+                    )
+                }
+            }
+        }
+        assertTrue(RuntimeToolRouting.apkRoute("weird", EnginePreference.AUTO, qemuReady = true) is ApkRouteDecision.Rejected)
     }
 
     @Test
-    fun vmReadyServiceBinariesPreferVmSoFollowUpChecksSeeVmPackages() {
-        assertTrue(RuntimeToolRouting.shellPrefersVmWhenReady("mariadb -uroot -e 'select 1'"))
-        assertTrue(RuntimeToolRouting.shellPrefersVmWhenReady("command -v nginx"))
-        assertTrue(RuntimeToolRouting.shellPrefersVmWhenReady("nginx -v"))
-        assertFalse(RuntimeToolRouting.shellPrefersVmWhenReady("ls -la /root"))
-        assertFalse(RuntimeToolRouting.shellPrefersVmWhenReady("cat /etc/os-release"))
-    }
-
-    @Test
-    fun jobRoutingSendsDaemonsAndApkMutationsToVmButKeepsOrdinaryTasksOnProot() {
-        assertTrue(RuntimeToolRouting.jobRequiresVm("mariadbd --user=mysql"))
-        assertTrue(RuntimeToolRouting.jobRequiresVm("nginx -g 'daemon off;'"))
-        assertTrue(RuntimeToolRouting.jobRequiresVm("apk add php83"))
-        assertTrue(RuntimeToolRouting.jobRequiresVm("rc-service mariadb start"))
-        assertFalse(RuntimeToolRouting.jobRequiresVm("npm run dev"))
-        assertFalse(RuntimeToolRouting.jobRequiresVm("python3 -m http.server 8000"))
-    }
-
-    @Test
-    fun apkRoutingProtectsReadOnlyQueriesAndRejectsProotMutations() {
-        assertTrue(RuntimeToolRouting.apkRoute("search", EnginePreference.AUTO, qemuReady = false) is ApkRouteDecision.Proot)
-        assertTrue(RuntimeToolRouting.apkRoute("list", EnginePreference.AUTO, qemuReady = true) is ApkRouteDecision.Vm)
-        assertTrue(RuntimeToolRouting.apkRoute("install", EnginePreference.AUTO, qemuReady = false) is ApkRouteDecision.Vm)
-        assertTrue(RuntimeToolRouting.apkRoute("service", EnginePreference.AUTO, qemuReady = false) is ApkRouteDecision.Vm)
-        assertTrue(RuntimeToolRouting.apkRoute("check", EnginePreference.AUTO, qemuReady = false) is ApkRouteDecision.Vm)
-        assertTrue(RuntimeToolRouting.apkRoute("check", EnginePreference.PROOT_RS, qemuReady = true) is ApkRouteDecision.Proot)
-        assertTrue(RuntimeToolRouting.apkRoute("install", EnginePreference.PROOT_RS, qemuReady = true) is ApkRouteDecision.Rejected)
-        assertTrue(RuntimeToolRouting.apkRoute("service", EnginePreference.PROOT_RS, qemuReady = true) is ApkRouteDecision.Rejected)
-        assertTrue(RuntimeToolRouting.apkRoute("info", EnginePreference.PROOT_RS, qemuReady = true) is ApkRouteDecision.Proot)
-        assertTrue(RuntimeToolRouting.apkRoute("info", EnginePreference.QEMU_VM, qemuReady = false) is ApkRouteDecision.Vm)
-        assertTrue(RuntimeToolRouting.apkRoute("weird", EnginePreference.AUTO, qemuReady = true) is ApkRouteDecision.Proot)
-    }
-
-    @Test
-    fun engineFooterCarriesIdAndLabel() {
+    fun engineFooterCarriesQemuIdAndLabel() {
         assertTrue(RuntimeEngine.QEMU_VM.engineFooter().contains("qemu-vm"))
         assertTrue(RuntimeEngine.QEMU_VM.engineFooter().contains("虚拟机模式"))
-        assertTrue(RuntimeEngine.PROOT_RS.engineFooter().contains("proot-rs"))
     }
 }
 

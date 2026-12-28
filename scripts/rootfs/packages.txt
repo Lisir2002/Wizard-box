@@ -353,7 +353,7 @@ zlib=1.4-r0
 zstd=1.6.0-r1
 zstd-libs=1.6.0-r1
 
-# VM guest runtime（与新双引擎框架共用同一 rootfs 包；proot 极速模式同样可忽略 OpenRC 入口）
+# VM guest runtime（QEMU 虚拟机系统盘所需的 OpenRC 与初始化脚本）
 e2fsprogs=1.47.4-r0
 e2fsprogs-extra=1.47.4-r0
 e2fsprogs-libs=1.47.4-r0

@@ -103,7 +103,7 @@ object ContainerServiceSpec {
             "mysqladmin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo READY; " +
             "else echo NOT_READY; fi"
 
-    /** 在单个容器会话内部循环等待 MariaDB ping 就绪，避免外层每秒新开一个 proot 会话 */
+    /** 在单个容器会话内部循环等待 MariaDB ping 就绪，避免外层每秒新开一个执行会话 */
     fun mariaWaitReadyScript(seconds: Int = 30): String {
         val n = seconds.coerceIn(5, 60)
         val script = """
@@ -169,7 +169,7 @@ object ContainerServiceSpec {
             if (version.isNotBlank()) append("版本验证：").append(version.trim()).append('\n')
             append("监听：127.0.0.1:3306，Socket：/run/mysqld/mysqld.sock\n")
             if (!alreadyRunning) {
-                append("账号说明：root 密码为空字符串 ''，可直接用 mariadb -uroot 或 127.0.0.1:3306 连接（PDO 传 'root' 和 '' 即可），无 proot socket 1698 认证问题。\n")
+                append("账号说明：root 密码为空字符串 ''，可直接用 mariadb -uroot 或 127.0.0.1:3306 连接（PDO 传 'root' 和 '' 即可），无旧框架 socket 1698 认证问题。\n")
             }
             if (!alreadyRunning && jobSummary.isNotBlank()) {
                 append("常驻后台任务：\n").append(jobSummary.trim()).append('\n')

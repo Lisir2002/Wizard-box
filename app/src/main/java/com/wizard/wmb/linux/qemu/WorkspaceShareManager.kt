@@ -16,10 +16,10 @@ sealed interface ShareAccess {
 }
 
 /**
- * 双引擎统一工作区访问层。
+ * QEMU 虚拟机工作区访问层。
  *
- * 无论历史配置里写 SHARED 还是 LOCAL，新框架都统一使用应用私有目录
- * `files/linux/workspace-root`，两个引擎挂载同一份目录，不再有第二套工作区。
+ * 无论历史配置里写 SHARED 还是 LOCAL，都统一使用应用私有目录
+ * `files/linux/workspace-root`，经 9p 挂载给虚拟机作为 /root。
  */
 interface WorkspaceShareManager {
     fun sharedRoot(): File
@@ -70,13 +70,12 @@ class AndroidWorkspaceShareManager(
     }
 
     override fun guestCwd(mode: WorkspaceShareMode, engine: RuntimeEngine, workspaceId: String): String =
-        if (engine == RuntimeEngine.PROOT_RS) "/root"
-        else if (workspaceId.ifBlank { WorkspaceDefaults.DEFAULT_ID } == WorkspaceDefaults.DEFAULT_ID) "/root"
+        if (workspaceId.ifBlank { WorkspaceDefaults.DEFAULT_ID } == WorkspaceDefaults.DEFAULT_ID) "/root"
         else "/mnt/host/workspaces/" + store.safeWorkspaceId(workspaceId)
 
     override fun workspaceGuestPath(mode: WorkspaceShareMode, workspaceId: String): String =
         if (workspaceId.ifBlank { WorkspaceDefaults.DEFAULT_ID } == WorkspaceDefaults.DEFAULT_ID) "/root"
         else "/mnt/host/workspaces/" + store.safeWorkspaceId(workspaceId)
 
-    override fun describe(mode: WorkspaceShareMode): String = "应用私有统一工作区（两引擎共用）"
+    override fun describe(mode: WorkspaceShareMode): String = "应用私有工作区（QEMU 虚拟机 9p 挂载）"
 }

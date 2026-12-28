@@ -10,7 +10,6 @@ import com.wizard.wmb.data.NodeRepository
 import com.wizard.wmb.data.Repository
 import com.wizard.wmb.data.RoutingRepository
 import com.wizard.wmb.data.WorkspaceRepository
-import com.wizard.wmb.linux.NativeExec
 import com.wizard.wmb.log.CrashHandler
 import com.wizard.wmb.log.Diagnostics
 import com.wizard.wmb.log.WizardLogger
@@ -34,8 +33,6 @@ class WizardApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // 本地 Linux 环境与主进程共享 UID：尽早禁止 guest 通过 ptrace / process_vm_* 附加主进程
-        runCatching { NativeExec.protectHostProcess() }
         // 日志与崩溃捕获要在任何业务初始化之前就位
         WizardLogger.init(this)
         // 公式渲染依赖的应用上下文；ContentProvider 也会初始化一次，这里再兜底一次
@@ -44,8 +41,10 @@ class WizardApp : Application() {
         DownloadMirrors.init(this)
         WizardLogger.i("App", "应用启动，版本 ${packageManager.getPackageInfo(packageName, 0).versionName}")
         container = AppContainer(this)
-        // 应用回到前台时通知隔离服务重试前台保活：后台任务在应用切后台期间启动受限失败后，
-        // 回到前台能立即补上，不会一直处于无保护状态。
+        // 应用进程启动后自动拉起 QEMU 虚拟机：系统镜像已安装时后台开机并初始化内置记忆库；
+        // 未安装时只刷新状态，等待用户在「Linux 环境」页点击下载。
+        runCatching { container.repository.linuxRuntime.onAppStarted() }
+        // 回到前台时刷新后台任务保活状态（QEMU 单一引擎下该入口为兼容保留的空操作）
         registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: android.app.Activity) {
                 runCatching { container.repository.linuxRuntime.syncBackgroundKeepAlive() }

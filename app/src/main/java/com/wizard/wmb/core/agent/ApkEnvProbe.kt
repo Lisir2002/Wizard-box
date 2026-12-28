@@ -3,11 +3,11 @@ package com.wizard.wmb.core.agent
 /**
  * 一次容器会话完成环境与运行时快检的脚本构造和紧凑结果排版。
  *
- * 性能设计：在 proot（PROOT_NO_SECCOMP=1 纯 ptrace 路径翻译）下，真跑 mariadbd(23MB)/php83(8.4MB)
+ * 性能设计：在旧轻量容器模式下，真跑 mariadbd(23MB)/php83(8.4MB)
  * 的 --version 或逐个起 pidof / apk info / timeout / head 子进程都要承担昂贵的 fork/exec 与动态库加载。
  * 因此快检脚本只使用 shell 内建能力：版本号一次从 /lib/apk/db/installed 文本读入内存，命令路径用内建
  * command -v 探测，不执行任何被查程序的 --version。进程检查由宿主侧按应用 UID 读 /proc 合并提供
- * （proot 内有意不绑宿主 /proc 以防 /proc/self/root 暴露宿主路径，安全边界保持不变）。
+ * （历史兼容说明：快检脚本与 QEMU 虚拟机/旧容器环境均保持只读探测）。
  */
 object ApkEnvProbe {
 

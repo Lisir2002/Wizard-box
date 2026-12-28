@@ -67,104 +67,86 @@ class RuntimeManagerTest {
     private fun ready() = RuntimeState.Ready(1L, "v", WorkspaceShareMode.LOCAL)
 
     @Test
-    fun `default routing sends fast tasks to proot and full linux tasks to qemu`() {
-        val proot = FakeRuntime(RuntimeEngine.PROOT_RS, ready())
+    fun `default routing sends every task class to qemu`() = runBlocking {
         val qemu = FakeRuntime(RuntimeEngine.QEMU_VM, ready())
-        val router = DefaultRuntimeRouter(mapOf(proot.engine to proot, qemu.engine to qemu))
-        runBlocking {
-            assertEquals(RuntimeEngine.PROOT_RS, router.resolve(RouteRequest(TaskClass.FAST_COMMAND)).getOrThrow().engine)
-            assertEquals(RuntimeEngine.PROOT_RS, router.resolve(RouteRequest(TaskClass.CPU_BOUND_CLI)).getOrThrow().engine)
-            assertEquals(RuntimeEngine.QEMU_VM, router.resolve(RouteRequest(TaskClass.LONG_JOB)).getOrThrow().engine)
-            assertEquals(RuntimeEngine.QEMU_VM, router.resolve(RouteRequest(TaskClass.SERVICE)).getOrThrow().engine)
-            assertEquals(RuntimeEngine.QEMU_VM, router.resolve(RouteRequest(TaskClass.FULL_LINUX)).getOrThrow().engine)
-            assertEquals(RuntimeEngine.QEMU_VM, router.resolve(RouteRequest(TaskClass.PACKAGE_INSTALL)).getOrThrow().engine)
-            assertEquals(RuntimeEngine.PROOT_RS, router.resolve(RouteRequest(TaskClass.EXPLICIT)).getOrThrow().engine)
+        val router = DefaultRuntimeRouter(mapOf(qemu.engine to qemu))
+        for (task in TaskClass.entries) {
+            val decision = router.resolve(RouteRequest(task)).getOrThrow()
+            assertEquals(RuntimeEngine.QEMU_VM, decision.engine)
+            assertEquals(RuntimeEngine.QEMU_VM, DefaultRuntimeRouter.defaultEngineFor(task))
         }
     }
 
     @Test
-    fun `explicit proot is rejected for service and package install tasks`() {
-        val proot = FakeRuntime(RuntimeEngine.PROOT_RS, ready())
+    fun `explicit qemu and auto both resolve to qemu`() = runBlocking {
         val qemu = FakeRuntime(RuntimeEngine.QEMU_VM, ready())
-        val router = DefaultRuntimeRouter(mapOf(proot.engine to proot, qemu.engine to qemu))
-        runBlocking {
-            for (task in listOf(TaskClass.SERVICE, TaskClass.PACKAGE_INSTALL)) {
-                val result = router.resolve(RouteRequest(task, engine = EnginePreference.PROOT_RS))
-                assertTrue(result.isFailure)
-                assertTrue(result.exceptionOrNull()!!.message!!.contains("只能由虚拟机模式执行"))
-            }
-            assertEquals(
-                RuntimeEngine.QEMU_VM,
-                router.resolve(RouteRequest(TaskClass.FAST_COMMAND, engine = EnginePreference.QEMU_VM)).getOrThrow().engine,
-            )
+        val router = DefaultRuntimeRouter(mapOf(qemu.engine to qemu))
+        for (pref in listOf(EnginePreference.AUTO, EnginePreference.QEMU_VM)) {
+            val result = router.resolve(RouteRequest(TaskClass.SERVICE, engine = pref))
+            assertTrue(result.isSuccess)
+            assertEquals(RuntimeEngine.QEMU_VM, result.getOrThrow().engine)
         }
+        assertTrue(router.resolve(RouteRequest(TaskClass.SERVICE, engine = EnginePreference.AUTO)).getOrThrow().autoStart.not())
     }
 
     @Test
-    fun `resolve reports autoStart only when runtime is not ready`() {
-        val proot = FakeRuntime(RuntimeEngine.PROOT_RS, stopped())
-        val qemu = FakeRuntime(RuntimeEngine.QEMU_VM, RuntimeState.NotInstalled)
-        val router = DefaultRuntimeRouter(mapOf(proot.engine to proot, qemu.engine to qemu))
-        runBlocking {
-            val decision = router.resolve(RouteRequest(TaskClass.FAST_COMMAND)).getOrThrow()
-            assertTrue(decision.autoStart)
-            val noAuto = router.resolve(RouteRequest(TaskClass.FAST_COMMAND, allowAutoStart = false))
-            assertTrue(noAuto.isFailure)
-            val notInstalled = router.resolve(RouteRequest(TaskClass.SERVICE))
-            assertTrue(notInstalled.isFailure)
-        }
+    fun `resolve reports autoStart only when runtime is not ready`() = runBlocking {
+        val stoppedRuntime = FakeRuntime(RuntimeEngine.QEMU_VM, stopped())
+        val router = DefaultRuntimeRouter(mapOf(stoppedRuntime.engine to stoppedRuntime))
+        val decision = router.resolve(RouteRequest(TaskClass.FAST_COMMAND)).getOrThrow()
+        assertTrue(decision.autoStart)
+        val noAuto = router.resolve(RouteRequest(TaskClass.FAST_COMMAND, allowAutoStart = false))
+        assertTrue(noAuto.isFailure)
+
+        val notInstalledRuntime = FakeRuntime(RuntimeEngine.QEMU_VM, RuntimeState.NotInstalled)
+        val notInstalledRouter = DefaultRuntimeRouter(mapOf(notInstalledRuntime.engine to notInstalledRuntime))
+        assertTrue(notInstalledRouter.resolve(RouteRequest(TaskClass.SERVICE)).isFailure)
     }
 
     @Test
-    fun `run starts stopped runtime once and passes the routed runtime to block`() = runBlocking {
-        val proot = FakeRuntime(RuntimeEngine.PROOT_RS, stopped())
-        val qemu = FakeRuntime(RuntimeEngine.QEMU_VM, ready())
-        val router = DefaultRuntimeRouter(mapOf(proot.engine to proot, qemu.engine to qemu))
+    fun `run starts stopped runtime once and passes the single runtime to block`() = runBlocking {
+        val qemu = FakeRuntime(RuntimeEngine.QEMU_VM, stopped())
+        val router = DefaultRuntimeRouter(mapOf(qemu.engine to qemu))
         val routed = router.run(RouteRequest(TaskClass.FAST_COMMAND)) { runtime ->
-            assertEquals(RuntimeEngine.PROOT_RS, runtime.engine)
+            assertEquals(RuntimeEngine.QEMU_VM, runtime.engine)
             "done"
         }.getOrThrow()
-        assertEquals(1, proot.startCount)
-        assertEquals(0, qemu.startCount)
+        assertEquals(1, qemu.startCount)
         assertEquals("done", routed.value)
-        assertEquals(RuntimeEngine.PROOT_RS, routed.engine)
-        // 已就绪后再次路由不重复启动
+        assertEquals(RuntimeEngine.QEMU_VM, routed.engine)
         router.run(RouteRequest(TaskClass.FAST_COMMAND)) { it.state.value }.getOrThrow()
-        assertEquals(1, proot.startCount)
+        assertEquals(1, qemu.startCount)
     }
 
     @Test
-    fun `both engines stay alive and independent when one stops`() = runBlocking {
-        val proot = FakeRuntime(RuntimeEngine.PROOT_RS, ready())
+    fun `manager keeps single qemu engine state and restarts only after stop`() = runBlocking {
         val qemu = FakeRuntime(RuntimeEngine.QEMU_VM, ready())
         val manager = RuntimeManager(
-            runtimes = mapOf(proot.engine to proot, qemu.engine to qemu),
-            router = DefaultRuntimeRouter(mapOf(proot.engine to proot, qemu.engine to qemu)),
+            runtimes = mapOf(qemu.engine to qemu),
+            router = DefaultRuntimeRouter(mapOf(qemu.engine to qemu)),
         )
-        manager.start(RuntimeEngine.QEMU_VM).getOrThrow()
-        manager.stop(RuntimeEngine.PROOT_RS).getOrThrow()
-        manager.publishState(RuntimeEngine.PROOT_RS, proot.state.value)
-        manager.publishState(RuntimeEngine.QEMU_VM, qemu.state.value)
-        assertTrue(proot.state.value is RuntimeState.Stopped)
-        assertTrue(qemu.state.value is RuntimeState.Ready)
         assertTrue(manager.engineStates.value[RuntimeEngine.QEMU_VM] is RuntimeState.Ready)
-        assertTrue(manager.engineStates.value[RuntimeEngine.PROOT_RS] is RuntimeState.Stopped)
-        // 极速模式停止时，qemu 路由仍可执行
         val ensured = manager.ensureReady(RuntimeEngine.QEMU_VM).getOrThrow()
         assertEquals(RuntimeEngine.QEMU_VM, ensured.engine)
-        assertFalse(qemu.startCount > 1)
+        assertEquals(0, qemu.startCount)
+        manager.stop(RuntimeEngine.QEMU_VM).getOrThrow()
+        manager.publishState(RuntimeEngine.QEMU_VM, qemu.state.value)
+        assertTrue(manager.engineStates.value[RuntimeEngine.QEMU_VM] is RuntimeState.Stopped)
+        val restarted = manager.ensureReady(RuntimeEngine.QEMU_VM).getOrThrow()
+        assertEquals(RuntimeEngine.QEMU_VM, restarted.engine)
+        assertEquals(1, qemu.startCount)
     }
 
     @Test
-    fun `manager exec uses task class FAST_COMMAND and explicit engine override`() = runBlocking {
-        val proot = FakeRuntime(RuntimeEngine.PROOT_RS, ready())
+    fun `manager exec always routes to qemu`() = runBlocking {
         val qemu = FakeRuntime(RuntimeEngine.QEMU_VM, ready())
         val manager = RuntimeManager(
-            runtimes = mapOf(proot.engine to proot, qemu.engine to qemu),
-            router = DefaultRuntimeRouter(mapOf(proot.engine to proot, qemu.engine to qemu)),
+            runtimes = mapOf(qemu.engine to qemu),
+            router = DefaultRuntimeRouter(mapOf(qemu.engine to qemu)),
         )
         assertTrue(manager.exec(ExecRequest(command = listOf("true"))).isFailure)
-        assertEquals(EnginePreference.PROOT_RS, proot.executed?.engine)
+        assertEquals(EnginePreference.QEMU_VM, qemu.executed?.engine)
+        qemu.executed = null
         assertTrue(manager.exec(ExecRequest(command = listOf("true"), engine = EnginePreference.QEMU_VM)).isFailure)
         assertEquals(EnginePreference.QEMU_VM, qemu.executed?.engine)
     }

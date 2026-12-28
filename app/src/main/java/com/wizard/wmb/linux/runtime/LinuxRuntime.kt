@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 /**
- * 两个运行引擎（proot-rs 极速模式 / QEMU 虚拟机）的共同门面。
+ * QEMU 虚拟机运行引擎的统一门面（应用已移除 proot-rs 极速模式）。
  *
  * 上层工具、终端与任务只依赖本接口，不直接接触 proot 或 QMP / Guest Agent。
  */

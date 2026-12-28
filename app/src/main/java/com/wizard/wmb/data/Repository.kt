@@ -104,7 +104,7 @@ class Repository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var trafficSocket: WebSocket? = null
 
-    /** 新框架唯一 Linux 宿主：单一 rootfs 包驱动 proot-rs 极速引擎与 QEMU 虚拟机 */
+    /** 唯一 Linux 宿主：QEMU 虚拟机 + 持久 ext4 系统盘/数据盘，随应用启动自动开机 */
     val linuxRuntime: LinuxRuntimeHost = LinuxRuntimeHost(appContext)
 
     init {
@@ -585,7 +585,7 @@ class Repository(
         val toolNames = agentCapabilityNames
         val ready = linuxRuntime.isReady()
         val workDir = linuxRuntime.workDir(workspaceId)
-        // 工作区规则与任务清单直接读容器工作目录文件，不启动 proot，避免拖慢首包
+        // 工作区规则与任务清单直接读应用私有工作区文件，不启动虚拟机，避免拖慢首包
         val workspaceRules = if (ready) {
             runCatching { AgentPromptFiles.readWorkspaceRules(workDir) }.getOrDefault("")
         } else {

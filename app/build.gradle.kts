@@ -93,10 +93,8 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs {
-            // 本地 Linux 环境的运行时（proot 与 loader）要被直接执行，
-            // 必须落到设备上的原生库目录，所以这里保留传统打包方式
+            // QEMU 可执行文件与 slirp 动态库需要直接暴露在设备原生库目录中执行
             useLegacyPackaging = true
-            keepDebugSymbols += setOf("**/libproot.so", "**/libproot-loader.so")
         }
     }
 }

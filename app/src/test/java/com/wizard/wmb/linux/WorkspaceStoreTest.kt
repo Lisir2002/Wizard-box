@@ -17,7 +17,7 @@ class WorkspaceStoreTest {
         File(System.getProperty("java.io.tmpdir"), "wizard-files-${System.nanoTime()}").apply { mkdirs() }
 
     @Test
-    fun 统一工作区只使用应用私有目录且两引擎映射到同一份路径() {
+    fun `统一工作区只使用应用私有目录并由 QEMU 通过 9p 挂载`() {
         val files = tempFilesDir()
         try {
             val store = WorkspaceStore(files)
@@ -27,9 +27,9 @@ class WorkspaceStoreTest {
             val root = File(files, "linux/workspace-root")
             assertEquals(root, manager.sharedRoot())
             assertEquals(File(root, "workspace"), store.defaultDir)
-            assertEquals(File(root, "workspace"), manager.workspaceDir(WorkspaceShareMode.LOCAL, "default", RuntimeEngine.PROOT_RS))
+            assertEquals(File(root, "workspace"), manager.workspaceDir(WorkspaceShareMode.LOCAL, "default", RuntimeEngine.QEMU_VM))
             assertEquals(File(root, "workspace"), manager.workspaceDir(WorkspaceShareMode.SHARED, "default", RuntimeEngine.QEMU_VM))
-            assertEquals(root, manager.engineShareRoot(WorkspaceShareMode.LOCAL, RuntimeEngine.PROOT_RS))
+            assertEquals(root, manager.engineShareRoot(WorkspaceShareMode.LOCAL, RuntimeEngine.QEMU_VM))
             assertEquals(root, manager.engineShareRoot(WorkspaceShareMode.SHARED, RuntimeEngine.QEMU_VM))
 
             val project = File(root, "workspaces/proj-1")
@@ -37,11 +37,11 @@ class WorkspaceStoreTest {
             assertTrue(project.isDirectory)
             assertEquals(project, manager.workspaceDir(WorkspaceShareMode.LOCAL, "proj-1", RuntimeEngine.QEMU_VM))
             assertEquals(File(files, "linux/tmp/proj-1"), store.tmpDir("proj-1"))
-            assertEquals("/root", manager.guestCwd(WorkspaceShareMode.LOCAL, RuntimeEngine.PROOT_RS, "default"))
             assertEquals("/root", manager.guestCwd(WorkspaceShareMode.LOCAL, RuntimeEngine.QEMU_VM, "default"))
             assertEquals("/mnt/host/workspaces/proj-1", manager.guestCwd(WorkspaceShareMode.SHARED, RuntimeEngine.QEMU_VM, "proj-1"))
             assertEquals("/mnt/host/workspaces/proj-1", manager.workspaceGuestPath(WorkspaceShareMode.LOCAL, "proj-1"))
-            assertTrue(manager.describe(WorkspaceShareMode.LOCAL).contains("两引擎共用"))
+            assertTrue(manager.describe(WorkspaceShareMode.LOCAL).contains("应用私有工作区"))
+            assertTrue(manager.describe(WorkspaceShareMode.LOCAL).contains("9p"))
             assertEquals(ShareAccess.Available, runBlocking { manager.checkAccess(WorkspaceShareMode.SHARED) })
             assertTrue(runBlocking { manager.prepare(WorkspaceShareMode.SHARED) }.isSuccess)
 

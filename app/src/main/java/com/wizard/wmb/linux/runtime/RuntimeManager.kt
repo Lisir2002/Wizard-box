@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** QEMU 单引擎路由：所有自动路由都落到唯一注册的 qemu-vm。 */
 interface RuntimeRouter {
     suspend fun resolve(request: RouteRequest): Result<RouteDecision>
     suspend fun <T> run(request: RouteRequest, block: suspend (LinuxRuntime) -> T): Result<RoutedResult<T>>
@@ -14,21 +15,7 @@ class DefaultRuntimeRouter(
 ) : RuntimeRouter {
 
     override suspend fun resolve(request: RouteRequest): Result<RouteDecision> {
-        val engine = when (request.engine) {
-            EnginePreference.AUTO -> defaultEngineFor(request.taskClass)
-            EnginePreference.PROOT_RS -> RuntimeEngine.PROOT_RS
-            EnginePreference.QEMU_VM -> RuntimeEngine.QEMU_VM
-        }
-        if (request.engine != EnginePreference.AUTO &&
-            engine == RuntimeEngine.PROOT_RS &&
-            (request.taskClass == TaskClass.PACKAGE_INSTALL || request.taskClass == TaskClass.SERVICE)
-        ) {
-            return Result.failure(
-                IllegalStateException(
-                    "${request.taskClass.id} 只能由虚拟机模式执行：装包会修改系统盘，用户项目服务由 QEMU VM 独占",
-                ),
-            )
-        }
+        val engine = RuntimeEngine.QEMU_VM
         val runtime = runtimes[engine]
             ?: return Result.failure(IllegalStateException("运行时 ${engine.id} 未注册"))
         val current = runtime.state.value
@@ -41,10 +28,10 @@ class DefaultRuntimeRouter(
         if (needsStart && !request.allowAutoStart && current !is RuntimeState.Stopping) {
             return Result.failure(IllegalStateException("${engine.label}未就绪，当前调用不允许自动启动"))
         }
-        val reason = if (request.engine == EnginePreference.AUTO) {
-            "按任务类别 ${request.taskClass.id} 路由到 ${engine.id}"
-        } else {
+        val reason = if (request.engine == EnginePreference.QEMU_VM) {
             "调用方显式指定 ${engine.id}"
+        } else {
+            "按任务类别 ${request.taskClass.id} 路由到唯一引擎 ${engine.id}"
         }
         return Result.success(RouteDecision(engine = engine, reason = reason, autoStart = needsStart))
     }
@@ -64,25 +51,14 @@ class DefaultRuntimeRouter(
     }
 
     companion object {
-        fun defaultEngineFor(taskClass: TaskClass): RuntimeEngine = when (taskClass) {
-            TaskClass.FAST_COMMAND,
-            TaskClass.CPU_BOUND_CLI,
-            -> RuntimeEngine.PROOT_RS
-
-            TaskClass.LONG_JOB,
-            TaskClass.SERVICE,
-            TaskClass.FULL_LINUX,
-            TaskClass.PACKAGE_INSTALL,
-            -> RuntimeEngine.QEMU_VM
-
-            // EXPLICIT 必须由调用方给出明确引擎；误传 AUTO 时保守落到 proot 短命令。
-            TaskClass.EXPLICIT -> RuntimeEngine.PROOT_RS
-        }
+        /** 当前只有 QEMU 一种引擎，任何任务类别都返回 qemu-vm。 */
+        fun defaultEngineFor(taskClass: TaskClass): RuntimeEngine = RuntimeEngine.QEMU_VM
     }
 }
 
 /**
- * 只持有两个独立状态机；任一引擎停止或崩溃不修改另一个引擎状态。
+ * 单引擎状态机管理器。QEMU 虚拟机随应用启动自启动；所有命令、服务、
+ * 后台任务与记忆库都通过同一个 Guest Agent 进入虚拟机执行。
  */
 class RuntimeManager(
     private val runtimes: Map<RuntimeEngine, LinuxRuntime>,
@@ -92,20 +68,20 @@ class RuntimeManager(
     private val _engineStates = MutableStateFlow(initialStates)
     val engineStates: StateFlow<Map<RuntimeEngine, RuntimeState>> = _engineStates.asStateFlow()
 
-    fun runtime(engine: RuntimeEngine): LinuxRuntime =
+    fun runtime(engine: RuntimeEngine = RuntimeEngine.QEMU_VM): LinuxRuntime =
         runtimes[engine] ?: throw IllegalArgumentException("运行时未注册：${engine.id}")
 
-    /** 测试与宿主层可主动同步某个引擎状态快照。 */
+    /** 测试与宿主层可主动同步状态快照。 */
     fun publishState(engine: RuntimeEngine, state: RuntimeState) {
         _engineStates.value = _engineStates.value + (engine to state)
     }
 
-    suspend fun start(engine: RuntimeEngine): Result<Unit> = runtime(engine).start()
+    suspend fun start(engine: RuntimeEngine = RuntimeEngine.QEMU_VM): Result<Unit> = runtime(engine).start()
 
-    suspend fun stop(engine: RuntimeEngine, graceful: Boolean = true): Result<Unit> =
+    suspend fun stop(engine: RuntimeEngine = RuntimeEngine.QEMU_VM, graceful: Boolean = true): Result<Unit> =
         runtime(engine).stop(graceful)
 
-    suspend fun ensureReady(engine: RuntimeEngine): Result<LinuxRuntime> {
+    suspend fun ensureReady(engine: RuntimeEngine = RuntimeEngine.QEMU_VM): Result<LinuxRuntime> {
         val runtime = runtime(engine)
         if (runtime.state.value is RuntimeState.Ready) return Result.success(runtime)
         runtime.start().getOrElse { return Result.failure(it) }
@@ -117,11 +93,7 @@ class RuntimeManager(
     }
 
     suspend fun exec(request: ExecRequest): Result<ExecSession> {
-        val preference = when (request.engine) {
-            EnginePreference.AUTO -> EnginePreference.AUTO
-            EnginePreference.PROOT_RS -> EnginePreference.PROOT_RS
-            EnginePreference.QEMU_VM -> EnginePreference.QEMU_VM
-        }
+        val preference = request.engine
         val decision = router.resolve(
             RouteRequest(
                 taskClass = TaskClass.FAST_COMMAND,
@@ -134,15 +106,14 @@ class RuntimeManager(
         if (decision.autoStart) {
             runtime.start().getOrElse { return Result.failure(it) }
         }
-        val resolvedPreference = when (decision.engine) {
-            RuntimeEngine.PROOT_RS -> EnginePreference.PROOT_RS
-            RuntimeEngine.QEMU_VM -> EnginePreference.QEMU_VM
-        }
-        return runtime.exec(request.copy(engine = resolvedPreference))
+        return runtime.exec(request.copy(engine = EnginePreference.QEMU_VM))
     }
 
     suspend fun openPty(request: PtyRequest): Result<PtySession> = runtime(request.engine).openPty(request)
 
-    suspend fun route(taskClass: TaskClass, workspaceId: String = "default", engine: EnginePreference = EnginePreference.AUTO): Result<RouteDecision> =
-        router.resolve(RouteRequest(taskClass, workspaceId, engine))
+    suspend fun route(
+        taskClass: TaskClass,
+        workspaceId: String = "default",
+        engine: EnginePreference = EnginePreference.AUTO,
+    ): Result<RouteDecision> = router.resolve(RouteRequest(taskClass, workspaceId, engine))
 }

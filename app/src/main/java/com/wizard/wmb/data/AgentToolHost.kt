@@ -167,7 +167,7 @@ class AgentToolHost(
     private val webAccounts: WebAccountManager,
 ) : ToolHost {
 
-    /** 新框架统一宿主：极速模式入口保持旧字段名，内部就是同一个 LinuxRuntimeHost */
+    /** 唯一 Linux 宿主：保持旧字段名，内部是 QEMU 单一引擎的 LinuxRuntimeHost */
     private val linux: LinuxRuntimeHost get() = runtime
 
     /**
@@ -271,16 +271,8 @@ class AgentToolHost(
         runShellWithEngine(command, "auto")
 
     override suspend fun runShellWithEngine(command: String, engine: String): ToolOutcome {
-        val preference = RuntimeToolRouting.parseEngine(engine)
-        if (preference != EnginePreference.PROOT_RS) {
-            val routeVm = preference == EnginePreference.QEMU_VM ||
-                (preference == EnginePreference.AUTO && (
-                    RuntimeToolRouting.shellRequiresVm(command) ||
-                        (qemuReady() && RuntimeToolRouting.shellPrefersVmWhenReady(command))
-                    ))
-            if (routeVm) return withEngineFooter(runShellInVm(command), RuntimeEngine.QEMU_VM)
-        }
-        return withEngineFooter(runShellInProot(command), RuntimeEngine.PROOT_RS)
+        // 应用已移除 proot-rs 极速模式：engine 参数仅为兼容旧提示保留，命令统一在 QEMU 虚拟机内执行
+        return withEngineFooter(runShellInVm(command), RuntimeEngine.QEMU_VM)
     }
 
     private fun withEngineFooter(outcome: ToolOutcome, engine: RuntimeEngine): ToolOutcome {
@@ -288,7 +280,7 @@ class AgentToolHost(
         return outcome.copy(output = outcome.output + engine.engineFooter())
     }
 
-    /** 在 QEMU 虚拟机里执行命令并返回与极速模式一致的输出形态与截断策略 */
+    /** 在 QEMU 虚拟机里执行命令并返回统一输出形态与截断策略 */
     private suspend fun runShellInVm(command: String): ToolOutcome {
         val reporter = currentCoroutineContext()[ToolProgressReporter]
         var result = execInVm(command, 120_000L).getOrElse { error ->
@@ -435,20 +427,15 @@ class AgentToolHost(
         outputCharLimit: Int = 512_000,
         onChunk: (suspend (String) -> Unit)? = null,
     ): Result<VmCommandResult> {
-        val host = runtime
+        if (!runtime.isReady()) {
+            return Result.failure(IllegalStateException("本地 Linux 环境还没装好，请先在「Linux 环境」里下载安装。"))
+        }
         if (!qemuReady()) {
             currentCoroutineContext()[ToolProgressReporter]?.onProgress?.invoke(
                 ToolProgressUpdate(percent = 5, text = "正在启动虚拟机并准备命令执行环境…"),
             )
         }
-        return runQemuCommand(
-            manager = host.manager,
-            command = listOf("/bin/bash", "-lc", command),
-            workspaceId = currentWorkspaceId(),
-            timeoutMs = timeoutMs,
-            outputCharLimit = outputCharLimit,
-            onChunk = onChunk,
-        )
+        return runtime.execVm(command, timeoutMs, outputCharLimit, onChunk)
     }
 
     private fun qemuReady(): Boolean = runtime.qemu.state.value is RuntimeState.Ready
@@ -1437,13 +1424,8 @@ class AgentToolHost(
         apkToolWithEngine(action, packages, "auto")
 
     override suspend fun apkToolWithEngine(action: String, packages: String, engine: String): ToolOutcome {
-        val preference = RuntimeToolRouting.parseEngine(engine)
-        val verb = action.trim().lowercase()
-        return when (val route = RuntimeToolRouting.apkRoute(verb, preference, qemuReady())) {
-            is ApkRouteDecision.Rejected -> ToolOutcome(route.message, true)
-            is ApkRouteDecision.Proot -> withEngineFooter(apkToolInProot(action, packages), RuntimeEngine.PROOT_RS)
-            is ApkRouteDecision.Vm -> withEngineFooter(apkToolInVm(action, packages), RuntimeEngine.QEMU_VM)
-        }
+        // 唯一引擎：apk_tool 的所有动作都在 QEMU 虚拟机内执行
+        return withEngineFooter(apkToolInVm(action, packages), RuntimeEngine.QEMU_VM)
     }
 
     /** 原有 proot-rs 极速模式下的 apk 工具完整实现 */
@@ -4822,16 +4804,10 @@ class AgentToolHost(
         lines: Int,
         engine: String,
     ): ToolOutcome {
+        // 唯一引擎：后台任务全部运行在 QEMU 虚拟机内
         val cleanAction = action.trim().lowercase(Locale.ROOT)
-        if (cleanAction != "start") return jobToolInProot(action, command, id, offset, lines)
-        val preference = RuntimeToolRouting.parseEngine(engine)
-        val routeVm = preference == EnginePreference.QEMU_VM ||
-            (preference == EnginePreference.AUTO && RuntimeToolRouting.jobRequiresVm(command))
-        return if (routeVm) {
-            withEngineFooter(startBackgroundJobInVm(command), RuntimeEngine.QEMU_VM)
-        } else {
-            withEngineFooter(jobToolInProot(action, command, id, offset, lines), RuntimeEngine.PROOT_RS)
-        }
+        if (cleanAction == "start") return withEngineFooter(startBackgroundJobInVm(command), RuntimeEngine.QEMU_VM)
+        return withEngineFooter(jobToolInProot(action, command, id, offset, lines), RuntimeEngine.QEMU_VM)
     }
 
     private suspend fun jobToolInProot(
@@ -4895,7 +4871,7 @@ class AgentToolHost(
             id = id,
             command = cmd,
             logPath = logPath,
-            engine = RuntimeEngine.PROOT_RS,
+            engine = RuntimeEngine.QEMU_VM,
             startedAt = System.currentTimeMillis(),
             closeSession = { session.close() },
         )
@@ -4940,7 +4916,7 @@ class AgentToolHost(
         currentCoroutineContext()[ToolProgressReporter]?.onProgress?.invoke(
             ToolProgressUpdate(percent = 10, text = "正在准备虚拟机并创建后台任务…"),
         )
-        val ready = host.manager.ensureReady(RuntimeEngine.QEMU_VM)
+        val ready = host.ensureVmReady()
             .getOrElse { error ->
                 return ToolOutcome(
                     "后台任务无法启动：虚拟机未就绪（" + (error.message ?: error.javaClass.simpleName) + "）。\n提示：先在「Linux 环境」页确认虚拟机状态。",
@@ -5922,7 +5898,7 @@ class AgentToolHost(
 
     private data class CreatedCheckpoint(val id: String, val sizeBytes: Long)
 
-    /** 一个后台任务：会话关闭动作、累计输出和结束状态都由宿主保存（覆盖 proot-rs 与 qemu-vm 两种引擎） */
+    /** 一个后台任务：会话关闭动作、累计输出和结束状态都由宿主保存（QEMU 虚拟机） */
     private class BackgroundJob(
         val id: String,
         val command: String,

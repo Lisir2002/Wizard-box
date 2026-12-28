@@ -98,7 +98,7 @@ keyPassword=...
 - **环境包预置**：rootfs 已带齐数据库组件时先补齐运行时用户条目与记忆库目录权限，再做本机 initdb、配置、启动、建库建表与 schema 迁移，不再默认执行 `apk add`；旧环境包缺少组件时保留镜像与官方源兜底安装，并把退出码、当前 uid、用户条目状态、缺失组件与日志尾部写入错误详情。
 - **数据保护**：升级环境包时先校验 PGDATA 主版本，把记忆库数据复制到新环境包目录并逐文件核对路径、体积与 SHA-256，再切换目录；初始化或迁移失败会自动回滚旧环境与原数据。
 - **环境包构建**：`scripts/rootfs/packages.txt` 固定全部包版本，`scripts/rootfs/Dockerfile` 校验 PostgreSQL 19/pgvector、PHP 8.5/8.3 与扩展、MariaDB、nginx、Python、Node/npm 与常用命令，`scripts/rootfs/build-rootfs.sh` 支持本地 `--from-dir` 验证，也可由 `.github/workflows/rootfs.yml` 在云端构建并发布；详见 `docs/linux-rootfs.md`。
-- Linux 随包运行时：proot 与 loader 取自 Termux 的 aarch64 包，依赖名改写脚本见 `scripts/patch-elf-needed.py`，取包脚本见 `scripts/fetch-linux-env.sh`。
+- Linux 运行环境只保留 QEMU 虚拟机：系统盘、数据盘、内核与 initramfs 由 `rootfs-v*` GitHub Release 统一发布，随包 `assets/linux-env.json` 指向当前版本。
 
 ## 发版
 

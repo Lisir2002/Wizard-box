@@ -2,8 +2,10 @@ package com.wizard.wmb.linux.qemu
 
 import android.content.Context
 import com.wizard.wmb.linux.RootfsRemoteAsset
+import com.wizard.wmb.linux.RootfsSource
 import com.wizard.wmb.linux.RootfsStore
 import com.wizard.wmb.log.WizardLogger
+import com.wizard.wmb.vpn.DownloadMirrors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -13,10 +15,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
 
 object VmPathConstants {
     const val ROOT_DIR = "linux-vm"
@@ -51,9 +55,9 @@ data class VmPaths(
 }
 
 enum class ImageInstallPhase(val label: String) {
-    DOWNLOADING("下载 QEMU 运行时"),
+    DOWNLOADING("下载虚拟机运行时"),
     VERIFYING("校验运行时资源"),
-    STAGING("生成虚拟机系统盘"),
+    STAGING("准备数据盘"),
     COMMITTING("写入虚拟机镜像标记"),
 }
 
@@ -77,10 +81,9 @@ interface VmImageManager {
 
     /**
      * 确保 QEMU 运行时就绪：
-     * 1. 若 rootfs 尚未安装则先从 GitHub Release 安装（与极速模式共用同一 rootfs 包）；
-     * 2. 从同一个 GitHub Release 下载/校验内核与 initramfs；
-     * 3. 用已安装 rootfs 通过 mke2fs 生成持久系统盘（rootfs 更新时自动重建）；
-     * 4. 准备空数据盘文件系统。
+     * 1. 若系统镜像尚未安装则先从 GitHub Release 下载解压为 system.ext4；
+     * 2. 下载/校验内核、initramfs 与数据盘模板；
+     * 3. 若数据盘不存在则解压数据盘模板并按目标容量扩容。
      */
     suspend fun prepare(
         onProgress: (phase: ImageInstallPhase, doneBytes: Long, totalBytes: Long) -> Unit = { _, _, _ -> },
@@ -92,16 +95,16 @@ interface VmImageManager {
 }
 
 /**
- * 从单一 rootfs 包派生的 QEMU 镜像管理器。
+ * QEMU 镜像管理器。
  *
- * 不再内置第二套精简 system.ext4：VM 的内核/initramfs 从 GitHub Release 下载，
- * 持久化系统盘直接由已安装的 rootfs 目录通过 mke2fs -d 生成，两个引擎因此共享同一份
- * 系统内容；工作区由宿主统一目录经 9p 挂载给 guest。
+ * 系统盘直接下载 GitHub Release 上预构建的 `wizard-system-*.ext4.gz`
+ * （由 RootfsStore 解压为 system.ext4）；内核、initramfs 与 64MB 数据盘模板
+ * 来自同一 Release。数据盘模板解压后稀疏增长到目标容量，guest 启动时由
+ * initramfs 执行 resize2fs 扩展。
  */
 class RootfsVmImageManager(
     private val context: Context,
     private val rootfs: RootfsStore,
-    private val diskBuilder: suspend (dest: File, label: String, sizeBytes: Long, sourceDir: File?) -> Result<Unit>,
 ) : VmImageManager {
 
     private val client = OkHttpClient.Builder()
@@ -127,7 +130,7 @@ class RootfsVmImageManager(
         val manifest = rootfs.manifest()
         val rootfsVer = manifest?.rootfsVersion?.takeIf { it.isNotBlank() } ?: "unknown"
         val vmVer = manifest?.vmVersion?.takeIf { it.isNotBlank() }
-        return if (vmVer != null) "$rootfsVer+vm$vmVer" else rootfsVer
+        return if (vmVer != null && vmVer != rootfsVer) "$rootfsVer+vm$vmVer" else rootfsVer
     }
 
     override suspend fun status(): VmImageStatus = withContext(Dispatchers.IO) {
@@ -135,12 +138,11 @@ class RootfsVmImageManager(
         val versionDir = File(_paths.imagesDir, version)
         val kernel = File(versionDir, "vmlinuz")
         val initramfs = File(versionDir, "initramfs.cpio")
-        val rootfsSha = rootfs.manifest()?.rootfsSha256.orEmpty()
-        val marker = readJson(_paths.systemMarkerFile)
-        val systemFresh = _paths.systemDisk.isFile && _paths.systemDisk.length() > 0L &&
-            marker?.optString("rootfsSha256") == rootfsSha && marker?.optString("rootfsVersion") == rootfs.manifest()?.rootfsVersion
+        val manifest = rootfs.manifest()
+        val rootfsSha = manifest?.rootfsSha256.orEmpty()
         val installed = rootfs.isInstalled() && rootfsSha.isNotBlank() &&
-            kernel.isFile && initramfs.isFile && systemFresh
+            kernel.isFile && initramfs.isFile &&
+            _paths.systemDisk.isFile && _paths.systemDisk.length() > 0L
         val active = readJson(_paths.manifestFile)?.optString("activeSystemVersion")?.takeIf { it.isNotBlank() }
         VmImageStatus(
             installed = installed,
@@ -158,13 +160,13 @@ class RootfsVmImageManager(
         runCatching {
             ensureDirs()
             if (!rootfs.isInstalled()) {
-                WizardLogger.i("RootfsVmImageManager", "rootfs 尚未安装，先从 GitHub Release 安装单一 rootfs 包")
+                WizardLogger.i("RootfsVmImageManager", "系统镜像尚未安装，先从 GitHub Release 下载单一系统包")
                 val installed = rootfs.install()
-                check(installed) { "rootfs 包下载或安装失败，请重试" }
+                check(installed) { "系统镜像下载或安装失败，请重试" }
             }
-            val manifest = rootfs.manifest() ?: error("rootfs 清单缺失")
-            val kernelAsset = manifest.vmKernel ?: error("rootfs 清单缺少 QEMU 内核下载地址（vm.kernel）")
-            val initramfsAsset = manifest.vmInitramfs ?: error("rootfs 清单缺少 QEMU initramfs 下载地址（vm.initramfs）")
+            val manifest = rootfs.manifest() ?: error("环境清单缺失")
+            val kernelAsset = manifest.vmKernel ?: error("环境清单缺少 QEMU 内核下载地址（vm.kernel）")
+            val initramfsAsset = manifest.vmInitramfs ?: error("环境清单缺少 QEMU initramfs 下载地址（vm.initramfs）")
             val version = currentVersion()
             val versionDir = File(_paths.imagesDir, version).apply { mkdirs() }
             val totalBytes = (kernelAsset.size + initramfsAsset.size).coerceAtLeast(1L)
@@ -194,40 +196,24 @@ class RootfsVmImageManager(
             }
             report(ImageInstallPhase.STAGING)
             val dataCreated = ensureDataDiskLocked(DEFAULT_DATA_DISK_BYTES)
-            val rootfsVer = manifest.rootfsVersion
-            val marker = readJson(_paths.systemMarkerFile)
-            val systemFresh = _paths.systemDisk.isFile && marker?.optString("rootfsSha256") == manifest.rootfsSha256 &&
-                marker?.optString("rootfsVersion") == rootfsVer
-            if (!systemFresh) {
-                val sourceBytes = rootfsTreeBytes(rootfs.rootfsDir)
-                val targetBytes = ((sourceBytes + 768L * 1024 * 1024) / (256L * 1024 * 1024) * (256L * 1024 * 1024))
-                    .coerceAtLeast(2L * 1024 * 1024 * 1024)
-                WizardLogger.i(
-                    "RootfsVmImageManager",
-                    "由同一 rootfs 生成持久系统盘：${rootfsVer}，源 ${sourceBytes} 字节，逻辑大小 ${targetBytes} 字节",
-                )
-                diskBuilder(_paths.systemDisk, VmPathConstants.SYSTEM_DISK_LABEL, targetBytes, rootfs.rootfsDir)
-                    .getOrElse { error("生成 QEMU 系统盘失败：${it.message}") }
-                writeJson(
-                    _paths.systemMarkerFile,
-                    JSONObject()
-                        .put("rootfsVersion", rootfsVer)
-                        .put("rootfsSha256", manifest.rootfsSha256)
-                        .put("builtAtMs", System.currentTimeMillis()),
-                )
-            }
             report(ImageInstallPhase.COMMITTING)
             val now = System.currentTimeMillis()
             writeJson(
                 _paths.manifestFile,
                 JSONObject()
                     .put("activeSystemVersion", version)
-                    .put("rootfsVersion", rootfsVer)
+                    .put("rootfsVersion", manifest.rootfsVersion)
                     .put("rootfsSha256", manifest.rootfsSha256)
                     .put("kernelSha256", kernelAsset.sha256)
                     .put("initramfsSha256", initramfsAsset.sha256)
                     .put("dataFormatVersion", 1)
                     .put("installedAtMs", now),
+            )
+            writeJson(
+                _paths.systemMarkerFile,
+                JSONObject()
+                    .put("rootfsVersion", manifest.rootfsVersion)
+                    .put("rootfsSha256", manifest.rootfsSha256),
             )
             WizardLogger.i("RootfsVmImageManager", "QEMU 运行时就绪：$version（dataCreated=$dataCreated）")
             VmInstallResult(version, now, dataCreated)
@@ -257,11 +243,33 @@ class RootfsVmImageManager(
         }
     }
 
+    /** 若数据盘不存在则从 Release 下载 64MB 模板并解压，再稀疏增长到目标容量 */
     private suspend fun ensureDataDiskLocked(sizeBytes: Long): Boolean {
         if (_paths.dataDisk.isFile && _paths.dataDisk.length() > 0L) return false
+        val manifest = rootfs.manifest() ?: error("环境清单缺失")
+        val asset = manifest.vmData ?: error("环境清单缺少数据盘模板下载地址（vm.data）")
+        val template = File(_paths.imagesDir, "data.ext4.gz")
+        val templateAsset = asset.copy(
+            sha256 = asset.sha256,
+            size = asset.size,
+        )
+        downloadAsset(templateAsset, template) {}
+        require(asset.sha256.isBlank() || sha256(template) == asset.sha256) { "数据盘模板 SHA-256 校验失败" }
+        val temp = File(_paths.disksDir, "data.ext4.new")
+        temp.delete()
+        try {
+            GZIPInputStream(FileInputStream(template), 64 * 1024).use { gzip ->
+                FileOutputStream(temp).use { output -> gzip.copyTo(output, 64 * 1024) }
+            }
+            if (temp.length() < 1024L * 1024L) error("数据盘模板解压结果异常（${temp.length()} 字节）")
+            if (_paths.dataDisk.exists()) _paths.dataDisk.delete()
+            if (!temp.renameTo(_paths.dataDisk)) error("无法启用数据盘")
+        } finally {
+            temp.delete()
+        }
         val target = sizeBytes.coerceAtLeast(2L * 1024 * 1024 * 1024)
-        diskBuilder(_paths.dataDisk, VmPathConstants.DATA_DISK_LABEL, target, null)
-            .getOrElse { error("生成 QEMU 数据盘失败：${it.message}") }
+        java.io.RandomAccessFile(_paths.dataDisk, "rw").use { it.setLength(target) }
+        WizardLogger.i("RootfsVmImageManager", "数据盘模板已展开并扩容到 ${_paths.dataDisk.length()} 字节")
         return true
     }
 
@@ -278,23 +286,72 @@ class RootfsVmImageManager(
             return
         }
         val part = File(dest.parentFile, dest.name + ".part")
+        val sources = assetSources(asset)
+        var lastError: Throwable? = null
+        for (source in sources) {
+            currentCoroutineContext().ensureActive()
+            try {
+                downloadAssetFrom(source, asset, part, dest)
+                onBytes(dest.length())
+                return
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (t: Throwable) {
+                lastError = t
+                WizardLogger.w("RootfsVmImageManager", "运行时资源下载源失败（${source.name} ${source.url}）：${t.message}")
+                // 校验失败或源不可用：清掉本次半成品，换下一个来源重试
+                part.delete()
+            }
+        }
+        throw lastError ?: IOException("运行时资源下载失败：" + asset.url)
+    }
+
+    /** 与系统镜像清单共用 GitHub 代理镜像；未开启镜像或非 GitHub 地址时只保留原始直连 */
+    private fun assetSources(asset: RootfsRemoteAsset): List<RootfsSource> {
+        val candidates = mutableListOf<RootfsSource>()
+        if (DownloadMirrors.enabled) {
+            val fileName = asset.url.substringAfterLast('/')
+            val releaseMarker = "/releases/download/"
+            rootfs.manifest()?.sources?.forEach { source ->
+                val idx = source.url.indexOf(releaseMarker)
+                if (idx > 0 && fileName.isNotBlank()) {
+                    val base = source.url.substring(0, source.url.lastIndexOf('/') + 1)
+                    candidates.add(RootfsSource(source.name, base + fileName))
+                }
+            }
+        }
+        candidates.add(RootfsSource("GitHub 直连", asset.url))
+        return candidates.distinctBy { it.url }
+    }
+
+    private suspend fun downloadAssetFrom(
+        source: RootfsSource,
+        asset: RootfsRemoteAsset,
+        part: File,
+        dest: File,
+    ) {
         var existing = if (part.isFile) part.length() else 0L
         if (asset.size > 0 && existing >= asset.size) {
             if (asset.sha256.isBlank() || sha256(part) == asset.sha256) {
-                part.renameTo(dest)
+                if (!part.renameTo(dest)) {
+                    dest.delete()
+                    if (!part.renameTo(dest)) part.copyTo(dest, overwrite = true)
+                    part.delete()
+                }
+                dest.setReadable(true, false)
                 return
             }
             part.delete()
             existing = 0L
         }
-        val builder = Request.Builder().url(asset.url).header("User-Agent", "Wizard MagicBox")
+        val builder = Request.Builder().url(source.url).header("User-Agent", "Wizard MagicBox")
         if (existing > 0) builder.header("Range", "bytes=$existing-")
         val call = client.newCall(builder.build())
         val job = currentCoroutineContext().job
         val cancelHandle = job?.invokeOnCompletion { cause -> if (cause != null) runCatching { call.cancel() } }
         try {
             call.execute().use { response ->
-                if (!response.isSuccessful) throw IOException("下载失败 HTTP ${response.code}：${asset.url}")
+                if (!response.isSuccessful) throw IOException("下载失败 HTTP ${response.code}：${source.url}")
                 val append = response.code == 206 && existing > 0
                 if (!append) existing = 0L
                 val body = response.body ?: throw IOException("下载内容为空")
@@ -306,25 +363,26 @@ class RootfsVmImageManager(
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
-                            onBytes(read.toLong())
                         }
                     }
                 }
+                if (asset.size > 0 && part.length() != asset.size) {
+                    throw IOException("下载大小不完整（期望 ${asset.size}，实际 ${part.length()}）")
+                }
+                if (asset.sha256.isNotBlank() && sha256(part) != asset.sha256) {
+                    throw IOException("SHA-256 校验失败")
+                }
+                if (!part.renameTo(dest)) {
+                    dest.delete()
+                    if (!part.renameTo(dest)) part.copyTo(dest, overwrite = true)
+                    part.delete()
+                }
+                dest.setReadable(true, false)
             }
-            if (!part.renameTo(dest)) {
-                dest.delete()
-                if (!part.renameTo(dest)) part.copyTo(dest, overwrite = true)
-                part.delete()
-            }
-            dest.setReadable(true, false)
         } finally {
             cancelHandle?.dispose()
         }
     }
-
-    private fun rootfsTreeBytes(dir: File): Long = runCatching {
-        dir.walkTopDown().filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() }
-    }.getOrDefault(0L)
 
     private fun ensureDirs() {
         listOf(

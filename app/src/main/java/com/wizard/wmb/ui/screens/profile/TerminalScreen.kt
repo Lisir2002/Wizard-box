@@ -209,7 +209,7 @@ internal fun TerminalScreen(
                 it.copy(
                     session = opened,
                     phase = TerminalPhase.Running,
-                    modeLabel = "proot-rs 极速模式",
+                    modeLabel = "QEMU 虚拟机",
                 )
             }
             WizardLogger.i("Terminal", "终端会话已启动 tab=$tabId mode=${opened.mode}")

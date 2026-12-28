@@ -67,7 +67,7 @@ private class VmStartException(
  * QEMU 虚拟机运行时门面与状态机（Phase 1 系统层 MVP）。
  *
  * 状态：NotInstalled / Stopped / Preparing / Booting / Ready / Degraded / Stopping / Error。
- * 不直接向 UI 暴露 QMP / Guest Agent 细节；与 proot-rs 状态完全独立。
+ * 不直接向 UI 暴露 QMP / Guest Agent 细节；QEMU 是当前唯一运行引擎。
  */
 class QemuVmRuntime(
     private val configProvider: () -> RuntimeConfig,
@@ -833,7 +833,7 @@ class QemuVmRuntime(
         is RuntimeState.Stopping -> "停止中"
     }
 
-    private fun WorkspaceShareMode.label(): String = "统一工作区（应用私有，双引擎共用）"
+    private fun WorkspaceShareMode.label(): String = "统一工作区（应用私有，9p 挂载到虚拟机）"
 
     companion object {
         const val BOOT_TIMEOUT_MS = 90_000L

@@ -28,7 +28,6 @@ class DefaultCoexistencePolicy : CoexistencePolicy {
     }
 
     override fun canRunHeavyTask(engine: RuntimeEngine, snapshot: RuntimeMetrics): Boolean {
-        if (engine == RuntimeEngine.PROOT_RS) return true
         val total = snapshot.totalMemoryBytes
         val tight = snapshot.lowMemory || (total != null && total in 1..CRITICAL_MEMORY_THRESHOLD_BYTES)
         if (!tight) return true
@@ -155,26 +154,18 @@ class DefaultWorkspaceCoordinator : WorkspaceCoordinator {
         }
     }
 
-    override fun ownerOf(kind: DataKind): DataOwner = when (kind) {
-        DataKind.MEMORY_DATABASE -> DataOwner.PROOT_RS
-        DataKind.USER_PROJECT_SERVICE, DataKind.SYSTEM_PACKAGE_DB -> DataOwner.QEMU_VM
-    }
+    override fun ownerOf(kind: DataKind): DataOwner = DataOwner.QEMU_VM
 
-    override suspend fun requireOwner(kind: DataKind, engine: RuntimeEngine): Result<Unit> {
-        val expected = when (ownerOf(kind)) {
-            DataOwner.PROOT_RS -> RuntimeEngine.PROOT_RS
-            DataOwner.QEMU_VM -> RuntimeEngine.QEMU_VM
-        }
-        return if (expected == engine) {
+    override suspend fun requireOwner(kind: DataKind, engine: RuntimeEngine): Result<Unit> =
+        if (engine == RuntimeEngine.QEMU_VM) {
             Result.success(Unit)
         } else {
             Result.failure(
                 IllegalStateException(
-                    "${kind.name} 归 ${expected.label} 独占，${engine.label} 不能读写或修改该状态数据",
+                    "${kind.name} 归 ${RuntimeEngine.QEMU_VM.label} 独占，${engine.label} 不能读写或修改该状态数据",
                 ),
             )
         }
-    }
 }
 
 /** 宿主端口统一登记：先登记再绑定，避免 VM hostfwd、proot 临时监听与服务预览抢占同一端口。 */

@@ -879,7 +879,8 @@ class AllToolsRealInvocationTest {
 
                 // 4. 汇总报告与断言
                 val invokedNames = records.map { it.name }.toSet()
-                val expectedInner = nonMath.map { it.spec.name }.toSet() + mathNames
+                // 没有 WMB_PROOT_BIN 时 apk_tool 按设计跳过 JVM 真实调用；生产走 QEMU 虚拟机
+                val expectedInner = nonMath.map { it.spec.name }.toSet() - (if (prootBin == null) setOf("apk_tool") else emptySet()) + mathNames
                 val missingInvoked = expectedInner - invokedNames
                 assertTrue("有工具未被调用: $missingInvoked", missingInvoked.isEmpty())
 

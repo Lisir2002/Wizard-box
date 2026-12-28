@@ -3,7 +3,7 @@
 # 默认在下载后由应用解压到私有目录运行；基础镜像锁定为 Alpine 3.25.1 的多架构摘要，
 # 构建时指定 --platform linux/arm64；软件包全部按 packages.txt 里的精确版本安装并通过
 # arm64 仿真直接执行版本、扩展与关键命令检查，避免出现架构不对、缺包或扩展缺失。
-# 同一 rootfs 同时作为极速模式环境与 QEMU 虚拟机系统盘来源：
+# rootfs 作为 QEMU 虚拟机系统盘来源：
 # 包含 OpenRC、e2fsprogs、wmb-agent 与 guest 初始化脚本，安装一次两个引擎即可自动启用。
 ARG BASE_IMAGE=alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 FROM ${BASE_IMAGE}

@@ -34,22 +34,18 @@ class RuntimePoliciesTest {
         )
         assertEquals(1, total5g.vcpu)
         assertEquals(1024, total5g.memoryMb)
-        assertTrue(policy.canRunHeavyTask(RuntimeEngine.PROOT_RS, RuntimeMetrics(lowMemory = true, runningHeavyTasks = 9)))
         assertTrue(policy.canRunHeavyTask(RuntimeEngine.QEMU_VM, RuntimeMetrics(lowMemory = true, runningHeavyTasks = 0)))
         assertFalse(policy.canRunHeavyTask(RuntimeEngine.QEMU_VM, RuntimeMetrics(lowMemory = true, runningHeavyTasks = 1)))
         assertTrue(policy.canRunHeavyTask(RuntimeEngine.QEMU_VM, RuntimeMetrics(lowMemory = false, runningHeavyTasks = 5)))
     }
 
     @Test
-    fun `workspace coordinator assigns exclusive ownership by data kind`() = runBlocking {
+    fun `workspace coordinator assigns every data kind to qemu`() = runBlocking {
         val coordinator = DefaultWorkspaceCoordinator()
-        assertEquals(DataOwner.PROOT_RS, coordinator.ownerOf(DataKind.MEMORY_DATABASE))
-        assertEquals(DataOwner.QEMU_VM, coordinator.ownerOf(DataKind.USER_PROJECT_SERVICE))
-        assertEquals(DataOwner.QEMU_VM, coordinator.ownerOf(DataKind.SYSTEM_PACKAGE_DB))
-        assertTrue(coordinator.requireOwner(DataKind.MEMORY_DATABASE, RuntimeEngine.PROOT_RS).isSuccess)
-        assertTrue(coordinator.requireOwner(DataKind.MEMORY_DATABASE, RuntimeEngine.QEMU_VM).isFailure)
-        assertTrue(coordinator.requireOwner(DataKind.SYSTEM_PACKAGE_DB, RuntimeEngine.QEMU_VM).isSuccess)
-        assertTrue(coordinator.requireOwner(DataKind.USER_PROJECT_SERVICE, RuntimeEngine.PROOT_RS).isFailure)
+        for (kind in DataKind.entries) {
+            assertEquals(DataOwner.QEMU_VM, coordinator.ownerOf(kind))
+            assertTrue(coordinator.requireOwner(kind, RuntimeEngine.QEMU_VM).isSuccess)
+        }
     }
 
     @Test
@@ -95,8 +91,8 @@ class RuntimePoliciesTest {
         assertTrue(first.hostPort in 1024..65535)
         assertNotNull(registry.findByHostPort(first.hostPort, "tcp"))
         val second = registry.reserve(
-            engine = RuntimeEngine.PROOT_RS,
-            ownerKind = PortOwnerKind.PROOT_TEMP_LISTENER,
+            engine = RuntimeEngine.QEMU_VM,
+            ownerKind = PortOwnerKind.SERVICE_PREVIEW,
             workspaceId = "default",
             proto = "tcp",
         ).getOrThrow()
@@ -106,8 +102,8 @@ class RuntimePoliciesTest {
         assertEquals(1, registry.list().size)
         assertTrue(registry.release(first.id).isFailure)
         val invalid = registry.reserve(
-            engine = RuntimeEngine.PROOT_RS,
-            ownerKind = PortOwnerKind.PROOT_TEMP_LISTENER,
+            engine = RuntimeEngine.QEMU_VM,
+            ownerKind = PortOwnerKind.SERVICE_PREVIEW,
             workspaceId = "default",
             proto = "sctp",
         )

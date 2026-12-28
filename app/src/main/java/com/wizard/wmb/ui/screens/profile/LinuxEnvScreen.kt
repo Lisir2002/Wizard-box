@@ -52,9 +52,9 @@ import com.wizard.wmb.ui.theme.warningColor
 /**
  * Linux 环境页。
  *
- * 环境包内置 PostgreSQL 与 pgvector，下载校验后在本机初始化记忆库；
- * 页面展示环境版本、安装阶段、记忆库状态与可滚动的错误详情，
- * 长日志不会撑破卡片，升级时会明确提示保留记忆数据。
+ * 应用只运行 QEMU 虚拟机一种 Linux 引擎：首次安装从 GitHub 下载持久系统盘镜像，
+ * 启动虚拟机后在内置 PostgreSQL 19 + pgvector 中初始化三级记忆库；
+ * 数据保存在独立数据盘，升级系统镜像不会覆盖已有记忆与工作区。
  */
 @Composable
 internal fun LinuxEnvScreen(
@@ -72,12 +72,13 @@ internal fun LinuxEnvScreen(
     val size = remember { repo.linuxRuntime.rootfsSizeBytes() }
     val upgradePending = repo.linuxRuntime.upgradePending()
     val provisioned by repo.linuxRuntime.provisioned.collectAsState()
+    val provisionError = repo.linuxRuntime.provisionError()
     val vmState by repo.linuxRuntime.qemu.state.collectAsState()
     val vmSelfCheck by repo.linuxRuntime.selfCheck.collectAsState()
 
     LaunchedEffect(Unit) {
         repo.linuxRuntime.refreshState()
-        // 环境已解包但记忆库还没完成时自动补跑初始化，界面不会再停留在待初始化快照
+        // 系统镜像已安装但虚拟机/记忆库还没完成时自动补启动并初始化，界面不会停留在待初始化快照
         if (repo.linuxRuntime.isReady() && !repo.linuxRuntime.isProvisioned()) {
             repo.linuxRuntime.ensureProvisionedAsync()
         }
@@ -155,7 +156,7 @@ internal fun LinuxEnvScreen(
                 )
                 ActionHint(
                     if (upgradePending) {
-                        "从断点接着下载新环境包，解包前会备份并校验原有记忆数据。"
+                        "从断点接着下载系统镜像，校验通过后替换系统盘；独立数据盘中的记忆与工作区不受影响。"
                     } else {
                         "从断点接着下载，校验通过后自动解包并初始化内置记忆库。"
                     },
@@ -171,7 +172,7 @@ internal fun LinuxEnvScreen(
                 )
                 ActionHint(
                     if (upgradePending) {
-                        "重试升级并保留记忆数据；如果数据已回滚，原环境仍保持可用。"
+                        "重试下载并替换系统镜像；独立数据盘中的记忆与工作区保持不变。"
                     } else {
                         "会重新检查环境与内置数据库；已下载的部分会保留，失败时自动换下一个下载源。"
                     },
@@ -197,11 +198,11 @@ internal fun LinuxEnvScreen(
                 )
                 ActionHint(
                     if (upgradePending) {
-                        "检测到旧环境：将下载内置 PostgreSQL 的新环境包，升级前会备份并校验记忆数据，失败自动回滚。"
+                        "检测到新系统镜像：将下载并校验后替换系统盘，独立数据盘中的 PostgreSQL 记忆与工作区保持不变。"
                     } else if (size > 0L) {
-                        "首次安装需要下载约 " + formatBytes(size) + " 的环境包，已内置 PostgreSQL 与 pgvector，无需再联网装包；下载中断会保留进度。"
+                        "首次安装需要下载约 " + formatBytes(size) + " 的 QEMU 系统盘镜像（含 PostgreSQL 19 与 pgvector），安装后自动启动虚拟机；下载中断会保留进度。"
                     } else {
-                        "首次安装需要下载环境包，已内置 PostgreSQL 与 pgvector，无需再联网装包；下载中断会保留进度。"
+                        "首次安装需要下载 QEMU 系统盘镜像（含 PostgreSQL 19 与 pgvector），安装后自动启动虚拟机；下载中断会保留进度。"
                     },
                 )
             }
@@ -213,6 +214,7 @@ internal fun LinuxEnvScreen(
             state = state,
             provisioned = provisioned,
             upgradePending = upgradePending,
+            provisionError = provisionError,
         )
 
         Spacer(modifier = Modifier.height(WizardSpace.sm))
@@ -227,7 +229,7 @@ internal fun LinuxEnvScreen(
     }
 }
 
-/** QEMU 虚拟机正式卡片：展示双引擎中的 VM 状态，提供启停与端到端自检。 */
+/** 唯一的 QEMU 虚拟机卡片：展示状态并提供启停与端到端自检。 */
 @Composable
 private fun QemuVmCard(
     state: RuntimeState,
@@ -267,8 +269,8 @@ private fun QemuVmCard(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "全功能 Linux 虚拟机（QEMU TCG 多线程），与极速模式共用同一份 rootfs 包和同一统一工作区；" +
-                    "首次启动自动从 GitHub 资源生成系统盘，按任务需求在两套引擎间路由。",
+                text = "应用唯一的 Linux 运行引擎（QEMU TCG 多线程）。开机后随应用自动启动，" +
+                    "shell、终端、后台任务与服务都在这台持久虚拟机里运行。",
                 style = WizardType.caption,
                 color = t.textSecondary,
             )
@@ -276,7 +278,7 @@ private fun QemuVmCard(
             when (state) {
                 RuntimeState.NotInstalled -> {
                     Text(
-                        text = "尚未准备 QEMU 运行时。首次启动会从 GitHub Release 获取内核与 initramfs，并由已安装的同一 rootfs 包生成持久系统盘。",
+                        text = "QEMU 运行时尚未准备完成。若系统镜像已安装，应用会自动下载内核、initramfs 与数据盘模板并启动虚拟机；若尚未安装，请先点页面顶部的「下载并安装」。",
                         style = WizardType.captionLarge,
                         color = t.textPrimary,
                     )
@@ -324,7 +326,7 @@ private fun QemuVmCard(
                     WizardDivider()
                     EnvInfoRow(
                         label = "工作区",
-                        value = "应用私有统一工作区（两引擎共用）",
+                        value = "应用私有工作区（9p 挂载为虚拟机 /root）",
                     )
                     WizardDivider()
                     EnvInfoRow(label = "引擎", value = "QEMU TCG multi-thread · virtio")
@@ -482,7 +484,7 @@ private fun VmSelfCheckSection(state: VmSelfCheckState) {
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "工作区：应用私有统一工作区（两引擎共用）",
+                text = "工作区：应用私有工作区（9p 挂载为虚拟机 /root）",
                 style = WizardType.caption,
                 color = t.textTertiary,
                 maxLines = 1,
@@ -516,17 +518,17 @@ private fun MemoryStatusCard(
     state: RootfsState,
     provisioned: Boolean,
     upgradePending: Boolean,
+    provisionError: String?,
 ) {
     val t = LocalTokens.current
     val (statusText, statusColor) = when {
-        state is RootfsState.Failed && state.message.contains("记忆库") -> "初始化失败" to t.dangerColor
         state is RootfsState.Failed -> "等待重试" to t.dangerColor
-        state is RootfsState.Installing && state.phase == RootfsPhase.Provisioning -> "正在初始化" to t.warningColor
-        state is RootfsState.Installing -> "等待环境解包" to t.textSecondary
+        state is RootfsState.Installing -> "等待系统镜像安装" to t.textSecondary
         state is RootfsState.Paused -> "等待继续安装" to t.textSecondary
-        state is RootfsState.Absent -> if (upgradePending) "等待升级环境" to t.warningColor else "尚未安装环境" to t.textSecondary
+        state is RootfsState.Absent -> if (upgradePending) "等待更新系统镜像" to t.warningColor else "尚未安装环境" to t.textSecondary
         provisioned -> "已就绪" to t.successColor
-        else -> "待初始化" to t.warningColor
+        provisionError != null -> "初始化失败" to t.dangerColor
+        else -> "启动中 / 待初始化" to t.warningColor
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -539,15 +541,26 @@ private fun MemoryStatusCard(
             Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.xs)) {
                 EnvInfoRow(label = "状态", value = statusText, valueColor = statusColor)
                 WizardDivider()
-                EnvInfoRow(label = "运行位置", value = "内置在 Linux 环境中，本机运行")
+                EnvInfoRow(label = "运行位置", value = "QEMU 虚拟机内置 PostgreSQL 19 + pgvector")
                 WizardDivider()
                 EnvInfoRow(label = "记忆分级", value = "对话 / 工作区 / 全局，全局写入需确认")
                 WizardDivider()
-                EnvInfoRow(label = "数据保护", value = "升级环境时自动备份并校验 PGDATA")
+                EnvInfoRow(label = "数据保护", value = "独立 ext4 数据盘，更新系统镜像不覆盖记忆")
+                if (!provisionError.isNullOrBlank() && state is RootfsState.Ready && !provisioned) {
+                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+                    SelectionContainer {
+                        Text(
+                            text = provisionError,
+                            style = WizardType.caption,
+                            color = t.dangerColor,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).verticalScroll(rememberScrollState()),
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(WizardSpace.xs))
                 Text(
-                    text = "记忆数据保存在容器的 /var/lib/wizard/pgdata。环境升级只替换系统文件，" +
-                        "旧数据会先备份到新目录并逐文件核对，迁移失败自动回滚。",
+                    text = "记忆数据保存在虚拟机独立数据盘的 /var/lib/wizard/pgdata；工作区经 9p 挂载为 /root。" +
+                        "更新系统镜像只替换系统盘，不会清空数据盘或工作区。",
                     style = WizardType.caption,
                     color = t.textTertiary,
                 )
@@ -786,22 +799,23 @@ private val LinuxEnvHelp = HelpContent(
     sections = listOf(
         HelpSection(
             heading = "这是什么",
-            body = "应用在手机里跑一套真正的 Linux 用户态：模型可以在这里执行命令、" +
-                "读写文件，终端页也能直接操作它。新框架只维护一个从 GitHub Release 安装的 rootfs 包" +
-                "（内置 PostgreSQL 19、pgvector、OpenRC、e2fsprogs 与 VM guest 运行时），" +
-                "proot-rs 极速模式与 QEMU 虚拟机共用这一份系统与同一个应用私有工作区。",
+            body = "应用在手机里跑一套真正的 QEMU 虚拟机：模型可以在这里执行命令、" +
+                "读写文件，终端页也能直接操作它。应用只保留 QEMU 虚拟机一种运行引擎，" +
+                "已移除 proot-rs 极速模式；系统镜像、内核与 initramfs 统一从 GitHub Release 下载，" +
+                "内置 Alpine 3.25.1、PostgreSQL 19 + pgvector、OpenRC、e2fsprogs 与 Guest Agent 运行时。",
         ),
         HelpSection(
             heading = "安装与升级",
-            body = "环境包下载时自动选择能连上的镜像并显示体积与速度；中途取消或断网会保留已下载的部分，" +
-                "下次继续时从断点接着下；校验不通过会自动换源重下，解包先写到暂存目录，成功后才替换旧环境。" +
-                "升级前会把旧环境的 PGDATA 与记忆数据备份到新目录并逐文件校验，迁移失败自动回滚，不破坏已有记忆。",
+            body = "系统镜像下载时自动选择能连上的镜像并显示体积与速度；中途取消或断网会保留已下载的部分，" +
+                "下次继续时从断点接着下；校验不通过会自动换源重下。镜像以 system.ext4 持久系统盘保存，" +
+                "以原子替换方式更新；记忆与工作区保存在独立数据盘和应用私有目录中，更新系统盘不会覆盖它们。",
         ),
         HelpSection(
-            heading = "记忆库与隔离",
-            body = "记忆按对话、工作区、全局三级隔离，全局写入需要确认；记忆数据保存在 rootfs 的 /var/lib/wizard/pgdata。" +
-                "极速模式由新框架直接在应用内通过 proot-rs 执行，QEMU 模式从同一 rootfs 生成持久系统盘并启动虚拟机；" +
-                "两者默认看到同一份 /root 工作区，工具输出会标明当前执行引擎。",
+            heading = "启动与隔离",
+            body = "应用进程启动后会自动拉起 QEMU 虚拟机并初始化内置记忆库；未安装系统镜像时只展示下载入口。" +
+                "shell、文件、apk、后台任务、端口转发与终端都通过 Guest Agent 进入同一台虚拟机执行。" +
+                "工作区位于应用私有目录，经 9p 挂载为虚拟机里的 /root；记忆按对话、工作区、全局三级隔离，" +
+                "保存在独立数据盘的 /var/lib/wizard/pgdata，全局写入需要确认。",
         ),
     ),
 )

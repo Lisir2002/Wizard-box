@@ -2,15 +2,13 @@ package com.wizard.wmb.linux.runtime
 
 import kotlinx.coroutines.flow.Flow
 
-/** 两个独立运行引擎的统一标识。 */
+/** 唯一运行引擎：QEMU 虚拟机。 */
 enum class RuntimeEngine(val id: String, val label: String) {
-    PROOT_RS("proot-rs", "极速模式"),
     QEMU_VM("qemu-vm", "虚拟机模式"),
 }
 
 enum class EnginePreference(val id: String) {
     AUTO("auto"),
-    PROOT_RS("proot-rs"),
     QEMU_VM("qemu-vm"),
 }
 
@@ -264,9 +262,9 @@ enum class WorkspaceLockMode { READ, WRITE, EXCLUSIVE }
 
 enum class DataKind { MEMORY_DATABASE, USER_PROJECT_SERVICE, SYSTEM_PACKAGE_DB }
 
-enum class DataOwner { PROOT_RS, QEMU_VM }
+enum class DataOwner { QEMU_VM }
 
-enum class PortOwnerKind { QEMU_HOSTFWD, PROOT_TEMP_LISTENER, SERVICE_PREVIEW }
+enum class PortOwnerKind { QEMU_HOSTFWD, SERVICE_PREVIEW }
 
 data class PortLease(
     val id: String,
