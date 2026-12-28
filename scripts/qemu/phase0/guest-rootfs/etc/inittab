@@ -1,0 +1,6 @@
+# Wizard MagicBox 最小快启 inittab：
+# 只同步执行 wmb-fast-boot（挂盘/网络/数据布局/agent 就绪并打印 READY），
+# 其余 OpenRC 服务由它在后台补全，不再阻塞虚拟机就绪。
+::sysinit:/usr/local/sbin/wmb-fast-boot
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown

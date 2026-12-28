@@ -1,0 +1,29 @@
+#!/bin/sh
+# Wizard MagicBox guest 干净关机：先落盘并卸载数据盘相关挂载，减少下次启动 ext4 orphan 恢复。
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+
+is_mounted() {
+    grep -q " $1 " /proc/mounts 2>/dev/null
+}
+
+sync
+# 尽量先停掉可能写数据盘的常见服务，让数据库/站点落盘
+for svc in mariadb postgresql nginx php-fpm85 php-fpm83; do
+    if [ -x "/etc/init.d/$svc" ] && rc-service "$svc" status >/dev/null 2>&1; then
+        timeout 2 rc-service "$svc" stop >/dev/null 2>&1 || true
+    fi
+done
+# 卸载数据盘上的 bind 挂载与 /data 本身，让 ext4 正常清除日志
+for mp in /var/lib/wizard /var/lib/mysql /var/lib/postgresql /var/www /etc/nginx /etc/php83 /etc/php85 /etc/mysql /var/cache/apk /etc/apk/world; do
+    is_mounted "$mp" && umount "$mp" 2>/dev/null
+done
+if is_mounted /data; then
+    umount /data 2>/dev/null || umount -l /data 2>/dev/null
+fi
+sync
+if [ "$1" = "--reboot" ]; then
+    reboot -f
+else
+    poweroff -f
+fi

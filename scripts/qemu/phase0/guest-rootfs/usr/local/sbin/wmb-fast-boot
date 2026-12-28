@@ -1,0 +1,51 @@
+#!/bin/sh
+# Wizard MagicBox QEMU guest 最小快启（幂等）。
+# 负责 SLIRP 静态网络、/data 挂载标记、数据盘 bind 布局，然后直接拉起 Guest Agent；
+# 确认 agent 已打开 virtio-serial 端口后立刻打印 READY（不再固定 sleep 1），
+# 完整 OpenRC 服务转后台补全，用户加入 default 级的服务仍会随后启动。
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+
+mkdir -p /run /run/openrc /run/lock /var/log /var/lib/misc /tmp
+
+LAYOUT_OK=0
+if /usr/local/sbin/wmb-guest-setup >/run/wmb-fast-boot.log 2>&1; then
+    # 只有数据盘标记与 bind 布局都成功时，才声明 boot=fast 让宿主跳过重复的布局修复
+    if [ -f /data/.wmb-layout ] && ! grep -q '^bind failed' /run/wmb-data-layout.log 2>/dev/null; then
+        LAYOUT_OK=1
+    fi
+fi
+
+# 直接拉起 Guest Agent 并记录 pid，交接给 OpenRC 时不会重复启动
+: > /var/log/wmb-agent.log
+/usr/local/bin/wmb-agent -http 127.0.0.1:18080 >>/var/log/wmb-agent.log 2>&1 &
+AGENT_PID=$!
+echo "$AGENT_PID" > /run/wmb-agent.pid
+
+# 等 agent 打开 virtio-serial 端口（/proc/<pid>/fd 出现 vport），最多 3 秒
+i=0
+while [ "$i" -lt 300 ]; do
+    if [ -d "/proc/$AGENT_PID/fd" ] && ls -l "/proc/$AGENT_PID/fd" 2>/dev/null | grep -q 'vport'; then
+        break
+    fi
+    sleep 0.01
+    i=$((i + 1))
+done
+
+MOUNTS=$(cat /run/wmb-mounts 2>/dev/null)
+RELEASE=$(grep -m1 '^image=' /etc/wizard-vm-release 2>/dev/null | cut -d= -f2)
+FAST=""
+[ "$LAYOUT_OK" = "1" ] && FAST=" boot=fast"
+LINE="$MOUNTS kernel=$(uname -r) image=${RELEASE:-unknown}${FAST}"
+echo "WMB_PHASE1_READY $LINE" > /dev/console 2>/dev/null || true
+# 兼容仍只识别 Phase 0 标记的旧探针
+echo "WMB_PHASE0_READY $LINE" > /dev/console 2>/dev/null || true
+
+# OpenRC 完整服务后台补全；失败只写日志，不影响虚拟机就绪
+(
+    /sbin/openrc sysinit
+    /sbin/openrc boot
+    /sbin/openrc default
+) >/run/openrc-bg.log 2>&1 </dev/null &
+
+exit 0

@@ -1206,6 +1206,16 @@ func systemInfo() map[string]any {
 }
 
 func runShutdown(reboot bool) {
+	// 新系统盘提供干净关机脚本：先 sync、停常见写盘服务并卸载数据盘，减少下次启动的 ext4 恢复耗时
+	if pathExists("/usr/local/sbin/wmb-clean-shutdown") {
+		cleanArgs := []string{}
+		if reboot {
+			cleanArgs = append(cleanArgs, "--reboot")
+		}
+		if err := exec.Command("/usr/local/sbin/wmb-clean-shutdown", cleanArgs...).Run(); err == nil {
+			return
+		}
+	}
 	args := []string{"poweroff", "-f"}
 	if reboot {
 		args = []string{"reboot", "-f"}
