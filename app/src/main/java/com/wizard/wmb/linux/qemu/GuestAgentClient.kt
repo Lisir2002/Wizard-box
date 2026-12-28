@@ -77,7 +77,11 @@ class GuestAgentClient {
 
     val isConnected: Boolean get() = connected && socket?.isConnected == true
 
-    suspend fun connect(agentSocket: File, timeoutMs: Long = 10_000): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun connect(
+        agentSocket: File,
+        timeoutMs: Long = 10_000,
+        helloTimeoutMs: Long = 10_000,
+    ): JSONObject = withContext(Dispatchers.IO) {
         close()
         closed = false
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -118,7 +122,7 @@ class GuestAgentClient {
                 .put("clientVersion", GuestAgentProtocol.CLIENT_VERSION)
                 .toString().toByteArray(Charsets.UTF_8),
         )
-        withTimeout(10_000) { helloDeferred.await() }
+        withTimeout(helloTimeoutMs) { helloDeferred.await() }
         val info = request(
             GuestAgentProtocol.METHOD_AGENT_HELLO,
             JSONObject().put("protocol", GuestAgentProtocol.PROTOCOL_VERSION)

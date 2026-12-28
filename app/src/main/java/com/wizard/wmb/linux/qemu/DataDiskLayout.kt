@@ -59,4 +59,31 @@ fi
 printf 'layout=1\n' > /data/.wmb-layout || exit 56
 echo data-layout-ok
 """.trimIndent()
+
+    /**
+     * 校验数据盘持久化目录是否已经全部 bind 挂载到系统盘。
+     * 快启输出 WMB_PHASE1_READY 不等于本次布局成功，因此以当前 /proc/mounts
+     * 的真实挂载状态为准，避免旧 /data/.wmb-layout 或日志误差造成假阳性。
+     */
+    val VERIFY_SCRIPT: String = """
+missing=""
+for mp in /var/lib/wizard /var/lib/mysql /var/lib/postgresql /var/www /etc/nginx /etc/php83 /etc/php85; do
+  if [ ! -d "${'$'}mp" ] || ! grep -q " ${'$'}mp " /proc/mounts 2>/dev/null; then
+    missing="${'$'}missing ${'$'}mp"
+  fi
+done
+for mp in /etc/mysql /var/cache/apk; do
+  if [ -d "${'$'}mp" ] && ! grep -q " ${'$'}mp " /proc/mounts 2>/dev/null; then
+    missing="${'$'}missing ${'$'}mp"
+  fi
+done
+if [ -f /etc/apk/world ] && ! grep -q ' /etc/apk/world ' /proc/mounts 2>/dev/null; then
+  missing="${'$'}missing /etc/apk/world"
+fi
+if [ -n "${'$'}missing" ]; then
+  echo "missing data bind mounts:${'$'}missing"
+  exit 1
+fi
+echo data-layout-verified
+""".trimIndent()
 }
