@@ -52,8 +52,16 @@ internal data class ComponentEntry(
     val title: String,
     val summary: String,
     val icon: ImageVector? = null,
+    /** 当前（或目标）版本号 */
     val version: String? = null,
+    /** 可更新到的目标版本号，展示为「当前 → 目标」 */
+    val targetVersion: String? = null,
+    /** 内容构成补充说明，例如核心库/Geo 规则份数 */
+    val contentSummary: String? = null,
+    /** 安装包/已安装占用 */
     val sizeBytes: Long? = null,
+    /** 有更新时新安装包的体积 */
+    val updateSizeBytes: Long? = null,
     val installedSizeBytes: Long? = null,
     val phase: ComponentPhase,
     val statusLabel: String,

@@ -1530,7 +1530,7 @@ class AgentToolHost(
         )
     }
 
-    /** 虚拟机内由 OpenRC 托管服务：装包 -> rc-service start -> 就绪检查 -> 加入 default 运行级 */
+    /** 虚拟机内由 OpenRC 托管服务：装包 -> rc-service start -> 就绪检查（按需启动，不自动加入 default 自启级） */
     private suspend fun runApkServiceInVm(rawPackages: String, reporter: ToolProgressReporter? = null): ToolOutcome {
         val tokens = rawPackages.trim().lowercase().split(Regex("[\\s,，、]+")).filter { it.isNotEmpty() }
         val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
@@ -1612,7 +1612,7 @@ class AgentToolHost(
             }
         }
         val status = vmApkExec("rc-service $serviceName status 2>&1", 20_000L).getOrNull()
-        vmApkExec("rc-update add $serviceName default 2>&1 || true", 20_000L)
+        // 不再把服务加入 default 运行级：避免默认开机拉起数据库等服务拖慢虚拟机快启，需要时按需 rc-service 启动
         val version = if (canonical == "mariadb") {
             vmApkExec("mariadb --version 2>&1 || mariadbd --version 2>&1", 15_000L).getOrNull()?.output?.trim().orEmpty()
         } else {
@@ -1622,7 +1622,7 @@ class AgentToolHost(
             buildString {
                 append("服务已由虚拟机 OpenRC 启动并验证：").append(serviceName).append("\n")
                 if (version.isNotBlank()) append("版本：").append(version.lineSequence().first().take(200)).append("\n")
-                append("运行级：已加入 default（重启虚拟机后自动启动）\n")
+                append("运行级：本次已启动（未加入 default 开机自启，保持虚拟机快启；需要自启可在虚拟机内执行 rc-update add $serviceName default）\n")
                 append("状态：").append(status?.output?.trim()?.lineSequence()?.firstOrNull()?.take(200) ?: "started").append("\n")
                 append("说明：虚拟机模式拥有完整 OpenRC 与持久系统盘，数据目录位于 /var/lib/ 下并由数据盘持久保存；")
                 append("请直接在虚拟机内连接 localhost 对应端口（例如 MariaDB 127.0.0.1:3306 / /run/mysqld/mysqld.sock）。\n")

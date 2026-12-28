@@ -80,6 +80,8 @@ import com.wizard.wmb.ui.theme.ColorTokens
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.progressColor
 import com.wizard.wmb.ui.vm.NodesViewModel
+import com.wizard.wmb.vpn.NodeGroupPlanner
+import com.wizard.wmb.vpn.VpnNodeSync
 import kotlinx.coroutines.delay
 
 /** 列表范围：全部、只看在线、只看收藏 */
@@ -146,9 +148,18 @@ fun NodesScreen(
     var switchingNode by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(status) {
         val node = (status as? VpnStatus.Connected)?.node
-        if (node != null && switchingNode != null && node == switchingNode) {
+        val target = switchingNode
+        if (node != null && target != null &&
+            (node == target || NodeGroupPlanner.normalize(node) == NodeGroupPlanner.normalize(target))
+        ) {
             switchingNode = null
         }
+    }
+    // 热切换失败时真实节点不变，过渡态超时自动收束
+    LaunchedEffect(switchingNode) {
+        val target = switchingNode ?: return@LaunchedEffect
+        delay(8000)
+        if (switchingNode == target) switchingNode = null
     }
 
     var nodeScope by rememberSaveable { mutableStateOf(NodeScope.All) }
@@ -286,7 +297,7 @@ fun NodesScreen(
                         NodeCard(
                             node = node,
                             delay = delays[node.name],
-                            active = node.name == selected,
+                            active = VpnNodeSync.isActiveNode(node, status, selected),
                             favorite = node.name in favorites,
                             timedOut = timeouts[node.name] == true,
                             measuring = node.name in measuring,
@@ -294,9 +305,9 @@ fun NodesScreen(
                             onOpen = {
                                 val live = (status as? VpnStatus.Connected)?.node
                                 when {
-                                    live == node.name -> onBack()
+                                    live != null && VpnNodeSync.isActiveNode(node, status, selected) -> onBack()
                                     live != null -> {
-                                        vm.markSelected(node.name)
+                                        // 热切换前不改偏好：服务成功后才同步真实节点，失败保持原样
                                         switchingNode = node.name
                                         context.switchVpnNode(node.name)
                                         vm.postNotice("正在切换到 ${node.displayName}")
@@ -308,10 +319,7 @@ fun NodesScreen(
                                     }
                                 }
                             },
-                            onLongPress = {
-                                vm.markSelected(node.name)
-                                vm.toggleFavorite(node.name)
-                            },
+                            onLongPress = { vm.toggleFavorite(node.name) },
                             onFavorite = { vm.toggleFavorite(node.name) },
                             onMeasure = { vm.measure(node.name) },
                             modifier = Modifier.padding(bottom = 8.dp),

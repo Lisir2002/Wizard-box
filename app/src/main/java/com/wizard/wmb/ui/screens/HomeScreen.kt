@@ -108,6 +108,9 @@ import com.wizard.wmb.ui.theme.successColor
 import com.wizard.wmb.ui.theme.warningColor
 import com.wizard.wmb.vpn.AppRouting
 import com.wizard.wmb.vpn.AppRoutingMode
+import com.wizard.wmb.vpn.NodeGroupPlanner
+import com.wizard.wmb.vpn.VpnNodeSync
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -162,18 +165,35 @@ fun HomeScreen(
     var subscriptionOpen by rememberSaveable { mutableStateOf(false) }
     HideBottomBar(subscriptionOpen)
 
-    val currentNode = remember(nodes, selected) { nodes.firstOrNull { it.name == selected } }
+    // 已连接时展示与延迟都以真实连接节点为准，未连接才回退用户偏好
+    val currentNode = remember(nodes, status, selected) { VpnNodeSync.displayNode(nodes, status, selected) }
+    val currentTitle = remember(currentNode, status) {
+        val live = VpnNodeSync.connectedNode(status)
+        currentNode?.displayName
+            ?: live?.let { com.wizard.wmb.core.model.cleanNodeDisplayName(it) }
+    }
+    val currentDelayKey = VpnNodeSync.displayNameKey(status, selected, currentNode)
     val routingSummary = AppRouting.summary(routingMode, routingAllowed, routingDenied)
 
     // 热切换的过渡态：请求发出后先让卡片亮一下，状态流回到目标节点时自动收起
     var switchingNode by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(status) {
         val arrived = (status as? VpnStatus.Connected)?.node
-        if (arrived != null && arrived == switchingNode) switchingNode = null
+        if (arrived != null && switchingNode != null &&
+            (arrived == switchingNode || NodeGroupPlanner.normalize(arrived) == NodeGroupPlanner.normalize(switchingNode!!))
+        ) {
+            switchingNode = null
+        }
     }
-    val recommended = remember(nodes, delays, favorites, selected) {
+    // 热切换失败时服务不会改动真实节点，这里给过渡态兜底收束，避免一直转圈
+    LaunchedEffect(switchingNode) {
+        val target = switchingNode ?: return@LaunchedEffect
+        delay(8000)
+        if (switchingNode == target) switchingNode = null
+    }
+    val recommended = remember(nodes, delays, favorites, selected, status) {
         nodes.sortedWith(
-            compareByDescending<NodeInfo> { it.name == selected }
+            compareByDescending<NodeInfo> { VpnNodeSync.isActiveNode(it, status, selected) }
                 .thenByDescending { it.name in favorites }
                 .thenByDescending { it.online }
                 .thenBy { delays[it.name] ?: Int.MAX_VALUE },
@@ -235,8 +255,8 @@ fun HomeScreen(
                 item(key = "cards") {
                     HomeCardPager(
                         status = status,
-                        node = currentNode,
-                        delay = selected?.let { delays[it] },
+                        nodeTitle = currentTitle,
+                        delay = currentDelayKey?.let { delays[it] },
                         speed = speed,
                         progress = testProgress,
                         onToggle = onToggleConnect,
@@ -322,9 +342,9 @@ fun HomeScreen(
                             onPrimary = { node ->
                                 val live = (status as? VpnStatus.Connected)?.node
                                 when {
-                                    live == node.name -> context.stopVpn()
+                                    live != null && VpnNodeSync.isActiveNode(node, status, selected) -> context.stopVpn()
                                     live != null -> {
-                                        vm.markSelected(node.name)
+                                        // 热切换发起前不改偏好：服务探测/选点成功后才同步真实节点，失败保持原样
                                         switchingNode = node.name
                                         context.switchVpnNode(node.name)
                                         vm.postNotice("正在切换到 ${node.displayName}")
@@ -404,7 +424,7 @@ private fun HomeSectionTitle(
 @Composable
 private fun ConnectionCard(
     status: VpnStatus,
-    node: NodeInfo?,
+    nodeTitle: String?,
     delay: Int?,
     speed: Speed,
     progress: TestProgress?,
@@ -433,9 +453,9 @@ private fun ConnectionCard(
         status is VpnStatus.Connected -> if (speed.up + speed.down > 0) {
             "上行 ${formatSpeed(speed.up)} · 下行 ${formatSpeed(speed.down)}"
         } else {
-            node?.displayName ?: "已建立隧道"
+            nodeTitle ?: "已建立隧道"
         }
-        else -> node?.displayName ?: "在下方选择一个节点"
+        else -> nodeTitle ?: "在下方选择一个节点"
     }
 
     Column(
@@ -1376,7 +1396,7 @@ private fun LatencyBars(history: List<Int>) {
 @Composable
 private fun HomeCardPager(
     status: VpnStatus,
-    node: NodeInfo?,
+    nodeTitle: String?,
     delay: Int?,
     speed: Speed,
     progress: TestProgress?,
@@ -1411,7 +1431,7 @@ private fun HomeCardPager(
                 when (index) {
                     0 -> ConnectionCard(
                         status = status,
-                        node = node,
+                        nodeTitle = nodeTitle,
                         delay = delay,
                         speed = speed,
                         progress = progress,

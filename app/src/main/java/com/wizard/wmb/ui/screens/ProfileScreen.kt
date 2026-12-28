@@ -36,7 +36,10 @@ import com.wizard.wmb.ui.screens.profile.AboutScreen
 import com.wizard.wmb.ui.screens.profile.AppearanceScreen
 import com.wizard.wmb.ui.screens.profile.ComponentsScreen
 import com.wizard.wmb.ui.screens.profile.LogsScreen
+import com.wizard.wmb.ui.screens.profile.PermissionsScreen
 import com.wizard.wmb.ui.screens.profile.UpdateScreen
+import com.wizard.wmb.system.AppPermissions
+import androidx.compose.ui.platform.LocalContext
 import com.wizard.wmb.ui.theme.AppFont
 import com.wizard.wmb.ui.theme.Appearance
 import com.wizard.wmb.ui.theme.LocalTokens
@@ -47,11 +50,11 @@ import com.wizard.wmb.ui.theme.successColor
 import com.wizard.wmb.ui.theme.warningColor
 import com.wizard.wmb.ui.vm.ProfileViewModel
 
-private enum class SettingPage { Components, Appearance, Update, Logs, About }
+private enum class SettingPage { Components, Appearance, Update, Permissions, Logs, About }
 
 /**
  * 设置：应用级配置与资源维护。
- * 只放影响整个应用的选项（外观、组件下载、软件更新、日志、关于）；
+ * 只放影响整个应用的选项（外观、组件下载、软件更新、权限管理、日志、关于）；
  * VPN 专属选项在 VPN 页的「VPN 设置」，对话专属选项在对话页的「对话设置」。
  */
 @Composable
@@ -71,6 +74,8 @@ fun ProfileScreen(
     val fontLabel = AppFont.entries.firstOrNull { it.id == appearance.fontId }?.label
         ?: fontPacks.firstOrNull { it.fontId == appearance.fontId }?.label
         ?: "黑体"
+    val context = LocalContext.current
+    val needsPermission = AppPermissions.hasPending(context)
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val current = page?.let { name -> SettingPage.entries.firstOrNull { it.name == name } }
 
@@ -87,9 +92,9 @@ fun ProfileScreen(
                 onBack = { page = null },
             )
             SettingPage.Update -> UpdateScreen(repo = repo, onBack = { page = null })
+            SettingPage.Permissions -> PermissionsScreen(onBack = { page = null })
             SettingPage.Logs -> LogsScreen(onBack = { page = null })
             SettingPage.About -> AboutScreen(
-                repo = repo,
                 onBack = { page = null },
                 onOpenUpdate = { page = SettingPage.Update.name },
             )
@@ -161,8 +166,16 @@ fun ProfileScreen(
             WizardCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     WizardNavRow(
+                        title = "权限管理",
+                        subtitle = "通知、存储、电池与后台运行等应用权限",
+                        value = if (needsPermission) "待开启" else "已授权",
+                        valueColor = if (needsPermission) t.warningColor else t.successColor,
+                        onClick = { page = SettingPage.Permissions.name },
+                    )
+                    WizardDivider()
+                    WizardNavRow(
                         title = "运行日志",
-                        subtitle = "应用、VPN 与对话运行记录",
+                        subtitle = "应用、VPN 与对话运行记录（全局唯一入口）",
                         onClick = { page = SettingPage.Logs.name },
                     )
                     WizardDivider()
@@ -184,12 +197,16 @@ private val SettingsHelp = HelpContent(
     sections = listOf(
         HelpSection(
             heading = "这里的边界",
-            body = "设置页只放影响整个应用的选项：主题外观、组件下载、软件更新、运行日志与关于。" +
+            body = "设置页只放影响整个应用的选项：主题外观、组件下载、软件更新、权限管理、运行日志与关于。" +
                 "VPN 专属选项和账号在 VPN 页右上角的「VPN 设置」，模型与 Agent 专属选项在对话页右上角的「对话设置」。",
         ),
         HelpSection(
             heading = "组件管理",
-            body = "内核组件与 Linux 环境的安装、更新、卸载及公共下载镜像统一在这里管理；各功能页只展示状态与快捷入口。",
+            body = "内核组件与 Linux 环境的安装、更新及公共下载镜像统一在这里管理；各功能页只展示状态与快捷入口。",
+        ),
+        HelpSection(
+            heading = "权限与日志",
+            body = "权限管理统一在这里开启通知、存储、电池等应用权限（VPN 设置的「连接通知」状态也在这里维护）；运行日志全应用只保留这一个入口，VPN 设置与对话设置不再重复提供。",
         ),
     ),
 )

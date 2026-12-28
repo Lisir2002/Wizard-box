@@ -7,9 +7,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +57,8 @@ fun WizardButton(
     style: WizardButtonStyle = WizardButtonStyle.Primary,
     enabled: Boolean = true,
     horizontalPadding: Dp = WizardSpace.md,
+    /** 显示转圈并忽略文字状态，用于登录等需要明确进行中反馈的动作 */
+    loading: Boolean = false,
 ) {
     val t = LocalTokens.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -82,10 +88,10 @@ fun WizardButton(
                 scaleY = scale
             }
             .clip(WizardShape.pill)
-            .background(if (enabled) container else t.bgFill)
+            .background(if (enabled || loading) container else t.bgFill)
             .then(
                 if (style == WizardButtonStyle.Outline) {
-                    Modifier.border(1.dp, if (enabled) t.borderStrong else t.border, WizardShape.pill)
+                    Modifier.border(1.dp, if (enabled || loading) t.borderStrong else t.border, WizardShape.pill)
                 } else {
                     Modifier
                 }
@@ -99,14 +105,33 @@ fun WizardButton(
             .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = WizardType.label,
-            color = if (enabled) content else t.textDisabled,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (loading) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = if (enabled || loading) content else t.textDisabled,
+                    strokeWidth = 2.dp,
+                )
+                Spacer(modifier = Modifier.width(WizardSpace.xs))
+                Text(
+                    text = text,
+                    style = WizardType.label,
+                    color = if (enabled || loading) content else t.textDisabled,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Text(
+                text = text,
+                style = WizardType.label,
+                color = if (enabled || loading) content else t.textDisabled,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

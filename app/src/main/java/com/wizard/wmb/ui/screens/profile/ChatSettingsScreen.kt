@@ -37,7 +37,7 @@ import com.wizard.wmb.ui.theme.warningColor
 import com.wizard.wmb.ui.theme.successColor
 import com.wizard.wmb.ui.vm.ProfileViewModel
 
-private enum class ChatSettingPage { AiProviders, Search, WebAccounts, AgentPrompt, LinuxEnv, Terminal, Logs }
+private enum class ChatSettingPage { AiProviders, Search, WebAccounts, AgentPrompt, LinuxEnv, Terminal }
 
 /**
  * 对话设置：只放只影响对话与 Agent 的选项。
@@ -87,7 +87,6 @@ internal fun ChatSettingsScreen(
                 onBack = { page = null },
                 onOpenLinuxEnv = { page = ChatSettingPage.LinuxEnv.name },
             )
-            ChatSettingPage.Logs -> LogsScreen(onBack = { page = null })
         }
         return
     }
@@ -164,17 +163,6 @@ internal fun ChatSettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(WizardSpace.lg))
-            SectionTitle(text = "诊断")
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
-            WizardCard(modifier = Modifier.fillMaxWidth()) {
-                WizardNavRow(
-                    title = "运行日志",
-                    subtitle = "查看对话、Agent 与工具调用日志",
-                    onClick = { page = ChatSettingPage.Logs.name },
-                )
-            }
-
             Spacer(modifier = Modifier.height(WizardSpace.xl + LocalBarReserve.current))
         }
     }
@@ -192,8 +180,8 @@ private val ChatSettingsHelp = HelpContent(
             body = "Agent 指令用于追加自定义行为要求；Linux 环境为 Agent 工具与记忆库提供运行环境，终端收在环境页内。",
         ),
         HelpSection(
-            heading = "组件安装",
-            body = "内核与 Linux 环境的安装、更新和下载镜像统一在「设置 → 组件管理」；本页只保留状态与入口。",
+            heading = "全局入口",
+            body = "内核与 Linux 环境的安装、更新和下载镜像统一在「设置 → 组件管理」；运行日志与权限管理统一在「设置」Tab；本页只保留状态与入口，不再重复提供日志。",
         ),
     ),
 )

@@ -43,6 +43,17 @@ class WizardVpnService : VpnService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * 真实节点会话：连接自动选点、热切换成功、自检恢复成功统一经这里
+     * 同步 lastConnectedNode、偏好 markSelected 与 TunnelStateHolder 状态。
+     */
+    private val nodeSession by lazy {
+        VpnNodeSession(
+            markSelected = { (applicationContext as WizardApp).container.nodeRepository.markSelected(it) },
+            applyStatus = { TunnelStateHolder.setStatus(it) },
+        )
+    }
+
     private var logSocket: WebSocket? = null
 
     /** 交给内核的隧道描述符，用于确认系统建的网卡是否还活着 */
@@ -224,10 +235,10 @@ class WizardVpnService : VpnService() {
             connectStage = STAGE_CONNECTED
             connectInFlight = false
             watchCoreLogs()
-            lastConnectedNode = picked.node
-            TunnelStateHolder.setStatus(VpnStatus.Connected(picked.node))
+            // 自动选点可能改连了其它节点：把真实节点同步回偏好选中项与状态，避免首页/通知分叉
+            val connectedNode = nodeSession.applyConnected(picked.node) ?: picked.node
             TunnelStateHolder.beginSession()
-            startTelemetry(picked.node)
+            startTelemetry(connectedNode)
             watchTunnel()
         }
     }
@@ -298,10 +309,6 @@ class WizardVpnService : VpnService() {
 
     @Volatile
     private var lastNodeError: String? = null
-
-    /** 当前连接选中的节点，供周期自检与日志使用 */
-    @Volatile
-    private var lastConnectedNode: String? = null
 
     /** 当前连接进行到哪一步，供看门狗与日志定位卡住的位置 */
     @Volatile
@@ -467,8 +474,13 @@ class WizardVpnService : VpnService() {
                 WizardLogger.w("VpnService", "节点切换失败，保留原连接：$node")
                 return@launch
             }
-            TunnelStateHolder.setStatus(VpnStatus.Connected(target ?: node))
-            startTelemetry(target ?: node)
+            // 探测与选点都成功才更新真实节点、偏好与通知；失败路径不改偏好
+            val landed = nodeSession.applySwitch(node, target ?: node, probe.ok, ok)
+            if (landed == null) {
+                WizardLogger.w("VpnService", "节点切换失败，保留原连接：$node")
+                return@launch
+            }
+            startTelemetry(landed)
         }
     }
 
@@ -501,9 +513,11 @@ class WizardVpnService : VpnService() {
 
     private fun startTelemetry(node: String?) {
         telemetryJob?.cancel()
-        val title = if (node.isNullOrBlank()) "已连接" else "已连接 · $node"
         telemetryJob = scope.launch {
-            while (TunnelStateHolder.status.value is VpnStatus.Connected) {
+            while (true) {
+                val connected = TunnelStateHolder.status.value as? VpnStatus.Connected ?: break
+                // 标题始终取真实连接节点并清洗掉门户推广尾巴，与应用页「地区+编号」一致
+                val title = VpnNodeSync.notificationTitle(connected.node.ifBlank { node })
                 val session = TunnelStateHolder.session.value
                 val elapsed = if (session.startedAt > 0L) System.currentTimeMillis() - session.startedAt else 0L
                 val sub = "${formatDuration(elapsed)} · 已用 ${formatBytes(session.totalBytes)}"
@@ -613,7 +627,7 @@ class WizardVpnService : VpnService() {
                 // 连接后每 20 秒校验一次：描述符有效、内核运行且经内核出口探测节点可达
                 if (tick % 10 == 0) {
                     val current = (TunnelStateHolder.status.value as? VpnStatus.Connected)?.node
-                        ?: lastConnectedNode.orEmpty()
+                        ?: nodeSession.lastConnectedNode.orEmpty()
                     if (current.isNotBlank() && verifyDataPlane(api, current)) {
                         if (failCount > 0) WizardLogger.i("VpnService", "数据面自检恢复正常")
                         failCount = 0
@@ -626,8 +640,8 @@ class WizardVpnService : VpnService() {
                             val picked = pickWorkingNode(api, group, null)
                             if (picked != null && verifyDataPlane(api, picked.node)) {
                                 WizardLogger.i("VpnService", "已自动切换到 ${picked.node}，数据面恢复")
-                                lastConnectedNode = picked.node
-                                TunnelStateHolder.setStatus(VpnStatus.Connected(picked.node))
+                                val recovered = nodeSession.applyConnected(picked.node) ?: picked.node
+                                startTelemetry(recovered)
                                 failCount = 0
                             } else {
                                 WizardLogger.w("VpnService", "自动恢复未成功：${lastNodeError ?: "节点仍不可达"}")

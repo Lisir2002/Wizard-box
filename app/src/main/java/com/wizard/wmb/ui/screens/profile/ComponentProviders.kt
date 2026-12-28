@@ -12,6 +12,7 @@ import com.wizard.wmb.ui.fonts.FontPackState
 import com.wizard.wmb.ui.fonts.FontStore
 import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.vpn.KernelManager
+import com.wizard.wmb.vpn.KernelManifest
 import com.wizard.wmb.vpn.KernelStage
 import com.wizard.wmb.vpn.KernelStatus
 
@@ -32,8 +33,8 @@ internal object KernelComponentProvider : ComponentProvider {
             state.kernelStatus == KernelStatus.Missing && state.kernelError != null -> ComponentPhase.Failed
             state.kernelStatus == KernelStatus.Corrupt -> ComponentPhase.Failed
             state.kernelNeedsRestart -> ComponentPhase.NeedsRestart
-            state.kernelUpdate != null -> ComponentPhase.UpdateAvailable
             state.kernelStatus == KernelStatus.Missing -> ComponentPhase.Available
+            state.kernelUpdate != null -> ComponentPhase.UpdateAvailable
             else -> ComponentPhase.Installed
         }
 
@@ -44,7 +45,8 @@ internal object KernelComponentProvider : ComponentProvider {
             phase == ComponentPhase.Failed -> if (state.kernelStatus == KernelStatus.Corrupt) "文件损坏" else "下载失败"
             phase == ComponentPhase.NeedsRestart -> "待重启生效"
             phase == ComponentPhase.UpdateAvailable -> "有更新"
-            phase == ComponentPhase.Available -> "未安装"
+            phase == ComponentPhase.Available -> if (state.kernelChecking) "检查中" else "未安装"
+            state.kernelChecking -> "检查中"
             else -> "已安装"
         }
 
@@ -64,10 +66,19 @@ internal object KernelComponentProvider : ComponentProvider {
             state.kernelError != null && phase == ComponentPhase.Failed -> state.kernelError
             phase == ComponentPhase.Failed -> "内核组件校验失败，重新下载即可恢复。"
             phase == ComponentPhase.NeedsRestart -> "新内核已就位，重启应用后生效。"
-            phase == ComponentPhase.UpdateAvailable -> state.kernelUpdateNote ?: "发现新版本 ${state.kernelUpdate?.tag.orEmpty()}"
+            phase == ComponentPhase.UpdateAvailable ->
+                state.kernelUpdateNote ?: "发现新版本 ${state.kernelUpdate?.tag.orEmpty()}，更新后需重启生效。"
+            state.kernelChecking -> "正在检查最新内核版本…"
             state.kernelError != null -> state.kernelError
+            state.kernelUpdateNote != null -> state.kernelUpdateNote
+            phase == ComponentPhase.Available ->
+                "可下载最新版本 ${state.kernelUpdate?.tag ?: KernelManifest.builtin.tag}，下载后自动校验文件完整性。"
+            phase == ComponentPhase.Installed -> "核心库与 Geo 规则校验正常；点击卡片查看文件与校验明细。"
             else -> null
         }
+        val currentVersion = state.kernelInstalledTag
+            ?: if (state.kernelStatus == KernelStatus.Missing) null else KernelManifest.builtin.tag
+        val targetVersion = state.kernelUpdate?.tag.takeIf { phase == ComponentPhase.UpdateAvailable }
 
         val primary = when (phase) {
             ComponentPhase.Downloading -> if (state.kernelStage == KernelStage.Downloading) {
@@ -86,10 +97,16 @@ internal object KernelComponentProvider : ComponentProvider {
                 id = id,
                 category = ComponentCategory.Runtime,
                 title = "内核组件",
-                summary = "代理内核与 Geo 数据，VPN 连接依赖",
+                summary = "VPN 核心库与 Geo 规则数据（GeoIP / GeoSite / ASN）",
                 icon = WizardIcons.layers,
-                version = state.kernelInstalledTag ?: if (state.kernelStatus == KernelStatus.Missing) null else "内置版本",
-                sizeBytes = if (phase.isInstalled) installedSize else state.kernelUpdate?.installSize,
+                version = currentVersion,
+                targetVersion = targetVersion,
+                contentSummary = if (phase.isInstalled) "2 个核心库 · 3 份 Geo 规则" else "含 2 个核心库与 3 份 Geo 规则",
+                sizeBytes = when {
+                    phase.isInstalled -> installedSize ?: state.kernelUpdate?.installSize
+                    else -> state.kernelUpdate?.bundleSize ?: KernelManifest.builtin.bundleSize
+                },
+                updateSizeBytes = state.kernelUpdate?.bundleSize.takeIf { phase == ComponentPhase.UpdateAvailable },
                 installedSizeBytes = if (phase.isInstalled) installedSize else null,
                 phase = phase,
                 statusLabel = statusLabel,
@@ -111,8 +128,10 @@ internal object LinuxEnvComponentProvider : ComponentProvider {
     override fun entries(host: ComponentHost): List<ComponentEntry> {
         val env = host.repo.linuxRuntime
         val state by env.state.collectAsState()
+        val updateNotice by env.rootfs.updateNotice.collectAsState()
         val manifest = env.manifest()
-        val version = manifest?.rootfsVersion ?: env.rootfsVersion()
+        val installedVersion = env.rootfs.installedVersion()
+        val version = installedVersion ?: manifest?.rootfsVersion ?: env.rootfsVersion()
         val packageSize = env.rootfsSizeBytes()
         val upgradePending = env.upgradePending()
         val ready = env.isReady()
@@ -153,11 +172,14 @@ internal object LinuxEnvComponentProvider : ComponentProvider {
         val detail = when (val s = state) {
             is RootfsState.Failed -> s.message
             is RootfsState.Ready -> if (upgradePending) {
-                "检测到新环境包；升级前会备份并校验记忆数据，失败自动回滚。"
-            } else null
+                "发现新版本 ${manifest?.rootfsVersion.orEmpty()}（当前 $version）；升级前备份并校验记忆数据，失败自动回滚。"
+            } else {
+                updateNotice?.takeIf { it.isNotBlank() }
+            }
             is RootfsState.Paused -> "已下载的部分会保留，继续后从断点接着下。"
             is RootfsState.Installing -> s.message
-            is RootfsState.Absent -> if (packageSize > 0L) "首次安装约需下载 ${formatBytes(packageSize)} 的环境包。" else null
+            is RootfsState.Absent -> updateNotice?.takeIf { it.isNotBlank() }
+                ?: if (packageSize > 0L) "首次安装约需下载 ${formatBytes(packageSize)} 的环境包。" else null
         }
 
         val primary = when (phase) {
@@ -174,10 +196,13 @@ internal object LinuxEnvComponentProvider : ComponentProvider {
                 id = id,
                 category = ComponentCategory.Runtime,
                 title = "Linux 环境",
-                summary = "Agent 终端与记忆库运行环境",
+                summary = "Agent 终端与记忆库运行的 QEMU 虚拟机环境",
                 icon = WizardIcons.cube,
                 version = version,
+                targetVersion = manifest?.rootfsVersion?.takeIf { upgradePending && it != version },
+                contentSummary = "Alpine ${manifest?.alpineVersion.orEmpty()} · PostgreSQL ${manifest?.postgresVersion.orEmpty()} · pgvector ${manifest?.pgvectorVersion.orEmpty()}".trim(),
                 sizeBytes = packageSize.takeIf { it > 0L },
+                updateSizeBytes = packageSize.takeIf { upgradePending && it > 0L },
                 installedSizeBytes = if (ready) packageSize.takeIf { it > 0L } else null,
                 phase = phase,
                 statusLabel = statusLabel,
@@ -217,6 +242,7 @@ internal object FontComponentProvider : ComponentProvider {
             is FontPackState.Downloading -> ComponentPhase.Downloading
             is FontPackState.Paused -> ComponentPhase.Paused
             is FontPackState.Installed -> ComponentPhase.Installed
+            is FontPackState.UpdateAvailable -> ComponentPhase.UpdateAvailable
             is FontPackState.Failed -> ComponentPhase.Failed
         }
         val statusLabel = when (packState) {
@@ -224,6 +250,7 @@ internal object FontComponentProvider : ComponentProvider {
             is FontPackState.Downloading -> "下载中"
             is FontPackState.Paused -> "已暂停"
             is FontPackState.Installed -> "已下载"
+            is FontPackState.UpdateAvailable -> "有更新"
             is FontPackState.Failed -> "下载失败"
         }
         val progress = when (packState) {
@@ -244,9 +271,10 @@ internal object FontComponentProvider : ComponentProvider {
             is FontPackState.Downloading -> ComponentAction("暂停", { vm.pauseFont(pack) })
             is FontPackState.Paused -> ComponentAction("继续", { vm.resumeFont(pack) })
             is FontPackState.Failed -> ComponentAction("重试", { vm.installFont(host.context, pack) })
+            is FontPackState.UpdateAvailable -> ComponentAction("更新", { vm.installFont(host.context, pack) })
             is FontPackState.Installed -> null
         }
-        val secondary = if (packState is FontPackState.Installed) {
+        val secondary = if (packState is FontPackState.Installed || packState is FontPackState.UpdateAvailable) {
             ComponentAction(
                 label = "移除",
                 onClick = { vm.removeFont(host.context, pack) },
@@ -260,12 +288,16 @@ internal object FontComponentProvider : ComponentProvider {
             summary = pack.note.ifBlank { "可选字体资源，下载后可在主题中使用" },
             icon = WizardIcons.edit,
             sizeBytes = pack.sizeBytes.takeIf { it > 0L },
-            installedSizeBytes = if (packState is FontPackState.Installed) pack.sizeBytes.takeIf { it > 0L } else null,
+            installedSizeBytes = if (packState is FontPackState.Installed || packState is FontPackState.UpdateAvailable) pack.sizeBytes.takeIf { it > 0L } else null,
             phase = phase,
             statusLabel = statusLabel,
             progress = progress,
             progressText = progressText,
-            detail = (packState as? FontPackState.Failed)?.message,
+            detail = when (packState) {
+                is FontPackState.Failed -> packState.message
+                is FontPackState.UpdateAvailable -> "字体包已更新，重新下载即可替换本地字重。"
+                else -> null
+            },
             primaryAction = primary,
             secondaryAction = secondary,
         )

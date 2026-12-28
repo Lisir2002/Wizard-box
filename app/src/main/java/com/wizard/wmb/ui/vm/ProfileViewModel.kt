@@ -24,6 +24,7 @@ import com.wizard.wmb.vpn.KernelPackage
 import com.wizard.wmb.vpn.KernelProgress
 import com.wizard.wmb.vpn.KernelStage
 import com.wizard.wmb.vpn.KernelStatus
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -338,6 +339,38 @@ class ProfileViewModel(
     }
 
     // —— 主题 / 字体 ——
+
+    /**
+     * 组件管理「检查更新」：并行检查内核清单、Linux 环境远端清单与字体目录，
+     * 全部结束后通过 onDone 返回一句汇总结果（各项明细由对应组件卡片展示）。
+     */
+    fun checkComponentUpdates(context: Context, onDone: (String) -> Unit = {}) {
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val kernelJob = async { repo.checkKernelUpdate() }
+            val envJob = async { repo.linuxRuntime.rootfs.checkUpdate() }
+            val fontJob = async { FontCatalog.refresh(appContext) }
+            kernelJob.await()
+            val envResult = envJob.await()
+            val fontResult = fontJob.await()
+            val failures = buildList {
+                if (repo.kernelUpdateNote.value?.startsWith("检查更新失败") == true) add("内核")
+                if (envResult.isFailure) add("Linux 环境")
+                if (fontResult.isFailure) add("字体")
+            }
+            val note = if (failures.isNotEmpty()) {
+                "检查完成，以下项目检查失败：${failures.joinToString("、")}"
+            } else {
+                val kernelUpdate = repo.kernelUpdate.value != null
+                val envUpdate = repo.linuxRuntime.upgradePending() ||
+                    repo.linuxRuntime.rootfs.updateNotice.value?.startsWith("发现新版本") == true
+                val fontUpdate = FontCatalog.packs.value.any { FontStore.isOutdated(appContext, it) }
+                val count = listOf(kernelUpdate, envUpdate, fontUpdate).count { it }
+                if (count > 0) "检查完成，发现 $count 类组件可更新" else "检查完成，所有组件均为最新版本"
+            }
+            onDone(note)
+        }
+    }
 
     fun refreshFonts(context: Context) {
         val appContext = context.applicationContext

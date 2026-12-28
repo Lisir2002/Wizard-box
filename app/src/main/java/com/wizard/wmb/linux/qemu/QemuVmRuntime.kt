@@ -34,6 +34,8 @@ import com.wizard.wmb.linux.runtime.ServiceInfo
 import com.wizard.wmb.linux.runtime.WorkspaceShareMode
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -228,24 +230,31 @@ class QemuVmRuntime(
         _state.value = RuntimeState.Booting(launchedAt, 0L)
         startExitWatcher(launched)
 
-        waitForKernelReady(launched, launchedAt, paths)
-        val kernelReadyAt = System.currentTimeMillis()
-
-        // QMP 建连与状态确认
-        try {
-            withTimeout(10_000) { qmp.connect(paths.qmpSocket, 8_000) }
-            val qmpStatus = withTimeout(5_000) { qmp.queryStatus() }
-            if (!qmpStatus.running) {
-                throw VmStartException(RuntimeErrorCode.QEMU_LAUNCH_FAILED, "QEMU 已启动但未处于 running：${qmpStatus.status}")
+        // QMP 建连/状态确认与内核启动并行，不额外串行等待
+        val qmpStartedAt = System.currentTimeMillis()
+        val (readyFields, kernelReadyAt, qmpReadyAt) = coroutineScope {
+            val qmpJob = async(Dispatchers.IO) {
+                try {
+                    withTimeout(10_000) { qmp.connect(paths.qmpSocket, 8_000) }
+                    val qmpStatus = withTimeout(5_000) { qmp.queryStatus() }
+                    if (!qmpStatus.running) {
+                        throw VmStartException(RuntimeErrorCode.QEMU_LAUNCH_FAILED, "QEMU 已启动但未处于 running：${qmpStatus.status}")
+                    }
+                } catch (t: VmStartException) {
+                    throw t
+                } catch (t: Throwable) {
+                    throw VmStartException(RuntimeErrorCode.QEMU_LAUNCH_FAILED, "QMP 建连失败：${t.message}", logTail())
+                }
+                System.currentTimeMillis()
             }
-        } catch (t: VmStartException) {
-            throw t
-        } catch (t: Throwable) {
-            throw VmStartException(RuntimeErrorCode.QEMU_LAUNCH_FAILED, "QMP 建连失败：${t.message}", logTail())
+            val fields = waitForKernelReady(launched, launchedAt, paths)
+            val kernelAt = System.currentTimeMillis()
+            val qmpAt = qmpJob.await()
+            Triple(fields, kernelAt, qmpAt)
         }
-        val qmpReadyAt = System.currentTimeMillis()
+        val fastBoot = readyFields["boot"] == "fast"
 
-        // Guest Agent 握手
+        // Guest Agent 握手：快启 READY 在 agent 打开 virtio 端口之后输出，连接即可握手
         val hello = try {
             withTimeout(20_000) { agent.connect(paths.agentSocket, 10_000) }
         } catch (t: Throwable) {
@@ -257,7 +266,13 @@ class QemuVmRuntime(
         if (!workspaceMounted) {
             throw VmStartException(RuntimeErrorCode.WORKSPACE_MOUNT_FAILED, "guest 9p 共享工作区挂载失败", logTail())
         }
-        prepareGuestDataDisk(dataMounted)
+        // 快启 init 已在 Agent 就绪前完成数据盘 bind 布局，宿主不再重复执行（节省约 2s）；
+        // 旧镜像或快速布局失败（无 boot=fast）仍走宿主兜底修复。
+        if (fastBoot) {
+            WizardLogger.i("QemuVmRuntime", "guest 快启就绪，跳过宿主重复数据盘布局")
+        } else {
+            prepareGuestDataDisk(dataMounted)
+        }
         val dataLayoutReadyAt = System.currentTimeMillis()
         runCatching {
             agent.requestOk(
@@ -287,11 +302,11 @@ class QemuVmRuntime(
             dataDiskMs = dataDiskReadyAt - imageReadyAt,
             workspaceMs = workspaceReadyAt - dataDiskReadyAt,
             qemuSpawnMs = spawnedAt - launchedAt,
-            kernelBootMs = kernelReadyAt - launchedAt,
-            qmpConnectMs = qmpReadyAt - kernelReadyAt,
-            agentHandshakeMs = agentReadyAt - qmpReadyAt,
-            dataLayoutMs = dataLayoutReadyAt - agentReadyAt,
-            portRestoreMs = portsRestoredAt - dataLayoutReadyAt,
+            kernelBootMs = (kernelReadyAt - launchedAt).coerceAtLeast(0L),
+            qmpConnectMs = (qmpReadyAt - qmpStartedAt).coerceAtLeast(0L),
+            agentHandshakeMs = (agentReadyAt - kernelReadyAt).coerceAtLeast(0L),
+            dataLayoutMs = (dataLayoutReadyAt - agentReadyAt).coerceAtLeast(0L),
+            portRestoreMs = (portsRestoredAt - dataLayoutReadyAt).coerceAtLeast(0L),
             totalMs = now - startedAt,
         )
         lastHeartbeatRttMs = null
@@ -348,7 +363,7 @@ class QemuVmRuntime(
         WizardLogger.i("QemuVmRuntime", "guest 数据盘持久化布局已就绪")
     }
 
-    private suspend fun waitForKernelReady(launched: QemuProcess, bootStartedAt: Long, paths: VmPaths) {
+    private suspend fun waitForKernelReady(launched: QemuProcess, bootStartedAt: Long, paths: VmPaths): Map<String, String> {
         val deadline = System.currentTimeMillis() + BOOT_TIMEOUT_MS
         var readyLine: String? = null
         while (System.currentTimeMillis() < deadline) {
@@ -366,7 +381,7 @@ class QemuVmRuntime(
             }
             if (readyLine != null) break
             _state.value = RuntimeState.Booting(bootStartedAt, System.currentTimeMillis() - bootStartedAt)
-            delay(200)
+            delay(100)
         }
         val line = readyLine
             ?: throw VmStartException(RuntimeErrorCode.BOOT_TIMEOUT, "等待 guest 启动超时（${BOOT_TIMEOUT_MS / 1000}s）", logTail())
@@ -389,6 +404,7 @@ class QemuVmRuntime(
         if (dataMount != null && dataMount != "ok") {
             throw VmStartException(RuntimeErrorCode.DISK_ALLOC_FAILED, "guest 数据盘挂载失败：$line", logTail())
         }
+        return fields
     }
 
     private fun startHeartbeat() {

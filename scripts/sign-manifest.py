@@ -72,6 +72,7 @@ DOMAIN_BY_FILE = {
     "kernel.json": "kernel",
     "fonts.json": "fonts",
     "version.json": "version",
+    "rootfs.json": "rootfs",
 }
 
 MLDSA44_PUBLIC_BYTES = 1312

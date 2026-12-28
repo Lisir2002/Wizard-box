@@ -168,6 +168,7 @@ internal fun ComponentsScreen(
     }
 
     var checking by remember { mutableStateOf(false) }
+    var checkNote by remember { mutableStateOf<String?>(null) }
     var pendingRemoval by remember { mutableStateOf<PendingRemoval?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -183,14 +184,13 @@ internal fun ComponentsScreen(
                 installedBytes = installedBytes,
                 updatableCount = updatableCount,
                 checking = checking,
+                checkNote = checkNote,
                 onCheckUpdates = {
                     if (!checking) {
                         checking = true
-                        vm.checkKernelUpdate()
-                        vm.refreshFonts(context)
-                        repo.linuxRuntime.refreshState()
-                        scope.launch {
-                            delay(1800)
+                        checkNote = null
+                        vm.checkComponentUpdates(context) { note ->
+                            checkNote = note
                             checking = false
                         }
                     }
@@ -300,6 +300,7 @@ private fun InstalledSummaryCard(
     installedBytes: Long,
     updatableCount: Int,
     checking: Boolean,
+    checkNote: String?,
     onCheckUpdates: () -> Unit,
 ) {
     val t = LocalTokens.current
@@ -352,6 +353,14 @@ private fun InstalledSummaryCard(
                     text = "发现 $updatableCount 项可更新",
                     style = WizardType.captionLarge,
                     color = t.warningColor,
+                )
+            }
+            checkNote?.let { note ->
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                Text(
+                    text = note,
+                    style = WizardType.captionLarge,
+                    color = t.textSecondary,
                 )
             }
         }
@@ -473,14 +482,42 @@ private fun ComponentCard(
                     }
                 }
 
+                entry.contentSummary?.takeIf { it.isNotBlank() }?.let { content ->
+                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+                    Text(
+                        text = content,
+                        style = WizardType.footnote,
+                        color = t.textTertiary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(WizardSpace.sm))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val meta = buildList {
-                        entry.version?.let { add("版本 $it") }
-                        entry.sizeBytes?.takeIf { it > 0L }?.let { add(formatBytes(it)) }
+                        val version = entry.version
+                        val target = entry.targetVersion
+                        if (version != null || target != null) {
+                            add(
+                                when {
+                                    version != null && target != null && target != version -> "版本 $version → $target"
+                                    version != null -> "版本 $version"
+                                    else -> "版本 $target"
+                                },
+                            )
+                        }
+                        entry.sizeBytes?.takeIf { it > 0L }?.let { size ->
+                            val extra = entry.updateSizeBytes?.takeIf { it > 0L && it != size }
+                            if (extra != null) {
+                                add("当前 ${formatBytes(size)} · 更新包 ${formatBytes(extra)}")
+                            } else {
+                                add(formatBytes(size))
+                            }
+                        }
                     }.joinToString(" · ")
                     if (meta.isNotEmpty()) {
                         Text(

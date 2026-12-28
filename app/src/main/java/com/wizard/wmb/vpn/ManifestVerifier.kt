@@ -16,6 +16,7 @@ enum class ManifestDomain(val id: String, val fileName: String) {
     KERNEL("kernel", "kernel.json"),
     VERSION("version", "version.json"),
     FONTS("fonts", "fonts.json"),
+    ROOTFS("rootfs", "rootfs.json"),
 }
 
 /**

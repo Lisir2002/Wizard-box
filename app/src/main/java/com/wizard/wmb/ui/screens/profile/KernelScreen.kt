@@ -16,10 +16,10 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wizard.wmb.ui.vm.ProfileViewModel
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.wizard.wmb.BuildConfig
 import com.wizard.wmb.data.Repository
 import com.wizard.wmb.ui.components.HelpContent
@@ -34,6 +34,8 @@ import com.wizard.wmb.ui.theme.WizardSpace
 import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.theme.dangerColor
 import com.wizard.wmb.ui.theme.infoColor
+import com.wizard.wmb.vpn.KernelManager
+import com.wizard.wmb.vpn.KernelManifest
 import com.wizard.wmb.vpn.KernelProgress
 import com.wizard.wmb.vpn.KernelStage
 import com.wizard.wmb.vpn.KernelStatus
@@ -42,6 +44,7 @@ import com.wizard.wmb.core.model.formatSpeed
 
 /**
  * 内核组件：部署状态、版本、更新与下载都在这一页，不再和账号信息混排。
+ * 下载与安装进度直接内嵌在页面里展示、暂停、继续与取消，不使用弹窗打断。
  */
 @Composable
 internal fun KernelScreen(
@@ -69,13 +72,38 @@ internal fun KernelScreen(
     }
 
     ProfileSubPage(title = ProfilePage.Kernel.title, onBack = onBack, help = KernelHelp) {
+        if (kernelDownloading) {
+            InlineDownloadCard(
+                stage = kernelStage,
+                progress = kernelProgress,
+                paused = kernelPaused,
+                packageLabel = kernelUpdate?.tag ?: kernelInstalledTag ?: "内置版本",
+                onPause = { vm.pauseKernelDownload() },
+                onResume = { vm.resumeKernelDownload() },
+                onCancel = { vm.cancelKernelDownload() },
+            )
+            Spacer(modifier = Modifier.height(WizardSpace.sm))
+        }
+
         WizardCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.xs)) {
-                WizardInfoRow(label = "部署状态", value = kernelStatusText(kernelStatus))
+                WizardInfoRow(label = "部署状态", value = if (kernelDownloading) kernelStage.label else kernelStatusText(kernelStatus))
                 WizardDivider()
                 WizardInfoRow(
                     label = "当前版本",
-                    value = kernelInstalledTag ?: if (kernelStatus == KernelStatus.Missing) "未安装" else "内置版本",
+                    value = kernelInstalledTag
+                        ?: if (kernelStatus == KernelStatus.Missing) "未安装" else KernelManifest.builtin.tag,
+                )
+                WizardDivider()
+                WizardInfoRow(
+                    label = "组件构成",
+                    value = "核心库 libclash / libbridge，Geo 规则 GeoIP / GeoSite / ASN",
+                )
+                WizardDivider()
+                WizardInfoRow(
+                    label = "下载大小",
+                    value = formatBytes(kernelUpdate?.bundleSize ?: KernelManifest.builtin.bundleSize) +
+                        if (kernelStatus != KernelStatus.Missing) " · 占用 ${formatBytes(KernelManager.installedSize(LocalContext.current).coerceAtLeast(0L))}" else "",
                 )
                 WizardDivider()
                 WizardInfoRow(label = "应用版本", value = BuildConfig.VERSION_NAME)
@@ -96,48 +124,39 @@ internal fun KernelScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(WizardSpace.sm))
-        if (kernelNeedsRestart) {
+        if (!kernelDownloading) {
+            Spacer(modifier = Modifier.height(WizardSpace.sm))
+            if (kernelNeedsRestart) {
+                WizardButton(
+                    text = "立即重启以启用新内核",
+                    onClick = { vm.restartApp() },
+                    modifier = Modifier.fillMaxWidth(),
+                    style = WizardButtonStyle.Primary,
+                )
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+            } else if (kernelUpdate != null) {
+                WizardButton(
+                    text = "更新内核",
+                    onClick = { vm.updateKernel() },
+                    modifier = Modifier.fillMaxWidth(),
+                    style = WizardButtonStyle.Primary,
+                )
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+            } else {
+                KernelActionButton(
+                    status = kernelStatus,
+                    onDownload = { vm.downloadKernel() },
+                )
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+            }
             WizardButton(
-                text = "立即重启以启用新内核",
-                onClick = { vm.restartApp() },
+                text = if (kernelChecking) "正在检查…" else "检查更新",
+                onClick = { vm.checkKernelUpdate() },
                 modifier = Modifier.fillMaxWidth(),
-                style = WizardButtonStyle.Primary,
+                style = WizardButtonStyle.Outline,
+                enabled = !kernelChecking && !kernelDownloading,
             )
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
-        } else if (kernelUpdate != null) {
-            WizardButton(
-                text = "更新内核",
-                onClick = { vm.updateKernel() },
-                modifier = Modifier.fillMaxWidth(),
-                style = WizardButtonStyle.Primary,
-            )
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
-        } else {
-            KernelActionButton(
-                status = kernelStatus,
-                onDownload = { vm.downloadKernel() },
-            )
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
         }
-        WizardButton(
-            text = if (kernelChecking) "正在检查…" else "检查更新",
-            onClick = { vm.checkKernelUpdate() },
-            modifier = Modifier.fillMaxWidth(),
-            style = WizardButtonStyle.Outline,
-            enabled = !kernelChecking && !kernelDownloading,
-        )
-    }
-
-    if (kernelDownloading) {
-        DownloadDialog(
-            stage = kernelStage,
-            progress = kernelProgress,
-            paused = kernelPaused,
-            onPause = { vm.pauseKernelDownload() },
-            onResume = { vm.resumeKernelDownload() },
-            onCancel = { vm.cancelKernelDownload() },
-        )
     }
 }
 
@@ -172,15 +191,16 @@ internal fun kernelStatusText(status: KernelStatus): String = when (status) {
 }
 
 /**
- * 内核下载弹窗：按连接、传输、安装三个阶段展示。
+ * 内嵌下载卡片：按连接、传输、安装三个阶段展示，直接写在页面里而不是弹窗。
  * 传输中可以暂停与继续，进度存在本地文件里；解压校验阶段不可暂停或取消，
  * 避免留下半个内核文件。
  */
 @Composable
-private fun DownloadDialog(
+private fun InlineDownloadCard(
     stage: KernelStage,
     progress: KernelProgress?,
     paused: Boolean,
+    packageLabel: String,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onCancel: () -> Unit,
@@ -194,93 +214,105 @@ private fun DownloadDialog(
         0f
     }
 
-    Dialog(onDismissRequest = {}) {
-        WizardCard(modifier = Modifier.fillMaxWidth(), elevated = true) {
-            Column(
-                modifier = Modifier.padding(WizardSpace.md),
-                horizontalAlignment = Alignment.CenterHorizontally,
+    WizardCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(WizardSpace.md)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "下载内核组件", style = WizardType.headline, color = t.textPrimary)
-                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "正在下载内核组件", style = WizardType.bodyStrong, color = t.textPrimary)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = packageLabel,
+                        style = WizardType.captionLarge,
+                        color = t.textSecondary,
+                        maxLines = 1,
+                    )
+                }
                 Text(
                     text = if (paused && !installing) "已暂停" else stage.label,
-                    style = WizardType.body,
-                    color = t.textSecondary,
+                    style = WizardType.captionLarge,
+                    color = t.infoColor,
                 )
-                Spacer(modifier = Modifier.height(WizardSpace.sm))
-                if (downloading) {
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier.fillMaxWidth(),
+            }
+            Spacer(modifier = Modifier.height(WizardSpace.sm))
+            if (downloading) {
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = t.textPrimary,
+                    trackColor = t.bgFill,
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = t.textPrimary,
+                    trackColor = t.bgFill,
+                )
+            }
+            Spacer(modifier = Modifier.height(WizardSpace.sm))
+            if (downloading && progress != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${formatBytes(progress.bytes)} / ${formatBytes(progress.total)}",
+                        style = WizardType.captionLarge,
                         color = t.textPrimary,
-                        trackColor = t.bgFill,
                     )
-                } else {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = t.textPrimary,
-                        trackColor = t.bgFill,
+                    Text(
+                        text = if (paused) "已暂停" else formatSpeed(progress.speedBps),
+                        style = WizardType.captionLarge,
+                        color = t.textSecondary,
                     )
                 }
-                Spacer(modifier = Modifier.height(WizardSpace.sm))
-                if (downloading && progress != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "${formatBytes(progress.bytes)} / ${formatBytes(progress.total)}",
-                            style = WizardType.captionLarge,
-                            color = t.textPrimary,
-                        )
-                        Text(
-                            text = if (paused) "已暂停" else formatSpeed(progress.speedBps),
-                            style = WizardType.captionLarge,
-                            color = t.textSecondary,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(WizardSpace.xs))
-                    if (progress.source.isNotEmpty()) {
-                        Text(
-                            text = "线路：${progress.source}",
-                            style = WizardType.caption,
-                            color = t.textTertiary,
-                        )
-                    }
+                if (progress.source.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "线路：${progress.source}",
+                        style = WizardType.caption,
+                        color = t.textTertiary,
+                    )
                 }
-                Text(
-                    text = when {
-                        installing -> "正在校验完整性，请稍候"
-                        paused -> "已保存当前进度，点「继续下载」接着下"
-                        downloading -> "下载完成后会自动解压并校验"
-                        else -> "内核与规则数据约 34 MB，首次使用需要下载一次"
-                    },
-                    style = WizardType.caption,
-                    color = t.textSecondary,
-                    textAlign = TextAlign.Center,
+            }
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            Text(
+                text = when {
+                    installing -> "正在解压并校验完整性，请稍候"
+                    paused -> "已保存当前进度，点「继续下载」接着下"
+                    downloading -> "下载完成后会自动解压并校验"
+                    else -> "正在连接下载源"
+                },
+                style = WizardType.caption,
+                color = t.textSecondary,
+            )
+            Spacer(modifier = Modifier.height(WizardSpace.sm))
+            if (installing) {
+                WizardButton(
+                    text = "正在安装",
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = WizardButtonStyle.Outline,
+                    enabled = false,
                 )
-                Spacer(modifier = Modifier.height(WizardSpace.md))
-                if (installing) {
-                    WizardButton(
-                        text = "正在安装",
-                        onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = WizardButtonStyle.Outline,
-                        enabled = false,
-                    )
-                } else {
-                    WizardButton(
-                        text = if (paused) "继续下载" else "暂停下载",
-                        onClick = if (paused) onResume else onPause,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = WizardButtonStyle.Primary,
-                    )
-                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(WizardSpace.xs),
+                ) {
                     WizardButton(
                         text = "取消下载",
                         onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                         style = WizardButtonStyle.Outline,
+                    )
+                    WizardButton(
+                        text = if (paused) "继续下载" else "暂停下载",
+                        onClick = if (paused) onResume else onPause,
+                        modifier = Modifier.weight(1f),
+                        style = WizardButtonStyle.Primary,
                     )
                 }
             }

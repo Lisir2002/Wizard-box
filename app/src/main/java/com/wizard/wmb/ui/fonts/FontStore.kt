@@ -45,6 +45,9 @@ sealed interface FontPackState {
     /** 已下载并解压，可以直接用 */
     data object Installed : FontPackState
 
+    /** 已下载，但清单里的资源包已更新，可重新下载替换 */
+    data object UpdateAvailable : FontPackState
+
     /** 下载或解压失败，原因给用户看 */
     data class Failed(val message: String) : FontPackState
 }
@@ -65,16 +68,53 @@ object FontStore {
     /** 每个字体包各自的暂停闸门；暂停一个包不影响另一个包下载 */
     private val gates = ConcurrentHashMap<String, DownloadGate>()
 
+    private const val MARKER_FILE = ".wmb-pack-sha256"
+
     fun dir(context: Context, pack: FontPack): File = File(File(context.filesDir, "fonts"), pack.id)
+
+    private fun markerFile(context: Context, pack: FontPack): File = File(dir(context, pack), MARKER_FILE)
+
+    /** 已安装包对应的清单摘要；老版本安装没有标记时返回 null */
+    fun installedSha256(context: Context, pack: FontPack): String? =
+        runCatching { markerFile(context, pack).readText().trim().takeIf { it.isNotEmpty() } }.getOrNull()
 
     fun isInstalled(context: Context, pack: FontPack): Boolean =
         pack.files.all { spec ->
             File(dir(context, pack), spec.fileName).let { it.isFile && it.length() > 0L }
         }
 
-    fun stateOf(context: Context, pack: FontPack): FontPackState =
-        _states.value[pack.id]
-            ?: if (isInstalled(context, pack)) FontPackState.Installed else FontPackState.Missing
+    /** 已安装但清单摘要变化：可展示「有更新」并重新下载 */
+    fun isOutdated(context: Context, pack: FontPack): Boolean {
+        if (!isInstalled(context, pack)) return false
+        val installed = installedSha256(context, pack) ?: return false
+        return !installed.equals(pack.sha256, ignoreCase = true)
+    }
+
+    /** 给老版本安装（无摘要标记）补写当前清单摘要，便于后续检测更新 */
+    fun syncMarkers(context: Context, packs: List<FontPack>) {
+        val appContext = context.applicationContext
+        packs.forEach { pack ->
+            if (isInstalled(appContext, pack) && installedSha256(appContext, pack) == null) {
+                runCatching {
+                    dir(appContext, pack).mkdirs()
+                    markerFile(appContext, pack).writeText(pack.sha256)
+                }
+            }
+        }
+    }
+
+    fun stateOf(context: Context, pack: FontPack): FontPackState {
+        val current = _states.value[pack.id]
+        // 下载中/暂停/失败是瞬态；已安装类状态按磁盘与清单摘要实时判定，目录更新后能识别出可更新
+        if (current is FontPackState.Downloading || current is FontPackState.Paused || current is FontPackState.Failed) {
+            return current
+        }
+        return when {
+            !isInstalled(context, pack) -> FontPackState.Missing
+            isOutdated(context, pack) -> FontPackState.UpdateAvailable
+            else -> FontPackState.Installed
+        }
+    }
 
     private fun publish(pack: FontPack, state: FontPackState) {
         _states.update { it + (pack.id to state) }
@@ -92,7 +132,7 @@ object FontStore {
 
     suspend fun install(context: Context, pack: FontPack): Result<Unit> = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        if (isInstalled(appContext, pack)) {
+        if (isInstalled(appContext, pack) && !isOutdated(appContext, pack)) {
             publish(pack, FontPackState.Installed)
             return@withContext Result.success(Unit)
         }
@@ -114,7 +154,10 @@ object FontStore {
             zip.parentFile?.mkdirs()
             download(pack, zip, gate)
             verify(zip, pack)
+            // 更新时清掉旧文件再解压，避免残留旧字重
+            dir(appContext, pack).deleteRecursively()
             extract(zip, dir(appContext, pack), pack)
+            markerFile(appContext, pack).writeText(pack.sha256)
             zip.delete()
             if (!isInstalled(appContext, pack)) throw IOException("解压后没找到字体文件")
         }

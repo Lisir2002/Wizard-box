@@ -50,7 +50,8 @@ class KernelRepository(
      * 下载并部署内核。点击后立即进入下载中状态，
      * 连接服务器、传输、解压校验各阶段的进度都推给界面。
      */
-    suspend fun downloadKernel() = installKernel(KernelManifest.builtin, "开始下载内核")
+    suspend fun downloadKernel() =
+        installKernel(kernelUpdate.value ?: KernelManifest.builtin, "开始下载内核")
 
     /** 部署指定版本的内核；更新前先停掉正在运行的内核 */
     suspend fun updateKernel() {
@@ -82,6 +83,8 @@ class KernelRepository(
         refreshKernelStatus()
         result.onSuccess {
             kernelUpdateNote.value = "内核已更新到 ${pkg.tag}"
+            // 已装到最新清单版本后清掉可更新标记，避免继续显示「有更新」
+            if (kernelUpdate.value?.tag == pkg.tag) kernelUpdate.value = null
             // 已加载的内核文件无法在进程内替换，只有重启后才会真正用上新版本
             if (KernelManager.isLoaded()) kernelNeedsRestart.value = true
         }.onFailure { kernelError.value = it.message ?: "下载失败，请检查网络后重试" }

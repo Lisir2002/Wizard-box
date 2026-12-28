@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -77,6 +79,12 @@ fun WizardTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     enabled: Boolean = true,
+    /** 软键盘右下角动作，例如邮箱→下一步、密码→完成 */
+    imeAction: ImeAction = ImeAction.Default,
+    /** 触发 imeAction 时的回调；为空则交给系统默认行为 */
+    onImeAction: (() -> Unit)? = null,
+    /** 校验错误时描边用危险色，便于一眼定位问题字段 */
+    isError: Boolean = false,
     /** 输入框右侧的附加按钮，例如显示 / 隐藏密钥 */
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -84,7 +92,11 @@ fun WizardTextField(
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val border by animateColorAsState(
-        targetValue = if (focused) t.borderStrong else t.border,
+        targetValue = when {
+            isError -> t.dangerColor
+            focused -> t.borderStrong
+            else -> t.border
+        },
         animationSpec = WizardMotion.springSpec(),
         label = "fieldBorder",
     )
@@ -96,7 +108,14 @@ fun WizardTextField(
         singleLine = true,
         textStyle = WizardType.body.copy(color = t.textPrimary),
         cursorBrush = SolidColor(t.textPrimary),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        keyboardActions = KeyboardActions(
+            onDone = { onImeAction?.invoke() },
+            onNext = { onImeAction?.invoke() },
+            onGo = { onImeAction?.invoke() },
+            onSend = { onImeAction?.invoke() },
+            onSearch = { onImeAction?.invoke() },
+        ),
         visualTransformation = visualTransformation,
         interactionSource = interactionSource,
         modifier = modifier

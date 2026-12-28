@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.wizard.wmb.core.model.formatGb
 import com.wizard.wmb.core.model.toTrafficGb
 import com.wizard.wmb.data.Repository
-import com.wizard.wmb.system.AppPermissions
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
 import com.wizard.wmb.ui.components.LocalBarReserve
@@ -63,7 +61,7 @@ import com.wizard.wmb.ui.theme.warningColor
 import com.wizard.wmb.ui.vm.ProfileViewModel
 import com.wizard.wmb.vpn.AppRouting
 
-private enum class VpnSettingPage { Account, Kernel, Routing, Logs, Permissions }
+private enum class VpnSettingPage { Account, Kernel, Routing }
 
 /**
  * VPN 设置：只放只影响隧道与账号的选项。
@@ -79,7 +77,6 @@ internal fun VpnSettingsScreen(
     val vm: ProfileViewModel = viewModel(factory = ProfileViewModel.factory(repo))
     val state by vm.uiState.collectAsState()
     val t = LocalTokens.current
-    val context = LocalContext.current
     val user = state.user
     val kernelStatus = state.kernelStatus
     val lineName = state.lineName
@@ -89,13 +86,9 @@ internal fun VpnSettingsScreen(
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     var lineSheetOpen by remember { mutableStateOf(false) }
     var subscriptionOpen by remember { mutableStateOf(false) }
-    var needsPermission by remember { mutableStateOf(AppPermissions.hasPending(context)) }
     val current = page?.let { name -> VpnSettingPage.entries.firstOrNull { it.name == name } }
 
-    BackHandler(enabled = current != null) {
-        page = null
-        needsPermission = AppPermissions.hasPending(context)
-    }
+    BackHandler(enabled = current != null) { page = null }
 
     if (current != null) {
         when (current) {
@@ -107,13 +100,6 @@ internal fun VpnSettingsScreen(
             )
             VpnSettingPage.Kernel -> KernelScreen(repo = repo, onBack = { page = null })
             VpnSettingPage.Routing -> AppRoutingScreen(repo = repo, onBack = { page = null })
-            VpnSettingPage.Logs -> LogsScreen(onBack = { page = null })
-            VpnSettingPage.Permissions -> PermissionsScreen(
-                onBack = {
-                    page = null
-                    needsPermission = AppPermissions.hasPending(context)
-                },
-            )
         }
         return
     }
@@ -205,32 +191,17 @@ internal fun VpnSettingsScreen(
                 )
             }
 
-            // —— 内核与诊断 ——
+            // —— 内核 ——
             Spacer(modifier = Modifier.height(WizardSpace.lg))
-            SectionTitle(text = "内核与诊断")
+            SectionTitle(text = "内核")
             Spacer(modifier = Modifier.height(WizardSpace.xs))
             WizardCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    WizardNavRow(
-                        title = "内核组件",
-                        value = kernelStatusText(kernelStatus),
-                        onClick = { page = VpnSettingPage.Kernel.name },
-                    )
-                    WizardDivider()
-                    WizardNavRow(
-                        title = "连接通知",
-                        subtitle = "在通知栏显示隧道连接状态",
-                        value = if (needsPermission) "待开启" else "已开启",
-                        valueColor = if (needsPermission) t.warningColor else null,
-                        onClick = { page = VpnSettingPage.Permissions.name },
-                    )
-                    WizardDivider()
-                    WizardNavRow(
-                        title = "运行日志",
-                        subtitle = "查看连接、内核与账号相关日志",
-                        onClick = { page = VpnSettingPage.Logs.name },
-                    )
-                }
+                WizardNavRow(
+                    title = "内核组件",
+                    subtitle = "安装、更新与校验 VPN 核心库和规则数据",
+                    value = kernelStatusText(kernelStatus),
+                    onClick = { page = VpnSettingPage.Kernel.name },
+                )
             }
 
             Spacer(modifier = Modifier.height(WizardSpace.xl + LocalBarReserve.current))
@@ -344,8 +315,8 @@ private val VpnSettingsHelp = HelpContent(
             body = "线路切换机场入口；分应用代理决定哪些应用走隧道；节点订阅用于同步最新节点配置。",
         ),
         HelpSection(
-            heading = "内核与诊断",
-            body = "内核组件管理代理内核的安装与更新，连接通知控制隧道状态通知，运行日志用于排查连接问题。",
+            heading = "内核",
+            body = "内核组件管理代理内核的安装、更新与校验，快捷入口保留在这里；连接通知等权限统一在「设置 → 权限管理」开启，运行日志统一在「设置 → 运行日志」查看。",
         ),
     ),
 )

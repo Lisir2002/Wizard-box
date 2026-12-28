@@ -85,6 +85,23 @@ internal val RegionTable: List<RegionMeta> = listOf(
     RegionMeta("新西兰", "新西兰", "大洋洲", "nz", "🇳🇿"),
 ).sortedByDescending { it.keyword.length }
 
+/**
+ * 单行展示用的清洗节点名：与 [NodeInfo.displayName] 使用同一套规则，
+ * 通知栏等拿不到 NodeInfo 的场景也按「地区+编号」展示，不把原文和推广尾巴带出去。
+ * 名称清洗后什么都不剩时退回原文（去掉首尾空白），避免出现「节点0」这类假编号。
+ */
+fun cleanNodeDisplayName(rawName: String): String {
+    val trimmed = rawName.trim()
+    if (trimmed.isEmpty()) return ""
+    val cleaned = trimmed.plainName()
+        .replace(UrlPattern, " ")
+        .replace(PromoNoise, " ")
+        .replace(EdgeSeparators, " ")
+        .replace(Regex(" +"), " ")
+        .trim()
+    return if (cleaned.isEmpty()) trimmed else parseNodeDisplay(trimmed).title
+}
+
 /** 线路类型关键词：门户没有专门的字段，只有节点名里写了才认 */
 private val LineKeywords = listOf("家宽", "原生", "专线", "数据中心", "BGP", "IEPL", "IPLC")
 

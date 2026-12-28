@@ -3,6 +3,7 @@ package com.wizard.wmb.linux
 import android.content.Context
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.vpn.DownloadMirrors
+import com.wizard.wmb.vpn.RootfsUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -94,6 +95,51 @@ data class RootfsManifest(
 )
 
 /**
+ * 解析环境清单 JSON：随包 assets/linux-env.json 与远端签名 rootfs.json 共用这份结构。
+ * 缺少必要字段返回 null。
+ */
+internal fun parseRootfsManifest(text: String): RootfsManifest? = runCatching {
+    val root = JSONObject(text)
+    val rootfs = root.getJSONObject("rootfs")
+    val vm = root.optJSONObject("vm") ?: JSONObject()
+    val sources = mutableListOf<RootfsSource>()
+    rootfs.optJSONArray("mirrors")?.let { mirrors ->
+        for (index in 0 until mirrors.length()) {
+            val item = mirrors.optJSONObject(index) ?: continue
+            val url = item.optString("url")
+            if (url.isNotEmpty()) {
+                sources.add(RootfsSource(item.optString("name", "镜像"), url))
+            }
+        }
+    }
+    val primaryUrl = rootfs.getString("url")
+    if (sources.none { it.url == primaryUrl }) {
+        sources.add(0, RootfsSource("GitHub 直连", primaryUrl))
+    }
+    RootfsManifest(
+        rootfsVersion = rootfs.optString("version"),
+        rootfsUrl = primaryUrl,
+        rootfsSha256 = rootfs.getString("sha256"),
+        rootfsSize = rootfs.optLong("size", 0L),
+        sources = sources,
+        alpineVersion = rootfs.optString("alpine", "3.25.1"),
+        postgresVersion = rootfs.optString("postgres", "19.0"),
+        pgvectorVersion = rootfs.optString("pgvector", "0.8.7"),
+        vmVersion = vm.optString("version", ""),
+        vmKernel = parseVmAsset(vm.optJSONObject("kernel")),
+        vmInitramfs = parseVmAsset(vm.optJSONObject("initramfs")),
+        vmData = parseVmAsset(vm.optJSONObject("data")),
+    ).takeIf { it.rootfsVersion.isNotBlank() && it.rootfsSha256.isNotBlank() && it.rootfsUrl.isNotBlank() }
+}.getOrNull()
+
+private fun parseVmAsset(item: JSONObject?): RootfsRemoteAsset? {
+    if (item == null) return null
+    val url = item.optString("url")
+    if (url.isBlank()) return null
+    return RootfsRemoteAsset(url = url, sha256 = item.optString("sha256"), size = item.optLong("size", 0L))
+}
+
+/**
  * QEMU 系统镜像的下载与安装。
  *
  * 应用不再下载并解包 rootfs 目录，也不运行 proot：唯一安装物是 GitHub Release 上
@@ -122,6 +168,15 @@ class RootfsStore(private val context: Context) {
 
     private val manifestCache: RootfsManifest? by lazy { loadManifest() }
 
+    /** 远端更新清单：检查更新发现新版本后生效，安装时优先使用 */
+    @Volatile
+    private var remoteManifest: RootfsManifest? = null
+
+    private val _updateNotice = MutableStateFlow<String?>(null)
+
+    /** 最近一次检查环境更新的结果文案（发现新版本/已是最新/失败原因） */
+    val updateNotice: StateFlow<String?> = _updateNotice.asStateFlow()
+
     init {
         recoverInterruptedInstall()
         _state.value = initialState()
@@ -130,61 +185,93 @@ class RootfsStore(private val context: Context) {
     /** 读随包清单 */
     private fun loadManifest(): RootfsManifest? = runCatching {
         val text = context.assets.open("linux-env.json").use { it.readBytes().toString(Charsets.UTF_8) }
-        val root = JSONObject(text)
-        val rootfs = root.getJSONObject("rootfs")
-        val vm = root.optJSONObject("vm") ?: JSONObject()
-        val sources = mutableListOf<RootfsSource>()
-        rootfs.optJSONArray("mirrors")?.let { mirrors ->
-            for (index in 0 until mirrors.length()) {
-                val item = mirrors.optJSONObject(index) ?: continue
-                val url = item.optString("url")
-                if (url.isNotEmpty()) {
-                    sources.add(RootfsSource(item.optString("name", "镜像"), url))
-                }
-            }
-        }
-        val primaryUrl = rootfs.getString("url")
-        if (sources.none { it.url == primaryUrl }) {
-            sources.add(RootfsSource("GitHub 直连", primaryUrl))
-        }
-        RootfsManifest(
-            rootfsVersion = rootfs.optString("version"),
-            rootfsUrl = primaryUrl,
-            rootfsSha256 = rootfs.getString("sha256"),
-            rootfsSize = rootfs.optLong("size", 0L),
-            sources = sources,
-            alpineVersion = rootfs.optString("alpine", "3.25.1"),
-            postgresVersion = rootfs.optString("postgres", "19.0"),
-            pgvectorVersion = rootfs.optString("pgvector", "0.8.7"),
-            vmVersion = vm.optString("version", ""),
-            vmKernel = parseVmAsset(vm.optJSONObject("kernel")),
-            vmInitramfs = parseVmAsset(vm.optJSONObject("initramfs")),
-            vmData = parseVmAsset(vm.optJSONObject("data")),
-        )
+        parseRootfsManifest(text)
     }.getOrNull()
 
-    private fun parseVmAsset(item: JSONObject?): RootfsRemoteAsset? {
-        if (item == null) return null
-        val url = item.optString("url")
-        if (url.isBlank()) return null
-        return RootfsRemoteAsset(url = url, sha256 = item.optString("sha256"), size = item.optLong("size", 0L))
-    }
+    /** 当前生效清单：检查到更新的远端清单时优先用它，否则用随包清单 */
+    fun manifest(): RootfsManifest? = remoteManifest ?: manifestCache
 
-    /** 随包清单，读不到返回 null */
-    fun manifest(): RootfsManifest? = manifestCache
+    /** 随 APK 内置的清单，用于展示与版本比较 */
+    fun bundledManifest(): RootfsManifest? = manifestCache
 
-    /** 系统镜像版本号，展示用 */
-    fun rootfsVersion(): String = manifest()?.rootfsVersion ?: "—"
+    /** 系统镜像版本号，展示用：已安装显示本机版本，否则显示目标版本 */
+    fun rootfsVersion(): String = installedVersion() ?: manifest()?.rootfsVersion ?: "—"
+
+    /** 远端可更新的目标版本号（仅检查更新发现新版本后有值） */
+    fun targetVersion(): String? = manifest()?.rootfsVersion
+
+    /** 本机已安装的系统盘版本（从 rootfs.json 标记读取） */
+    fun installedVersion(): String? = readMarker()?.optString("version")?.takeIf { it.isNotBlank() }
+
+    /** 本机已安装的系统盘 SHA-256 */
+    fun installedSha256(): String? = readMarker()?.optString("sha256")?.takeIf { it.isNotBlank() }
 
     /** 系统镜像压缩包大小，展示用 */
     fun rootfsSizeBytes(): Long = manifest()?.rootfsSize ?: 0L
 
+    private fun readMarker(): JSONObject? =
+        runCatching { JSONObject(markerFile.readText()) }.getOrNull()
+
     /** 磁盘上存在旧系统镜像，但还没更新到当前清单 */
     fun upgradePending(): Boolean {
         val manifest = manifest() ?: return false
-        if (!systemDisk.isFile || systemDisk.length() <= 0L) return false
-        val marker = runCatching { JSONObject(markerFile.readText()) }.getOrNull() ?: return true
-        return marker.optString("sha256") != manifest.rootfsSha256
+        if (!isInstalled()) return false
+        return !isUpToDate() && !hasPendingUpgrade()
+    }
+
+    /** 本机已安装版本是否已与当前清单一致 */
+    fun isUpToDate(): Boolean {
+        val manifest = manifest() ?: return false
+        val marker = readMarker() ?: return false
+        return marker.optString("sha256") == manifest.rootfsSha256 &&
+            marker.optString("version") == manifest.rootfsVersion
+    }
+
+    /**
+     * 检查 Linux 环境更新：拉取并验签远端 rootfs.json，比本机已装版本新则切换为待更新清单。
+     * 返回 Result.success(新版本号 或 null 表示已是最新)；失败时 updateNotice 给出原因。
+     */
+    suspend fun checkUpdate(): Result<String?> = withContext(Dispatchers.IO) {
+        _updateNotice.value = "正在检查环境更新…"
+        val result = RootfsUpdater.latest()
+        result.fold(
+            onSuccess = { remote ->
+                val installedVer = installedVersion()
+                val installedSha = installedSha256().orEmpty()
+                val bundled = manifest() ?: bundledManifest()
+                val baseVersion = installedVer ?: bundled?.rootfsVersion ?: "0.0.0"
+                val baseSha = installedSha.ifEmpty { bundled?.rootfsSha256.orEmpty() }
+                val newer = RootfsUpdater.compareVersions(remote.rootfsVersion, baseVersion) > 0 ||
+                    (RootfsUpdater.compareVersions(remote.rootfsVersion, baseVersion) == 0 &&
+                        remote.rootfsSha256.isNotBlank() && remote.rootfsSha256 != baseSha)
+                if (newer && remote.rootfsSha256 != baseSha) {
+                    remoteManifest = remote
+                    _updateNotice.value = "发现新版本 ${remote.rootfsVersion}（当前 $baseVersion）"
+                    refreshState()
+                    WizardLogger.i(TAG, "发现 Linux 环境新版本：${remote.rootfsVersion}，当前 $baseVersion")
+                    Result.success(remote.rootfsVersion)
+                } else {
+                    if (installedVer != null) {
+                        if (remote.rootfsSha256 == installedSha) remoteManifest = remote
+                    } else if (RootfsUpdater.compareVersions(remote.rootfsVersion, baseVersion) >= 0) {
+                        remoteManifest = remote
+                    }
+                    _updateNotice.value = "Linux 环境已是最新版本（${installedVer ?: baseVersion}）"
+                    refreshState()
+                    Result.success(null)
+                }
+            },
+            onFailure = { error ->
+                val message = "检查更新失败：" + (error.message ?: "请检查网络")
+                _updateNotice.value = message
+                WizardLogger.w(TAG, message)
+                Result.failure(error)
+            },
+        )
+    }
+
+    fun clearUpdateNotice() {
+        _updateNotice.value = null
     }
 
     /** 新系统盘已替换但尚未通过首次启动健康检查，可回滚到旧系统盘 */
@@ -252,13 +339,15 @@ class RootfsStore(private val context: Context) {
         false
     }
 
-    /** 系统镜像是否已经装好 */
+    /**
+     * 系统镜像是否已经装好（任意版本，可启动）。
+     * 是否与最新清单一致由 [isUpToDate] / [upgradePending] 判断，
+     * 这样应用升级或远端发现新版本时旧系统盘仍可用并展示「可更新」而不是「未安装」。
+     */
     fun isInstalled(): Boolean {
-        val manifest = manifest() ?: return false
         if (!systemDisk.isFile || systemDisk.length() <= 0L) return false
-        val marker = runCatching { JSONObject(markerFile.readText()) }.getOrNull() ?: return false
-        return marker.optString("sha256") == manifest.rootfsSha256 &&
-            marker.optString("version") == manifest.rootfsVersion
+        val marker = readMarker() ?: return false
+        return marker.optString("sha256").isNotBlank() && marker.optString("version").isNotBlank()
     }
 
     private fun initialState(): RootfsState {
@@ -292,7 +381,7 @@ class RootfsStore(private val context: Context) {
      * 通过后解压 gzip 到临时系统盘，再原子替换旧系统盘并写标记。
      */
     suspend fun install(): Boolean = withContext(Dispatchers.IO) {
-        if (isInstalled()) {
+        if (isInstalled() && !upgradePending()) {
             runCatching { prepareDirs() }
             _state.value = RootfsState.Ready
             return@withContext true

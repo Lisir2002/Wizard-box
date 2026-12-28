@@ -124,6 +124,8 @@ object FontCatalog {
             val packs = attempt.getOrNull()
             if (packs != null) {
                 _packs.value = packs
+                // 老版本安装没有摘要标记的补一次标记，之后清单变化即可检测到字体包更新
+                FontStore.syncMarkers(context, packs)
                 cacheFile(context).parentFile?.mkdirs()
                 runCatching { cacheFile(context).writeBytes(rawManifest ?: ByteArray(0)) }
                 val envelope = rawEnvelope
