@@ -114,6 +114,7 @@ class RootfsStore(private val context: Context) {
     private val stageFile: File = File(File(context.filesDir, "linux-vm/disks"), "system.ext4.new")
     private val backupFile: File = File(File(context.filesDir, "linux-vm/disks"), "system.ext4.prev")
     private val markerFile: File = File(envDir, "rootfs.json")
+    private val prevMarkerFile: File = File(envDir, "rootfs.prev.json")
     private val partFile: File = File(envDir, "system.ext4.gz.part")
 
     private val _state = MutableStateFlow<RootfsState>(RootfsState.Absent)
@@ -184,6 +185,58 @@ class RootfsStore(private val context: Context) {
         if (!systemDisk.isFile || systemDisk.length() <= 0L) return false
         val marker = runCatching { JSONObject(markerFile.readText()) }.getOrNull() ?: return true
         return marker.optString("sha256") != manifest.rootfsSha256
+    }
+
+    /** 新系统盘已替换但尚未通过首次启动健康检查，可回滚到旧系统盘 */
+    fun hasPendingUpgrade(): Boolean = backupFile.isFile
+
+    /** 新系统盘启动与记忆库健康检查通过后确认升级，释放备份盘 */
+    fun confirmUpgrade(): Boolean {
+        if (!hasPendingUpgrade()) return true
+        val ok = runCatching {
+            val marker = JSONObject(markerFile.readText())
+            marker.put("verifiedAtMs", System.currentTimeMillis())
+            val tmp = File(envDir, "rootfs.json.tmp")
+            tmp.writeText(marker.toString())
+            if (!tmp.renameTo(markerFile)) {
+                markerFile.delete()
+                if (!tmp.renameTo(markerFile)) error("无法更新系统镜像标记")
+            }
+            backupFile.delete()
+            prevMarkerFile.delete()
+            true
+        }.getOrElse {
+            WizardLogger.w(TAG, "确认系统镜像升级失败：" + (it.message ?: "未知原因"), it)
+            false
+        }
+        if (ok) WizardLogger.i(TAG, "新系统镜像已通过健康检查，升级确认")
+        return ok
+    }
+
+    /** 新系统盘首次启动/健康检查失败时回滚到旧系统盘与旧标记 */
+    fun rollbackPendingUpgrade(): Boolean {
+        if (!backupFile.isFile) return false
+        return runCatching {
+            if (systemDisk.exists() && !systemDisk.delete()) error("无法移除新系统盘")
+            if (!backupFile.renameTo(systemDisk)) error("无法恢复旧系统盘")
+            systemDisk.setReadable(true, false)
+            systemDisk.setWritable(true, false)
+            if (prevMarkerFile.isFile) {
+                if (!prevMarkerFile.renameTo(markerFile)) {
+                    prevMarkerFile.copyTo(markerFile, overwrite = true)
+                    prevMarkerFile.delete()
+                }
+            } else {
+                markerFile.delete()
+            }
+            stageFile.delete()
+            _state.value = initialState()
+            WizardLogger.w(TAG, "已回滚到旧系统镜像")
+            true
+        }.getOrElse {
+            WizardLogger.e(TAG, "回滚旧系统镜像失败：" + (it.message ?: "未知原因"), it)
+            false
+        }
     }
 
     /** 准备宿主侧目录 */
@@ -556,44 +609,75 @@ class RootfsStore(private val context: Context) {
 
         val hadOld = systemDisk.exists()
         backupFile.delete()
+        prevMarkerFile.delete()
+        if (hadOld) {
+            runCatching {
+                if (markerFile.isFile) markerFile.copyTo(prevMarkerFile, overwrite = true)
+            }
+        }
         if (hadOld && !systemDisk.renameTo(backupFile)) {
             stageFile.delete()
+            prevMarkerFile.delete()
             throw ExtractionError("无法替换旧系统盘")
         }
         if (!stageFile.renameTo(systemDisk)) {
             if (hadOld) backupFile.renameTo(systemDisk)
             stageFile.delete()
+            prevMarkerFile.delete()
             throw ExtractionError("无法启用新系统盘")
         }
         systemDisk.setReadable(true, false)
         systemDisk.setWritable(true, false)
-        backupFile.delete()
         val markerWritten = runCatching {
-            markerFile.writeText(
+            val tmp = File(envDir, "rootfs.json.tmp")
+            tmp.writeText(
                 JSONObject().apply {
                     put("version", manifest.rootfsVersion)
                     put("sha256", manifest.rootfsSha256)
                     put("size", systemDisk.length())
                     put("installedAtMs", System.currentTimeMillis())
+                    if (hadOld) put("pendingHealth", true)
                 }.toString(),
             )
+            if (!tmp.renameTo(markerFile)) {
+                markerFile.delete()
+                if (!tmp.renameTo(markerFile)) error("无法启用新标记")
+            }
         }.isSuccess
         if (!markerWritten) {
             runCatching { systemDisk.delete() }
             if (hadOld) backupFile.renameTo(systemDisk)
+            if (prevMarkerFile.isFile) {
+                runCatching { prevMarkerFile.copyTo(markerFile, overwrite = true) }
+            }
+            prevMarkerFile.delete()
             throw ExtractionError("无法写入系统镜像标记")
         }
         runCatching { partFile.delete() }
-        WizardLogger.i(TAG, "系统盘已启用：${systemDisk.absolutePath}（${systemDisk.length()} 字节）")
+        WizardLogger.i(
+            TAG,
+            "系统盘已启用：${systemDisk.absolutePath}（${systemDisk.length()} 字节，旧盘已保留待健康检查）",
+        )
     }
 
-    /** 恢复被中断的替换：临时文件清理；旧盘存在而正式盘缺失时恢复旧盘 */
+    /**
+     * 恢复被中断的替换：临时文件清理；旧盘存在而正式盘缺失时恢复旧盘。
+     * 若正式盘与备份盘同时存在，说明新系统盘尚未通过首次启动健康检查，
+     * 必须保留备份盘等待确认或回滚，不能在这里直接删除。
+     */
     private fun recoverInterruptedInstall() {
         runCatching { stageFile.delete() }
         if (!systemDisk.exists() && backupFile.isFile) {
-            runCatching { backupFile.renameTo(systemDisk) }
+            if (runCatching { backupFile.renameTo(systemDisk) }.getOrDefault(false)) {
+                if (prevMarkerFile.isFile) {
+                    runCatching {
+                        prevMarkerFile.copyTo(markerFile, overwrite = true)
+                        prevMarkerFile.delete()
+                    }
+                }
+            }
         }
-        runCatching { backupFile.delete() }
+        if (!backupFile.isFile) runCatching { prevMarkerFile.delete() }
     }
 
     private fun friendlyNetworkError(error: IOException): String = when (error) {

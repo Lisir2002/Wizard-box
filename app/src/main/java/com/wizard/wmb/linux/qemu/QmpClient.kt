@@ -18,6 +18,9 @@ interface QmpClient {
     suspend fun connect(socket: File, timeoutMs: Long = 5_000)
     suspend fun queryStatus(): QmpStatus
     suspend fun setBalloon(bytes: Long)
+    /** 在线通知 QEMU 调整块设备容量（供数据盘扩容后 guest 立即识别新容量） */
+    suspend fun blockResize(device: String, sizeBytes: Long): Result<Unit> =
+        Result.failure(UnsupportedOperationException("QMP 客户端不支持 block_resize"))
     suspend fun addHostForward(rule: PortRule): Result<Unit>
     suspend fun removeHostForward(rule: PortRule): Result<Unit>
     suspend fun pause(): Result<Unit> = Result.failure(UnsupportedOperationException("QMP 客户端不支持 pause"))
@@ -92,6 +95,20 @@ class AndroidQmpClient : QmpClient {
         require(bytes >= 0) { "balloon 目标不能为负数" }
         mutex.withLock {
             executeLocked("balloon", JSONObject().put("value", bytes))
+            Unit
+        }
+    }
+
+    override suspend fun blockResize(device: String, sizeBytes: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(device.isNotBlank()) { "块设备名不能为空" }
+            require(sizeBytes > 0) { "块设备容量必须大于 0" }
+            mutex.withLock {
+                executeLocked(
+                    "block_resize",
+                    JSONObject().put("device", device).put("size", sizeBytes),
+                )
+            }
             Unit
         }
     }

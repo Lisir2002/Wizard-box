@@ -63,6 +63,16 @@
         </service>
 
         <!-- 安装包只放在缓存目录，交给系统安装器时临时授权读取 -->
+        <service
+            android:name=".linux.runtime.VmKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="linux_vm_keepalive" />
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

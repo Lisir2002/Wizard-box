@@ -1,5 +1,7 @@
 package com.wizard.wmb.ui.screens.profile
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -20,18 +22,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.wizard.wmb.data.Repository
+import com.wizard.wmb.linux.qemu.VmRuntimeMetrics
 import com.wizard.wmb.linux.RootfsPhase
 import com.wizard.wmb.linux.RootfsState
+import com.wizard.wmb.linux.runtime.PortForwardRequest
+import com.wizard.wmb.linux.runtime.PortRule
 import com.wizard.wmb.linux.runtime.RuntimeState
 import com.wizard.wmb.linux.runtime.VmSelfCheckState
 import com.wizard.wmb.linux.runtime.WorkspaceShareMode
@@ -41,6 +51,7 @@ import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
 import com.wizard.wmb.ui.components.WizardDivider
+import com.wizard.wmb.ui.components.WizardTextField
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardShape
 import com.wizard.wmb.ui.theme.WizardSpace
@@ -48,6 +59,12 @@ import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.theme.dangerColor
 import com.wizard.wmb.ui.theme.successColor
 import com.wizard.wmb.ui.theme.warningColor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Linux 环境页。
@@ -226,6 +243,363 @@ internal fun LinuxEnvScreen(
             onSelfCheck = { repo.linuxRuntime.runSelfCheck() },
         )
 
+        Spacer(modifier = Modifier.height(WizardSpace.sm))
+        VmPortsCard(repo = repo, vmState = vmState)
+
+        Spacer(modifier = Modifier.height(WizardSpace.sm))
+        VmDataDiskCard(repo = repo, vmState = vmState)
+
+        Spacer(modifier = Modifier.height(WizardSpace.sm))
+        VmDiagnosticsCard(repo = repo, vmState = vmState)
+    }
+}
+
+/** 虚拟机到宿主机的端口转发与本地预览入口。 */
+@Composable
+private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
+    val t = LocalTokens.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var ports by remember { mutableStateOf<List<PortRule>>(emptyList()) }
+    var guestPortText by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val transitional = vmState is RuntimeState.Preparing ||
+        vmState is RuntimeState.Booting || vmState is RuntimeState.Stopping
+
+    fun reload() {
+        scope.launch { runCatching { repo.linuxRuntime.qemu.listPorts() }.onSuccess { ports = it } }
+    }
+    LaunchedEffect(vmState) { reload() }
+
+    WizardCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.sm)) {
+            Text(text = "端口预览", style = WizardType.bodyStrong, color = t.textPrimary)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "把虚拟机内监听的端口转发到本机 127.0.0.1，方便在手机浏览器预览 Web 服务；规则会持久保存并在虚拟机重启后自动恢复。",
+                style = WizardType.caption,
+                color = t.textSecondary,
+            )
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            WizardTextField(
+                value = guestPortText,
+                onValueChange = { guestPortText = it.filter { ch -> ch.isDigit() }.take(5) },
+                placeholder = "虚拟机端口，例如 8080",
+                keyboardType = KeyboardType.Number,
+                enabled = !busy,
+            )
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            WizardButton(
+                text = if (busy) "正在处理…" else "添加端口转发",
+                onClick = {
+                    val port = guestPortText.trim().toIntOrNull()
+                    if (port == null || port !in 1..65535) {
+                        message = "请输入 1-65535 的虚拟机端口"
+                        return@WizardButton
+                    }
+                    busy = true
+                    message = null
+                    scope.launch {
+                        val result = repo.linuxRuntime.qemu.addPortForward(
+                            PortForwardRequest(guestPort = port, proto = "tcp"),
+                        )
+                        result.fold(
+                            onSuccess = { rule ->
+                                guestPortText = ""
+                                message = "已添加：本机 ${rule.hostAddr}:${rule.hostPort} → 虚拟机 ${rule.guestPort}"
+                                reload()
+                            },
+                            onFailure = { error ->
+                                message = "添加失败：${error.message ?: error.javaClass.simpleName}"
+                            },
+                        )
+                        busy = false
+                    }
+                },
+                style = WizardButtonStyle.Secondary,
+                enabled = !busy && !transitional && guestPortText.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            message?.let { note ->
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                Text(text = note, style = WizardType.caption, color = t.textSecondary)
+            }
+            if (ports.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardDivider()
+                ports.forEach { rule ->
+                    val url = repo.linuxRuntime.portManager.previewUrl(rule)
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = WizardSpace.xs)) {
+                        Text(
+                            text = "${rule.proto.uppercase()} ${rule.guestPort} → 本机 ${rule.hostAddr}:${rule.hostPort}",
+                            style = WizardType.captionLarge,
+                            color = t.textPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(WizardSpace.xs)) {
+                            WizardButton(
+                                text = "浏览器打开",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }.onFailure { message = "无法打开浏览器：${it.message}" }
+                                },
+                                style = WizardButtonStyle.Outline,
+                                enabled = rule.proto == "tcp",
+                                modifier = Modifier.weight(1f),
+                            )
+                            WizardButton(
+                                text = "删除",
+                                onClick = {
+                                    busy = true
+                                    scope.launch {
+                                        repo.linuxRuntime.qemu.removePortForward(rule.id).fold(
+                                            onSuccess = { message = "已删除规则 ${rule.id}"; reload() },
+                                            onFailure = { message = "删除失败：${it.message}" },
+                                        )
+                                        busy = false
+                                    }
+                                },
+                                style = WizardButtonStyle.Outline,
+                                enabled = !busy && !transitional,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        SelectionContainer {
+                            Text(text = url, style = WizardType.caption, color = t.textSecondary)
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            Text(
+                text = "也可以让模型用 port 工具添加/删除规则；转发仅监听本机回环地址，不会暴露到局域网。",
+                style = WizardType.caption,
+                color = t.textTertiary,
+            )
+        }
+    }
+}
+
+/** 独立数据盘容量与在线扩容入口。 */
+@Composable
+private fun VmDataDiskCard(repo: Repository, vmState: RuntimeState) {
+    val t = LocalTokens.current
+    val scope = rememberCoroutineScope()
+    var diskBytes by remember { mutableStateOf(0L) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val transitional = vmState is RuntimeState.Preparing ||
+        vmState is RuntimeState.Booting || vmState is RuntimeState.Stopping
+
+    LaunchedEffect(vmState) {
+        diskBytes = runCatching { repo.linuxRuntime.qemu.dataDiskBytes() }.getOrDefault(0L)
+    }
+
+    if (diskBytes > 0L) {
+        WizardCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.sm)) {
+                Text(text = "独立数据盘", style = WizardType.bodyStrong, color = t.textPrimary)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "MySQL/PostgreSQL 数据、网站、服务配置与内置记忆库都持久化在独立数据盘；系统镜像升级只替换系统盘，不会清空这里。",
+                    style = WizardType.caption,
+                    color = t.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                EnvInfoRow(label = "当前容量", value = formatBytes(diskBytes))
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardButton(
+                    text = if (busy) "正在扩容…" else "扩容 +4 GB",
+                    onClick = {
+                        val target = diskBytes + 4L * 1024 * 1024 * 1024
+                        busy = true
+                        message = null
+                        scope.launch {
+                            val result = repo.linuxRuntime.qemu.resizeDataDisk(target)
+                            result.fold(
+                                onSuccess = { note ->
+                                    message = note
+                                    diskBytes = runCatching { repo.linuxRuntime.qemu.dataDiskBytes() }.getOrDefault(diskBytes)
+                                },
+                                onFailure = { error ->
+                                    message = "扩容失败：${error.message ?: error.javaClass.simpleName}"
+                                },
+                            )
+                            busy = false
+                        }
+                    },
+                    style = WizardButtonStyle.Outline,
+                    enabled = !busy && !transitional,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                message?.let { note ->
+                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+                    Text(text = note, style = WizardType.caption, color = t.textSecondary)
+                }
+                ActionHint("虚拟机运行时支持 ext4 在线扩容，文件系统立即生效；若在线步骤失败，下次启动会自动完成扩容。")
+            }
+        }
+    }
+}
+
+/** 运行指标与诊断导出：状态、宿主 QEMU 进程占用、guest 内存/磁盘、心跳、重启与崩溃记录。 */
+@Composable
+private fun VmDiagnosticsCard(repo: Repository, vmState: RuntimeState) {
+    val t = LocalTokens.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var metrics by remember { mutableStateOf<VmRuntimeMetrics?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var exportedFile by remember { mutableStateOf<File?>(null) }
+
+    LaunchedEffect(vmState) {
+        while (true) {
+            runCatching { repo.linuxRuntime.qemu.metrics() }.getOrNull()?.let { metrics = it }
+            delay(5_000L)
+        }
+    }
+
+    WizardCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.sm)) {
+            Text(text = "运行指标与诊断", style = WizardType.bodyStrong, color = t.textPrimary)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "每 5 秒采样一次：宿主 QEMU 进程占用、虚拟机内存与数据盘、端口规则、Agent 心跳延迟及自动重启情况。",
+                style = WizardType.caption,
+                color = t.textSecondary,
+            )
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            val m = metrics
+            if (m == null) {
+                Text(text = "正在读取运行时指标…", style = WizardType.caption, color = t.textSecondary)
+            } else {
+                EnvInfoRow(label = "虚拟机状态", value = m.stateLabel)
+                WizardDivider()
+                EnvInfoRow(label = "QEMU PID", value = m.pid?.toString() ?: "未运行")
+                WizardDivider()
+                EnvInfoRow(label = "QEMU 内存 (RSS)", value = m.hostRssBytes?.let { formatBytes(it) } ?: "—")
+                WizardDivider()
+                EnvInfoRow(
+                    label = "QEMU CPU",
+                    value = m.hostCpuPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—",
+                )
+                WizardDivider()
+                EnvInfoRow(
+                    label = "虚拟机内存",
+                    value = if (m.guestMemoryTotalBytes != null) {
+                        formatBytes(m.guestMemoryAvailableBytes ?: 0L) + " 可用 / " + formatBytes(m.guestMemoryTotalBytes)
+                    } else {
+                        "—"
+                    },
+                )
+                WizardDivider()
+                EnvInfoRow(
+                    label = "数据盘用量",
+                    value = if (m.guestDiskDataTotalBytes != null) {
+                        formatBytes(m.guestDiskDataUsedBytes ?: 0L) + " / " + formatBytes(m.guestDiskDataTotalBytes)
+                    } else {
+                        "—"
+                    },
+                )
+                WizardDivider()
+                EnvInfoRow(label = "端口规则 / 活跃会话", value = "${m.portRuleCount} / ${m.activeSessionCount}")
+                WizardDivider()
+                EnvInfoRow(label = "Agent 心跳延迟", value = m.agentRttMs?.let { "${it} ms" } ?: "—")
+                WizardDivider()
+                EnvInfoRow(label = "10 分钟自动重启", value = "${m.restartsInWindow} 次")
+                m.lastBoot?.let { boot ->
+                    WizardDivider()
+                    EnvInfoRow(
+                        label = "最近启动耗时",
+                        value = "${boot.totalMs} ms（内核 ${boot.kernelBootMs} · QMP ${boot.qmpConnectMs} · Agent ${boot.agentHandshakeMs}）",
+                    )
+                }
+                m.lastCrash?.let { crash ->
+                    WizardDivider()
+                    val whenText = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date(crash.atMs))
+                    val restartText = crash.restartDelayMs?.let { String.format(Locale.US, "%.1f 秒后重启", it / 1000.0) } ?: "停止重启"
+                    EnvInfoRow(
+                        label = "最近崩溃",
+                        value = "exit=${crash.exitCode} · $whenText · $restartText",
+                        valueColor = t.warningColor,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            Row(horizontalArrangement = Arrangement.spacedBy(WizardSpace.xs)) {
+                WizardButton(
+                    text = "刷新指标",
+                    onClick = {
+                        scope.launch {
+                            runCatching { repo.linuxRuntime.qemu.metrics() }.fold(
+                                onSuccess = { metrics = it; message = null },
+                                onFailure = { message = "读取指标失败：${it.message ?: it.javaClass.simpleName}" },
+                            )
+                        }
+                    },
+                    style = WizardButtonStyle.Outline,
+                    modifier = Modifier.weight(1f),
+                )
+                WizardButton(
+                    text = if (exporting) "正在导出…" else "导出诊断包",
+                    onClick = {
+                        exporting = true
+                        message = null
+                        scope.launch {
+                            repo.linuxRuntime.qemu.exportDiagnostics().fold(
+                                onSuccess = {
+                                    exportedFile = it
+                                    message = "诊断包已导出：" + it.name
+                                },
+                                onFailure = { message = "导出失败：${it.message ?: it.javaClass.simpleName}" },
+                            )
+                            exporting = false
+                        }
+                    },
+                    style = WizardButtonStyle.Secondary,
+                    enabled = !exporting,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            exportedFile?.let { file ->
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                SelectionContainer {
+                    Text(text = file.absolutePath, style = WizardType.caption, color = t.textSecondary)
+                }
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardButton(
+                    text = "分享诊断包",
+                    onClick = {
+                        runCatching {
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                context.packageName + ".fileprovider",
+                                file,
+                            )
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/zip"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(Intent.createChooser(share, "分享虚拟机诊断包").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }.onFailure { message = "无法分享诊断包：${it.message}" }
+                    },
+                    style = WizardButtonStyle.Outline,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            message?.let { note ->
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                Text(text = note, style = WizardType.caption, color = t.textSecondary)
+            }
+            ActionHint("诊断包含运行指标、启动耗时、崩溃记录以及 QEMU/串口/Agent 日志尾部，不包含工作区文件内容。")
+        }
     }
 }
 

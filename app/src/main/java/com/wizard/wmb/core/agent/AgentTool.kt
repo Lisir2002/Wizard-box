@@ -230,6 +230,15 @@ interface ToolHost {
         engine: String,
     ): ToolOutcome = jobTool(action, command, id, offset, lines)
 
+    /** 管理虚拟机到宿主机的端口转发规则，便于在手机浏览器预览虚拟机内服务 */
+    suspend fun portTool(
+        action: String,
+        guestPort: Int,
+        hostPort: Int,
+        proto: String,
+        id: String,
+    ): ToolOutcome
+
     /** 工作目录检查点：创建快照、列出、对比与恢复 */
     suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome
 
@@ -308,6 +317,7 @@ object AgentTools {
         webSearch(host),
         webFetch(host),
         job(host),
+        port(host),
         checkpoint(host),
         todo(host),
         scratch(host),
@@ -1795,6 +1805,62 @@ object AgentTools {
                 offset = offset,
                 lines = args.optInt("lines", 120),
                 engine = args.optString("engine", "auto"),
+            )
+        },
+    )
+
+    private fun port(host: ToolHost) = AgentTool(
+        spec = AiToolSpec(
+            name = "port",
+            title = "端口转发",
+            description = "管理 QEMU 虚拟机到宿主机的本机端口转发，用于让虚拟机里的 Web 服务在手机浏览器打开预览。" +
+                "action=list 列出当前转发规则；" +
+                "action=add 传 guest_port（虚拟机内监听的端口，必填），可选 host_port 指定宿主端口（省略自动分配）、proto（tcp/udp，默认 tcp）；" +
+                "action=remove 传 id 删除规则。规则会持久化并在虚拟机重启后自动恢复；" +
+                "转发只监听 127.0.0.1，不会暴露到局域网。添加后可把返回的预览地址 http://127.0.0.1:宿主端口 给用户在本机浏览器打开。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "action",
+                            JSONObject().put("type", "string")
+                                .put("enum", JSONArray().put("list").put("add").put("remove"))
+                                .put("description", "要执行的操作：list、add、remove"),
+                        )
+                        .put(
+                            "guest_port",
+                            JSONObject().put("type", "integer")
+                                .put("description", "action=add 必填：虚拟机内服务监听的端口，1-65535"),
+                        )
+                        .put(
+                            "host_port",
+                            JSONObject().put("type", "integer")
+                                .put("description", "可选：宿主机回环监听端口（1024-65535），不传自动分配空闲端口"),
+                        )
+                        .put(
+                            "proto",
+                            JSONObject().put("type", "string")
+                                .put("enum", JSONArray().put("tcp").put("udp"))
+                                .put("description", "可选协议，默认 tcp"),
+                        )
+                        .put(
+                            "id",
+                            JSONObject().put("type", "string")
+                                .put("description", "action=remove 必填：端口规则编号，例如 pf_123"),
+                        ),
+                )
+                .put("required", JSONArray().put("action")),
+        ),
+        approvalCheck = { args -> args.optString("action").trim().lowercase() in setOf("add", "remove") },
+        run = { args ->
+            host.portTool(
+                action = args.optString("action").trim().lowercase(),
+                guestPort = args.optInt("guest_port", 0),
+                hostPort = args.optInt("host_port", 0),
+                proto = args.optString("proto", "tcp").trim().lowercase(),
+                id = args.optString("id").trim(),
             )
         },
     )

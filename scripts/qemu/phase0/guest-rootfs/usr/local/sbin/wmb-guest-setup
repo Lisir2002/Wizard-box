@@ -29,6 +29,10 @@ if is_mounted /data; then DATA_MOUNT=ok; else DATA_MOUNT=absent; fi
 if [ "$DATA_MOUNT" = "ok" ]; then
     [ -f /data/.wmb-data ] || printf 'phase1\n' > /data/.wmb-data
     [ -f /data/.wmb-vm-data.json ] || printf '{"format":1,"createdBy":"wmb-guest"}\n' > /data/.wmb-vm-data.json
+    if [ -x /usr/local/sbin/wmb-data-layout ]; then
+        /usr/local/sbin/wmb-data-layout >/run/wmb-data-layout.log 2>&1 || \
+            echo "wmb-data-layout failed: $?" >> /run/wmb-data-layout.log
+    fi
 fi
 if [ -f /data/.wmb-data ] || [ -f /data/.wmb-vm-data.json ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
 if is_mounted /root; then ROOT_BIND=ok; elif grep -q ' /root ' /proc/mounts 2>/dev/null; then ROOT_BIND=ok; else

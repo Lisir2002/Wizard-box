@@ -97,6 +97,7 @@ cp -a "$SCRIPT_DIR/../qemu/phase0/guest-rootfs/." "$BUILD_CTX/vm-guest/"
     -trimpath -ldflags='-s -w' -o "$BUILD_CTX/vm-guest/usr/local/bin/wmb-agent" main.go
 )
 chmod 0755 "$BUILD_CTX/vm-guest/usr/local/bin/wmb-agent"
+chmod 0755 "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-guest-setup" "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-data-layout"
 cleanup() {
   if [ -n "$CONTAINER_ID" ]; then
     docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
@@ -183,7 +184,8 @@ for required in \
   sbin/openrc-run \
   sbin/mke2fs \
   usr/local/bin/wmb-agent \
-  usr/local/sbin/wmb-guest-setup; do
+  usr/local/sbin/wmb-guest-setup \
+  usr/local/sbin/wmb-data-layout; do
   if [ ! -e "$ROOTFS/$required" ]; then
     echo "rootfs 缺少必要组件：/$required" >&2
     exit 1

@@ -2,4 +2,6 @@
 <!-- 安装包下载目录：应用内更新完成后由系统安装器读取 -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <!-- 虚拟机诊断导出包：导出后通过分享面板交给其他应用 -->
+    <files-path name="linux_vm_diagnostics" path="linux-vm/diagnostics/" />
 </paths>

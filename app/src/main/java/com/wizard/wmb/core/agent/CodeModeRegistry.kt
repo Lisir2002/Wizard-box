@@ -163,6 +163,7 @@ class CodeModeRegistry(val tools: List<AgentTool>) {
             CodeToolMeta("shell", "环境与命令", "在容器里执行一条 shell 命令，返回退出码与输出；输出过长会落盘并截断。", listOf("命令", "终端", "执行", "脚本", "运行命令", "shell", "bash", "sh", "run", "command"), false),
             CodeToolMeta("apk_tool", "环境与命令", "一键检查环境（check）、按 Alpine 真实索引纠正包名并加锁安装（install，跳过无效包与已装包）、repair 修复 world、service 自动初始化并后台托管启动 MariaDB 数据库服务。", listOf("安装", "安装软件", "软件包", "apk", "package", "python", "依赖", "环境", "环境检查", "检查环境", "php", "mariadb", "mysql", "启动数据库", "启动服务", "数据库服务", "service", "修复软件源", "world", "包名错误", "锁冲突"), false),
             CodeToolMeta("job", "环境与命令", "管理后台任务：启动、查看状态与日志、停止、列出。", listOf("后台任务", "后台", "任务", "服务", "日志", "常驻", "job", "background", "server"), false),
+            CodeToolMeta("port", "环境与命令", "管理 QEMU 虚拟机到宿主机的本机端口转发规则：添加、列出、删除，规则持久化并在虚拟机重启后自动恢复；转发只监听 127.0.0.1。", listOf("端口转发", "端口映射", "端口预览", "转发", "port", "forward", "hostfwd", "preview"), false),
             CodeToolMeta("read_file", "文件", "按行分页读取容器内文本文件，支持 offset 与 limit。", listOf("读文件", "读取文件", "读取", "文件", "查看", "内容", "read", "file", "cat", "page"), true),
             CodeToolMeta("write_file", "文件", "写入或追加工作区文件，内容较大时分块写入。", listOf("写文件", "写入文件", "写入", "创建", "文件", "保存", "write", "file", "save"), false),
             CodeToolMeta("edit_file", "文件", "对已有文本文件做精确字符串替换编辑。", listOf("改文件", "修改文件", "编辑", "修改", "替换", "更新", "edit", "file", "replace"), false),

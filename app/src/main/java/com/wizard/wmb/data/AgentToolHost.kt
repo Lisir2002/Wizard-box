@@ -353,73 +353,6 @@ class AgentToolHost(
         return ToolOutcome(output = prefix + clipped, isError = result.exitCode != 0)
     }
 
-    private suspend fun runShellInProot(command: String): ToolOutcome {
-        var result = linux.run(command, 120_000L)
-        var extraNote = ""
-        val initialText = ShellOutputSupport.cleanShellOutput(result.output)
-        val callsDbClient = Regex("(^|[\\s/|;(&])(mysql|mariadb)(\\s|$)").containsMatchIn(command)
-        val is2002 = initialText.contains("ERROR 2002") ||
-            (initialText.contains("Can't connect") && initialText.contains("sock") && initialText.contains("ERROR"))
-        if (result.exitCode != 0 && callsDbClient && is2002) {
-            val reporter = currentCoroutineContext()[ToolProgressReporter]
-            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 10, text = "检测到 MariaDB 未在监听，正在自动拉起服务并重试…"))
-            val recovered = withTimeoutOrNull(75_000L) { runApkService("mariadb", reporter) }
-            if (recovered != null && !recovered.isError) {
-                result = linux.run(command, 120_000L)
-                extraNote = if (result.exitCode == 0) {
-                    "\n（已自动启动/恢复 MariaDB 服务并重试成功）"
-                } else {
-                    "\n（已自动拉起 MariaDB 服务，但重试命令仍失败：请检查 SQL 语法、库名或密码参数）"
-                }
-            } else {
-                extraNote = "\n提示：MariaDB 当前未在 /run/mysqld/mysqld.sock 监听。杀后台、重启或覆盖安装 App 后，之前用后台任务拉起的守护进程会退出，这是无 init 容器的正常现象。\n自动拉起诊断：\n" +
-                    (recovered?.output?.take(800) ?: "自动拉起超时未完成") +
-                    "\n建议：先单独调用 apk_tool(action='service', packages:'mariadb') 启动并验证数据库，再执行 SQL。"
-            }
-        } else if (result.exitCode != 0 && initialText.contains("/dev/stdin") &&
-            (initialText.contains("no such file", ignoreCase = true) || initialText.contains("can't open"))
-        ) {
-            extraNote = "\n提示：本容器未挂载 /proc，/dev/stdin 不存在，shell 也没有 stdin 参数，重试同样写法还会失败。\n" +
-                "正确做法：① 用 write_file 把 SQL/脚本写到临时文件（如 /tmp/init.sql），再执行 mysql -uroot < /tmp/init.sql；" +
-                "② 或用 heredoc：mysql -uroot <<'SQL' 换行 SQL 内容 换行 SQL。若担心上一条语句非零退出影响后续，可单条执行或用 && 明确串联。"
-        }
-        if (result.exitCode != 0 && result.output.contains("No such file") && "/dev/stdin" !in initialText) {
-            extraNote += "\n提示：shell 当前工作目录固定为 /root；若文件由 write_file 写入，请使用其返回的「容器内路径」绝对路径，或先 cd 到对应项目目录。"
-        }
-        val cleanOutput = ShellOutputSupport.cleanShellOutput(result.output)
-        recordShellHistory(command, result.exitCode, cleanOutput)
-        val emptyBody = if (result.exitCode == 1) {
-            "（没有输出；退出码 1 常见于 grep/pkill/test 等命令未匹配到目标或条件为假，不代表 shell 工具不存在或调用失败）"
-        } else {
-            "（没有输出）"
-        }
-        val body = (cleanOutput.ifEmpty { emptyBody } + extraNote)
-        val prefix = if (result.exitCode == -1) {
-            "命令超时或被中断（退出码 -1）；耗时或常驻任务请改用 job 工具后台运行。\n"
-        } else {
-            "退出码 " + result.exitCode + "\n"
-        }
-        val isTruncated = result.truncated || body.length > outputLimit
-        val spillFile = if (isTruncated) spillToolOutput("shell", body) else null
-        val spillPath = spillFile?.let { scratchContainerLogPath(it) }
-        val clipped = clipToolBody(
-            body = body,
-            limit = outputLimit,
-            captureTruncated = result.truncated,
-            preferTail = result.exitCode != 0,
-            hint = if (spillPath != null) {
-                "捕获到的内容已自动保存到临时目录 $spillPath；请用 read_file、search_files 或 extract_data 分页/按字段查看，" +
-                    "不要再次直接打印整段 HTML、JSON 或日志"
-            } else {
-                "请把完整输出重定向到临时目录 logs/ 下的文件，再用 extract_data、search_files、grep 或 read_file 分页读取"
-            },
-        )
-        return ToolOutcome(
-            output = prefix + clipped,
-            isError = result.exitCode != 0,
-        )
-    }
-
     /** 在 QEMU Guest 内执行非交互 shell 命令；必要时自动启动虚拟机 */
     private suspend fun execInVm(
         command: String,
@@ -1428,137 +1361,6 @@ class AgentToolHost(
         return withEngineFooter(apkToolInVm(action, packages), RuntimeEngine.QEMU_VM)
     }
 
-    /** 原有 proot-rs 极速模式下的 apk 工具完整实现 */
-    private suspend fun apkToolInProot(action: String, packages: String): ToolOutcome {
-        val verb = action.trim().lowercase()
-        val raw = packages.trim()
-        val tokens = if (raw.isEmpty()) emptyList() else raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
-        val reporter = currentCoroutineContext()[ToolProgressReporter]
-        if (verb == "repair") return repairApkPackages(validName)
-        if (verb == "check") return runApkEnvProbe(tokens, validName)
-        if (verb == "service") return runApkService(raw, reporter)
-        val command: String
-        val timeout: Long
-        when (verb) {
-            "search" -> {
-                if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要搜索的关键词，例如 curl 或 postgresql", true)
-                val bad = tokens.firstOrNull { !validName.matches(it) }
-                if (bad != null) return ToolOutcome("搜索关键词不合法：" + bad, true)
-                // 本地索引缓存检索极快；若缓存为空或查询失败，自动刷新一次索引后重查，避免误报“没有该包”
-                val local = linux.run("apk --no-progress search -q " + tokens.joinToString(" ") + " 2>&1", 30_000L)
-                if (local.exitCode == 0 && local.output.isNotBlank()) {
-                    return ToolOutcome("匹配包名（用 install 安装准确包名，别猜版本后缀）：\n" + local.output.trim().take(outputLimit))
-                }
-                linux.runApk("apk --no-progress update 2>&1", 90_000L)
-                command = "apk --no-progress search -q " + tokens.joinToString(" ") + " 2>&1"
-                timeout = 60_000L
-            }
-
-            "info" -> {
-                if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要查看的包名", true)
-                val bad = tokens.firstOrNull { !validName.matches(it) }
-                if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
-                command = "apk info -a " + tokens.joinToString(" ")
-                timeout = 60_000L
-            }
-
-            "list" -> {
-                command = if (tokens.isEmpty()) {
-                    "apk info -v"
-                } else {
-                    val bad = tokens.firstOrNull { !validName.matches(it) }
-                    if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
-                    "apk info -e " + tokens.joinToString(" ")
-                }
-                timeout = 60_000L
-            }
-
-            "install" -> {
-                if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要安装的包名，例如 curl 或 git", true)
-                val bad = tokens.firstOrNull { !validName.matches(it) }
-                if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
-                // 一次本地会话批量探测真实包名/别名/相近建议，1 个错名绝不拖垮整批安装
-                val probe = linux.run(ApkPackageNames.buildResolutionScript(tokens), 60_000L)
-                val resolution = ApkPackageNames.parseResolution(
-                    com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(probe.output), tokens,
-                )
-                val mapText = if (resolution.mappings.isNotEmpty()) {
-                    "已按 Alpine 实际软件源自动纠正包名：" + resolution.mappings.joinToString("、") { (a, b) -> "$a→$b" } + "。\n"
-                } else ""
-                val dropText = if (resolution.dropped.isNotEmpty()) {
-                    "\n【以下请求包名在当前软件源不存在，已跳过以免整批回滚】\n" + resolution.dropped.joinToString("\n") { d ->
-                        "- ${d.requested}" + (if (d.suggestions.isNotEmpty()) "（相近真实包名：${d.suggestions.joinToString("、")}）" else "（无相近建议，建议 search 换关键词）")
-                    }
-                } else ""
-                if (resolution.toInstall.isEmpty()) {
-                    if (resolution.dropped.isEmpty()) {
-                        return ToolOutcome(
-                            mapText + "目标包全部已安装（或已随其他包提供），跳过下载与求解（秒回）：" + tokens.joinToString("、") +
-                                "\n提示：用 apk_tool(action='check', packages='" + tokens.joinToString(" ") + "') 一次确认命令路径、进程与 socket；启动 MariaDB 用 action='service'。",
-                        )
-                    }
-                    return ToolOutcome(
-                        mapText + "本次请求的包名经本地索引核对均不存在，未执行下载安装。" + dropText + recallApkExperiences(tokens),
-                        true,
-                    )
-                }
-                val skippedNote = buildString {
-                    if (mapText.isNotEmpty()) append(mapText)
-                    if (resolution.alreadyInstalled.isNotEmpty()) {
-                        append("已自动跳过已装包：").append(resolution.alreadyInstalled.joinToString("、")).append("；\n")
-                    }
-                }
-                return runApkInstallAndCollect(
-                    missing = resolution.toInstall,
-                    skippedNote = skippedNote,
-                    reporter = reporter,
-                    originalTokens = tokens,
-                    mappingPairs = resolution.mappings,
-                    droppedNote = dropText,
-                )
-            }
-
-            "update" -> {
-                command = "apk --no-progress update 2>&1"
-                timeout = 120_000L
-            }
-
-            else -> return ToolOutcome("不支持的 action：" + action + "，可用 check / search / info / list / install / update / repair / service", true)
-        }
-        val result = if (verb == "update") {
-            val parser = ApkProgressParser()
-            val initial = if (verb == "install") "正在解析软件包索引…" else "正在更新软件源索引…"
-            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = initial))
-            val outcome = linux.runApk(command, timeout) { chunk ->
-                parser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
-            }
-            parser.finish(outcome.exitCode == 0).let { update ->
-                reporter?.onProgress?.invoke(update)
-            }
-            outcome
-        } else {
-            linux.run(command, timeout)
-        }
-        val body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output).ifEmpty { "（没有输出）" }
-        val prefix = ""
-        val diagnosis = if (result.exitCode != 0 && verb == "update") {
-            "\n【提示】软件源更新失败：检查当前网络/VPN 与 /etc/apk/repositories 镜像连通性，不要盲目换非 Alpine 系软件源。"
-        } else {
-            ""
-        }
-        return ToolOutcome(
-            output = prefix + "退出码 " + result.exitCode + "\n" + clipToolBody(
-                body = body,
-                limit = outputLimit,
-                captureTruncated = result.truncated,
-                preferTail = result.exitCode != 0,
-                hint = "可先用 apk_tool(action='search') 核对包名，或查看完整日志定位失败原因",
-            ) + diagnosis,
-            isError = result.exitCode != 0,
-        )
-    }
-
     // —— 虚拟机（QEMU Guest Agent + 持久 system.ext4 + OpenRC）apk 实现 ——
 
     private suspend fun vmApkExec(
@@ -1829,7 +1631,7 @@ class AgentToolHost(
         )
     }
 
-    /** 虚拟机内 apk 工具入口：与 proot 实现保持相同的动作集合与输出结构 */
+    /** 虚拟机内 apk 工具入口：check / search / info / list / install / update / repair / service */
     private suspend fun apkToolInVm(action: String, packages: String): ToolOutcome {
         val verb = action.trim().lowercase()
         val raw = packages.trim()
@@ -1877,427 +1679,6 @@ class AgentToolHost(
             else -> ToolOutcome("不支持的 action：" + action + "，可用 check / search / info / list / install / update / repair / service", true)
         }
     }
-
-    /** action=check：一次容器会话完成 OS/镜像/磁盘、命令路径与版本、包状态、进程与 socket 快检 */
-    private suspend fun runApkEnvProbe(tokens: List<String>, validName: Regex): ToolOutcome {
-        val bad = tokens.firstOrNull { !validName.matches(it) }
-        if (bad != null) return ToolOutcome("check 的过滤词不合法：" + bad + "，请用包名或命令名（空格分隔）", true)
-        val reporter = currentCoroutineContext()[ToolProgressReporter]
-        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 15, text = "正在读取容器本地包库与命令路径（免跑二进制版本命令）…"))
-        val startedAt = System.currentTimeMillis()
-        val result = linux.run(com.wizard.wmb.core.agent.ApkEnvProbe.buildScript(tokens), 30_000L)
-        val elapsed = System.currentTimeMillis() - startedAt
-        val clean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
-        // 标记行都跑到最后了说明脚本实际执行完毕，退出码异常（如会话收尾丢失）不再按失败截断
-        val probeFinished = clean.contains("## PROCS") && clean.contains("SOCK_MYSQL")
-        if (result.exitCode != 0 && !probeFinished) {
-            val reason = if (result.exitCode == -1) "已超时终止" else "异常退出"
-            return ToolOutcome(
-                "环境快检未完成（退出码 " + result.exitCode + "，" + reason + "，耗时 " + elapsed + "ms），以下仅为部分输出不可当作完整结论：\n" + clean.takeLast(1_200),
-                true,
-            )
-        }
-        val hostProcs = com.wizard.wmb.core.agent.ApkEnvProbe.probeHostServiceProcesses()
-        return ToolOutcome(
-            com.wizard.wmb.core.agent.ApkEnvProbe.formatSummary(clean, hostProcesses = hostProcs, elapsedMs = elapsed),
-            isError = false,
-        )
-    }
-
-    /** 只安装缺失包：复用本地 APKINDEX 缓存、纯文本输出，失败时自动附本地索引快速 simulate 诊断 */
-    private suspend fun runApkInstallAndCollect(
-        missing: List<String>,
-        skippedNote: String,
-        reporter: ToolProgressReporter?,
-        originalTokens: List<String> = missing,
-        mappingPairs: List<Pair<String, String>> = emptyList(),
-        droppedNote: String = "",
-    ): ToolOutcome {
-        val command = "apk --no-progress --wait 30 add " + missing.joinToString(" ") + " 2>&1"
-        val parser = ApkProgressParser()
-        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = "正在解析缺失软件包…"))
-        var result = linux.runApk(command, 240_000L) { chunk ->
-            parser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
-        }
-        parser.finish(result.exitCode == 0).let { reporter?.onProgress?.invoke(it) }
-        var selfHealNote = ""
-        var worldRemoved = emptySet<String>()
-        var body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
-        val solverFailure = result.exitCode != 0 &&
-            (body.contains("unable to select packages") || body.contains("no such package") || body.contains("world["))
-        if (solverFailure) {
-            // world 残留自动自愈：无需模型再调一轮 repair，原地备份清理后重试一次
-            val (removed, cleanError) = cleanInvalidWorldPackages(Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$"))
-            worldRemoved = removed
-            if (cleanError.isNotEmpty()) {
-                selfHealNote = "【world 自动清理未完成】" + cleanError + "\n"
-            } else if (removed.isNotEmpty()) {
-                val retryParser = ApkProgressParser()
-                reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = "已清理 world 残留，正在重试安装…"))
-                result = linux.runApk(command, 240_000L) { chunk ->
-                    retryParser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
-                }
-                retryParser.finish(result.exitCode == 0).let { reporter?.onProgress?.invoke(it) }
-                selfHealNote = "【自动自愈】已自动清除 /etc/apk/world 中 " + removed.size + " 个不存在包名残留（" +
-                    removed.joinToString("、") + "），原文件备份在 /etc/apk/world.wizard-bak，并已原地重试安装：\n"
-                body = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(result.output)
-            }
-        }
-        if (result.exitCode == 0) {
-            cachedContainerTools = null
-            cachedContainerToolsAt = 0L
-        }
-        val cleanBody = body.ifEmpty { "（没有输出）" }
-        val experienceNote = if (result.exitCode == 0) {
-            saveApkHealingExperience(originalTokens, missing, mappingPairs, worldRemoved)
-        } else ""
-        val diagnosis = if (result.exitCode != 0) {
-            buildApkInstallFailureDiagnosis(missing, cleanBody) + recallApkExperiences(originalTokens)
-        } else {
-            ""
-        }
-        val prefix = when {
-            result.exitCode == 0 -> selfHealNote + skippedNote + "安装完成（退出码 0，本次仅安装缺失包：" + missing.joinToString("、") + "）。" +
-                "建议下一步用 apk_tool(action='check', packages='" + missing.joinToString(" ") + "') 一次确认命令与运行状态；若要启动 MariaDB 直接调 apk_tool(action='service', packages='mariadb')。\n"
-            else -> selfHealNote + skippedNote + "退出码 " + result.exitCode + "\n"
-        }
-        cachedContainerTools = null
-        cachedContainerToolsAt = 0L
-        return ToolOutcome(
-            output = prefix + clipToolBody(
-                body = cleanBody,
-                limit = outputLimit,
-                captureTruncated = result.truncated,
-                preferTail = result.exitCode != 0,
-                hint = "可先用 apk_tool(action='search') 核对包名，或按下方诊断建议处理",
-            ) + droppedNote + diagnosis + experienceNote,
-            isError = result.exitCode != 0,
-        )
-    }
-
-    /** 容器内无 openrc 服务托管：预检初始化数据目录 -> 后台 job 直起守护进程 -> 轮询健康检查直到就绪 */
-    private suspend fun runApkService(rawPackages: String, reporter: ToolProgressReporter? = null): ToolOutcome {
-        val service = ContainerServiceSpec.canonicalService(rawPackages)
-            ?: return ToolOutcome(
-                "暂不支持托管服务「" + rawPackages + "」。当前支持 mariadb（兼容 mysql 别名）。" +
-                    "本容器无 openrc/init，其他服务请勿用 rc-service，改用 job(action='start', command='<前台守护命令>') 启动后用 apk_tool(action='check') 验证进程。",
-                true,
-            )
-        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 10, text = "正在检查 MariaDB 安装与运行状态…"))
-        suspend fun runPrecheck(): Pair<Int, String> {
-            val r = linux.run(ContainerServiceSpec.buildMariaPrecheckScript(), 60_000L)
-            return r.exitCode to com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(r.output)
-        }
-
-        var (preCode, cleanPre) = runPrecheck()
-        if (cleanPre.contains("NEED_PKG:")) {
-            val needLine = cleanPre.lineSequence().firstOrNull { it.contains("NEED_PKG:") }.orEmpty()
-            val pkgs = needLine.substringAfter("NEED_PKG:").trim()
-                .split(Regex("\\s+"))
-                .map { it.trim() }
-                .filter { Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$").matches(it) }
-                .distinct()
-            val toInstall = pkgs.ifEmpty { listOf("mariadb", "mariadb-client") }
-            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 20, text = "正在自动安装缺失组件：" + toInstall.joinToString("、")))
-            val installed = runApkInstallAndCollect(
-                missing = toInstall,
-                skippedNote = "service 自动补齐缺失依赖：",
-                reporter = reporter,
-                originalTokens = toInstall,
-            )
-            if (installed.isError) {
-                return ToolOutcome("MariaDB 所需组件自动安装失败，未继续启动：\n" + installed.output.take(2_200), true)
-            }
-            preCode = -99
-            val again = runPrecheck()
-            preCode = again.first
-            cleanPre = again.second
-            if (cleanPre.contains("NEED_PKG:")) {
-                return ToolOutcome("自动安装后仍缺少服务组件（预检退出码 " + preCode + "）：\n" + cleanPre.takeLast(1_200), true)
-            }
-        }
-
-        if (cleanPre.contains("ALREADY_RUNNING")) {
-            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 85, text = "MariaDB 已在运行，验证版本与连接…"))
-            val ver = linux.run(ContainerServiceSpec.mariaVersionScript(), 20_000L).output.trim()
-            if (ver.isNotBlank()) {
-                linux.run(ContainerServiceSpec.markAuthReadyScript(), 15_000L)
-                return ToolOutcome(ContainerServiceSpec.parseReadyServiceMessage("", ver, alreadyRunning = true), false)
-            }
-            // 旧实例 root 默认 unix_socket 认证在 proot 下报 1698：仅当尚未做过认证标记时安全重启一次做 init-file 初始化
-            val authDone = linux.run("test -f /var/lib/mysql/.wizard-auth-ready && echo YES || echo NO", 15_000L).output.trim()
-            if (!authDone.endsWith("YES")) {
-                reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 40, text = "正在重启旧实例并修正 root socket 认证（一次性）…"))
-                linux.run(ContainerServiceSpec.stopMariaDaemonScript(), 20_000L)
-                linux.run("rm -f /var/lib/mysql/.wizard-init-auth.sql", 10_000L)
-                val (reCode, rePre) = runPrecheck()
-                if (!precheckCompleted(rePre)) {
-                    val codeNote = if (reCode == -1) "退出码 -1，60 秒超时被终止" else "退出码 " + reCode
-                    return ToolOutcome("MariaDB 认证修复重启前预检未通过（" + codeNote + "）：\n" + rePre.takeLast(1_200), true)
-                }
-            } else {
-                return ToolOutcome(
-                    "MariaDB 进程在运行，但当前 root 密码非空或查询失败（未重置以免覆盖你自改密码）。请使用正确账号密码连接，或确认密码后再试。",
-                    true,
-                )
-            }
-        }
-
-        if (!precheckCompleted(cleanPre)) {
-            val codeNote = if (preCode == -1) "退出码 -1，60 秒超时被终止" else "退出码 " + preCode
-            return ToolOutcome(
-                "MariaDB 启动前初始化未通过（" + codeNote + "）：\n" + cleanPre.takeLast(1_800) +
-                    "\n建议：先用 apk_tool(action='install', packages='mariadb mariadb-client') 确认包装齐，或把报错日志贴出来定位。",
-                true,
-            )
-        }
-
-        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 55, text = "正在后台拉起 mariadbd 守护进程…"))
-        var jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand(), fakeRoot = false)
-        if (jobStart.isError) {
-            // 首次启动立即失败时，自动清理一次强杀/崩溃遗留的 pid 与 socket 后重试，不再让模型手动 pkill 或清文件
-            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 62, text = "MariaDB 启动失败，清理遗留 pid/socket 后重试…"))
-            linux.run(ContainerServiceSpec.cleanStaleMariaFilesScript(), 15_000L)
-            jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand(), fakeRoot = false)
-            if (jobStart.isError) {
-                return ToolOutcome("MariaDB 后台守护启动失败：\n" + jobStart.output, true)
-            }
-        }
-        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 70, text = "正在容器内等待服务就绪与 ping 验证（最长 30 秒）…"))
-        val waitRes = linux.run(ContainerServiceSpec.mariaWaitReadyScript(30), 45_000L)
-        if (waitRes.exitCode == 0 && ContainerServiceSpec.isReadyOutput(waitRes.output)) {
-            linux.run(ContainerServiceSpec.markAuthReadyScript(), 15_000L)
-            val ver = linux.run(ContainerServiceSpec.mariaVersionScript(), 20_000L).output.trim()
-            val expNote = withTimeoutOrNull(5_000L) { saveServiceExperience() }.orEmpty()
-            return ToolOutcome(ContainerServiceSpec.parseReadyServiceMessage(jobStart.output, ver, alreadyRunning = false) + expNote, false)
-        }
-        val jobId = Regex("job-\\d+").find(jobStart.output)?.value
-        val logTail = if (jobId != null) {
-            linux.run("tail -n 25 " + JOB_DIR + "/" + jobId + ".log 2>/dev/null || true", 15_000L).output.trim()
-        } else ""
-        val expHint = withTimeoutOrNull(2_500L) { recallApkExperiences(listOf("mariadb")) }.orEmpty()
-        return ToolOutcome(
-            "MariaDB 已发起后台启动但 30 秒内未通过 ping 健康检查。\n任务信息：" + jobStart.output.take(400) +
-                "\n真实启动日志尾部：\n" + logTail.take(1_800) +
-                "\n提示：先看日志具体报错（如数据目录被其他实例锁定/参数冲突），不要盲目重复启动多个实例。" + expHint,
-            true,
-        )
-    }
-
-    /**
-     * 预检脚本是否真正跑到最后一步：结尾的 INIT_OK 是最后一条输出，
-     * 只要出现就说明前面的建目录、授权与初始化都已成功，即便退出码因会话收尾丢失（-1）也不再误报失败。
-     */
-    private fun precheckCompleted(cleanOutput: String): Boolean =
-        cleanOutput.lineSequence().any { it.trim() == "INIT_OK" }
-
-    /** 工具结果侧即时召回已沉淀的排障经验（PG 未就绪时不触发安装初始化，超时不阻塞主链路） */
-    private suspend fun recallApkExperiences(tokens: List<String>): String {
-        if (tokens.isEmpty()) return ""
-        if (!linux.isReady() || !linux.isProvisioned()) return ""
-        return try {
-            withTimeoutOrNull(2_500L) {
-                val q = (tokens.take(8).joinToString(" ") + " 排障经验 apk mariadb 包名 服务启动").take(240)
-                val outcome = memoryTool("search", "", q, -1L, 6, ExperienceMemory.KIND, 0.0, "workspace")
-                if (outcome.isError) "" else {
-                    val items = ExperienceMemory.summarizeRecalled(outcome.output, maxItems = 2, maxCharsPerItem = 240)
-                    if (items.isEmpty()) "" else "\n\n【历史已验证排障经验（来自记忆库，可直接复用）】\n" +
-                        items.joinToString("\n") { "- $it" }
-                }
-            }.orEmpty()
-        } catch (_: Throwable) {
-            ""
-        }
-    }
-
-    /** 包名纠正或 world 残留清理并安装成功后：自动沉淀已验证经验到工作区记忆，通用坑位同步进入全局待审批队列 */
-    private suspend fun saveApkHealingExperience(
-        originalTokens: List<String>,
-        resolvedTokens: List<String>,
-        mappingPairs: List<Pair<String, String>>,
-        worldRemoved: Set<String>,
-    ): String {
-        if (mappingPairs.isEmpty() && worldRemoved.isEmpty()) return ""
-        if (!linux.isReady()) return ""
-        return try {
-            val mapDesc = mappingPairs.joinToString("、") { (a, b) -> "$a→$b" }
-            val content = ExperienceMemory.buildContent(
-                topic = "Alpine apk 包名与 world 残留排障",
-                environment = "Alpine Linux 3.25 容器（apk-tools 3）",
-                symptom = buildString {
-                    if (originalTokens.isNotEmpty()) append("安装请求包含 ").append(originalTokens.joinToString("、")).append(" 时报 unable to select packages / no such package / 整批失败")
-                    if (worldRemoved.isNotEmpty()) append("；/etc/apk/world 残留无效包名（").append(worldRemoved.joinToString("、")).append("）导致每次 apk add 连带报 N errors 退出码 2")
-                }.ifBlank { "apk 安装报包不存在" },
-                rootCause = buildString {
-                    if (mapDesc.isNotEmpty()) append("请求包名不是当前软件源真实包名（Alpine 包名与 Debian 不同或 cli/json 已并入主包），部分无效名导致整批求解回滚")
-                    if (worldRemoved.isNotEmpty() && length > 0) append("；")
-                    if (worldRemoved.isNotEmpty()) append("world 文件残留软件源已不存在的包名，apk 每次都会重试它们")
-                },
-                solution = buildString {
-                    if (mappingPairs.isNotEmpty()) append("直接使用真实包名安装：apk_tool(action='install', packages='").append(resolvedTokens.joinToString(" ")).append("')")
-                    if (worldRemoved.isNotEmpty()) {
-                        if (isNotEmpty()) append("；同时清理 world：")
-                        append("调用 apk_tool(action='repair') 或在 install 触发自动清理（自动备份到 /etc/apk/world.wizard-bak 并只删 no such package 行）")
-                    }
-                    append("；装完用 apk_tool(action='check') 一次验证，不要因非零退出码盲目重装")
-                },
-            )
-            val drafts = mutableListOf(ExperienceMemory.workspaceDraft(content, 0.88))
-            val commonTokens = setOf("mariadb-server", "mysql-server", "mysql", "php83-cli", "php83-json", "php-cli", "php-json")
-            if (mappingPairs.any { it.first in commonTokens }) {
-                drafts.add(ExperienceMemory.globalPromotionDraft(content, 0.86))
-            }
-            val saved = withTimeoutOrNull(5_000L) { memoryStoreBatch(drafts) }
-            if (saved == null || saved.isError) "" else "\n\n【经验已自动沉淀】本次已验证的包名纠正/清理方案已写入工作区长期记忆（下次 apk 安装会自动召回）" +
-                (if (drafts.size > 1) "，并已提交 1 条全局经验待审批（memory_review(action='pending') 可查看）。" else "。")
-        } catch (_: Throwable) {
-            ""
-        }
-    }
-
-    /** 首次在无 openrc 容器内把 MariaDB 从零拉起成功后，自动沉淀可复用服务启动经验 */
-    private suspend fun saveServiceExperience(): String {
-        if (!linux.isReady()) return ""
-        return try {
-            val content = ExperienceMemory.buildContent(
-                topic = "Alpine 容器无 openrc 启动 MariaDB",
-                environment = "精简 Alpine 3.25 容器（无运行中的 openrc/init）",
-                symptom = "rc-service mariadb start 起不来；数据目录未初始化导致 mariadbd 报 InnoDB/Aria not initialized 退出；ping 通但 mariadb -uroot 报 ERROR 1698 Access denied for user root@localhost（root 默认 unix_socket 插件与 proot -0 伪造 uid 冲突）",
-                rootCause = "容器不运行 openrc/init，服务脚本不会常驻守护；MariaDB 首次启动必须先 mariadb-install-db 初始化 /var/lib/mysql 并准备 /run/mysqld 权限；默认 root 用 unix_socket 认证在 proot 下 peer uid 不匹配，需用 mariadbd --init-file 临时改为 mysql_native_password 空密码",
-                solution = "直接调用 apk_tool(action='service', packages='mariadb')：自动初始化数据目录、临时 --init-file 配置 root 空密码 native 认证、用后台 job 常驻执行 mariadbd 并轮询 mariadb-admin ping 验证就绪；连接用 mariadb -uroot 或 PDO 127.0.0.1:3306 用户 root 密码空字符串",
-            )
-            val drafts = listOf(
-                ExperienceMemory.workspaceDraft(content, 0.9),
-                ExperienceMemory.globalPromotionDraft(content, 0.88),
-            )
-            val saved = withTimeoutOrNull(5_000L) { memoryStoreBatch(drafts) }
-            if (saved == null || saved.isError) "" else "\n【排障经验已沉淀】「无 init 容器启动 MariaDB」经验已写入工作区长期记忆并提交全局待审批，下次遇到同类环境可直接命中。"
-        } catch (_: Throwable) {
-            ""
-        }
-    }
-
-    /** 检查并清除 /etc/apk/world 中软件源已不存在的包名残留（备份并保留版本约束行）。返回 Pair(移除包名集合, 错误说明) */
-    private suspend fun cleanInvalidWorldPackages(validName: Regex): Pair<Set<String>, String> {
-        val worldTokens = readApkWorldTokens()
-        if (worldTokens.isEmpty()) return emptySet<String>() to ""
-        val simKeys = worldTokens.map { worldPackageKey(it) }.filter { validName.matches(it) }.distinct()
-        if (simKeys.isEmpty()) return emptySet<String>() to ""
-        val sim = linux.runApk("apk --no-progress add --simulate " + simKeys.joinToString(" ") + " 2>&1", 90_000L)
-        val simClean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(sim.output)
-        val missing = com.wizard.wmb.core.agent.ApkOutputSupport.missingPackageNames(simClean).filter { it in simKeys }.toSet()
-        if (missing.isEmpty()) return emptySet<String>() to ""
-        linux.run("cp /etc/apk/world /etc/apk/world.wizard-bak 2>/dev/null || true", 20_000L)
-        val (remaining, _) = com.wizard.wmb.core.agent.ApkOutputSupport.cleanWorldLines(worldTokens, missing)
-        val content = if (remaining.isEmpty()) "" else remaining.joinToString("\n", postfix = "\n")
-        val cmds = ContainerFiles.writeCommands("/etc/apk/world", content)
-        val writeResult = linux.run("set -e\n" + cmds.joinToString("\n"), 30_000L)
-        return if (writeResult.exitCode != 0) {
-            emptySet<String>() to "清理 /etc/apk/world 写入失败：" + writeResult.output.take(400)
-        } else {
-            missing to ""
-        }
-    }
-
-    /** 返回 /etc/apk/world 原始有效行（保留版本约束如 curl>=8.0 或标签 @edge，重写时不误删合法行） */
-    private suspend fun readApkWorldTokens(): List<String> {
-        val r = linux.run("cat /etc/apk/world 2>/dev/null || true", 20_000L)
-        if (r.exitCode != 0) return emptyList()
-        return r.output.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.distinct()
-    }
-
-    private fun worldPackageKey(line: String): String = com.wizard.wmb.core.agent.ApkOutputSupport.worldLinePackageKey(line)
-
-    /** 安装失败时补跑一次只读 simulate（不改系统状态），把包名解析失败原因和 world 残留直接附在同一轮结果里 */
-    private suspend fun buildApkInstallFailureDiagnosis(tokens: List<String>, body: String): String = runCatching {
-        val sim = linux.runApk(
-            "apk --no-progress add --simulate " + tokens.joinToString(" ") + " 2>&1",
-            90_000L,
-        )
-        val simClean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(sim.output)
-        val combined = body + "\n" + simClean
-        val missing = com.wizard.wmb.core.agent.ApkOutputSupport.missingPackageNames(combined)
-        val worldForced = com.wizard.wmb.core.agent.ApkOutputSupport.worldConstrainedPackages(combined)
-        val worldKeys = readApkWorldTokens().map { worldPackageKey(it) }.toSet()
-        val worldResidue = missing.filter { it in worldKeys }
-
-        val errors = (com.wizard.wmb.core.agent.ApkOutputSupport.errorLines(simClean) +
-            com.wizard.wmb.core.agent.ApkOutputSupport.errorLines(body)).distinct().take(14)
-        val lockContention = listOf("Unable to lock database", "Failed to open apk database", "Resource temporarily unavailable", "database is locked")
-            .any { combined.contains(it, ignoreCase = true) }
-        buildString {
-            append("\n\n【apk 自动诊断】")
-            if (lockContention) {
-                append("\n- 检测到并发包数据库锁冲突（Unable to lock database / Failed to open apk database）：说明当时有另一个 apk 进程正在运行或抢锁中断，后续提取报错与 N errors 多由抢锁引起，而不是包本身有问题。" +
-                    "禁止原样重试 5 次或盲跑 apk fix；app 内 LinuxRuntimeHost 已对所有 apk 写操作加互斥锁与 flock，请只保留一次 apk_tool 调用串行执行，并用 ps 检查残留 apk 进程结束后再试。")
-            }
-            if (missing.isNotEmpty()) {
-                append("\n- 无法解析的包名：").append(missing.joinToString("、"))
-            }
-            if (worldResidue.isNotEmpty() || worldForced.isNotEmpty()) {
-                append("\n- 疑似 /etc/apk/world 残留拖累：")
-                    .append((worldResidue + worldForced).distinct().joinToString("、"))
-                    .append("。world 里存在软件源中已不存在的包名时，每次任何 apk add 都会连带失败（即使其它包已装上）。")
-            }
-            if (errors.isNotEmpty()) {
-                append("\n- 具体报错：\n").append(errors.joinToString("\n"))
-            } else if (simClean.isNotBlank()) {
-                append("\n- 模拟安装输出尾部：\n").append(simClean.takeLast(1_200))
-            }
-            if (lockContention) {
-                append("\n- 锁冲突处理：先串行等待当前正在跑的 apk 结束（ps 查看），后续统一走 apk_tool(install) 单入口；不要盲目并行多个 shell 同时执行 apk add。")
-            } else if (worldResidue.isNotEmpty() || worldForced.isNotEmpty()) {
-                append("\n- 处理建议：调用 apk_tool({action:\"repair\"}) 自动备份并清理 /etc/apk/world 里的无效残留包名后重试，无需手动逐行改文件。")
-            } else {
-                append("\n- 处理建议：先用 apk_tool(action:\"search\", packages:\"关键词\") 核对正确包名（Alpine 版本间包名常调整/合并）再重装。若报错是镜像 404、哈希校验或下载超时而非 no such package，先调 apk_tool(action:\"update\") 刷新本地索引缓存后重试。")
-            }
-            append("\n- 提醒：退出码非 0 不等于所有包都没装上！部分依赖收尾失败时大部分包已安装就位。请先调用 apk_tool(action:\"check\", packages:\"关键包名与命令名\") 一次验证命令、进程和 socket 是否已就绪，已可用就直接继续配置服务，不要反复整体重装。")
-        }
-    }.getOrElse { "\n（失败诊断执行异常：" + (it.message ?: "未知原因") + "）" }
-
-    /**
-     * repair：用 apk 模拟解析检查整个 /etc/apk/world，找出软件源已不存在的包名（no such package），
-     * 先备份 /etc/apk/world.wizard-bak，再只移除这些无效行并执行 apk fix。
-     */
-    private suspend fun repairApkPackages(validName: Regex): ToolOutcome {
-        val worldTokens = readApkWorldTokens()
-        val (removed, cleanError) = cleanInvalidWorldPackages(validName)
-        if (cleanError.isNotEmpty()) return ToolOutcome(cleanError + "（原文件备份在 /etc/apk/world.wizard-bak）", true)
-        if (removed.isNotEmpty()) {
-            val remaining = readApkWorldTokens()
-            val fix = linux.runApk("apk --no-progress fix 2>&1", 180_000L)
-            cachedContainerTools = null
-            cachedContainerToolsAt = 0L
-            val fixBody = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(fix.output)
-            return ToolOutcome(
-                output = buildString {
-                    append("已清理 /etc/apk/world 中 ").append(removed.size).append(" 个不存在的包名残留：")
-                        .append(removed.joinToString("、")).append('\n')
-                    append("原文件已备份到 /etc/apk/world.wizard-bak，剩余有效 world 包 ").append(remaining.size).append(" 个。\n")
-                    append("随后 apk fix 退出码 ").append(fix.exitCode).append("\n")
-                    if (fixBody.isNotBlank()) append(ApkOutputSupportClip(fixBody))
-                    if (fix.exitCode != 0) {
-                        append("\n提示：world 无效项已移除；若 fix 仍报错，通常是本次软件源网络/镜像下载问题，可按上面的 ERROR 处理后重试，或重新执行原安装。")
-                    }
-                },
-                isError = fix.exitCode != 0,
-            )
-        }
-            // 未发现 no such package 残留，执行常规 apk fix 并如实返回结果
-        val fix = linux.runApk("apk --no-progress fix 2>&1", 120_000L)
-        val fixBody = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(fix.output)
-        return ToolOutcome(
-            output = buildString {
-                append("未发现 /etc/apk/world 里不存在的包名残留（no such package），world 共 ").append(worldTokens.size).append(" 项。\n")
-                append("常规 apk fix 退出码 ").append(fix.exitCode)
-                if (fixBody.isNotBlank()) append("\n").append(ApkOutputSupportClip(fixBody))
-            },
-            isError = fix.exitCode != 0,
-        )
-    }
-
-    private fun ApkOutputSupportClip(text: String): String =
-        com.wizard.wmb.core.agent.ApkOutputSupport.clipHeadTail(com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(text), 2_000, preferTail = true)
 
     override suspend fun memoryTool(
         action: String,
@@ -4807,97 +4188,23 @@ class AgentToolHost(
         // 唯一引擎：后台任务全部运行在 QEMU 虚拟机内
         val cleanAction = action.trim().lowercase(Locale.ROOT)
         if (cleanAction == "start") return withEngineFooter(startBackgroundJobInVm(command), RuntimeEngine.QEMU_VM)
-        return withEngineFooter(jobToolInProot(action, command, id, offset, lines), RuntimeEngine.QEMU_VM)
+        return withEngineFooter(jobToolInMemory(action, id, offset, lines), RuntimeEngine.QEMU_VM)
     }
 
-    private suspend fun jobToolInProot(
+    /** status/logs/stop/list：基于宿主内存中的任务表（任务本身都运行在 QEMU 虚拟机内）。 */
+    private suspend fun jobToolInMemory(
         action: String,
-        command: String,
         id: String,
         offset: Long,
         lines: Int,
     ): ToolOutcome {
         return when (action.trim().lowercase(Locale.ROOT)) {
-            "start" -> startBackgroundJob(command)
             "status" -> jobStatus(id)
             "logs" -> jobLogs(id, offset, lines)
             "stop" -> stopBackgroundJob(id)
             "list" -> listBackgroundJobs()
             else -> ToolOutcome("action 只能是 start、status、logs、stop、list。", true)
         }
-    }
-
-    private suspend fun startBackgroundJob(command: String, fakeRoot: Boolean = true): ToolOutcome {
-        val cmd = command.trim()
-        if (cmd.isEmpty()) return ToolOutcome("action=start 需要提供 command。", true)
-        val active = jobs.values.count { it.status == BackgroundJob.STATUS_RUNNING }
-        if (active >= MAX_ACTIVE_JOBS) {
-            return ToolOutcome("后台任务已有 $active 个在运行，最多同时运行 $MAX_ACTIVE_JOBS 个；请先停止不需要的任务。", true)
-        }
-        val id = "job-" + jobCounter.incrementAndGet()
-        val scriptPath = JOB_DIR + "/" + id + ".sh"
-        val logPath = JOB_DIR + "/" + id + ".log"
-        val script = buildString {
-            appendLine("#!/bin/sh")
-            appendLine("set -o pipefail 2>/dev/null")
-            appendLine("{")
-            // 后台 job 内的 apk 安装同样用容器 flock 加锁，避免与前台 apk_tool / shell 抢包数据库锁
-            appendLine(if (ApkPackageNames.containsApkMutation(cmd)) ApkPackageNames.wrapWithFlock(cmd) else cmd)
-            appendLine("} 2>&1 | tee -a " + ContainerFiles.quote(logPath))
-        }
-        // 与容器 /root 同路径的宿主 .wizard/jobs 目录：直接写脚本，不再进 proot 跑 base64 分块写入
-        val writeError = withContext(Dispatchers.IO) {
-            runCatching {
-                val dir = File(File(linux.workDir(currentWorkspaceId()), ".wizard"), "jobs")
-                if (!dir.isDirectory && !dir.mkdirs()) return@runCatching "无法创建任务目录 " + dir.absolutePath
-                val scriptFile = File(dir, id + ".sh")
-                scriptFile.writeText(script, Charsets.UTF_8)
-                null
-            }.getOrElse { error -> error.message ?: "未知 IO 错误" }
-        }
-        if (writeError != null) {
-            return ToolOutcome(
-                "启动后台任务失败：无法写入任务脚本（宿主侧写入 .wizard/jobs/$id.sh 失败）：" + writeError.take(400),
-                true,
-            )
-        }
-        // keepAlive：后台常驻任务存在期间让 :linux 服务提升为前台服务并持有唤醒锁，切后台不被冻结
-        val session = linux.openCommand("/bin/sh " + scriptPath, capture = false, fakeRoot = fakeRoot, keepAlive = true)
-            ?: return ToolOutcome(
-                "后台任务无法启动：隔离进程当前不可用，命令未执行（不会退回应用主进程运行）。",
-                true,
-            )
-        val job = BackgroundJob(
-            id = id,
-            command = cmd,
-            logPath = logPath,
-            engine = RuntimeEngine.QEMU_VM,
-            startedAt = System.currentTimeMillis(),
-            closeSession = { session.close() },
-        )
-        jobs[id] = job
-        pruneJobHistory()
-        collectJobOutput(job, session.events)
-        // 等一小会儿收集启动输出：若任务在启动窗口内就失败退出，直接作为失败结果返回，
-        // 不再笼统显示「后台任务已启动」误导模型以为服务已经在运行。
-        var waited = 0L
-        while (waited < 700L && job.status == BackgroundJob.STATUS_RUNNING) {
-            delay(100L)
-            waited += 100L
-        }
-        val startText = formatJobStart(job)
-        if (job.status == BackgroundJob.STATUS_FAILED) {
-            return ToolOutcome(
-                startText + "\n失败：后台任务启动后立即退出（" + (job.error ?: ("退出码 " + (job.exitCode ?: -1))) + "），服务并未保持运行。",
-                true,
-            )
-        }
-        if (job.status == BackgroundJob.STATUS_RUNNING) {
-            return ToolOutcome(
-                startText + "\n提示：job start 只表示进程已拉起，不代表端口已经可访问；若要向用户声称服务已启动/可访问，必须再用 shell 实际请求对应端口或接口验证成功。",
-            )
-        }
-        return ToolOutcome(startText)
     }
 
     /** 在 QEMU 虚拟机里启动后台任务，输出流由宿主持续收集到内存缓冲 */
@@ -5167,6 +4474,86 @@ class AgentToolHost(
         return ToolOutcome(builder.toString())
     }
 
+    override suspend fun portTool(
+        action: String,
+        guestPort: Int,
+        hostPort: Int,
+        proto: String,
+        id: String,
+    ): ToolOutcome {
+        val clean = action.trim().lowercase(Locale.ROOT)
+        val outcome = when (clean) {
+            "list" -> {
+                val rules = linux.qemu.listPorts()
+                if (rules.isEmpty()) {
+                    ToolOutcome("当前没有端口转发规则。用 action=add 并传 guest_port 添加（例如虚拟机内 8080 端口）。")
+                } else {
+                    ToolOutcome(buildString {
+                        append("当前端口转发规则（").append(rules.size).append(" 条）：\n")
+                        rules.forEach { rule ->
+                            append("- ").append(rule.id).append(" · ").append(rule.proto).append(" ")
+                                .append(rule.hostAddr).append(":").append(rule.hostPort)
+                                .append(" → 虚拟机 ").append(rule.guestPort)
+                                .append(" · 预览 ").append(linux.portManager.previewUrl(rule)).append('\n')
+                        }
+                        append("用 action=add 添加规则，action=remove 传 id 删除。")
+                    })
+                }
+            }
+
+            "add" -> {
+                if (guestPort !in 1..65535) {
+                    ToolOutcome("action=add 需要有效的 guest_port（1-65535），例如虚拟机里服务监听 8080 就传 8080。", true)
+                } else if (hostPort != 0 && hostPort !in 1024..65535) {
+                    ToolOutcome("host_port 需在 1024-65535 之间，或省略让系统自动分配。", true)
+                } else {
+                    val normalizedProto = proto.ifBlank { "tcp" }
+                    val ready = linux.ensureVmReady()
+                    if (ready.isFailure) {
+                        ToolOutcome("添加端口转发失败：虚拟机未就绪（${ready.exceptionOrNull()?.message ?: "未知原因"}）。", true)
+                    } else {
+                        linux.qemu.addPortForward(
+                            com.wizard.wmb.linux.runtime.PortForwardRequest(
+                                guestPort = guestPort,
+                                proto = normalizedProto,
+                                preferredHostPort = hostPort.takeIf { it > 0 },
+                                workspaceId = currentWorkspaceId(),
+                            ),
+                        ).fold(
+                            onSuccess = { rule ->
+                                ToolOutcome(
+                                    "已添加端口转发 ${rule.id}：${rule.proto} ${rule.hostAddr}:${rule.hostPort} → 虚拟机 ${rule.guestPort}\n" +
+                                        "预览地址：" + linux.portManager.previewUrl(rule) + "\n" +
+                                        "提示：转发只监听本机 127.0.0.1，请先用 shell 或 http 工具确认虚拟机内 ${rule.guestPort} 端口确实在监听；" +
+                                        "把预览地址交给用户即可在手机浏览器打开。",
+                                )
+                            },
+                            onFailure = { error ->
+                                ToolOutcome("添加端口转发失败：${error.message ?: error.javaClass.simpleName}", true)
+                            },
+                        )
+                    }
+                }
+            }
+
+            "remove" -> {
+                if (id.isBlank()) {
+                    ToolOutcome("action=remove 需要提供规则编号 id（用 action=list 查看）。", true)
+                } else {
+                    linux.qemu.removePortForward(id).fold(
+                        onSuccess = { ToolOutcome("已删除端口转发规则 $id。") },
+                        onFailure = { error ->
+                            ToolOutcome("删除端口转发失败：${error.message ?: error.javaClass.simpleName}", true)
+                        },
+                    )
+                }
+            }
+
+            else -> ToolOutcome("action 只能是 list、add、remove。", true)
+        }
+        return withEngineFooter(outcome, RuntimeEngine.QEMU_VM)
+    }
+
     override suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome {
         return when (action.trim().lowercase(Locale.ROOT)) {
             "create" -> {
@@ -5292,7 +4679,7 @@ class AgentToolHost(
             "write" -> {
                 val json = TodoList.encode(items, explanation, System.currentTimeMillis())
                 // 容器里的 /root 就是宿主工作区目录，待办清单直接写宿主 .wizard/todo.json，
-                // 不再为一次写入去 proot 里 fork base64/mkdir 子进程（繁忙时很容易 30 秒超时）
+                // 不再为一次写入启动额外子进程（繁忙时很容易 30 秒超时）
                 val writeError = withContext(Dispatchers.IO) {
                     runCatching {
                         val dir = File(linux.workDir(currentWorkspaceId()), ".wizard")

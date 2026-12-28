@@ -34,6 +34,7 @@ import com.wizard.wmb.linux.runtime.ServiceInfo
 import com.wizard.wmb.linux.runtime.WorkspaceShareMode
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +57,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 
 private class VmStartException(
     val code: RuntimeErrorCode,
@@ -93,9 +95,22 @@ class QemuVmRuntime(
     private var process: QemuProcess? = null
     private var heartbeatJob: Job? = null
     private var exitWatcherJob: Job? = null
+    private var restartJob: Job? = null
     private var activeConfig: RuntimeConfig = configProvider()
     private var activeImageVersion: String = "rootfs"
     private var lastReadyStartedAt: Long = 0L
+
+    /** 自动重启策略：3 次/10 分钟，指数退避。用户主动停止后关闭。 */
+    private val restartPolicy = VmRestartPolicy()
+    @Volatile private var autoRestartEnabled = false
+
+    /** 活跃 Guest 会话；Guest Agent 重连后按 jobId 重新附着，恢复未完成的输出流。 */
+    private val activeSessions = ConcurrentHashMap<String, QemuExecSession>()
+
+    private val procSampler = HostProcessSampler()
+    @Volatile private var lastBootTimings: VmBootTimings? = null
+    @Volatile private var lastCrashInfo: VmCrashInfo? = null
+    @Volatile private var lastHeartbeatRttMs: Long? = null
 
     /** 启动前调用一次，把初始状态从 NotInstalled 校正为 Stopped；不自动启动 VM。 */
     suspend fun refreshStatus() = withContext(Dispatchers.IO) {
@@ -119,6 +134,11 @@ class QemuVmRuntime(
         if (process?.exitCodeFlow?.value == null && process != null) {
             return@withLock Result.failure(IllegalStateException("虚拟机进程仍在运行：${_state.value}"))
         }
+        // 用户显式启动：清空自动重启计数与待执行的退避任务
+        restartJob?.cancel()
+        restartJob = null
+        autoRestartEnabled = false
+        restartPolicy.reset()
         try {
             doStart()
             Result.success(Unit)
@@ -135,6 +155,7 @@ class QemuVmRuntime(
     }
 
     private suspend fun doStart() {
+        val startedAt = System.currentTimeMillis()
         val requested = configProvider()
         _state.value = RuntimeState.Preparing(PreparePhase.LOCKING, "单实例检查")
         val status = imageManager.status()
@@ -152,10 +173,12 @@ class QemuVmRuntime(
         } else {
             activeImageVersion = status.activeVersion ?: "rootfs"
         }
+        val imageReadyAt = System.currentTimeMillis()
 
         _state.value = RuntimeState.Preparing(PreparePhase.CHECKING_DISKS, "检查数据盘")
         imageManager.ensureDataDisk(requested.dataDiskSizeBytes)
             .getOrElse { throw VmStartException(RuntimeErrorCode.DISK_ALLOC_FAILED, "准备数据盘失败：${it.message}") }
+        val dataDiskReadyAt = System.currentTimeMillis()
 
         _state.value = RuntimeState.Preparing(PreparePhase.PREPARING_WORKSPACE, requested.workspaceMode.label())
         when (val access = shareManager.checkAccess(requested.workspaceMode)) {
@@ -169,6 +192,7 @@ class QemuVmRuntime(
         val tunedByPolicy = policy.beforeStart(requested, metrics)
         val effective = coexistence.adjustForCoexistence(tunedByPolicy, metrics)
         activeConfig = effective
+        val workspaceReadyAt = System.currentTimeMillis()
 
         val paths = imageManager.paths()
         listOf(paths.runDir, paths.logsDir).forEach { it.mkdirs() }
@@ -193,17 +217,19 @@ class QemuVmRuntime(
             PreparePhase.STARTING_QEMU,
             "${effective.vcpu} vCPU · ${effective.memoryMb} MB",
         )
-        val bootStartedAt = System.currentTimeMillis()
+        val launchedAt = System.currentTimeMillis()
         val launched = try {
             launcher.start(spec)
         } catch (t: Throwable) {
             throw VmStartException(RuntimeErrorCode.QEMU_LAUNCH_FAILED, "QEMU 进程启动失败：${t.message}", logTail())
         }
+        val spawnedAt = System.currentTimeMillis()
         process = launched
-        _state.value = RuntimeState.Booting(bootStartedAt, 0L)
+        _state.value = RuntimeState.Booting(launchedAt, 0L)
         startExitWatcher(launched)
 
-        waitForKernelReady(launched, bootStartedAt, paths)
+        waitForKernelReady(launched, launchedAt, paths)
+        val kernelReadyAt = System.currentTimeMillis()
 
         // QMP 建连与状态确认
         try {
@@ -217,6 +243,7 @@ class QemuVmRuntime(
         } catch (t: Throwable) {
             throw VmStartException(RuntimeErrorCode.QEMU_LAUNCH_FAILED, "QMP 建连失败：${t.message}", logTail())
         }
+        val qmpReadyAt = System.currentTimeMillis()
 
         // Guest Agent 握手
         val hello = try {
@@ -224,12 +251,14 @@ class QemuVmRuntime(
         } catch (t: Throwable) {
             throw VmStartException(RuntimeErrorCode.AGENT_TIMEOUT, "Guest Agent 未就绪：${t.message}", logTail())
         }
+        val agentReadyAt = System.currentTimeMillis()
         val workspaceMounted = hello.optBoolean("workspaceMounted", true)
         val dataMounted = hello.optBoolean("dataMounted", true)
         if (!workspaceMounted) {
             throw VmStartException(RuntimeErrorCode.WORKSPACE_MOUNT_FAILED, "guest 9p 共享工作区挂载失败", logTail())
         }
-        ensureDataDiskMounted(dataMounted)
+        prepareGuestDataDisk(dataMounted)
+        val dataLayoutReadyAt = System.currentTimeMillis()
         runCatching {
             agent.requestOk(
                 GuestAgentProtocol.METHOD_SYSTEM_SYNC_CLOCK,
@@ -248,50 +277,75 @@ class QemuVmRuntime(
                 runCatching { portManager.remove(rule.id) }
             }
         }
+        val portsRestoredAt = System.currentTimeMillis()
 
         val now = System.currentTimeMillis()
         lastReadyStartedAt = now
+        lastBootTimings = VmBootTimings(
+            bootedAtMs = now,
+            imagePrepareMs = imageReadyAt - startedAt,
+            dataDiskMs = dataDiskReadyAt - imageReadyAt,
+            workspaceMs = workspaceReadyAt - dataDiskReadyAt,
+            qemuSpawnMs = spawnedAt - launchedAt,
+            kernelBootMs = kernelReadyAt - launchedAt,
+            qmpConnectMs = qmpReadyAt - kernelReadyAt,
+            agentHandshakeMs = agentReadyAt - qmpReadyAt,
+            dataLayoutMs = dataLayoutReadyAt - agentReadyAt,
+            portRestoreMs = portsRestoredAt - dataLayoutReadyAt,
+            totalMs = now - startedAt,
+        )
+        lastHeartbeatRttMs = null
+        autoRestartEnabled = true
         _state.value = RuntimeState.Ready(
-            startedAtMs = bootStartedAt,
+            startedAtMs = launchedAt,
             imageVersion = activeImageVersion,
             workspaceMode = effective.workspaceMode,
         )
         startHeartbeat()
         policy.onStateChanged(_state.value, metricsProvider())
-        WizardLogger.i("QemuVmRuntime", "QEMU 虚拟机就绪：${now - bootStartedAt}ms，image=$activeImageVersion，mode=${effective.workspaceMode.id}")
+        WizardLogger.i("QemuVmRuntime", "QEMU 虚拟机就绪：${now - launchedAt}ms，image=$activeImageVersion，mode=${effective.workspaceMode.id}")
     }
 
     /**
-     * 1.3.0 数据盘模板最初没有写入 .wmb-data 标记，旧 Guest Agent 会把已挂载的 /data
-     * 误报为 dataMounted=false。这里先在 guest 内确认 /data 确实在 /proc/mounts 中，
-     * 再补齐两个数据布局标记并复核；初始镜像已装好的设备无需重新下载 196MB 系统盘。
+     * 每次启动后重建数据盘持久化布局（MySQL/PostgreSQL/网站/配置/内置记忆库 bind mount），
+     * 并兼容 1.3.0 旧数据盘模板缺少标记、旧 Guest Agent 误报 dataMounted=false 的情况。
+     * 绑定挂载不跨重启保留，但数据保存在 /data，脚本幂等执行即可恢复。
      */
-    private suspend fun ensureDataDiskMounted(reportedDataMounted: Boolean) {
-        if (reportedDataMounted) return
-        val script = "if ! grep -q ' /data ' /proc/mounts 2>/dev/null; then exit 42; fi; " +
-            "mkdir -p /data || exit 43; " +
-            "[ -f /data/.wmb-data ] || printf 'phase1\\n' > /data/.wmb-data || exit 44; " +
-            "[ -f /data/.wmb-vm-data.json ] || printf '{\"format\":1,\"createdBy\":\"wmb-guest\"}\\n' > /data/.wmb-vm-data.json || exit 45; " +
-            "echo data-marker-repaired"
+    private suspend fun prepareGuestDataDisk(reportedDataMounted: Boolean) {
+        if (!reportedDataMounted) {
+            WizardLogger.i("QemuVmRuntime", "guest 报告 dataMounted=false，执行数据盘修复与布局重建")
+        }
         val result = runCatching {
             agent.requestOk(
                 GuestAgentProtocol.METHOD_EXEC_RUN,
                 JSONObject()
-                    .put("argv", JSONArray().put("/bin/sh").put("-c").put(script))
-                    .put("timeoutMs", 5_000),
-                timeoutMs = 8_000,
+                    .put("argv", JSONArray().put("/bin/sh").put("-c").put(DataDiskLayout.SCRIPT))
+                    .put("timeoutMs", 30_000),
+                timeoutMs = 45_000,
             )
-        }.getOrNull()
-        if (result == null || result.optInt("exitCode", -1) != 0) {
-            throw VmStartException(RuntimeErrorCode.DISK_ALLOC_FAILED, "guest 数据盘未挂载", logTail())
+        }.getOrElse { error ->
+            throw VmStartException(
+                RuntimeErrorCode.DISK_ALLOC_FAILED,
+                "guest 数据盘布局初始化失败：${error.message ?: error.javaClass.simpleName}",
+                logTail(),
+            )
+        }
+        val exitCode = result.optInt("exitCode", -1)
+        if (exitCode != 0) {
+            val detail = result.optString("stderr").ifBlank { result.optString("stdout") }.trim().takeLast(500)
+            throw VmStartException(
+                RuntimeErrorCode.DISK_ALLOC_FAILED,
+                "guest 数据盘持久化目录挂载失败（退出码 $exitCode）" + if (detail.isNotEmpty()) "：$detail" else "",
+                logTail(),
+            )
         }
         val info = runCatching {
-            agent.requestOk(GuestAgentProtocol.METHOD_SYSTEM_INFO, timeoutMs = 5_000)
+            agent.requestOk(GuestAgentProtocol.METHOD_SYSTEM_INFO, timeoutMs = 8_000)
         }.getOrNull()
         if (info?.optBoolean("dataMounted", false) != true) {
             throw VmStartException(RuntimeErrorCode.DISK_ALLOC_FAILED, "guest 数据盘挂载状态确认失败", logTail())
         }
-        WizardLogger.i("QemuVmRuntime", "已补齐 guest 数据盘缺失的元数据标记")
+        WizardLogger.i("QemuVmRuntime", "guest 数据盘持久化布局已就绪")
     }
 
     private suspend fun waitForKernelReady(launched: QemuProcess, bootStartedAt: Long, paths: VmPaths) {
@@ -345,15 +399,21 @@ class QemuVmRuntime(
                 delay(HEARTBEAT_INTERVAL_MS)
                 val current = _state.value
                 if (current !is RuntimeState.Ready && current !is RuntimeState.Degraded) break
+                val pingStarted = System.currentTimeMillis()
                 val ok = runCatching { agent.ping("hb", 4_000); true }.getOrDefault(false)
                 if (ok) {
                     failures = 0
+                    lastHeartbeatRttMs = System.currentTimeMillis() - pingStarted
                     if (_state.value is RuntimeState.Degraded) {
                         _state.value = RuntimeState.Ready(
                             startedAtMs = lastReadyStartedAt,
                             imageVersion = activeImageVersion,
                             workspaceMode = activeConfig.workspaceMode,
                         )
+                        reattachSessions()
+                    } else if (hasDetachedSessions()) {
+                        // 上一次断线期间恢复失败的会话在后续心跳里继续重试
+                        reattachSessions()
                     }
                     continue
                 }
@@ -363,22 +423,58 @@ class QemuVmRuntime(
                     WizardLogger.w("QemuVmRuntime", "Guest Agent 心跳连续超时，进入 Degraded 并尝试重连")
                 }
                 if (_state.value is RuntimeState.Degraded) {
+                    val connectStarted = System.currentTimeMillis()
                     val reconnected = runCatching {
                         agent.connect(imageManager.paths().agentSocket, 3_000)
                         true
                     }.getOrDefault(false)
                     if (reconnected) {
                         failures = 0
+                        lastHeartbeatRttMs = System.currentTimeMillis() - connectStarted
                         _state.value = RuntimeState.Ready(
                             startedAtMs = lastReadyStartedAt,
                             imageVersion = activeImageVersion,
                             workspaceMode = activeConfig.workspaceMode,
                         )
+                        reattachSessions()
                         WizardLogger.i("QemuVmRuntime", "Guest Agent 重连成功，恢复 Ready")
                     }
                 }
             }
         }
+    }
+
+    private fun hasDetachedSessions(): Boolean = activeSessions.values.any { it.needsReattach() }
+
+    /** Guest Agent 重连后按已消费 seq 重新附着仍然存活的 job，补齐断线期间丢失的输出。 */
+    private suspend fun reattachSessions() {
+        val sessions = activeSessions.values.toList()
+        if (sessions.isEmpty()) return
+        var restored = 0
+        for (session in sessions) {
+            val jobId = session.jobId ?: continue
+            if (!session.needsReattach()) continue
+            val ok = runCatching { session.reattach() }.getOrElse { error ->
+                if ((error as? GuestAgentException)?.code == "JOB_NOT_FOUND") {
+                    session.fail("Guest Agent 重连后未找到任务 $jobId，任务已随旧连接丢失")
+                } else {
+                    WizardLogger.w("QemuVmRuntime", "重新附着会话 $jobId 失败：${error.message ?: error.javaClass.simpleName}")
+                }
+                false
+            }
+            if (ok) restored++
+        }
+        if (restored > 0) WizardLogger.i("QemuVmRuntime", "Guest Agent 重连后已恢复 $restored/${sessions.size} 个会话")
+    }
+
+    private fun failActiveSessions(reason: String) {
+        val sessions = activeSessions.values.toList()
+        activeSessions.clear()
+        sessions.forEach { runCatching { it.fail(reason) } }
+    }
+
+    private fun releaseActiveSessions() {
+        activeSessions.clear()
     }
 
     private fun startExitWatcher(launched: QemuProcess) {
@@ -388,16 +484,139 @@ class QemuVmRuntime(
             if (process !== launched) return@launch
             val current = _state.value
             if (current is RuntimeState.Stopping || current is RuntimeState.Stopped || current is RuntimeState.Error) return@launch
-            _state.value = RuntimeState.Error(
-                code = RuntimeErrorCode.QEMU_CRASHED,
-                message = "QEMU 进程异常退出（exit=$code）",
-                recoverable = true,
-                detail = logTail(),
-            )
+            process = null
+            heartbeatJob?.cancel()
             runCatching { agent.close() }
             runCatching { qmp.close() }
             releasePortLeases()
+            failActiveSessions("QEMU 进程异常退出（exit=$code）")
+            handleUnexpectedExit(code, current)
         }
+    }
+
+    /**
+     * QEMU 在运行期非预期退出：写入崩溃诊断记录，按 [VmRestartPolicy] 做有限自动重启；
+     * 超过窗口上限或遇到不可恢复错误时进入 ERROR 并给出原因，不再无限重启。
+     */
+    private suspend fun handleUnexpectedExit(exitCode: Int, stateBefore: RuntimeState) {
+        val now = System.currentTimeMillis()
+        val detail = logTail().takeLast(1500)
+        val uptimeMs = if (lastReadyStartedAt > 0L) (now - lastReadyStartedAt).coerceAtLeast(0L) else 0L
+        if (!autoRestartEnabled) {
+            val crash = VmCrashInfo(
+                atMs = now,
+                exitCode = exitCode,
+                stateBefore = stateDescription(stateBefore),
+                uptimeMs = uptimeMs,
+                attempt = 0,
+                restartDelayMs = null,
+                message = "QEMU 进程异常退出（exit=$exitCode）",
+                detail = detail,
+            )
+            lastCrashInfo = crash
+            runCatching { diagnostics.recordCrash(crash) }
+            _state.value = RuntimeState.Error(
+                code = RuntimeErrorCode.QEMU_CRASHED,
+                message = "QEMU 进程异常退出（exit=$exitCode）",
+                recoverable = true,
+                detail = detail,
+            )
+            return
+        }
+        val delayMs = restartPolicy.nextRestartDelayMs(now)
+        val attempt = restartPolicy.attemptsInWindow(now)
+        val crash = VmCrashInfo(
+            atMs = now,
+            exitCode = exitCode,
+            stateBefore = stateDescription(stateBefore),
+            uptimeMs = uptimeMs,
+            attempt = attempt,
+            restartDelayMs = delayMs,
+            message = "QEMU 进程异常退出（exit=$exitCode）",
+            detail = detail,
+        )
+        lastCrashInfo = crash
+        runCatching { diagnostics.recordCrash(crash) }
+        if (delayMs == null) {
+            val limitMinutes = restartPolicy.windowMs / 60_000L
+            _state.value = RuntimeState.Error(
+                code = RuntimeErrorCode.QEMU_CRASHED,
+                message = "QEMU 进程异常退出（exit=$exitCode），${limitMinutes} 分钟内已自动重启 ${restartPolicy.maxRestarts} 次，停止自动重启",
+                recoverable = false,
+                detail = detail,
+            )
+            WizardLogger.e("QemuVmRuntime", "QEMU 异常退出（exit=$exitCode），自动重启次数已达上限，停止重启")
+            return
+        }
+        WizardLogger.w(
+            "QemuVmRuntime",
+            "QEMU 异常退出（exit=$exitCode），${delayMs}ms 后自动重启（第 $attempt/${restartPolicy.maxRestarts} 次）",
+        )
+        val seconds = String.format(java.util.Locale.US, "%.1f", delayMs / 1000.0)
+        _state.value = RuntimeState.Preparing(
+            PreparePhase.STARTING_QEMU,
+            "QEMU 异常退出（exit=$exitCode），${seconds} 秒后自动重启（$attempt/${restartPolicy.maxRestarts}）",
+        )
+        scheduleAutoRestart(delayMs)
+    }
+
+    private fun scheduleAutoRestart(delayMs: Long) {
+        restartJob?.cancel()
+        restartJob = scope.launch(Dispatchers.IO) {
+            delay(delayMs)
+            val result = opMutex.withLock {
+                val current = _state.value
+                if (!autoRestartEnabled || process != null ||
+                    current !is RuntimeState.Preparing || current.phase != PreparePhase.STARTING_QEMU
+                ) {
+                    return@withLock null
+                }
+                try {
+                    doStart()
+                    Result.success(Unit)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (t: Throwable) {
+                    WizardLogger.w("QemuVmRuntime", "自动重启失败：${t.message}", t)
+                    cleanupFailedStart()
+                    Result.failure(t)
+                }
+            } ?: return@launch
+            if (result.isFailure) {
+                val error = result.exceptionOrNull() ?: return@launch
+                val code = (error as? VmStartException)?.code ?: RuntimeErrorCode.QEMU_LAUNCH_FAILED
+                val message = error.message ?: "自动重启失败"
+                if (!autoRestartEnabled || code in FATAL_AUTO_RESTART_CODES) {
+                    _state.value = RuntimeState.Error(code, "自动重启失败：$message", recoverable = true, detail = logTail())
+                    return@launch
+                }
+                handleRestartFailure(code, message)
+            }
+        }
+    }
+
+    private suspend fun handleRestartFailure(code: RuntimeErrorCode, message: String) {
+        val now = System.currentTimeMillis()
+        val delayMs = restartPolicy.nextRestartDelayMs(now)
+        val attempt = restartPolicy.attemptsInWindow(now)
+        if (delayMs == null || !autoRestartEnabled) {
+            val limitMinutes = restartPolicy.windowMs / 60_000L
+            _state.value = RuntimeState.Error(
+                code = code,
+                message = "自动重启失败：$message；${limitMinutes} 分钟内已自动重启 ${restartPolicy.maxRestarts} 次，停止自动重启",
+                recoverable = true,
+                detail = logTail(),
+            )
+            WizardLogger.e("QemuVmRuntime", "自动重启失败且已达上限：$message")
+            return
+        }
+        WizardLogger.w("QemuVmRuntime", "自动重启失败（$message），${delayMs}ms 后重试（第 $attempt/${restartPolicy.maxRestarts} 次）")
+        val seconds = String.format(java.util.Locale.US, "%.1f", delayMs / 1000.0)
+        _state.value = RuntimeState.Preparing(
+            PreparePhase.STARTING_QEMU,
+            "自动重启失败（${message.take(80)}），${seconds} 秒后重试（$attempt/${restartPolicy.maxRestarts}）",
+        )
+        scheduleAutoRestart(delayMs)
     }
 
     private fun cleanupFailedStart() {
@@ -405,6 +624,7 @@ class QemuVmRuntime(
         exitWatcherJob?.cancel()
         val p = process
         process = null
+        failActiveSessions("虚拟机启动失败")
         scope.launch(Dispatchers.IO) {
             runCatching { agent.close() }
             runCatching { qmp.close() }
@@ -425,9 +645,15 @@ class QemuVmRuntime(
     }
 
     override suspend fun stop(graceful: Boolean): Result<Unit> = opMutex.withLock {
+        // 用户主动停止：取消待执行的自动重启并清空重启计数，避免与停机竞态
+        autoRestartEnabled = false
+        restartJob?.cancel()
+        restartJob = null
+        restartPolicy.reset()
         val current = _state.value
         if (current is RuntimeState.Stopped || current is RuntimeState.NotInstalled) {
             if (process != null) forceKillProcess()
+            failActiveSessions("虚拟机已停止")
             return@withLock Result.success(Unit)
         }
         _state.value = RuntimeState.Stopping(graceful)
@@ -455,7 +681,9 @@ class QemuVmRuntime(
         runCatching { agent.close() }
         runCatching { qmp.close() }
         releasePortLeases()
+        failActiveSessions("虚拟机已停止")
         process = null
+        lastHeartbeatRttMs = null
         val now = System.currentTimeMillis()
         _state.value = RuntimeState.Stopped(now)
         policy.onStateChanged(_state.value, metricsProvider())
@@ -553,17 +781,20 @@ class QemuVmRuntime(
         val stdinId = result.optInt("stdinStreamId", 0)
         val stdoutId = result.optInt("stdoutStreamId", 0)
         val stderrId = result.optInt("stderrStreamId", 0)
-        return QemuExecSession(
+        val session = QemuExecSession(
             client = agent,
             engine = RuntimeEngine.QEMU_VM,
             jobId = jobId,
             pid = pid,
-            stdinStreamId = stdinId,
-            stdoutStreamId = stdoutId,
-            stderrStreamId = if (stdoutId == stderrId) 0 else stderrId,
+            initialStdinStreamId = stdinId,
+            initialStdoutStreamId = stdoutId,
+            initialStderrStreamId = if (stdoutId == stderrId) 0 else stderrId,
             tty = tty,
             scope = scope,
+            onFinished = { finishedJobId -> activeSessions.remove(finishedJobId) },
         )
+        activeSessions[jobId] = session
+        return session
     }
 
     override suspend fun listJobs(): List<JobInfo> {
@@ -603,8 +834,28 @@ class QemuVmRuntime(
         )
     }
 
-    override suspend fun attachJob(jobId: String): Result<ExecSession> =
-        Result.failure(UnsupportedOperationException("Phase 1 暂不支持宿主重连后的任务附着，将在 Phase 2 实现"))
+    override suspend fun attachJob(jobId: String): Result<ExecSession> = runCatching {
+        if (jobId.isBlank()) throw IllegalArgumentException("jobId 不能为空")
+        if (_state.value !is RuntimeState.Ready && _state.value !is RuntimeState.Degraded) {
+            throw IllegalStateException("虚拟机未就绪：${stateDescription(_state.value)}")
+        }
+        val existing = activeSessions[jobId]
+        if (existing != null && !existing.isFinished()) {
+            // 已经附着且存活的会话：Agent 刚重连时先尝试补传断线期间输出，再返回同一会话
+            if (existing.needsReattach()) existing.reattach()
+            existing
+        } else {
+            val session = QemuExecSession.attach(
+                client = agent,
+                engine = RuntimeEngine.QEMU_VM,
+                jobId = jobId,
+                scope = scope,
+                onFinished = { finishedJobId -> activeSessions.remove(finishedJobId) },
+            )
+            activeSessions[jobId] = session
+            session
+        }
+    }
 
     override suspend fun signalJob(jobId: String, signal: String): Result<Unit> = runCatching {
         if (_state.value !is RuntimeState.Ready && _state.value !is RuntimeState.Degraded) {
@@ -828,7 +1079,113 @@ class QemuVmRuntime(
 
     override suspend fun logs(tail: Int): List<RuntimeLogEntry> = diagnostics.logs(tail)
 
-    override suspend fun exportDiagnostics(): Result<File> = diagnostics.exportDiagnostics()
+    override suspend fun exportDiagnostics(): Result<File> = withContext(Dispatchers.IO) {
+        diagnostics.exportDiagnostics(diagnosticsSummary())
+    }
+
+    /** 运行时指标快照：宿主 QEMU 进程占用、guest 内存/磁盘、端口、活跃会话、心跳延迟与重启信息。 */
+    suspend fun metrics(): VmRuntimeMetrics = withContext(Dispatchers.IO) {
+        val current = _state.value
+        val readyLike = current is RuntimeState.Ready || current is RuntimeState.Degraded
+        val info = if (readyLike) {
+            runCatching {
+                withTimeout(3_000) { agent.requestOk(GuestAgentProtocol.METHOD_SYSTEM_INFO, timeoutMs = 3_000) }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val usage = procSampler.sample(process?.pid)
+        val ports = runCatching { portManager.list() }.getOrDefault(emptyList())
+        VmRuntimeMetrics(
+            stateLabel = stateDescription(current),
+            pid = process?.pid?.takeIf { it > 0 },
+            hostRssBytes = usage.rssBytes,
+            hostCpuPercent = usage.cpuPercent,
+            guestMemoryTotalBytes = info?.optLong("memoryTotalBytes", 0L)?.takeIf { it > 0L },
+            guestMemoryAvailableBytes = info?.optLong("memoryAvailableBytes", 0L)?.takeIf { it > 0L },
+            guestDiskDataUsedBytes = info?.optLong("diskDataUsedBytes", 0L)?.takeIf { it > 0L || info.has("diskDataUsedBytes") },
+            guestDiskDataTotalBytes = info?.optLong("diskDataTotalBytes", 0L)?.takeIf { it > 0L },
+            guestUptimeMs = info?.optLong("uptimeMs", 0L)?.takeIf { it > 0L },
+            portRuleCount = ports.size,
+            activeSessionCount = activeSessions.size,
+            agentRttMs = lastHeartbeatRttMs,
+            restartsInWindow = restartPolicy.attemptsInWindow(),
+            lastBoot = lastBootTimings,
+            lastCrash = lastCrashInfo,
+        )
+    }
+
+    suspend fun recentCrashes(limit: Int = 10): List<VmCrashInfo> = diagnostics.recentCrashes(limit)
+
+    private suspend fun diagnosticsSummary(): JSONObject {
+        val metrics = runCatching { withTimeout(4_000) { metrics() } }.getOrNull()
+        return JSONObject().apply {
+            put("state", stateDescription(_state.value))
+            put("imageVersion", activeImageVersion)
+            put("workspaceMode", activeConfig.workspaceMode.id)
+            put("pid", process?.pid ?: JSONObject.NULL)
+            put("autoRestartEnabled", autoRestartEnabled)
+            put("restartAttemptsInWindow", restartPolicy.attemptsInWindow())
+            if (metrics != null) put("metrics", metrics.toJson())
+            lastBootTimings?.let { put("lastBoot", it.toJson()) }
+            lastCrashInfo?.let { put("lastCrash", it.toJson()) }
+        }
+    }
+
+    /** 当前数据盘文件容量（字节），用于扩容 UI 展示 */
+    suspend fun dataDiskBytes(): Long = imageManager.status().dataDiskBytes
+
+    /**
+     * 扩展数据盘并在虚拟机运行时尝试在线生效：
+     * 1. 扩大宿主数据盘文件；
+     * 2. QMP block_resize 通知 QEMU 更新块设备容量；
+     * 3. guest 内直接对 /data 设备执行 resize2fs（ext4 支持在线扩容）。
+     * 在线步骤失败不视为致命：文件已扩大，下次启动 initramfs 会自动 resize2fs。
+     */
+    suspend fun resizeDataDisk(newSizeBytes: Long): Result<String> = opMutex.withLock {
+        val current = imageManager.status().dataDiskBytes
+        if (newSizeBytes <= current) {
+            return@withLock Result.failure(IllegalArgumentException("目标容量必须大于当前数据盘容量"))
+        }
+        imageManager.resizeDataDisk(newSizeBytes).getOrElse { return@withLock Result.failure(it) }
+        val targetText = newSizeBytes.toString()
+        if (_state.value !is RuntimeState.Ready) {
+            return@withLock Result.success("数据盘已扩展到 $targetText 字节，虚拟机下次启动时会自动扩展文件系统。")
+        }
+        val qmpResult = runCatching { qmp.blockResize("data", newSizeBytes).getOrThrow() }
+        if (qmpResult.isFailure) {
+            val reason = qmpResult.exceptionOrNull()?.message ?: "未知原因"
+            WizardLogger.w("QemuVmRuntime", "QMP block_resize 失败，将在下次启动时生效：$reason")
+            return@withLock Result.success(
+                "数据盘已扩展到 $targetText 字节，但热更新块设备容量失败（$reason）；重启虚拟机后会自动扩展文件系统。",
+            )
+        }
+        val script = "dev=\$(awk '\$2==\"/data\"{print \$1}' /proc/mounts | head -n1); " +
+            "[ -n \"\$dev\" ] || { echo data-device-not-found; exit 41; }; " +
+            "resize2fs \"\$dev\" 2>&1"
+        val guestResult = runCatching {
+            val result = agent.requestOk(
+                GuestAgentProtocol.METHOD_EXEC_RUN,
+                JSONObject()
+                    .put("argv", JSONArray().put("/bin/sh").put("-c").put(script))
+                    .put("timeoutMs", 30_000),
+                timeoutMs = 40_000,
+            )
+            val exitCode = result.optInt("exitCode", -1)
+            if (exitCode != 0) {
+                error(result.optString("stderr").ifBlank { result.optString("stdout") }.trim().takeLast(300))
+            }
+            result.optString("stdout").trim()
+        }
+        if (guestResult.isFailure) {
+            val reason = guestResult.exceptionOrNull()?.message ?: "未知原因"
+            WizardLogger.w("QemuVmRuntime", "guest 在线 resize2fs 失败，将在下次启动时生效：$reason")
+            return@withLock Result.success(
+                "数据盘已扩展到 $targetText 字节，但在线扩展文件系统失败（$reason）；重启虚拟机后会自动扩展文件系统。",
+            )
+        }
+        Result.success("数据盘已在线扩容到 $targetText 字节，文件系统已同步扩展。")
+    }
 
     override suspend fun setBalloon(targetBytes: Long): Result<Unit> = runCatching {
         if (_state.value !is RuntimeState.Ready) throw IllegalStateException("虚拟机未就绪")
@@ -870,81 +1227,218 @@ class QemuVmRuntime(
         const val BOOT_TIMEOUT_MS = 90_000L
         const val GRACEFUL_SHUTDOWN_MS = 8_000L
         const val HEARTBEAT_INTERVAL_MS = 5_000L
+        private val FATAL_AUTO_RESTART_CODES = setOf(
+            RuntimeErrorCode.IMAGE_MISSING,
+            RuntimeErrorCode.IMAGE_CORRUPT,
+            RuntimeErrorCode.DISK_ALLOC_FAILED,
+            RuntimeErrorCode.WORKSPACE_UNAVAILABLE,
+            RuntimeErrorCode.WORKSPACE_MOUNT_FAILED,
+        )
     }
 }
 
 /**
  * QEMU Guest 内的一个执行会话：stdout/stderr 流帧 → ExecEvent；
  * 退出码来自 job.wait；支持 stdin、信号与窗口大小调整。
+ *
+ * Guest Agent 断线时不立即终结会话：保留已消费的流字节位置等待运行时重连，
+ * 重连后通过 job.attach 补齐环形缓冲中的缺失输出并继续接收实时流。
  */
 class QemuExecSession(
     private val client: GuestAgentClient,
     override val engine: RuntimeEngine,
     override val jobId: String?,
     private val pid: Int,
-    private val stdinStreamId: Int,
-    private val stdoutStreamId: Int,
-    private val stderrStreamId: Int,
+    initialStdinStreamId: Int,
+    initialStdoutStreamId: Int,
+    initialStderrStreamId: Int,
     val tty: Boolean,
     private val scope: CoroutineScope,
+    initialAttach: JobAttachPlan? = null,
+    private val onFinished: (String?) -> Unit = {},
 ) : PtySession {
     override val id: String = "qemu-" + (jobId ?: System.currentTimeMillis())
     private val channel = Channel<ExecEvent>(Channel.UNLIMITED)
     override val events: Flow<ExecEvent> = channel.receiveAsFlow()
-    private val exitDeferred = kotlinx.coroutines.CompletableDeferred<ExecExit>()
-    private val pumpJob: Job
+    private val exitDeferred = CompletableDeferred<ExecExit>()
+
+    private val stateLock = Any()
+    @Volatile private var stdinStreamId = initialStdinStreamId
+    @Volatile private var stdoutStreamId = initialStdoutStreamId
+    @Volatile private var stderrStreamId = if (initialStderrStreamId == initialStdoutStreamId) 0 else initialStderrStreamId
+    private var stdoutConsumed = 0L
+    private var stderrConsumed = 0L
+    @Volatile private var finished = false
+    @Volatile private var detached = false
+    @Volatile private var pumpJob: Job? = null
+    private val pumpMutex = Mutex()
 
     init {
         channel.trySend(ExecEvent.Started(jobId ?: id, pid))
-        pumpJob = scope.launch(Dispatchers.IO) {
-            try {
-                val collectors = mutableListOf<Job>()
-                if (stdoutStreamId > 0) {
-                    collectors += launch {
-                        client.stream(stdoutStreamId).frames.collect { frame ->
-                            when (frame) {
-                                is WagStreamFrame.Data -> channel.trySend(ExecEvent.Stdout(frame.bytes))
-                                WagStreamFrame.End -> Unit
-                                is WagStreamFrame.Error -> channel.trySend(ExecEvent.Error("STREAM_ERROR", frame.message))
-                            }
-                        }
-                    }
-                }
-                if (stderrStreamId > 0 && stderrStreamId != stdoutStreamId) {
-                    collectors += launch {
-                        client.stream(stderrStreamId).frames.collect { frame ->
-                            when (frame) {
-                                is WagStreamFrame.Data -> channel.trySend(ExecEvent.Stderr(frame.bytes))
-                                WagStreamFrame.End -> Unit
-                                is WagStreamFrame.Error -> channel.trySend(ExecEvent.Error("STREAM_ERROR", frame.message))
-                            }
-                        }
-                    }
-                }
-                collectors.forEach { it.join() }
-                val waited = client.requestOk(
-                    GuestAgentProtocol.METHOD_JOB_WAIT,
-                    JSONObject().put("jobId", jobId ?: ""),
-                    timeoutMs = JOB_WAIT_TIMEOUT_MS,
-                )
-                val exitCode = waited.optInt("exitCode", -1)
-                val signal = if (waited.has("signal") && !waited.isNull("signal")) waited.optInt("signal") else null
-                channel.trySend(ExecEvent.Exited(exitCode, signal))
-                exitDeferred.complete(ExecExit(exitCode, signal))
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (t: Throwable) {
-                channel.trySend(ExecEvent.Error("EXEC_FAILED", t.message ?: t.javaClass.simpleName))
-                exitDeferred.complete(ExecExit(-1))
-            } finally {
-                channel.close()
+        if (jobId == null) {
+            finish(-1, null, "agent 未返回 jobId")
+        } else {
+            pumpJob = scope.launch(Dispatchers.IO) { runPump(initialAttach) }
+        }
+    }
+
+    fun isFinished(): Boolean = finished
+
+    /** 会话因 Guest Agent 断线暂停、等待重新附着。 */
+    fun needsReattach(): Boolean = !finished && detached
+
+    /**
+     * Guest Agent 重连后重新附着到 guest 内仍存活的 job：
+     * 上报已消费 seq，补发环形缓冲里缺失的输出（不足时上报 OutputGap），然后继续等待退出。
+     */
+    suspend fun reattach(timeoutMs: Long = 10_000): Boolean = pumpMutex.withLock {
+        if (finished) return@withLock true
+        val id = jobId ?: return@withLock false
+        val stdoutSeq: Long
+        val stderrSeq: Long
+        synchronized(stateLock) {
+            stdoutSeq = stdoutConsumed
+            stderrSeq = stderrConsumed
+        }
+        val response = client.requestOk(
+            GuestAgentProtocol.METHOD_JOB_ATTACH,
+            JSONObject()
+                .put("jobId", id)
+                .put("lastStdoutSeq", stdoutSeq)
+                .put("lastStderrSeq", stderrSeq),
+            timeoutMs = timeoutMs,
+        )
+        val plan = JobAttachPlanner.plan(response, stdoutSeq, stderrSeq)
+        val old = pumpJob
+        pumpJob = null
+        detached = false
+        old?.cancel()
+        runCatching { old?.join() }
+        if (finished) return@withLock true
+        pumpJob = scope.launch(Dispatchers.IO) { runPump(plan) }
+        true
+    }
+
+    /** 虚拟机停止或崩溃时终结会话：上报错误与退出码，避免上游永久等待。 */
+    fun fail(message: String) {
+        if (finished) return
+        pumpJob?.cancel()
+        finish(-1, null, message)
+    }
+
+    private suspend fun CoroutineScope.runPump(initial: JobAttachPlan?) {
+        val collectors = mutableListOf<Job>()
+        try {
+            if (initial != null) applyAttachPlan(initial)
+            val outId = stdoutStreamId
+            val errId = stderrStreamId
+            if (outId > 0) collectors += launch { collectStream(outId, stdout = true) }
+            if (errId > 0 && errId != outId) collectors += launch { collectStream(errId, stdout = false) }
+            val waited = client.requestOk(
+                GuestAgentProtocol.METHOD_JOB_WAIT,
+                JSONObject().put("jobId", jobId ?: ""),
+                timeoutMs = JOB_WAIT_TIMEOUT_MS,
+            )
+            // job.wait 响应可能先于最后一批 STREAM_DATA/STREAM_END 到达，短暂等待收集器排空
+            if (collectors.isNotEmpty()) {
+                withTimeoutOrNull(STREAM_DRAIN_TIMEOUT_MS) { collectors.forEach { it.join() } }
+            }
+            val exitCode = waited.optInt("exitCode", -1)
+            val signal = if (waited.has("signal") && !waited.isNull("signal")) waited.optInt("signal") else null
+            finish(exitCode, signal, null)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (t: Throwable) {
+            if (isAgentDisconnected(t)) {
+                // 不关闭通道：等待运行时重连后调用 reattach 恢复输出
+                detached = true
+            } else {
+                finish(-1, null, t.message ?: t.javaClass.simpleName)
+            }
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
+    }
+
+    private fun applyAttachPlan(plan: JobAttachPlan) {
+        stdinStreamId = plan.stdinStreamId
+        stdoutStreamId = plan.stdoutStreamId
+        stderrStreamId = plan.stderrStreamId
+        emitReplay("stdout", plan.stdout) { chunk -> channel.trySend(ExecEvent.Stdout(chunk)) }
+        emitReplay("stderr", plan.stderr) { chunk -> channel.trySend(ExecEvent.Stderr(chunk)) }
+    }
+
+    private fun emitReplay(stream: String, plan: StreamReplayPlan, emit: (ByteArray) -> Unit) {
+        if (plan.gapBytes > 0) channel.trySend(ExecEvent.OutputGap(stream, plan.gapBytes))
+        if (plan.replay.isNotEmpty()) emit(plan.replay)
+        synchronized(stateLock) {
+            if (stream == "stdout") {
+                stdoutConsumed = maxOf(stdoutConsumed, plan.consumedAfter)
+            } else {
+                stderrConsumed = maxOf(stderrConsumed, plan.consumedAfter)
             }
         }
     }
 
+    private suspend fun collectStream(streamId: Int, stdout: Boolean) {
+        try {
+            client.stream(streamId).frames.collect { frame ->
+                when (frame) {
+                    is WagStreamFrame.Data -> {
+                        val chunk = synchronized(stateLock) {
+                            val consumed = if (stdout) stdoutConsumed else stderrConsumed
+                            val gated = JobAttachPlanner.gateChunk(consumed, frame.seq, frame.bytes)
+                            if (gated != null) {
+                                if (stdout) stdoutConsumed = gated.consumedAfter else stderrConsumed = gated.consumedAfter
+                            }
+                            gated
+                        }
+                        if (chunk != null) {
+                            if (chunk.gapBytes > 0) {
+                                channel.trySend(ExecEvent.OutputGap(if (stdout) "stdout" else "stderr", chunk.gapBytes))
+                            }
+                            if (chunk.bytes.isNotEmpty()) {
+                                if (stdout) channel.trySend(ExecEvent.Stdout(chunk.bytes))
+                                else channel.trySend(ExecEvent.Stderr(chunk.bytes))
+                            }
+                        }
+                    }
+
+                    WagStreamFrame.End -> Unit
+                    is WagStreamFrame.Error -> return@collect
+                }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Throwable) {
+            // 读取流失败：由同一 pump 里的 job.wait 判断是断线（可恢复）还是会话失败
+        }
+    }
+
+    private fun isAgentDisconnected(t: Throwable): Boolean {
+        if (t is GuestAgentException) return t.code == "AGENT_DISCONNECTED"
+        val message = t.message ?: return false
+        return message.contains("Guest Agent 未连接") ||
+            message.contains("Guest Agent 客户端已关闭") ||
+            message.contains("Guest Agent 连接断开")
+    }
+
+    private fun finish(exitCode: Int, signal: Int?, errorMessage: String?) {
+        synchronized(stateLock) {
+            if (finished) return
+            finished = true
+        }
+        if (errorMessage != null) channel.trySend(ExecEvent.Error("EXEC_FAILED", errorMessage))
+        channel.trySend(ExecEvent.Exited(exitCode, signal))
+        exitDeferred.complete(ExecExit(exitCode, signal))
+        channel.close()
+        onFinished(jobId)
+    }
+
     override suspend fun writeStdin(bytes: ByteArray) {
-        if (stdinStreamId <= 0) return
-        client.writeStdin(stdinStreamId, bytes)
+        val id = stdinStreamId
+        if (id <= 0) return
+        client.writeStdin(id, bytes)
     }
 
     override suspend fun closeStdin() {
@@ -987,5 +1481,39 @@ class QemuExecSession(
 
     companion object {
         private const val JOB_WAIT_TIMEOUT_MS = 24L * 60 * 60 * 1000
+        private const val STREAM_DRAIN_TIMEOUT_MS = 1_500L
+
+        /** 重新附着到 Guest 内已有的 job：首次附着没有历史消费位置，直接补发环形缓冲内容。 */
+        suspend fun attach(
+            client: GuestAgentClient,
+            engine: RuntimeEngine,
+            jobId: String,
+            scope: CoroutineScope,
+            onFinished: (String?) -> Unit = {},
+            timeoutMs: Long = 10_000,
+        ): QemuExecSession {
+            val response = client.requestOk(
+                GuestAgentProtocol.METHOD_JOB_ATTACH,
+                JSONObject()
+                    .put("jobId", jobId)
+                    .put("lastStdoutSeq", 0L)
+                    .put("lastStderrSeq", 0L),
+                timeoutMs = timeoutMs,
+            )
+            val plan = JobAttachPlanner.plan(response, 0L, 0L)
+            return QemuExecSession(
+                client = client,
+                engine = engine,
+                jobId = jobId,
+                pid = plan.pid,
+                initialStdinStreamId = plan.stdinStreamId,
+                initialStdoutStreamId = plan.stdoutStreamId,
+                initialStderrStreamId = plan.stderrStreamId,
+                tty = plan.tty,
+                scope = scope,
+                initialAttach = plan,
+                onFinished = onFinished,
+            )
+        }
     }
 }

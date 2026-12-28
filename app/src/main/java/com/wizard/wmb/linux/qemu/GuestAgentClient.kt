@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 sealed interface WagStreamFrame {
-    data class Data(val bytes: ByteArray) : WagStreamFrame
+    data class Data(val bytes: ByteArray, val seq: Long = 0L) : WagStreamFrame
     data object End : WagStreamFrame
     data class Error(val message: String) : WagStreamFrame
 }
@@ -241,7 +241,8 @@ class GuestAgentClient {
                     }
 
                     GuestAgentProtocol.TYPE_STREAM_DATA -> {
-                        stream(header.streamId).offer(WagStreamFrame.Data(payload))
+                        val seq = header.seq.toLong() and 0xffff_ffffL
+                        stream(header.streamId).offer(WagStreamFrame.Data(payload, seq))
                     }
 
                     GuestAgentProtocol.TYPE_STREAM_END -> {

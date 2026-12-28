@@ -421,6 +421,16 @@ class AllToolsRealInvocationTest {
             }
         }
 
+        override suspend fun portTool(
+            action: String,
+            guestPort: Int,
+            hostPort: Int,
+            proto: String,
+            id: String,
+        ): ToolOutcome = guarded {
+            ToolOutcome("端口规则 $action 完成：${proto.ifBlank { "tcp" }} 本机 ${hostPort.coerceAtLeast(0)} → 虚拟机 $guestPort")
+        }
+
         override suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome = guarded {
             return when (action) {
                 "create", "save" -> {

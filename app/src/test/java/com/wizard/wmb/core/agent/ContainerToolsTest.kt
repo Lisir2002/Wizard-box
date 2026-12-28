@@ -169,6 +169,7 @@ class ContainerToolsTest {
             ) = ToolOutcome("")
             override suspend fun webFetch(url: String, query: String, offset: Int, maxChars: Int) = ToolOutcome("")
             override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int) = ToolOutcome("")
+            override suspend fun portTool(action: String, guestPort: Int, hostPort: Int, proto: String, id: String) = ToolOutcome("")
             override suspend fun checkpointTool(action: String, id: String, note: String) = ToolOutcome("")
             override suspend fun todoTool(action: String, items: List<TodoItem>, explanation: String) = ToolOutcome("")
             override suspend fun workspaceStatus() = ToolOutcome("")

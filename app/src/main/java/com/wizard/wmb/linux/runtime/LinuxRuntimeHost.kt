@@ -2,7 +2,10 @@ package com.wizard.wmb.linux.runtime
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
 import android.util.Base64
+import androidx.core.content.ContextCompat
 import com.wizard.wmb.core.agent.ApkPackageNames
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.model.WorkspaceDefaults
@@ -44,6 +47,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -96,11 +100,13 @@ class LinuxRuntimeHost(context: Context) {
     @Volatile private var provisionJob: Job? = null
     private val provisionMutex = Mutex()
     private val curlMutex = Mutex()
-    private val pythonMutex = Mutex()
     private val apkMutex = Mutex()
+    private val powerManager = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val keepAliveLock = Any()
+    private var vmWakeLock: PowerManager.WakeLock? = null
+    private var keepAliveServiceStarted = false
 
     @Volatile private var provisionError: String? = null
-    @Volatile private var pythonError: String? = null
 
     val config: RuntimeConfig = RuntimeConfig(
         workspaceId = "default",
@@ -155,7 +161,6 @@ class LinuxRuntimeHost(context: Context) {
     fun provisionError(): String? = provisionError
     fun hasCurl(): Boolean = rootfs.isInstalled()
     fun hasPython3(): Boolean = rootfs.isInstalled()
-    fun pythonDiagnostic(): String? = pythonError
 
     fun refreshState() {
         rootfs.refreshState()
@@ -172,7 +177,7 @@ class LinuxRuntimeHost(context: Context) {
         if (provisionJob?.isActive == true || installJob?.isActive == true) return
         provisionJob = scope.launch {
             try {
-                bootAndProvision()
+                bootAndProvisionGuarded()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
@@ -188,14 +193,23 @@ class LinuxRuntimeHost(context: Context) {
         installJob = installScope.launch {
             try {
                 workspaceStore.prepareAll()
+                // 替换系统盘前先停掉虚拟机与正在进行的初始化，避免 QEMU 持有旧盘文件
+                provisionJob?.cancel()
+                provisionJob?.join()
+                val stop = withTimeoutOrNull(45_000) { qemu.stop(graceful = true) }
+                    ?: Result.failure(IllegalStateException("停止虚拟机超时"))
+                if (stop.isFailure) {
+                    provisionError = "升级前停止虚拟机失败：" + (stop.exceptionOrNull()?.message ?: "未知原因")
+                    WizardLogger.w("LinuxRuntimeHost", provisionError ?: "停止虚拟机失败")
+                    return@launch
+                }
                 val installed = rootfs.install()
                 if (!installed) return@launch
                 _provisioned.value = false
                 provisionError = null
-                provisionJob?.cancel()
                 provisionJob = scope.launch {
                     try {
-                        bootAndProvision()
+                        bootAndProvisionGuarded()
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (error: Throwable) {
@@ -231,7 +245,7 @@ class LinuxRuntimeHost(context: Context) {
         if (provisionJob?.isActive == true) return
         provisionJob = scope.launch {
             try {
-                bootAndProvision()
+                bootAndProvisionGuarded()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
@@ -297,6 +311,38 @@ class LinuxRuntimeHost(context: Context) {
         is RuntimeState.Error -> state.message
     }
 
+    /**
+     * 升级后首次启动的健康检查：只有虚拟机就绪且内置记忆库初始化/校验成功才确认升级；
+     * 失败时停止 VM 并回滚到旧系统盘，避免新镜像反复启动失败把环境卡死。
+     */
+    private suspend fun bootAndProvisionGuarded(): Boolean {
+        val ok = bootAndProvision()
+        if (ok) {
+            if (rootfs.hasPendingUpgrade()) {
+                if (!rootfs.confirmUpgrade()) {
+                    WizardLogger.w("LinuxRuntimeHost", "系统镜像已启动，但确认升级状态失败；保留旧盘备份以便重试")
+                }
+            }
+            return true
+        }
+        if (rootfs.hasPendingUpgrade()) {
+            val reason = provisionError ?: "未知原因"
+            WizardLogger.w("LinuxRuntimeHost", "新系统镜像首次启动健康检查失败，准备回滚：$reason")
+            runCatching { withTimeoutOrNull(20_000) { qemu.stop(graceful = false) } }
+            val rolledBack = rootfs.rollbackPendingUpgrade()
+            _provisioned.value = false
+            if (rolledBack) {
+                qemu.refreshStatus()
+                provisionError = "新系统镜像启动或记忆库健康检查失败，已自动回滚到旧版本：$reason"
+                WizardLogger.w("LinuxRuntimeHost", provisionError ?: "已自动回滚旧系统镜像")
+            } else {
+                provisionError = "新系统镜像健康检查失败，且回滚旧系统镜像失败：$reason"
+                WizardLogger.e("LinuxRuntimeHost", provisionError ?: "回滚失败")
+            }
+        }
+        return false
+    }
+
     private suspend fun bootAndProvision(): Boolean {
         val ready = ensureVmReady()
         if (ready.isFailure) {
@@ -318,7 +364,7 @@ class LinuxRuntimeHost(context: Context) {
         }
         if (_provisioned.value) return true
         return try {
-            bootAndProvision()
+            bootAndProvisionGuarded()
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Throwable) {
@@ -469,12 +515,6 @@ class LinuxRuntimeHost(context: Context) {
     private fun relativePath(prefix: String, name: String): String =
         if (prefix.isEmpty()) name else "$prefix/$name"
 
-    suspend fun ensurePython3(): Boolean {
-        if (!rootfs.isInstalled()) return false
-        pythonError = null
-        return true
-    }
-
     suspend fun ensureCurl(): Boolean {
         if (!rootfs.isInstalled()) return false
         return true
@@ -483,15 +523,6 @@ class LinuxRuntimeHost(context: Context) {
     suspend fun ensureReady(): Boolean {
         if (!rootfs.isInstalled()) return false
         return ensureProvisioned()
-    }
-
-    suspend fun runApk(
-        command: String,
-        timeoutMs: Long,
-        onOutput: (suspend (String) -> Unit)? = null,
-    ): RunResult = apkMutex.withLock {
-        prepareApkMirrorLocked()
-        runInternal(ApkPackageNames.wrapWithFlock(command), timeoutMs, onOutput = onOutput)
     }
 
     private suspend fun prepareApkMirrorLocked() {
@@ -794,11 +825,52 @@ class LinuxRuntimeHost(context: Context) {
         if (!selfCheckBusy.get()) _selfCheck.value = VmSelfCheckState.Idle
     }
 
+    /**
+     * 虚拟机后台保活：QEMU 处于 Preparing/Booting/Ready/Degraded 时持有
+     * PARTIAL_WAKE_LOCK 并拉起前台保活服务；进入 Stopped/Error/NotInstalled 后立即释放。
+     * 由状态收集器在每次状态变化时调用，Activity 回到前台时也会再同步一次。
+     */
     fun syncBackgroundKeepAlive() {
-        // 虚拟机是应用内唯一引擎，后台任务通过 Guest Agent 会话持有；无需旧隔离服务保活
+        val active = when (val state = qemu.state.value) {
+            is RuntimeState.Preparing, is RuntimeState.Booting, is RuntimeState.Ready, is RuntimeState.Degraded -> true
+            is RuntimeState.Stopping, is RuntimeState.Stopped, is RuntimeState.Error, is RuntimeState.NotInstalled -> false
+        }
+        synchronized(keepAliveLock) {
+            if (active) {
+                if (vmWakeLock?.isHeld != true) {
+                    runCatching {
+                        vmWakeLock = powerManager.newWakeLock(
+                            PowerManager.PARTIAL_WAKE_LOCK,
+                            "wmb:qemu-vm",
+                        ).apply {
+                            setReferenceCounted(false)
+                            acquire()
+                        }
+                    }.onFailure { WizardLogger.w("LinuxRuntimeHost", "获取虚拟机 WakeLock 失败：${it.message}") }
+                }
+                if (!keepAliveServiceStarted) {
+                    runCatching {
+                        ContextCompat.startForegroundService(app, Intent(app, VmKeepAliveService::class.java))
+                        keepAliveServiceStarted = true
+                    }.onFailure { WizardLogger.w("LinuxRuntimeHost", "启动虚拟机保活服务失败：${it.message}") }
+                }
+            } else {
+                releaseKeepAliveLocked()
+            }
+        }
+    }
+
+    private fun releaseKeepAliveLocked() {
+        runCatching { if (vmWakeLock?.isHeld == true) vmWakeLock?.release() }
+        vmWakeLock = null
+        if (keepAliveServiceStarted) {
+            keepAliveServiceStarted = false
+            runCatching { app.stopService(Intent(app, VmKeepAliveService::class.java)) }
+        }
     }
 
     fun shutdown() {
+        synchronized(keepAliveLock) { releaseKeepAliveLocked() }
         sessionTransport.closeAll()
     }
 
@@ -885,7 +957,12 @@ class LinuxRuntimeHost(context: Context) {
             runtimes = mapOf(RuntimeEngine.QEMU_VM to qemu),
             router = router,
         )
-        scope.launch { qemu.state.collect { manager.publishState(RuntimeEngine.QEMU_VM, it) } }
+        scope.launch {
+            qemu.state.collect { state ->
+                manager.publishState(RuntimeEngine.QEMU_VM, state)
+                syncBackgroundKeepAlive()
+            }
+        }
         scope.launch { runCatching { qemu.refreshStatus() } }
     }
     private companion object {
