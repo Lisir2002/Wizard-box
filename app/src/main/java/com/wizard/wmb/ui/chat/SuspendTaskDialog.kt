@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -22,6 +23,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.wizard.wmb.core.agent.CodeEvidencePack
 import com.wizard.wmb.ui.components.WizardButton
+import com.wizard.wmb.ui.components.LiveElapsedText
+import com.wizard.wmb.ui.components.formatElapsed
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
 import com.wizard.wmb.ui.theme.LocalTokens
@@ -71,8 +74,8 @@ internal fun SuspendTaskDialog(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         EvidenceLine("原因", evidence.reason)
-                        EvidenceLine("已耗时", (evidence.elapsedMs / 1000).coerceAtLeast(1).toString() + " 秒")
-                        EvidenceLine("距上次进展", (evidence.lastProgressMs / 1000).coerceAtLeast(0).toString() + " 秒")
+                        LiveEvidenceLine("已耗时", evidence.elapsedMs)
+                        LiveEvidenceLine("距上次进展", evidence.lastProgressMs)
                         if (evidence.repeatedCalls > 0) {
                             EvidenceLine("重复调用", evidence.repeatedCalls.toString() + " 次")
                         }
@@ -126,6 +129,22 @@ internal fun SuspendTaskDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LiveEvidenceLine(label: String, initialElapsedMs: Long) {
+    val t = LocalTokens.current
+    val startedAt = remember { System.currentTimeMillis() - initialElapsedMs.coerceAtLeast(0L) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text = label, style = WizardType.caption, color = t.textSecondary)
+        LiveElapsedText(
+            startedAtMs = startedAt,
+            finishedDurationMs = initialElapsedMs.coerceAtLeast(0L),
+            active = true,
+            style = WizardType.caption,
+            color = t.textPrimary,
+        )
     }
 }
 

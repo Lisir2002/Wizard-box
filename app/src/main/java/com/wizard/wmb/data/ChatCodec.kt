@@ -34,6 +34,7 @@ internal object ChatCodec {
                     put("text", message.text)
                     put("model", message.model)
                     put("processMs", message.processMs)
+                    put("processStartedAtMs", message.processStartedAtMs)
                     put("stopped", message.stopped)
                     put("attachments", JSONArray().apply {
                         message.attachments.forEach { attachment ->
@@ -60,6 +61,7 @@ internal object ChatCodec {
                                             put("thinking", JSONObject().apply {
                                                 put("text", thinking.text)
                                                 put("durationMs", thinking.durationMs)
+                                                put("startedAtMs", thinking.startedAtMs)
                                             })
                                         }
                                         block.reply?.let { reply ->
@@ -76,6 +78,7 @@ internal object ChatCodec {
                                         put("type", "operations")
                                         put("id", block.id)
                                         put("durationMs", block.durationMs)
+                                        put("startedAtMs", block.startedAtMs)
                                         put("items", JSONArray().apply {
                                             block.items.forEach { item ->
                                                 put(JSONObject().apply {
@@ -90,6 +93,7 @@ internal object ChatCodec {
                                                     if (item.progressPercent != null) put("progressPercent", item.progressPercent)
                                                     if (item.exitCode != null) put("exitCode", item.exitCode)
                                                     put("durationMs", item.durationMs)
+                                                    put("startedAtMs", item.startedAtMs)
                                                     item.approval?.let { approval -> put("approval", approval.name.lowercase()) }
                                                     if (item.artifact.isNotBlank()) put("artifact", item.artifact)
                                                 })
@@ -125,6 +129,7 @@ internal object ChatCodec {
                     text = obj.optString("text"),
                     model = obj.optString("model"),
                     processMs = obj.optLong("processMs", 0L),
+                    processStartedAtMs = obj.optLong("processStartedAtMs", 0L).coerceAtLeast(0L),
                     stopped = obj.optBoolean("stopped", false),
                     attachments = decodeAttachments(obj.optJSONArray("attachments")),
                     blocks = decodeBlocks(obj.optJSONArray("blocks")),
@@ -162,6 +167,7 @@ internal object ChatCodec {
                         ChatThinking(
                             text = item.optString("text"),
                             durationMs = item.optLong("durationMs", 0L).coerceAtLeast(0L),
+                            startedAtMs = item.optLong("startedAtMs", 0L).coerceAtLeast(0L),
                         )
                     }
                     val reply = obj.optJSONObject("reply")?.let { item ->
@@ -203,6 +209,7 @@ internal object ChatCodec {
                                 progressPercent = if (item.has("progressPercent")) item.optInt("progressPercent") else null,
                                 exitCode = if (item.has("exitCode")) item.optInt("exitCode") else null,
                                 durationMs = item.optLong("durationMs", 0L).coerceAtLeast(0L),
+                                startedAtMs = item.optLong("startedAtMs", 0L).coerceAtLeast(0L),
                                 approval = when (item.optString("approval").lowercase()) {
                                     "pending" -> ChatApproval.Pending
                                     "allowed" -> ChatApproval.Allowed
@@ -217,6 +224,7 @@ internal object ChatCodec {
                         id = id,
                         items = list,
                         durationMs = obj.optLong("durationMs", 0L).coerceAtLeast(0L),
+                        startedAtMs = obj.optLong("startedAtMs", 0L).coerceAtLeast(0L),
                     )
                 }
 

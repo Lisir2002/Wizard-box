@@ -143,6 +143,49 @@ class ChatCodecTest {
     }
 
     @Test
+    fun 编解码往返保留开始时间戳旧记录回落零() {
+        val message = ChatMessage(
+            id = "m-start",
+            role = ChatRole.Assistant,
+            createdAt = 100L,
+            processMs = 2_000L,
+            processStartedAtMs = 1_000L,
+            blocks = listOf(
+                ChatBlock.Segment(
+                    id = "s1",
+                    thinking = ChatThinking(text = "思考", durationMs = 800L, startedAtMs = 1_100L),
+                ),
+                ChatBlock.Operations(
+                    id = "o1",
+                    durationMs = 1_500L,
+                    startedAtMs = 1_200L,
+                    items = listOf(
+                        ChatOp(
+                            id = "t1",
+                            name = "shell",
+                            state = ChatOpState.Done,
+                            durationMs = 300L,
+                            startedAtMs = 1_300L,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val decoded = ChatCodec.decode(ChatCodec.encode(listOf(message))).single()
+        assertEquals(message, decoded)
+        assertEquals(1_000L, decoded.processStartedAtMs)
+        val segment = decoded.blocks[0] as ChatBlock.Segment
+        assertEquals(1_100L, segment.thinking?.startedAtMs)
+        val ops = decoded.blocks[1] as ChatBlock.Operations
+        assertEquals(1_200L, ops.startedAtMs)
+        assertEquals(1_300L, ops.items.single().startedAtMs)
+
+        // 旧记录没有 startedAtMs 字段：全部回落 0，界面回退到 durationMs
+        val legacy = ChatCodec.decode("""[{"id":"old","role":"assistant","processMs":9}]""").single()
+        assertEquals(0L, legacy.processStartedAtMs)
+    }
+
+    @Test
     fun 字段缺失与损坏JSON回落默认值() {
         assertTrue(ChatCodec.decode(null).isEmpty())
         assertTrue(ChatCodec.decode("不是 JSON").isEmpty())

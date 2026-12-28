@@ -54,6 +54,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * 非交互 bash 命令 argv 拼装：启用 `pipefail`，保证管道中任一环节失败都返回非零退出码
+ * （否则 `cmd ... 2>&1 | tail -5` 这类管道会永远返回 0，上层工具无法识别真实失败）。
+ * Alpine 系统镜像已预装 bash。
+ */
+internal fun bashNonInteractiveArgv(command: String): List<String> =
+    listOf("/bin/bash", "-o", "pipefail", "-lc", command)
+
 sealed interface VmSelfCheckState {
     data object Idle : VmSelfCheckState
     data class Running(val stage: String, val detail: String? = null) : VmSelfCheckState
@@ -576,7 +584,7 @@ class LinuxRuntimeHost(context: Context) {
         val nonInteractiveCommand = "exec </dev/null; export PAGER=cat GIT_PAGER=cat GIT_TERMINAL_PROMPT=0; " + command
         val session = qemu.exec(
             ExecRequest(
-                command = listOf("/bin/bash", "-lc", nonInteractiveCommand),
+                command = bashNonInteractiveArgv(nonInteractiveCommand),
                 workspaceId = resolvedWorkspaceId,
                 timeoutMs = null,
                 engine = EnginePreference.QEMU_VM,
@@ -710,7 +718,7 @@ class LinuxRuntimeHost(context: Context) {
         ensureVmReady().getOrElse { return Result.failure(it) }
         val session = qemu.exec(
             ExecRequest(
-                command = listOf("/bin/bash", "-lc", command),
+                command = bashNonInteractiveArgv(command),
                 workspaceId = workspaceId,
                 timeoutMs = timeoutMs,
                 engine = EnginePreference.QEMU_VM,

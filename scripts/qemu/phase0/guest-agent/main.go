@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -177,7 +178,7 @@ func collectInfo() map[string]any {
 	return map[string]any{
 		"agentVersion":         agentVersion,
 		"protocol":             protoVer,
-		"capabilities":         []string{"hello", "ping", "agent.hello", "agent.ping", "system.info", "system.syncClock", "system.shutdown", "exec.run", "exec.start", "exec.write", "exec.resize", "exec.signal", "job.list", "job.status", "job.wait", "job.attach", "fs.stat", "fs.list", "fs.read", "fs.write", "fs.rename", "fs.delete", "fs.mkdir", "service.list", "service.status", "service.action", "service.logs", "package.index", "package.query", "proc.list", "net.listen", "share.status", "share.remount", "http.status"},
+		"capabilities":         []string{"hello", "ping", "agent.hello", "agent.ping", "system.info", "system.syncClock", "system.shutdown", "exec.run", "exec.start", "exec.write", "exec.resize", "exec.signal", "job.list", "job.status", "job.wait", "job.attach", "fs.stat", "fs.list", "fs.read", "fs.write", "fs.rename", "fs.delete", "fs.mkdir", "service.list", "service.status", "service.action", "service.logs", "package.index", "package.query", "proc.list", "net.listen", "net.listeners", "net.relay", "net.relayStop", "net.relayList", "share.status", "share.remount", "http.status"},
 		"bootId":               readTrimmed("/proc/sys/kernel/random/boot_id"),
 		"imageVersion":         readImageVersion(),
 		"dataFormatVersion":    1,
@@ -189,6 +190,8 @@ func collectInfo() map[string]any {
 		"uptimeMs":             readUptimeMs(),
 		"memoryTotalBytes":     memTotal,
 		"memoryAvailableBytes": memAvail,
+		"internalTcpPorts":     internalTCPPorts(),
+		"httpListenAddr":       currentHTTPAddr(),
 	}
 }
 
@@ -991,6 +994,35 @@ func handleRequest(reqID uint32, payload []byte) []byte {
 		}
 		_ = decodeParams(req.Params, &p)
 		return okResult(map[string]any{"listening": isListening(p.Port, p.Proto)})
+	case "net.listeners":
+		return okResult(map[string]any{
+			"listeners":      collectListeners(),
+			"internalPorts":  internalTCPPorts(),
+			"relayPorts":     relayListenPorts(),
+		})
+	case "net.relay":
+		var p struct {
+			Port int `json:"port"`
+		}
+		if err := decodeParams(req.Params, &p); err != nil || p.Port <= 0 || p.Port > 65535 {
+			return errResult("INVALID_PARAMS", "port required")
+		}
+		info, err := ensureRelay(p.Port)
+		if err != nil {
+			return errResult("RELAY_FAILED", err.Error())
+		}
+		return okResult(info)
+	case "net.relayStop":
+		var p struct {
+			Port int `json:"port"`
+		}
+		if err := decodeParams(req.Params, &p); err != nil || p.Port <= 0 || p.Port > 65535 {
+			return errResult("INVALID_PARAMS", "port required")
+		}
+		stopRelay(p.Port)
+		return okResult(map[string]any{"stopped": true})
+	case "net.relayList":
+		return okResult(map[string]any{"relays": relayList()})
 	case "share.status":
 		return okResult(shareStatus())
 	case "share.remount":
@@ -1174,6 +1206,16 @@ func systemInfo() map[string]any {
 }
 
 func runShutdown(reboot bool) {
+	// 新系统盘提供干净关机脚本：先 sync、停常见写盘服务并卸载数据盘，减少下次启动的 ext4 恢复耗时
+	if pathExists("/usr/local/sbin/wmb-clean-shutdown") {
+		cleanArgs := []string{}
+		if reboot {
+			cleanArgs = append(cleanArgs, "--reboot")
+		}
+		if err := exec.Command("/usr/local/sbin/wmb-clean-shutdown", cleanArgs...).Run(); err == nil {
+			return
+		}
+	}
 	args := []string{"poweroff", "-f"}
 	if reboot {
 		args = []string{"reboot", "-f"}
@@ -1559,6 +1601,327 @@ func isListening(port int, proto string) bool {
 	return false
 }
 
+// ---------- 自动端口发现与回环中继 ----------
+
+var (
+	httpAddrMu     sync.RWMutex
+	httpListenAddr = "127.0.0.1:18080"
+)
+
+func setHTTPListenAddr(addr string) {
+	httpAddrMu.Lock()
+	httpListenAddr = addr
+	httpAddrMu.Unlock()
+}
+
+func currentHTTPAddr() string {
+	httpAddrMu.RLock()
+	defer httpAddrMu.RUnlock()
+	return httpListenAddr
+}
+
+func internalTCPPorts() []int {
+	addr := currentHTTPAddr()
+	if addr == "" {
+		return []int{}
+	}
+	_, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return []int{}
+	}
+	p, err := strconv.Atoi(portStr)
+	if err != nil || p <= 0 || p > 65535 {
+		return []int{}
+	}
+	return []int{p}
+}
+
+type procListener struct {
+	Proto  string `json:"proto"`
+	Family string `json:"family"`
+	Addr   string `json:"addr"`
+	Port   int    `json:"port"`
+	Scope  string `json:"scope"`
+}
+
+func parseHexAddr(h string) net.IP {
+	raw, err := hex.DecodeString(h)
+	if err != nil {
+		return nil
+	}
+	if len(raw) == 4 {
+		ip := make(net.IP, 4)
+		binary.BigEndian.PutUint32(ip, binary.LittleEndian.Uint32(raw))
+		return ip
+	}
+	if len(raw) == 16 {
+		ip := make(net.IP, 16)
+		for i := 0; i < 16; i += 4 {
+			binary.BigEndian.PutUint32(ip[i:i+4], binary.LittleEndian.Uint32(raw[i:i+4]))
+		}
+		if v4 := ip.To4(); v4 != nil {
+			return v4
+		}
+		return ip
+	}
+	return nil
+}
+
+func classifyScope(ip net.IP) string {
+	if ip == nil {
+		return "other"
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsUnspecified() {
+		return "wildcard"
+	}
+	if ip.IsLoopback() {
+		return "loopback"
+	}
+	return "interface"
+}
+
+func parseProcListeners(file, family string) []procListener {
+	out := []procListener{}
+	f, err := os.Open(file)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	first := true
+	for scanner.Scan() {
+		if first {
+			first = false
+			continue
+		}
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 4 {
+			continue
+		}
+		local := strings.ToUpper(fields[1])
+		state := strings.ToUpper(fields[3])
+		if state != "0A" { // TCP_LISTEN
+			continue
+		}
+		idx := strings.LastIndex(local, ":")
+		if idx <= 0 || idx+1 >= len(local) {
+			continue
+		}
+		port64, err := strconv.ParseUint(local[idx+1:], 16, 32)
+		if err != nil || port64 <= 0 || port64 > 65535 {
+			continue
+		}
+		ip := parseHexAddr(local[:idx])
+		if ip == nil {
+			continue
+		}
+		out = append(out, procListener{
+			Proto:  "tcp",
+			Family: family,
+			Addr:   ip.String(),
+			Port:   int(port64),
+			Scope:  classifyScope(ip),
+		})
+	}
+	return out
+}
+
+func collectListeners() []procListener {
+	internal := map[int]bool{}
+	for _, p := range internalTCPPorts() {
+		internal[p] = true
+	}
+	for _, p := range relayListenPorts() {
+		internal[p] = true
+	}
+	seen := map[string]bool{}
+	out := []procListener{}
+	files := []struct{ path, family string }{{"/proc/net/tcp", "ipv4"}, {"/proc/net/tcp6", "ipv6"}}
+	for _, file := range files {
+		for _, e := range parseProcListeners(file.path, file.family) {
+			if internal[e.Port] {
+				continue
+			}
+			key := e.Addr + ":" + strconv.Itoa(e.Port)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Port != out[j].Port {
+			return out[i].Port < out[j].Port
+		}
+		return out[i].Addr < out[j].Addr
+	})
+	return out
+}
+
+type tcpRelay struct {
+	TargetPort int
+	ListenPort int
+	listener   net.Listener
+	closed     chan struct{}
+	closeOnce  sync.Once
+}
+
+func (r *tcpRelay) close() {
+	r.closeOnce.Do(func() {
+		close(r.closed)
+		_ = r.listener.Close()
+	})
+}
+
+var (
+	relayMu       sync.Mutex
+	relayByTarget = map[int]*tcpRelay{}
+)
+
+// ensureRelay 为只监听 127.0.0.1 的服务建立 0.0.0.0 中继，让 QEMU hostfwd 可达。
+// 中继端口取独立的高位端口段，避免与用户服务端口冲突；同一目标端口幂等复用。
+func ensureRelay(targetPort int) (map[string]any, error) {
+	if targetPort <= 0 || targetPort > 65535 {
+		return nil, errors.New("invalid target port")
+	}
+	for _, p := range internalTCPPorts() {
+		if p == targetPort {
+			return nil, errors.New("refusing to relay agent internal port")
+		}
+	}
+	relayMu.Lock()
+	defer relayMu.Unlock()
+	if r, ok := relayByTarget[targetPort]; ok {
+		return map[string]any{
+			"port": targetPort, "targetPort": targetPort,
+			"listenPort": r.ListenPort, "listenAddr": "0.0.0.0",
+		}, nil
+	}
+	used := map[int]bool{targetPort: true}
+	for _, p := range internalTCPPorts() {
+		used[p] = true
+	}
+	for _, r := range relayByTarget {
+		used[r.ListenPort] = true
+	}
+	for _, l := range parseProcListeners("/proc/net/tcp", "ipv4") {
+		used[l.Port] = true
+	}
+	var ln net.Listener
+	listenPort := 0
+	for p := 39100; p <= 39999; p++ {
+		if used[p] {
+			continue
+		}
+		try, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", p))
+		if err != nil {
+			continue
+		}
+		ln = try
+		listenPort = p
+		break
+	}
+	if ln == nil {
+		return nil, errors.New("no free relay port in 39100-39999")
+	}
+	r := &tcpRelay{TargetPort: targetPort, ListenPort: listenPort, listener: ln, closed: make(chan struct{})}
+	relayByTarget[targetPort] = r
+	go r.serve()
+	return map[string]any{
+		"port": targetPort, "targetPort": targetPort,
+		"listenPort": listenPort, "listenAddr": "0.0.0.0",
+	}, nil
+}
+
+func (r *tcpRelay) serve() {
+	for {
+		conn, err := r.listener.Accept()
+		if err != nil {
+			select {
+			case <-r.closed:
+				return
+			default:
+			}
+			if strings.Contains(err.Error(), "use of closed") {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		go r.pipe(conn)
+	}
+}
+
+func (r *tcpRelay) pipe(client net.Conn) {
+	defer client.Close()
+	upstream, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", r.TargetPort), 3*time.Second)
+	if err != nil {
+		return
+	}
+	defer upstream.Close()
+	done := make(chan struct{}, 2)
+	go func() {
+		_, _ = io.Copy(upstream, client)
+		if tcp, ok := upstream.(*net.TCPConn); ok {
+			_ = tcp.CloseWrite()
+		}
+		done <- struct{}{}
+	}()
+	go func() {
+		_, _ = io.Copy(client, upstream)
+		if tcp, ok := client.(*net.TCPConn); ok {
+			_ = tcp.CloseWrite()
+		}
+		done <- struct{}{}
+	}()
+	<-done
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+	}
+}
+
+func stopRelay(targetPort int) {
+	relayMu.Lock()
+	r, ok := relayByTarget[targetPort]
+	if ok {
+		delete(relayByTarget, targetPort)
+	}
+	relayMu.Unlock()
+	if ok && r != nil {
+		r.close()
+	}
+}
+
+func relayListenPorts() []int {
+	relayMu.Lock()
+	defer relayMu.Unlock()
+	out := make([]int, 0, len(relayByTarget))
+	for _, r := range relayByTarget {
+		out = append(out, r.ListenPort)
+	}
+	sort.Ints(out)
+	return out
+}
+
+func relayList() []map[string]any {
+	relayMu.Lock()
+	defer relayMu.Unlock()
+	out := make([]map[string]any, 0, len(relayByTarget))
+	for _, r := range relayByTarget {
+		out = append(out, map[string]any{
+			"port": r.TargetPort, "targetPort": r.TargetPort,
+			"listenPort": r.ListenPort, "listenAddr": "0.0.0.0",
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i]["port"].(int) < out[j]["port"].(int) })
+	return out
+}
+
 func shareStatus() map[string]any {
 	mounted := pathExists("/mnt/host/workspace")
 	mode := "local"
@@ -1633,8 +1996,9 @@ func logf(format string, args ...any) {
 
 func main() {
 	portFlag := flag.String("port", "", "virtio-serial port path")
-	httpAddr := flag.String("http", ":8080", "status HTTP listen address (empty disables)")
+	httpAddr := flag.String("http", "127.0.0.1:18080", "status HTTP listen address (empty disables)")
 	flag.Parse()
+	setHTTPListenAddr(*httpAddr)
 
 	if *httpAddr != "" {
 		serveHTTP(*httpAddr)

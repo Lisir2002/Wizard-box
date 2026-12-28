@@ -129,7 +129,9 @@ class CodeModeSandbox(
             ) as Function
             val displayFn = cx.evaluateString(
                 scope,
-                "(function(v){ if (typeof v === 'string') return v; try { var s = JSON.stringify(v); return s === undefined ? String(v) : s; } catch (e) { return String(v); } })",
+                "(function(v){ if (v == null) return String(v); if (typeof v === 'string') return v; " +
+                    "if (v instanceof String) return v.toString(); " +
+                    "try { var s = JSON.stringify(v); return s === undefined ? String(v) : s; } catch (e) { return String(v); } })",
                 "prelude",
                 1,
                 null,
@@ -143,9 +145,74 @@ class CodeModeSandbox(
                 return Context.toString(argJsonFn.call(cx, scope, scope, arrayOf(value)))
             }
 
-            fun throwScriptError(cx: Context, scope: Scriptable, message: String): Nothing {
+            fun throwScriptErrorAt(cx: Context, scope: Scriptable, message: String, lineNumber: Int): Nothing {
                 val err = cx.newObject(scope, "Error", arrayOf<Any?>(message))
-                throw JavaScriptException(err, "codemode.js", 0)
+                throw JavaScriptException(err, "codemode.js", lineNumber)
+            }
+
+            fun throwScriptError(cx: Context, scope: Scriptable, message: String): Nothing {
+                throwScriptErrorAt(cx, scope, message, 0)
+            }
+
+            /** 从参数对象里挑出可回显给模型的原始命令/路径类字符串参数（截断，避免超长） */
+            fun rawArgPreview(args: JSONObject): String {
+                val keys = listOf(
+                    "command", "cmd", "script", "packages", "path", "url", "query",
+                    "old_string", "new_string", "content", "name", "action", "group",
+                )
+                for (key in keys) {
+                    val v = args.opt(key)
+                    if (v is String && v.isNotBlank()) return key + "=" + v.take(200)
+                }
+                val first = args.keys().asSequence()
+                    .map { it to args.opt(it) }
+                    .firstOrNull { it.second is String && !(it.second as String).isBlank() }
+                return first?.let { it.first + "=" + (it.second as String).take(200) } ?: ""
+            }
+
+            /** 判断失败是否像数据库/服务未启动类问题，以便给出与错误相关的专项建议 */
+            fun looksLikeDbServiceFailure(outcome: ToolOutcome): Boolean {
+                val text = outcome.output
+                val markers = listOf(
+                    "ERROR 2002", "Can't connect", "mariadb", "mysql", "mysqld",
+                    "socket", "未监听", "服务未启动", "refused",
+                )
+                return markers.any { text.contains(it, ignoreCase = true) }
+            }
+
+            /** 在归一化脚本里定位本次工具调用所在行（1 起始）；优先按参数值匹配，再按工具名匹配 */
+            fun locateCallLine(toolName: String, args: JSONObject): Int {
+                val lines = normalized.split('\n')
+                val argSample = args.keys().asSequence()
+                    .map { args.opt(it) }.filterIsInstance<String>().firstOrNull { it.length >= 3 }
+                val dotCall = Regex("""tools\s*\.\s*""" + Regex.escape(toolName) + """\s*\(""")
+                val bareCall = Regex("""\b""" + Regex.escape(toolName) + """\s*\(""")
+                fun matches(line: String) = dotCall.containsMatchIn(line) || bareCall.containsMatchIn(line)
+                lines.forEachIndexed { index, line ->
+                    if (matches(line) && (argSample == null || line.contains(argSample.take(40)))) return index + 1
+                }
+                lines.forEachIndexed { index, line -> if (matches(line)) return index + 1 }
+                return 1
+            }
+
+            /** 工具失败抛错信息：真实输出（含退出码/stderr）在前，随后附位置、工具名、原始参数与可操作改写法 */
+            fun failureMessage(name: String, outcome: ToolOutcome, args: JSONObject): String {
+                val sb = StringBuilder()
+                sb.append(outcome.output.ifBlank { "（工具无输出）" }.take(1_000))
+                val userLine = locateCallLine(name, args)
+                val codeLine = normalized.split('\n').getOrNull(userLine - 1)?.trim().orEmpty()
+                sb.append("\n位置：第 ").append(userLine).append(" 行")
+                if (codeLine.isNotBlank()) sb.append("：").append(codeLine.take(180))
+                sb.append("\n工具：").append(name)
+                val raw = rawArgPreview(args)
+                if (raw.isNotBlank()) sb.append("\n原始调用参数：").append(raw)
+                sb.append("\n修复建议：用 try/catch 或 tools.try(\"").append(name).append("\", {...}) 捕获本次失败，避免中断整段脚本；")
+                sb.append("再检查命令与参数拼写、路径/端口是否正确；")
+                if (looksLikeDbServiceFailure(outcome)) {
+                    sb.append("若数据库服务未启动，请先调用 apk_tool(action=\"service\", packages=\"mariadb\") 拉起并通过健康检查后再重试；")
+                }
+                sb.append("不要原样反复重试同一条命令。")
+                return sb.toString()
             }
 
             fun recordFreshOutcome(name: String, rawArgs: JSONObject, outcome: ToolOutcome): ToolOutcome {
@@ -262,11 +329,8 @@ class CodeModeSandbox(
                 else -> value.toString()
             }
 
-            /** 统一结构化视图：{ok, text, data, summary?, latex?, error?}，不抛异常，供 tools.data / try / batch 复用 */
-            fun outcomeToJs(cx: Context, scope: Scriptable, outcome: ToolOutcome): Any? {
-                val obj = cx.newObject(scope)
-                ScriptableObject.putProperty(obj, "ok", !outcome.isError)
-                ScriptableObject.putProperty(obj, "text", outcome.output)
+            /** 解析 artifact JSON 信封：data（结构化产物）/ summary / latex，与 tools.data 保持同一口径 */
+            fun envelopeParts(outcome: ToolOutcome): Triple<Any?, String, String> {
                 var dataValue: Any? = null
                 var summary = ""
                 var latex = ""
@@ -281,11 +345,37 @@ class CodeModeSandbox(
                         if (env.has("latex")) latex = env.optString("latex")
                     }
                 }
+                return Triple(dataValue, summary, latex)
+            }
+
+            /** 统一结构化视图：{ok, text, data, summary?, latex?, error?}，不抛异常，供 tools.data / try / batch 复用 */
+            fun outcomeToJs(cx: Context, scope: Scriptable, outcome: ToolOutcome): Any? {
+                val obj = cx.newObject(scope)
+                ScriptableObject.putProperty(obj, "ok", !outcome.isError)
+                ScriptableObject.putProperty(obj, "text", outcome.output)
+                val (dataValue, summary, latex) = envelopeParts(outcome)
                 ScriptableObject.putProperty(obj, "data", dataValue)
                 if (summary.isNotBlank()) ScriptableObject.putProperty(obj, "summary", summary)
                 if (latex.isNotBlank()) ScriptableObject.putProperty(obj, "latex", latex)
                 if (outcome.isError) ScriptableObject.putProperty(obj, "error", outcome.output)
                 return obj
+            }
+
+            /**
+             * 直接调用（tools.xxx(...) / tools.call(...) / 裸工具名）的成功返回值：
+             * 用 Rhino String 包装对象承载——既能按字符串使用（trim/length/indexOf/拼接/模板插值/String()），
+             * 又可读 .ok / .text / .data / .summary / .latex / .error 属性。
+             */
+            fun outcomeWrapper(cx: Context, scope: Scriptable, outcome: ToolOutcome): Any? {
+                val wrapper = cx.newObject(scope, "String", arrayOf<Any?>(outcome.output))
+                ScriptableObject.putProperty(wrapper, "ok", !outcome.isError)
+                ScriptableObject.putProperty(wrapper, "text", outcome.output)
+                val (dataValue, summary, latex) = envelopeParts(outcome)
+                ScriptableObject.putProperty(wrapper, "data", dataValue)
+                if (summary.isNotBlank()) ScriptableObject.putProperty(wrapper, "summary", summary)
+                if (latex.isNotBlank()) ScriptableObject.putProperty(wrapper, "latex", latex)
+                if (outcome.isError) ScriptableObject.putProperty(wrapper, "error", outcome.output)
+                return wrapper
             }
 
             /** 统一把 JS 参数转换为工具参数对象：支持工具主参数简写（如 tools.shell("ls")）和常见字段别名容错 */
@@ -330,9 +420,12 @@ class CodeModeSandbox(
                     )
                     val outcome = runTool(name, parsed)
                     if (outcome.isError) {
-                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" } + errorParamHint(name, outcome))
+                        // wrapped 脚本 = "(function(){\n" + normalized + "\n})()",归一化行号 +1 即 wrapped 行号
+                        val wrappedLine = locateCallLine(name, parsed) + 1
+                        val message = failureMessage(name, outcome, parsed) + errorParamHint(name, outcome)
+                        throwScriptErrorAt(cx, scope, message, wrappedLine)
                     }
-                    return outcome.output
+                    return outcomeWrapper(cx, scope, outcome)
                 }
             }
 
@@ -588,6 +681,7 @@ class CodeModeSandbox(
             val returned = when {
                 result == null || result is Undefined -> ""
                 result is CharSequence -> result.toString()
+                isNativeStringWrapper(result) -> result.toString()
                 else -> runCatching { toDisplay(cx, scope, result) }.getOrDefault("")
             }
             val consoleText = consoleBuilder.toString().trimEnd('\n')
@@ -702,6 +796,10 @@ class CodeModeSandbox(
         }
         return "脚本执行失败：" + (error.message ?: error.javaClass.simpleName).take(1_200)
     }
+
+    /** Rhino 的 JS String 包装对象（NativeString 为包内可见类，按类名识别），需要按其原始字符串取值 */
+    private fun isNativeStringWrapper(value: Any?): Boolean =
+        value is Scriptable && value.javaClass.name == "org.mozilla.javascript.NativeString"
 
     private fun deleteJavaGlobals(scope: Scriptable) {
         listOf(

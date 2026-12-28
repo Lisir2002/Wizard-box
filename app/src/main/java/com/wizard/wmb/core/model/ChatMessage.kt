@@ -23,6 +23,8 @@ enum class ChatOpState { Generating, Running, Done, Failed }
 data class ChatThinking(
     val text: String = "",
     val durationMs: Long = 0L,
+    /** 思考开始时间戳（System.currentTimeMillis 基准）；0 表示旧记录未记录，界面回退到 durationMs */
+    val startedAtMs: Long = 0L,
 )
 
 /**
@@ -56,6 +58,8 @@ data class ChatOp(
     val progressPercent: Int? = null,
     val exitCode: Int? = null,
     val durationMs: Long = 0L,
+    /** 该项开始时间戳（System.currentTimeMillis 基准）；0 表示旧记录未记录，界面回退到 durationMs */
+    val startedAtMs: Long = 0L,
     val approval: ChatApproval? = null,
     /** 可选：数学等工具产出的结构化交互卡片信封（JSON），用于对话流卡片与全屏画布，不进模型上下文 */
     val artifact: String = "",
@@ -79,6 +83,8 @@ sealed interface ChatBlock {
         val id: String,
         val items: List<ChatOp> = emptyList(),
         val durationMs: Long = 0L,
+        /** 操作组开始时间戳（System.currentTimeMillis 基准）；0 表示旧记录未记录 */
+        val startedAtMs: Long = 0L,
     ) : ChatBlock
 }
 
@@ -97,6 +103,8 @@ data class ChatMessage(
     val blocks: List<ChatBlock> = emptyList(),
     val model: String = "",
     val processMs: Long = 0L,
+    /** 正式回复开始前那段处理过程的开始时间戳（System.currentTimeMillis 基准）；0 表示旧记录未记录 */
+    val processStartedAtMs: Long = 0L,
     val stopped: Boolean = false,
 )
 

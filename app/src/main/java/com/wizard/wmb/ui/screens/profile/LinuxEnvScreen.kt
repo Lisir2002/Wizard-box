@@ -1,5 +1,8 @@
 package com.wizard.wmb.ui.screens.profile
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -42,11 +45,14 @@ import com.wizard.wmb.linux.RootfsPhase
 import com.wizard.wmb.linux.RootfsState
 import com.wizard.wmb.linux.runtime.PortForwardRequest
 import com.wizard.wmb.linux.runtime.PortRule
+import com.wizard.wmb.linux.runtime.PortRuleSource
 import com.wizard.wmb.linux.runtime.RuntimeState
 import com.wizard.wmb.linux.runtime.VmSelfCheckState
 import com.wizard.wmb.linux.runtime.WorkspaceShareMode
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
+import com.wizard.wmb.ui.components.LiveElapsedText
+import com.wizard.wmb.ui.components.formatElapsed
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
@@ -254,7 +260,7 @@ internal fun LinuxEnvScreen(
     }
 }
 
-/** 虚拟机到宿主机的端口转发与本地预览入口。 */
+/** 虚拟机到宿主机的端口自动映射与本地预览入口（默认零配置，手动规则仅作兼容保留）。 */
 @Composable
 private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
     val t = LocalTokens.current
@@ -264,75 +270,126 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
     var guestPortText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var showManualForm by remember { mutableStateOf(false) }
     val transitional = vmState is RuntimeState.Preparing ||
         vmState is RuntimeState.Booting || vmState is RuntimeState.Stopping
+    val vmReady = vmState is RuntimeState.Ready || vmState is RuntimeState.Degraded
+    val autoPorts = ports.filter { it.source == PortRuleSource.AUTO }
+    val manualPorts = ports.filter { it.source == PortRuleSource.MANUAL }
 
     fun reload() {
         scope.launch { runCatching { repo.linuxRuntime.qemu.listPorts() }.onSuccess { ports = it } }
     }
-    LaunchedEffect(vmState) { reload() }
+
+    // VM 运行中持续轮询，自动发现的新端口在 1–2 秒内显示到卡片
+    LaunchedEffect(vmState) {
+        while (true) {
+            runCatching { repo.linuxRuntime.qemu.listPorts() }.onSuccess { ports = it }
+            delay(if (vmReady) 1_500L else 3_000L)
+        }
+    }
+
+    fun openUrl(url: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure { message = "无法打开浏览器：${it.message}" }
+    }
+
+    fun copyUrl(url: String) {
+        runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: error("系统剪贴板不可用")
+            clipboard.setPrimaryClip(ClipData.newPlainText("端口地址", url))
+        }.onSuccess { message = "已复制地址：$url" }
+            .onFailure { message = "复制失败：${it.message}" }
+    }
 
     WizardCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.sm)) {
-            Text(text = "端口预览", style = WizardType.bodyStrong, color = t.textPrimary)
+            Text(text = "端口映射", style = WizardType.bodyStrong, color = t.textPrimary)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "把虚拟机内监听的端口转发到本机 127.0.0.1，方便在手机浏览器预览 Web 服务；规则会持久保存并在虚拟机重启后自动恢复。",
+                text = "虚拟机内所有 TCP 监听端口默认自动映射到手机本机 127.0.0.1：优先同端口，宿主端口被占用时自动分配可用端口；" +
+                    "仅监听 127.0.0.1 的服务会自动经虚拟机内中继转发。新端口出现约 1–2 秒内自动生效，无需手动配置。",
                 style = WizardType.caption,
                 color = t.textSecondary,
             )
             Spacer(modifier = Modifier.height(WizardSpace.xs))
-            WizardTextField(
-                value = guestPortText,
-                onValueChange = { guestPortText = it.filter { ch -> ch.isDigit() }.take(5) },
-                placeholder = "虚拟机端口，例如 8080",
-                keyboardType = KeyboardType.Number,
-                enabled = !busy,
-            )
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
-            WizardButton(
-                text = if (busy) "正在处理…" else "添加端口转发",
-                onClick = {
-                    val port = guestPortText.trim().toIntOrNull()
-                    if (port == null || port !in 1..65535) {
-                        message = "请输入 1-65535 的虚拟机端口"
-                        return@WizardButton
+            if (autoPorts.isEmpty()) {
+                Text(
+                    text = if (vmReady) {
+                        "暂未发现虚拟机内监听端口；启动 Web 服务后会自动出现在这里。"
+                    } else {
+                        "虚拟机启动后会自动发现并映射监听端口。"
+                    },
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                )
+            } else {
+                WizardDivider()
+                autoPorts.sortedBy { it.servicePort }.forEach { rule ->
+                    val url = repo.linuxRuntime.portManager.previewUrl(rule)
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = WizardSpace.xs)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "${rule.proto.uppercase()} ${rule.servicePort} → 本机 ${rule.hostAddr}:${rule.hostPort}",
+                                style = WizardType.captionLarge,
+                                color = t.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(text = "自动", style = WizardType.caption, color = t.successColor)
+                        }
+                        if (rule.hostPort != rule.servicePort) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "宿主端口 ${rule.servicePort} 已被占用，已自动分配 ${rule.hostPort}",
+                                style = WizardType.caption,
+                                color = t.textTertiary,
+                            )
+                        }
+                        if (rule.guestPort != rule.servicePort) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "服务仅监听回环地址，已通过虚拟机内中继自动转发",
+                                style = WizardType.caption,
+                                color = t.textTertiary,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        SelectionContainer {
+                            Text(text = url, style = WizardType.caption, color = t.textSecondary)
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(WizardSpace.xs)) {
+                            WizardButton(
+                                text = "浏览器打开",
+                                onClick = { openUrl(url) },
+                                style = WizardButtonStyle.Outline,
+                                enabled = rule.proto == "tcp",
+                                modifier = Modifier.weight(1f),
+                            )
+                            WizardButton(
+                                text = "复制地址",
+                                onClick = { copyUrl(url) },
+                                style = WizardButtonStyle.Outline,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
-                    busy = true
-                    message = null
-                    scope.launch {
-                        val result = repo.linuxRuntime.qemu.addPortForward(
-                            PortForwardRequest(guestPort = port, proto = "tcp"),
-                        )
-                        result.fold(
-                            onSuccess = { rule ->
-                                guestPortText = ""
-                                message = "已添加：本机 ${rule.hostAddr}:${rule.hostPort} → 虚拟机 ${rule.guestPort}"
-                                reload()
-                            },
-                            onFailure = { error ->
-                                message = "添加失败：${error.message ?: error.javaClass.simpleName}"
-                            },
-                        )
-                        busy = false
-                    }
-                },
-                style = WizardButtonStyle.Secondary,
-                enabled = !busy && !transitional && guestPortText.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            message?.let { note ->
-                Spacer(modifier = Modifier.height(WizardSpace.xs))
-                Text(text = note, style = WizardType.caption, color = t.textSecondary)
+                }
             }
-            if (ports.isNotEmpty()) {
+
+            if (manualPorts.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(WizardSpace.xs))
                 WizardDivider()
-                ports.forEach { rule ->
+                Text(text = "手动规则（兼容）", style = WizardType.captionLarge, color = t.textPrimary)
+                manualPorts.forEach { rule ->
                     val url = repo.linuxRuntime.portManager.previewUrl(rule)
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = WizardSpace.xs)) {
                         Text(
-                            text = "${rule.proto.uppercase()} ${rule.guestPort} → 本机 ${rule.hostAddr}:${rule.hostPort}",
+                            text = "${rule.proto.uppercase()} ${rule.servicePort} → 本机 ${rule.hostAddr}:${rule.hostPort}",
                             style = WizardType.captionLarge,
                             color = t.textPrimary,
                         )
@@ -340,13 +397,7 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
                         Row(horizontalArrangement = Arrangement.spacedBy(WizardSpace.xs)) {
                             WizardButton(
                                 text = "浏览器打开",
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    }.onFailure { message = "无法打开浏览器：${it.message}" }
-                                },
+                                onClick = { openUrl(url) },
                                 style = WizardButtonStyle.Outline,
                                 enabled = rule.proto == "tcp",
                                 modifier = Modifier.weight(1f),
@@ -375,9 +426,73 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            WizardDivider()
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            if (showManualForm) {
+                Text(
+                    text = "手动添加规则（可选，通常不需要）",
+                    style = WizardType.caption,
+                    color = t.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardTextField(
+                    value = guestPortText,
+                    onValueChange = { guestPortText = it.filter { ch -> ch.isDigit() }.take(5) },
+                    placeholder = "虚拟机端口，例如 8080",
+                    keyboardType = KeyboardType.Number,
+                    enabled = !busy,
+                )
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardButton(
+                    text = if (busy) "正在处理…" else "添加端口转发",
+                    onClick = {
+                        val port = guestPortText.trim().toIntOrNull()
+                        if (port == null || port !in 1..65535) {
+                            message = "请输入 1-65535 的虚拟机端口"
+                            return@WizardButton
+                        }
+                        busy = true
+                        message = null
+                        scope.launch {
+                            val result = repo.linuxRuntime.qemu.addPortForward(
+                                PortForwardRequest(guestPort = port, proto = "tcp"),
+                            )
+                            result.fold(
+                                onSuccess = { rule ->
+                                    guestPortText = ""
+                                    message = "已添加：本机 ${rule.hostAddr}:${rule.hostPort} → 虚拟机 ${rule.servicePort}"
+                                    showManualForm = false
+                                    reload()
+                                },
+                                onFailure = { error ->
+                                    message = "添加失败：${error.message ?: error.javaClass.simpleName}"
+                                },
+                            )
+                            busy = false
+                        }
+                    },
+                    style = WizardButtonStyle.Secondary,
+                    enabled = !busy && !transitional && guestPortText.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                WizardButton(
+                    text = "手动添加规则（一般不需要）",
+                    onClick = { showManualForm = true; message = null },
+                    style = WizardButtonStyle.Outline,
+                    enabled = !transitional,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            message?.let { note ->
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                Text(text = note, style = WizardType.caption, color = t.textSecondary)
+            }
             Spacer(modifier = Modifier.height(WizardSpace.xs))
             Text(
-                text = "也可以让模型用 port 工具添加/删除规则；转发仅监听本机回环地址，不会暴露到局域网。",
+                text = "自动映射始终只监听本机回环地址，不会暴露到局域网；虚拟机关闭后宿主机端口随 QEMU 一起释放，重启后自动重建。",
                 style = WizardType.caption,
                 color = t.textTertiary,
             )
@@ -517,13 +632,16 @@ private fun VmDiagnosticsCard(repo: Repository, vmState: RuntimeState) {
                     WizardDivider()
                     EnvInfoRow(
                         label = "最近启动耗时",
-                        value = "${boot.totalMs} ms（内核 ${boot.kernelBootMs} · QMP ${boot.qmpConnectMs} · Agent ${boot.agentHandshakeMs}）",
+                        value = formatElapsed(boot.totalMs) +
+                            "（内核 " + formatElapsed(boot.kernelBootMs) +
+                            " · QMP " + formatElapsed(boot.qmpConnectMs) +
+                            " · Agent " + formatElapsed(boot.agentHandshakeMs) + "）",
                     )
                 }
                 m.lastCrash?.let { crash ->
                     WizardDivider()
                     val whenText = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date(crash.atMs))
-                    val restartText = crash.restartDelayMs?.let { String.format(Locale.US, "%.1f 秒后重启", it / 1000.0) } ?: "停止重启"
+                    val restartText = crash.restartDelayMs?.let { formatElapsed(it) + " 后重启" } ?: "停止重启"
                     EnvInfoRow(
                         label = "最近崩溃",
                         value = "exit=${crash.exitCode} · $whenText · $restartText",
@@ -681,11 +799,13 @@ private fun QemuVmCard(
                 }
 
                 is RuntimeState.Booting -> {
-                    val seconds = String.format(java.util.Locale.US, "%.1f", state.elapsedMs / 1000.0)
-                    Text(
-                        text = "内核与 Guest Agent 启动中 · 已等待 ${seconds}s",
+                    LiveElapsedText(
+                        startedAtMs = state.startedAtMs,
+                        finishedDurationMs = state.elapsedMs,
+                        active = true,
                         style = WizardType.captionLarge,
                         color = t.textPrimary,
+                        prefix = "内核与 Guest Agent 启动中 · 已等待 ",
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     LinearProgressIndicator(
@@ -827,9 +947,9 @@ private fun VmSelfCheckSection(state: VmSelfCheckState) {
                 color = t.successColor,
             )
             Spacer(modifier = Modifier.height(4.dp))
-            EnvInfoRow(label = "启动耗时", value = "${r.bootMs} ms")
+            EnvInfoRow(label = "启动耗时", value = formatElapsed(r.bootMs))
             WizardDivider()
-            EnvInfoRow(label = "流式 exec", value = "${r.execMs} ms · exit 0")
+            EnvInfoRow(label = "流式 exec", value = formatElapsed(r.execMs) + " · exit 0")
             WizardDivider()
             EnvInfoRow(label = "内核", value = r.kernel)
             WizardDivider()

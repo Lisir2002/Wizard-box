@@ -47,6 +47,10 @@ object GuestAgentProtocol {
     const val METHOD_PACKAGE_QUERY = "package.query"
     const val METHOD_PROC_LIST = "proc.list"
     const val METHOD_NET_LISTEN = "net.listen"
+    const val METHOD_NET_LISTENERS = "net.listeners"
+    const val METHOD_NET_RELAY = "net.relay"
+    const val METHOD_NET_RELAY_STOP = "net.relayStop"
+    const val METHOD_NET_RELAY_LIST = "net.relayList"
     const val METHOD_SHARE_STATUS = "share.status"
     const val METHOD_SHARE_REMOUNT = "share.remount"
 }

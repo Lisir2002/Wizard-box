@@ -102,6 +102,19 @@ class QemuVmRuntime(
     private var activeImageVersion: String = "rootfs"
     private var lastReadyStartedAt: Long = 0L
 
+    /** VM 内所有 TCP 监听端口自动映射到本机 127.0.0.1 的发现引擎（零配置，无需用户手动添加）。 */
+    private val autoPortEngine: AutoPortForwardEngine by lazy {
+        AutoPortForwardEngine(
+            backend = GuestAutoPortBackend(agent, qmp),
+            portManager = portManager,
+            runtimeConfig = { activeConfig },
+            scope = scope,
+            workspaceId = { activeConfig.workspaceId.ifBlank { "default" } },
+            isVmReady = { _state.value is RuntimeState.Ready || _state.value is RuntimeState.Degraded },
+            logger = { message -> WizardLogger.w("AutoPortForward", message) },
+        )
+    }
+
     /** 自动重启策略：3 次/10 分钟，指数退避。用户主动停止后关闭。 */
     private val restartPolicy = VmRestartPolicy()
     @Volatile private var autoRestartEnabled = false
@@ -317,6 +330,7 @@ class QemuVmRuntime(
             workspaceMode = effective.workspaceMode,
         )
         startHeartbeat()
+        autoPortEngine.start()
         policy.onStateChanged(_state.value, metricsProvider())
         WizardLogger.i("QemuVmRuntime", "QEMU 虚拟机就绪：${now - launchedAt}ms，image=$activeImageVersion，mode=${effective.workspaceMode.id}")
     }
@@ -502,6 +516,7 @@ class QemuVmRuntime(
             if (current is RuntimeState.Stopping || current is RuntimeState.Stopped || current is RuntimeState.Error) return@launch
             process = null
             heartbeatJob?.cancel()
+            autoPortEngine.stop()
             runCatching { agent.close() }
             runCatching { qmp.close() }
             releasePortLeases()
@@ -638,6 +653,7 @@ class QemuVmRuntime(
     private fun cleanupFailedStart() {
         heartbeatJob?.cancel()
         exitWatcherJob?.cancel()
+        autoPortEngine.stop()
         val p = process
         process = null
         failActiveSessions("虚拟机启动失败")
@@ -668,11 +684,13 @@ class QemuVmRuntime(
         restartPolicy.reset()
         val current = _state.value
         if (current is RuntimeState.Stopped || current is RuntimeState.NotInstalled) {
+            autoPortEngine.stop()
             if (process != null) forceKillProcess()
             failActiveSessions("虚拟机已停止")
             return@withLock Result.success(Unit)
         }
         _state.value = RuntimeState.Stopping(graceful)
+        autoPortEngine.stop()
         heartbeatJob?.cancel()
         val p = process
         if (p != null && p.exitCodeFlow.value == null) {
@@ -707,6 +725,7 @@ class QemuVmRuntime(
     }
 
     private suspend fun forceKillProcess() {
+        autoPortEngine.stop()
         val p = process ?: return
         if (p.exitCodeFlow.value == null) {
             runCatching { launcher.stop(p, graceful = false, timeoutMs = 2_000) }
@@ -969,7 +988,11 @@ class QemuVmRuntime(
     override suspend fun removePortForward(id: String): Result<Unit> = runCatching {
         val rule = portManager.list().firstOrNull { it.id == id }
             ?: throw NoSuchElementException("端口规则不存在：$id")
-        if (_state.value is RuntimeState.Ready) {
+        if (rule.source == com.wizard.wmb.linux.runtime.PortRuleSource.AUTO) {
+            // 用户在本次运行中手动移除自动映射后，不再由发现引擎立即加回
+            autoPortEngine.suppress(rule.servicePort)
+        }
+        if (_state.value is RuntimeState.Ready || _state.value is RuntimeState.Degraded) {
             qmp.removeHostForward(rule).getOrThrow()
         }
         portManager.remove(id).getOrThrow()

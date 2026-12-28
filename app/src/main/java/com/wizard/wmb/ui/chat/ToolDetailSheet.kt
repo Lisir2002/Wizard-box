@@ -58,6 +58,8 @@ import com.wizard.wmb.core.agent.TodoResolver
 import com.wizard.wmb.core.agent.WebSearchCard
 import com.wizard.wmb.core.agent.WebSearchCards
 import com.wizard.wmb.core.agent.WebSearchResultParser
+import com.wizard.wmb.ui.components.LiveElapsedText
+import com.wizard.wmb.ui.components.formatElapsed
 import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardShape
@@ -170,13 +172,7 @@ internal fun ToolDetailSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = subtitleLine(op),
-                        style = WizardType.caption,
-                        color = t.textTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    SubtitleLine(op)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 StatusChip(op)
@@ -769,20 +765,47 @@ private fun prettyArguments(raw: String): String {
     return if (json != null && json.length() > 0) json.toString(2) else raw
 }
 
-private fun subtitleLine(op: ChatOp): String {
-    val parts = mutableListOf(op.kind.label)
-    if (op.durationMs > 0L) parts += "耗时 " + formatOpDuration(op.durationMs)
-    if (op.approval == ChatApproval.Denied) parts += "已拒绝"
-    return parts.joinToString(" · ")
-}
-
-private fun formatOpDuration(ms: Long): String = when {
-    ms < 1000L -> ms.toString() + " 毫秒"
-    ms < 60_000L -> String.format("%.1f", ms / 1000.0) + " 秒"
-    else -> {
-        val minutes = ms / 60_000L
-        val seconds = (ms % 60_000L) / 1000L
-        minutes.toString() + " 分 " + seconds + " 秒"
+@Composable
+private fun SubtitleLine(op: ChatOp) {
+    val t = LocalTokens.current
+    val active = op.state == ChatOpState.Running || op.state == ChatOpState.Generating
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = op.kind.label,
+            style = WizardType.caption,
+            color = t.textTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (active && op.startedAtMs > 0L) {
+            LiveElapsedText(
+                startedAtMs = op.startedAtMs,
+                finishedDurationMs = op.durationMs,
+                active = true,
+                style = WizardType.caption,
+                color = t.textTertiary,
+                prefix = "· 耗时 ",
+            )
+        } else if (op.durationMs > 0L) {
+            Text(
+                text = "· 耗时 " + formatElapsed(op.durationMs),
+                style = WizardType.caption,
+                color = t.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (op.approval == ChatApproval.Denied) {
+            Text(
+                text = "· 已拒绝",
+                style = WizardType.caption,
+                color = t.textTertiary,
+                maxLines = 1,
+            )
+        }
     }
 }
 

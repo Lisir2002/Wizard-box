@@ -951,10 +951,10 @@ object AgentTools {
     private fun apkTool(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
             name = "apk_tool",
-            title = "安装容器软件包",
-            description = "在 Alpine Linux 容器里查环境、装包、修复 apk 和启动数据库服务的一站式工具。环境摸底/服务状态检查首选 action='check'（一次返回 OS/源/磁盘、命令路径版本、进程 PID 与 MariaDB socket，可用 packages 过滤如 'php mariadb'，不要连开 shell 跑 command -v）。" +
-                "action 支持：check（一键快检）/ search（查包名）/ info（包详情）/ list（已装查询）/ install（装包，自动按本地索引把 mariadb-server→mariadb 等错误包名校正成真实包名并剔除不存在的无效名、已装自动跳过、防并发抢锁、world 残留自愈，不把 1 个错名导致整批回滚）/ update（刷新索引）/ repair（清 world 残留并 apk fix）/ service（packages 传 mariadb：自动初始化 /var/lib/mysql、绕过 openrc 后台直起 mariadbd，轮询 ping 到可用才返回）。" +
-                "启动数据库/MariaDB 服务优先用 action='service'，不要用 rc-service（容器无 openrc）或反复 sleep 探测；安装成功时若触发了包名纠正或 world 自愈会自动沉淀排障经验到记忆库。",
+            title = "安装虚拟机软件包",
+            description = "在 QEMU 虚拟机（Alpine Linux，带完整 OpenRC）里查环境、装包、修复 apk 和启动数据库服务的一站式工具，所有动作都在虚拟机内执行。环境摸底/服务状态检查首选 action='check'（一次返回 OS/源/磁盘、命令路径版本、进程 PID 与 MariaDB socket，可用 packages 过滤如 'php mariadb'，不要连开 shell 跑 command -v）。" +
+                "action 支持：check（一键快检）/ search（查包名）/ info（包详情）/ list（已装查询）/ install（装包，自动按本地索引把 mariadb-server→mariadb 等错误包名校正成真实包名并剔除不存在的无效名、已装自动跳过、防并发抢锁、world 残留自愈，不把 1 个错名导致整批回滚）/ update（刷新索引）/ repair（清 world 残留并 apk fix）/ service（packages 传 mariadb：自动装齐 mariadb 与 mariadb-client、初始化 /var/lib/mysql 数据目录、通过 OpenRC 启动服务、ping 健康检查通过；按需启动、不自动加入 default 开机自启）。" +
+                "启动数据库/MariaDB 服务统一调用 apk_tool(action='service', packages='mariadb')：不要手写 mariadb-install-db / mysql_install_db / mysqladmin / mysqld_safe 等初始化、探测或后台直起命令，也不要反复 sleep 轮询；安装成功时若触发了包名纠正或 world 自愈会自动沉淀排障经验到记忆库。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -1813,11 +1813,12 @@ object AgentTools {
         spec = AiToolSpec(
             name = "port",
             title = "端口转发",
-            description = "管理 QEMU 虚拟机到宿主机的本机端口转发，用于让虚拟机里的 Web 服务在手机浏览器打开预览。" +
-                "action=list 列出当前转发规则；" +
+            description = "QEMU 虚拟机内所有用户 TCP 监听端口默认会自动映射到手机本机 127.0.0.1（优先同端口，宿主端口被占用时自动分配可用端口；仅监听 127.0.0.1 的服务会自动经 Guest 内中继映射），无需手动添加规则。" +
+                "本工具用于查看自动映射结果或在需要时补充兼容性手动规则：" +
+                "action=list 列出当前端口规则（含自动/手动来源、服务端口与实际宿主端口、预览地址）；" +
                 "action=add 传 guest_port（虚拟机内监听的端口，必填），可选 host_port 指定宿主端口（省略自动分配）、proto（tcp/udp，默认 tcp）；" +
-                "action=remove 传 id 删除规则。规则会持久化并在虚拟机重启后自动恢复；" +
-                "转发只监听 127.0.0.1，不会暴露到局域网。添加后可把返回的预览地址 http://127.0.0.1:宿主端口 给用户在本机浏览器打开。",
+                "action=remove 传 id 删除规则（删除自动规则后本次 VM 运行内不再映射该端口）。规则会持久化并在虚拟机重启后自动恢复；" +
+                "转发只监听 127.0.0.1，不会暴露到局域网。可把返回的预览地址 http://127.0.0.1:宿主端口 给用户在本机浏览器打开。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(

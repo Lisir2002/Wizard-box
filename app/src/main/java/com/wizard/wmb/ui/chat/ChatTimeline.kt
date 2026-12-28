@@ -80,8 +80,10 @@ import com.wizard.wmb.core.model.ReplyPlainText
 import com.wizard.wmb.core.web.WebAccountState
 import com.wizard.wmb.core.web.WebLoginCard
 import com.wizard.wmb.core.web.WebLoginGate
+import com.wizard.wmb.ui.components.LiveElapsedText
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
+import com.wizard.wmb.ui.components.formatElapsed
 import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.ui.math.MathArtifactCards
 import com.wizard.wmb.ui.theme.LocalTokens
@@ -91,7 +93,6 @@ import com.wizard.wmb.ui.theme.progressColor
 import com.wizard.wmb.ui.theme.warningColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlin.math.roundToInt
 
 /**
  * 助手一轮回答的「静默画布」时间线。
@@ -152,6 +153,7 @@ internal fun AssistantTimeline(
             ProcessStrip(
                 blocks = processBlocks,
                 processMs = message.processMs,
+                processStartedAtMs = message.processStartedAtMs,
                 numbering = numbering,
                 defaultExpanded = finalSegment?.reply == null,
                 toggles = toggles,
@@ -247,6 +249,7 @@ private fun processDigest(blocks: List<ChatBlock>): ProcessDigest {
 private fun ProcessStrip(
     blocks: List<ChatBlock>,
     processMs: Long,
+    processStartedAtMs: Long,
     numbering: Map<String, Int>,
     defaultExpanded: Boolean,
     toggles: SnapshotStateMap<String, Boolean>,
@@ -274,17 +277,17 @@ private fun ProcessStrip(
         } else {
             activeLabel.orEmpty()
         }
-        meta = if (processMs > 0L) formatDuration(processMs) else ""
+        meta = if (processMs > 0L) formatElapsed(processMs) else ""
     } else if (expanded) {
         title = "执行过程"
-        meta = if (processMs > 0L) formatDuration(processMs) else ""
+        meta = if (processMs > 0L) formatElapsed(processMs) else ""
     } else {
         title = if (digest.failedCount > 0) {
             "已完成 " + digest.doneCount + " 步 · " + digest.failedCount + " 项失败"
         } else {
             "已完成 " + digest.stepCount + " 步"
         }
-        meta = if (processMs > 0L) "· " + formatDuration(processMs) else ""
+        meta = if (processMs > 0L) "· " + formatElapsed(processMs) else ""
     }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
@@ -346,7 +349,16 @@ private fun ProcessStrip(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (meta.isNotBlank()) {
+            if (active && processStartedAtMs > 0L) {
+                Spacer(modifier = Modifier.width(5.dp))
+                LiveElapsedText(
+                    startedAtMs = processStartedAtMs,
+                    finishedDurationMs = processMs,
+                    active = true,
+                    style = WizardType.captionLarge,
+                    color = t.textSecondary,
+                )
+            } else if (meta.isNotBlank()) {
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = meta,
@@ -622,10 +634,22 @@ private fun ThinkingBlock(
                     strokeWidth = 1.5.dp,
                     color = t.textTertiary,
                 )
+            }
+            val thinkingLive = streaming && thinking.startedAtMs > 0L
+            if (thinkingLive) {
+                Spacer(modifier = Modifier.width(6.dp))
+                LiveElapsedText(
+                    startedAtMs = thinking.startedAtMs,
+                    finishedDurationMs = thinking.durationMs,
+                    active = true,
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                    prefix = "· 用时 ",
+                )
             } else if (thinking.durationMs > 0L) {
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "· 用时 " + formatDuration(thinking.durationMs),
+                    text = "· 用时 " + formatElapsed(thinking.durationMs),
                     style = WizardType.caption,
                     color = t.textTertiary,
                 )
@@ -805,10 +829,20 @@ private fun OpsBlock(
                 style = WizardType.caption,
                 color = t.textTertiary,
             )
-            if (ops.durationMs > 0L) {
+            if (active) {
+                Spacer(modifier = Modifier.width(5.dp))
+                LiveElapsedText(
+                    startedAtMs = ops.startedAtMs,
+                    finishedDurationMs = ops.durationMs,
+                    active = true,
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                    prefix = "· 用时 ",
+                )
+            } else if (ops.durationMs > 0L) {
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = "· 用时 " + formatDuration(ops.durationMs),
+                    text = "· 用时 " + formatElapsed(ops.durationMs),
                     style = WizardType.caption,
                     color = t.textTertiary,
                 )
@@ -899,7 +933,7 @@ private fun OpRow(
                 append(item.kind.label)
                 if (item.durationMs > 0L) {
                     append(" · ")
-                    append(formatDuration(item.durationMs))
+                    append(formatElapsed(item.durationMs))
                 }
             }
             if (!active && !waiting) {
@@ -924,12 +958,25 @@ private fun OpRow(
                     Text("等待确认", style = WizardType.caption, color = t.warningColor)
                 }
 
-                active -> Text(
-                    text = if (item.state == ChatOpState.Generating) "准备中" else "执行中",
-                    style = WizardType.caption,
-                    color = t.progressColor,
-                    maxLines = 1,
-                )
+                active -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (item.state == ChatOpState.Generating) "准备中" else "执行中",
+                        style = WizardType.caption,
+                        color = t.progressColor,
+                        maxLines = 1,
+                    )
+                    if (item.startedAtMs > 0L || item.durationMs > 0L) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        LiveElapsedText(
+                            startedAtMs = item.startedAtMs,
+                            finishedDurationMs = item.durationMs,
+                            active = true,
+                            style = WizardType.caption,
+                            color = t.progressColor,
+                            prefix = "· ",
+                        )
+                    }
+                }
 
                 failed -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -1355,16 +1402,9 @@ internal fun summarizeProcess(blocks: List<ChatBlock>, processMs: Long): String 
             opsGroups.size.toString() + " 组操作（" + detail + "）"
         }
     }
-    if (processMs > 0L) parts += "用时 " + formatDuration(processMs)
+    if (processMs > 0L) parts += "用时 " + formatElapsed(processMs)
     return parts.joinToString(" · ")
 }
 
-/** 用时文案：不足一秒按一秒算，超过一分钟写成「X 分 Y 秒」 */
-internal fun formatDuration(ms: Long): String {
-    val totalSeconds = (ms / 1000.0).roundToInt().coerceAtLeast(1)
-    return if (totalSeconds < 60) {
-        totalSeconds.toString() + " 秒"
-    } else {
-        (totalSeconds / 60).toString() + " 分 " + (totalSeconds % 60).toString() + " 秒"
-    }
-}
+/** 兼容旧引用：统一走 [formatElapsed] 格式化耗时 */
+internal fun formatDuration(ms: Long): String = formatElapsed(ms)

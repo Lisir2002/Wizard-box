@@ -855,7 +855,12 @@ class ChatViewModel(
                             streamOpsId = UUID.randomUUID().toString()
                             streamOpsStartedAt = System.currentTimeMillis()
                             liveBlocks.add(
-                                ChatBlock.Operations(id = streamOpsId, items = emptyList(), durationMs = 0L),
+                                ChatBlock.Operations(
+                                    id = streamOpsId,
+                                    items = emptyList(),
+                                    durationMs = 0L,
+                                    startedAtMs = streamOpsStartedAt,
+                                ),
                             )
                         }
                         val tool = repo.agentTools.firstOrNull { it.spec.name == event.name }
@@ -866,6 +871,7 @@ class ChatViewModel(
                             detail = streamingOpDetail(event),
                             state = ChatOpState.Generating,
                             progress = streamingOpProgress(event),
+                            startedAtMs = System.currentTimeMillis(),
                         )
                         publishOps(
                             opsId = streamOpsId!!,
@@ -1199,11 +1205,13 @@ class ChatViewModel(
             -1
         }
         val opsId = if (existingDraftIndex >= 0) draftOpsId!! else UUID.randomUUID().toString()
+        val opsStartedAt = System.currentTimeMillis()
         val items = calls.mapIndexed { index, call ->
             val tool = repo.agentTools.firstOrNull { it.spec.name == call.name }
+            val draft = draftItems.getOrNull(index)
             ChatOp(
                 id = if (existingDraftIndex >= 0) {
-                    draftItems.getOrNull(index)?.id ?: call.id
+                    draft?.id ?: call.id
                 } else {
                     call.id
                 },
@@ -1212,17 +1220,27 @@ class ChatViewModel(
                 detail = opDetail(tool, call),
                 state = ChatOpState.Running,
                 args = call.arguments,
+                startedAtMs = draft?.startedAtMs ?: opsStartedAt,
             )
         }.toMutableList()
         if (existingDraftIndex >= 0) {
             // 复用流式生成阶段已经展示的操作卡片，避免生成完成后又多出一张重复卡片
+            val draftBlock = liveBlocks[existingDraftIndex] as ChatBlock.Operations
             liveBlocks[existingDraftIndex] = ChatBlock.Operations(
                 id = opsId,
                 items = snapshotToolOps(items),
                 durationMs = draftDurationMs,
+                startedAtMs = draftBlock.startedAtMs,
             )
         } else {
-            liveBlocks.add(ChatBlock.Operations(id = opsId, items = snapshotToolOps(items), durationMs = 0L))
+            liveBlocks.add(
+                ChatBlock.Operations(
+                    id = opsId,
+                    items = snapshotToolOps(items),
+                    durationMs = 0L,
+                    startedAtMs = opsStartedAt,
+                ),
+            )
         }
         dirty = true
 
@@ -1296,6 +1314,7 @@ class ChatViewModel(
                         state = if (outcome.isError) ChatOpState.Failed else ChatOpState.Done,
                         output = outcome.output.take(innerOpOutputLimit(name, outcome.artifact.isNotBlank())),
                         artifact = outcome.artifact.take(120_000),
+                        startedAtMs = System.currentTimeMillis(),
                     )
                     items.add(op)
                     publishOps(opsId, items)
@@ -1603,6 +1622,7 @@ class ChatViewModel(
                     progress = "",
                     progressPercent = null,
                     durationMs = System.currentTimeMillis() - started,
+                    startedAtMs = started,
                 )
                 publishOps(opsId, items)
                 results += AiToolResult(call.id, call.name, outcome.output, outcome.isError, outcome.media)
@@ -1695,6 +1715,7 @@ class ChatViewModel(
                 progress = "",
                 progressPercent = null,
                 durationMs = System.currentTimeMillis() - started,
+                startedAtMs = started,
                 artifact = outcome.artifact.take(120_000),
             )
             publishOps(opsId, items)
@@ -1976,6 +1997,7 @@ class ChatViewModel(
         val thinking = ChatThinking(
             text = liveThinking?.toString().orEmpty(),
             durationMs = liveThinkingDone,
+            startedAtMs = liveThinkingStart,
         )
         val replyText = liveReply?.toString().orEmpty()
         val reply = if (replyText.isNotEmpty()) {
@@ -1997,6 +2019,7 @@ class ChatViewModel(
                 id = opsId,
                 items = snapshotToolOps(items),
                 durationMs = durationMs ?: previous.durationMs,
+                startedAtMs = previous.startedAtMs,
             )
         }
         dirty = true
@@ -2069,6 +2092,7 @@ class ChatViewModel(
             val thinking = ChatThinking(
                 text = liveThinking?.toString().orEmpty(),
                 durationMs = liveThinkingDone,
+                startedAtMs = liveThinkingStart,
             )
             val replyText = liveReply?.toString().orEmpty()
             val reply = if (replyText.isNotEmpty()) {
@@ -2084,6 +2108,7 @@ class ChatViewModel(
             createdAt = liveCreatedAt,
             model = liveModel,
             processMs = 0L,
+            processStartedAtMs = liveProcessStart,
             stopped = false,
             blocks = blocks,
         )
@@ -2153,6 +2178,7 @@ class ChatViewModel(
                     } else {
                         0L
                     },
+                    processStartedAtMs = liveProcessStart,
                     stopped = stopped,
                     blocks = blocks,
                 )

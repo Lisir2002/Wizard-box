@@ -177,15 +177,22 @@ data class ServiceInfo(
 
 enum class ServiceAction { START, STOP, RESTART }
 
+/** 端口规则来源：MANUAL 为用户/模型手动添加的兼容规则，AUTO 为自动发现引擎维护的默认映射。 */
+enum class PortRuleSource { MANUAL, AUTO }
+
 data class PortRule(
     val id: String,
     val engine: RuntimeEngine = RuntimeEngine.QEMU_VM,
     val proto: String,
     val hostAddr: String = "127.0.0.1",
     val hostPort: Int,
+    /** QEMU hostfwd 指向的 guest 端口；回环中继规则此值为中继端口，与服务真实端口见 [servicePort]。 */
     val guestPort: Int,
     val workspaceId: String = "default",
     val enabled: Boolean = true,
+    val source: PortRuleSource = PortRuleSource.MANUAL,
+    /** 虚拟机内服务真实监听端口（UI 展示与一键打开用；手动规则默认等于 [guestPort]）。 */
+    val servicePort: Int = guestPort,
 )
 
 data class PortForwardRequest(
@@ -193,6 +200,8 @@ data class PortForwardRequest(
     val proto: String = "tcp",
     val preferredHostPort: Int? = null,
     val workspaceId: String = "default",
+    val source: PortRuleSource = PortRuleSource.MANUAL,
+    val servicePort: Int? = null,
 )
 
 data class PackageProbeResult(

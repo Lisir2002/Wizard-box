@@ -4,6 +4,7 @@ import com.wizard.wmb.linux.runtime.PortForwardRequest
 import com.wizard.wmb.linux.runtime.PortOwnerKind
 import com.wizard.wmb.linux.runtime.PortRegistry
 import com.wizard.wmb.linux.runtime.PortRule
+import com.wizard.wmb.linux.runtime.PortRuleSource
 import com.wizard.wmb.linux.runtime.RuntimeConfig
 import com.wizard.wmb.linux.runtime.RuntimeEngine
 import kotlinx.coroutines.Dispatchers
@@ -36,11 +37,20 @@ class PersistentPortForwardManager(
         withContext(Dispatchers.IO) {
             val guestPort = request.guestPort
             if (guestPort !in 1..65535) return@withContext Result.failure(IllegalArgumentException("guest 端口无效：$guestPort"))
+            val servicePort = (request.servicePort ?: guestPort).also {
+                if (it !in 1..65535) return@withContext Result.failure(IllegalArgumentException("service 端口无效：$it"))
+            }
             val proto = request.proto.lowercase()
             if (proto != "tcp" && proto != "udp") return@withContext Result.failure(IllegalArgumentException("不支持的协议：$proto"))
+            val source = request.source
             mutex.withLock {
-                val existing = loadLocked().firstOrNull {
-                    it.guestPort == guestPort && it.proto == proto && it.workspaceId == request.workspaceId && it.enabled
+                val existing = loadLocked().firstOrNull { rule ->
+                    if (!rule.enabled || rule.proto != proto || rule.workspaceId != request.workspaceId) return@firstOrNull false
+                    if (source == PortRuleSource.AUTO) {
+                        rule.source == PortRuleSource.AUTO && rule.servicePort == servicePort && rule.guestPort == guestPort
+                    } else {
+                        rule.guestPort == guestPort || rule.servicePort == guestPort
+                    }
                 }
                 if (existing != null) return@withLock Result.success(existing)
                 val lease = registry.reserve(
@@ -60,6 +70,8 @@ class PersistentPortForwardManager(
                     guestPort = guestPort,
                     workspaceId = request.workspaceId,
                     enabled = true,
+                    source = source,
+                    servicePort = servicePort,
                 )
                 val rules = loadLocked() + rule
                 saveLocked(rules)
@@ -134,6 +146,12 @@ class PersistentPortForwardManager(
                         guestPort = guestPort,
                         workspaceId = obj.optString("workspaceId", "default"),
                         enabled = obj.optBoolean("enabled", true),
+                        source = if (obj.optString("source", "manual").equals("auto", ignoreCase = true)) {
+                            PortRuleSource.AUTO
+                        } else {
+                            PortRuleSource.MANUAL
+                        },
+                        servicePort = obj.optInt("servicePort", guestPort).takeIf { it in 1..65535 } ?: guestPort,
                     ),
                 )
             }
@@ -153,7 +171,9 @@ class PersistentPortForwardManager(
                     .put("hostPort", rule.hostPort)
                     .put("guestPort", rule.guestPort)
                     .put("workspaceId", rule.workspaceId)
-                    .put("enabled", rule.enabled),
+                    .put("enabled", rule.enabled)
+                    .put("source", if (rule.source == PortRuleSource.AUTO) "auto" else "manual")
+                    .put("servicePort", rule.servicePort),
             )
         }
         rulesFile.writeText(array.toString(2))

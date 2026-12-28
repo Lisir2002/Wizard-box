@@ -15,6 +15,7 @@ import com.wizard.wmb.core.agent.Checkpoints
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.ApkPackageNames
 import com.wizard.wmb.core.agent.ContainerServiceSpec
+import com.wizard.wmb.core.agent.VmServiceScripts
 import com.wizard.wmb.core.agent.ExperienceMemory
 import com.wizard.wmb.core.agent.FileDiff
 import com.wizard.wmb.core.agent.FileDiffResult
@@ -1565,19 +1566,21 @@ class AgentToolHost(
 
         if (canonical == "mariadb") {
             reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 45, text = "正在准备 MariaDB 数据目录…"))
-            val initScript = "mkdir -p /run/mysqld /var/lib/mysql; " +
-                "chown -R mysql:mysql /run/mysqld /var/lib/mysql 2>/dev/null || true; " +
-                "chmod 755 /run/mysqld 2>/dev/null || true; " +
-                "if [ ! -d /var/lib/mysql/mysql ]; then " +
-                "(mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db 2>&1 || " +
-                "mysql_install_db --user=mysql --datadir=/var/lib/mysql --skip-test-db 2>&1) > /tmp/wmb-mariadb-init.log 2>&1; " +
-                "fi; echo __INIT_DONE__"
-            val init = vmApkExec(initScript, 120_000L)
+            val init = vmApkExec(VmServiceScripts.buildMariadbInitScript(), 120_000L)
             vmFailureText(init)?.let { return ToolOutcome("MariaDB 数据目录初始化失败：$it", true) }
-            if (!init.getOrThrow().output.contains("__INIT_DONE__")) {
-                val log = vmApkExec("tail -n 25 /tmp/wmb-mariadb-init.log 2>/dev/null || true", 15_000L)
-                    .getOrNull()?.output?.trim().orEmpty()
-                return ToolOutcome("MariaDB 数据目录初始化失败：\n" + log.ifBlank { init.getOrThrow().output.take(1_200) }, true)
+            val initValue = init.getOrThrow()
+            when (val parsed = VmServiceScripts.parseMariadbInitResult(initValue.exitCode, initValue.output)) {
+                is VmServiceScripts.MariadbInitOutcome.Failed -> {
+                    val log = vmApkExec("tail -n 40 ${VmServiceScripts.INIT_LOG} 2>/dev/null || true", 15_000L)
+                        .getOrNull()?.output?.trim().orEmpty()
+                    return ToolOutcome(
+                        "MariaDB 数据目录初始化失败（退出码 ${parsed.exitCode}）：\n" +
+                            parsed.detail +
+                            (if (log.isNotBlank()) "\n日志尾部：\n" + log.take(1_500) else ""),
+                        true,
+                    )
+                }
+                else -> Unit
             }
         }
 
@@ -1586,18 +1589,21 @@ class AgentToolHost(
         vmFailureText(started)?.let { return ToolOutcome("虚拟机内启动 $serviceName 失败：$it", true) }
         val startValue = started.getOrThrow()
         if (startValue.exitCode != 0) {
+            val startLog = vmApkExec(
+                "tail -n 25 /var/log/mariadb/mariadb.log 2>/dev/null || tail -n 25 /var/log/mysql.err 2>/dev/null || true",
+                15_000L,
+            ).getOrNull()?.output?.trim().orEmpty()
             return ToolOutcome(
-                "虚拟机内 OpenRC 启动 $serviceName 失败（退出码 ${startValue.exitCode}）：\n" + startValue.output.takeLast(1_800),
+                "虚拟机内 OpenRC 启动 $serviceName 失败（退出码 ${startValue.exitCode}）：\n" +
+                    startValue.output.takeLast(1_800) +
+                    (if (startLog.isNotBlank()) "\n日志尾部：\n" + startLog.take(1_200) else ""),
                 true,
             )
         }
 
         if (canonical == "mariadb") {
             reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 72, text = "正在等待 MariaDB 通过 ping 健康检查…"))
-            val waitScript = "for i in \$(seq 1 30); do " +
-                "if mariadb-admin -uroot --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1 || " +
-                "mysqladmin -uroot --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo READY; exit 0; fi; " +
-                "sleep 1; done; echo NOT_READY; exit 1"
+            val waitScript = VmServiceScripts.buildMariadbReadyScript(30)
             val wait = vmApkExec(waitScript, 45_000L)
             vmFailureText(wait)?.let { return ToolOutcome("等待 MariaDB 就绪失败：$it", true) }
             val waitValue = wait.getOrThrow()
@@ -4486,17 +4492,19 @@ class AgentToolHost(
             "list" -> {
                 val rules = linux.qemu.listPorts()
                 if (rules.isEmpty()) {
-                    ToolOutcome("当前没有端口转发规则。用 action=add 并传 guest_port 添加（例如虚拟机内 8080 端口）。")
+                    ToolOutcome("当前没有端口转发规则。虚拟机内出现 TCP 监听端口后会自动映射到本机 127.0.0.1，无需手动添加；如需兼容性手动规则可用 action=add 并传 guest_port。")
                 } else {
                     ToolOutcome(buildString {
-                        append("当前端口转发规则（").append(rules.size).append(" 条）：\n")
+                        append("当前端口规则（").append(rules.size).append(" 条，自动映射优先同端口，冲突时自动分配宿主端口）：\n")
                         rules.forEach { rule ->
-                            append("- ").append(rule.id).append(" · ").append(rule.proto).append(" ")
+                            val source = if (rule.source == com.wizard.wmb.linux.runtime.PortRuleSource.AUTO) "自动" else "手动"
+                            append("- ").append(rule.id).append(" · ").append(source).append(" · ").append(rule.proto).append(" ")
                                 .append(rule.hostAddr).append(":").append(rule.hostPort)
-                                .append(" → 虚拟机 ").append(rule.guestPort)
-                                .append(" · 预览 ").append(linux.portManager.previewUrl(rule)).append('\n')
+                                .append(" → 虚拟机服务端口 ").append(rule.servicePort)
+                            if (rule.guestPort != rule.servicePort) append("（Guest 中继端口 ").append(rule.guestPort).append("）")
+                            append(" · 预览 ").append(linux.portManager.previewUrl(rule)).append('\n')
                         }
-                        append("用 action=add 添加规则，action=remove 传 id 删除。")
+                        append("默认已自动映射所有监听端口；action=add 仅用于手动补充规则，action=remove 传 id 删除。")
                     })
                 }
             }
@@ -4522,9 +4530,10 @@ class AgentToolHost(
                         ).fold(
                             onSuccess = { rule ->
                                 ToolOutcome(
-                                    "已添加端口转发 ${rule.id}：${rule.proto} ${rule.hostAddr}:${rule.hostPort} → 虚拟机 ${rule.guestPort}\n" +
+                                    "已添加端口转发 ${rule.id}：${rule.proto} ${rule.hostAddr}:${rule.hostPort} → 虚拟机服务端口 ${rule.servicePort}" +
+                                        (if (rule.guestPort != rule.servicePort) "（Guest 中继端口 ${rule.guestPort}）" else "") + "\n" +
                                         "预览地址：" + linux.portManager.previewUrl(rule) + "\n" +
-                                        "提示：转发只监听本机 127.0.0.1，请先用 shell 或 http 工具确认虚拟机内 ${rule.guestPort} 端口确实在监听；" +
+                                        "提示：转发只监听本机 127.0.0.1；虚拟机内所有 TCP 监听端口默认会自动映射，通常无需手动添加。" +
                                         "把预览地址交给用户即可在手机浏览器打开。",
                                 )
                             },

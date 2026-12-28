@@ -43,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wizard.wmb.core.model.ChatThinking
+import com.wizard.wmb.ui.components.LiveElapsedText
+import com.wizard.wmb.ui.components.formatElapsed
 import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardType
@@ -68,11 +70,7 @@ internal fun ThinkingPreviewScreen(
         animationSpec = tween(180),
         label = "thinkingPreviewEnter",
     )
-    val subtitle = buildString {
-        append("完整过程")
-        if (thinking.durationMs > 0L) append(" · 用时 ").append(formatDuration(thinking.durationMs))
-        if (text.isNotEmpty()) append(" · ").append(text.length).append(" 字")
-    }
+    val thinkingStreaming = thinking.durationMs <= 0L && thinking.startedAtMs > 0L
 
     Column(
         modifier = modifier
@@ -116,13 +114,36 @@ internal fun ThinkingPreviewScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = subtitle,
-                    style = WizardType.caption,
-                    color = t.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(text = "完整过程", style = WizardType.caption, color = t.textTertiary)
+                    if (thinkingStreaming) {
+                        Text(text = " · 用时 ", style = WizardType.caption, color = t.textTertiary)
+                        LiveElapsedText(
+                            startedAtMs = thinking.startedAtMs,
+                            finishedDurationMs = thinking.durationMs,
+                            active = true,
+                            style = WizardType.caption,
+                            color = t.textTertiary,
+                        )
+                    } else if (thinking.durationMs > 0L) {
+                        Text(
+                            text = " · 用时 " + formatElapsed(thinking.durationMs),
+                            style = WizardType.caption,
+                            color = t.textTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (text.isNotEmpty()) {
+                        Text(
+                            text = " · " + text.length + " 字",
+                            style = WizardType.caption,
+                            color = t.textTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             if (text.isNotEmpty()) {
                 Box(

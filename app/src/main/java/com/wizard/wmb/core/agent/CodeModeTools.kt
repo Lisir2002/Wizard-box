@@ -145,7 +145,7 @@ object CodeModeTools {
             description = "执行一段同步 JavaScript（Code Mode 沙箱），在脚本里编排和调用工作区工具，并只返回需要的摘要。" +
                 "所有具体工具都不再直接暴露：先用 code_search 找到工具（也可用 code_search({names:[...]}) 一次核对多个签名），精简签名含默认值通常够用，参数复杂时再 code_describe。" +
                 "规则：\n" +
-                "1. tools.<工具名>({...}) 同步返回工具输出字符串；失败抛 JS Error（错误文本含原因与参数签名），可用 try/catch 捕获。" +
+                "1. tools.<工具名>({...}) 同步返回结果：既可按字符串使用（trim/length/indexOf/拼接/模板插值），又可读 .text（原始文本）、.ok（是否成功）、.data（结构化产物）、.error（失败原因）、.summary/.latex；失败抛 JS Error（错误文本含工具名、退出码/原因、原始参数与修复建议），可用 try/catch 或 tools.try 捕获。" +
                 "1b. 进阶函数：tools.data(name,args) 返回 {ok:true,text,data,summary,latex}（优先取卡片结构化 data，免正则解析文本）；tools.try(name,args) 不抛业务异常返回 {ok,text,data,error?}；tools.batch([{tool:\"名\",args:{...}},...]) 批量一次执行（最多32项）并返回按输入顺序排列的 {ok,text,data,...} 数组（全批只读免审批时并发执行，含写/审批时自动串行）。" +
                 "2. 也可以用 tools.call(\"工具名\", {...})；用 console.log/info/warn/error 打印，或用 return 返回结果，展示时输出过长会截断，但不会因为输出截断中止执行。" +
                 "3. 沙箱是同步 JavaScript（ES5/ES6 子集），不支持 async/await、Promise、import/require、fetch、XMLHttpRequest、Node API，也不能直接访问文件系统或网络；文件与网络操作只能通过 tools.* 调宿主工具（shell 跑在精简 Alpine Linux，包管理只有 apk，禁 apt/dpkg，装包优先用 apk_tool）。" +

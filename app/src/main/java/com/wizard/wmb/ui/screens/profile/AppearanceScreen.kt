@@ -619,6 +619,7 @@ private fun FontCard(
             }
             is FontPackState.Failed -> "下载失败，点此重试"
             FontPackState.Installed -> null
+            FontPackState.UpdateAvailable -> "有更新可用"
         }
         if (hint != null) {
             Spacer(modifier = Modifier.height(2.dp))
