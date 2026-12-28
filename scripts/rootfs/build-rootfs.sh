@@ -104,7 +104,13 @@ cleanup() {
   if [ -n "$IMAGE_TAG" ]; then
     docker image rm "$IMAGE_TAG" >/dev/null 2>&1 || true
   fi
-  rm -rf "$WORK"
+  if [ -n "$WORK" ] && [ -d "$WORK" ]; then
+    if ! rm -rf "$WORK" 2>/dev/null; then
+      if command -v sudo >/dev/null 2>&1; then
+        sudo -n rm -rf "$WORK" 2>/dev/null || true
+      fi
+    fi
+  fi
 }
 trap cleanup EXIT
 
