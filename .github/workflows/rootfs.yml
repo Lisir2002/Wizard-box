@@ -6,7 +6,7 @@ on:
       version:
         description: rootfs 版本号（x.y.z）
         required: true
-        default: '1.1.0'
+        default: '1.2.0'
   push:
     tags:
       - 'rootfs-v*'
@@ -78,13 +78,13 @@ jobs:
           make_latest: 'false'
           prerelease: false
           body: |
-            Linux 环境 rootfs ${{ steps.meta.outputs.version }}（Alpine 3.25.1 / arm64，进阶运行时）
+            统一 Linux rootfs ${{ steps.meta.outputs.version }}（Alpine 3.25.1 / arm64，极速模式与 QEMU 虚拟机共用同一系统包）
 
             - 内置 PHP 8.5.14（默认 php/php85）+ PHP 8.3.38（php83）、完整扩展、php-fpm 与 Composer 2.11.4
             - 内置 MariaDB 11.8.10 服务端/客户端、nginx 1.30.9、PostgreSQL 19.0-r1 + pgvector 0.8.7-r0
             - 内置 Python 3.14.11 + pip、Node.js 26.15.1 + npm 12.2.3
             - 内置 bash/coreutils/findutils/procps/git/jq/zip/unzip/openssh-client/curl/wget 等常用工具
-            - 不依赖 openrc/systemd，长期进程由应用 job 或 apk_tool service 拉起
+            - 新增 OpenRC、e2fsprogs、wmb-agent 与 QEMU guest 初始化脚本：只安装这一份 rootfs，新框架自动启用极速模式与 QEMU 虚拟机
             - 压缩包、SHA-256、文件清单与清单 JSON 同页发布
           files: |
             dist/wizard-rootfs-${{ steps.meta.outputs.version }}-aarch64.tar.gz

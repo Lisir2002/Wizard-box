@@ -352,3 +352,11 @@ zip=3.0-r13
 zlib=1.4-r0
 zstd=1.6.0-r1
 zstd-libs=1.6.0-r1
+
+# VM guest runtime（与新双引擎框架共用同一 rootfs 包；proot 极速模式同样可忽略 OpenRC 入口）
+e2fsprogs=1.47.4-r0
+e2fsprogs-extra=1.47.4-r0
+e2fsprogs-libs=1.47.4-r0
+ifupdown-ng=0.13.0-r0
+openrc=0.64.3-r1
+openrc-user=0.64.3-r1

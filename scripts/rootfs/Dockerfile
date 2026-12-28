@@ -3,13 +3,15 @@
 # 默认在下载后由应用解压到私有目录运行；基础镜像锁定为 Alpine 3.25.1 的多架构摘要，
 # 构建时指定 --platform linux/arm64；软件包全部按 packages.txt 里的精确版本安装并通过
 # arm64 仿真直接执行版本、扩展与关键命令检查，避免出现架构不对、缺包或扩展缺失。
-# 进程管理不依赖 openrc/systemd，mariadbd/nginx 等由应用 job 或 apk_tool service 直接拉起。
+# 同一 rootfs 同时作为极速模式环境与 QEMU 虚拟机系统盘来源：
+# 包含 OpenRC、e2fsprogs、wmb-agent 与 guest 初始化脚本，安装一次两个引擎即可自动启用。
 ARG BASE_IMAGE=alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 FROM ${BASE_IMAGE}
 
 ARG ROOTFS_VERSION=dev
 
 COPY packages.txt /tmp/wizard-packages.txt
+COPY vm-guest/ /
 
 RUN set -eux; \
     apk add --no-cache \
@@ -65,6 +67,21 @@ RUN set -eux; \
     bash --version | grep -q '5\.3\.9'; \
     git --version | grep -q '2\.56\.1'; \
     jq --version | grep -q '1\.8\.2'; \
+    test -x /sbin/openrc-run; \
+    test -x /sbin/mke2fs; \
+    test -x /usr/local/bin/wmb-agent; \
+    mkdir -p /etc/runlevels/sysinit /etc/runlevels/boot /etc/runlevels/default /etc/runlevels/shutdown; \
+    ln -sf /etc/init.d/devfs /etc/runlevels/sysinit/devfs; \
+    ln -sf /etc/init.d/dmesg /etc/runlevels/sysinit/dmesg; \
+    ln -sf /etc/init.d/procfs /etc/runlevels/sysinit/procfs; \
+    ln -sf /etc/init.d/sysfs /etc/runlevels/sysinit/sysfs; \
+    ln -sf /etc/init.d/bootmisc /etc/runlevels/boot/bootmisc; \
+    ln -sf /etc/init.d/hostname /etc/runlevels/boot/hostname; \
+    ln -sf /etc/init.d/sysctl /etc/runlevels/boot/sysctl; \
+    ln -sf /etc/init.d/seedrng /etc/runlevels/boot/seedrng; \
+    ln -sf /etc/init.d/wmb-guest /etc/runlevels/default/wmb-guest; \
+    ln -sf /etc/init.d/wmb-agent /etc/runlevels/default/wmb-agent; \
+    chmod 0755 /usr/local/sbin/wmb-guest-setup /etc/init.d/wmb-guest /etc/init.d/wmb-agent /usr/local/bin/wmb-agent; \
     mkdir -p /var/lib/wizard; \
     chmod 0755 /var/lib/wizard; \
     printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\npostgresql=19.0-r1\npgvector=0.8.7-r0\npython3=3.14.11-r0\nphp=8.5.14-r0\nphp83=8.3.38-r0\ncomposer=2.11.4-r0\nmariadb=11.8.10-r0\nnginx=1.30.9-r0\nnode=26.15.1-r0\nnpm=12.2.3-r0\n' "$ROOTFS_VERSION" > /etc/wizard-build-info

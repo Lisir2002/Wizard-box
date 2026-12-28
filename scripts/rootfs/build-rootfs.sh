@@ -79,6 +79,24 @@ mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/wizard-rootfs-build.XXXXXX")"
+
+# 统一 rootfs 构建上下文：guest-rootfs 脚本与 ARM64 wmb-agent 一并打进同一个 rootfs 包
+GO_BIN="${GO_BIN:-$(command -v go || true)}"
+[ -n "$GO_BIN" ] || GO_BIN=/opt/go/bin/go
+if [ ! -x "$GO_BIN" ]; then
+  echo "未找到 go，无法编译 wmb-agent（可用 GO_BIN 指定）" >&2
+  exit 1
+fi
+BUILD_CTX="$WORK/build-context"
+mkdir -p "$BUILD_CTX/vm-guest/usr/local/bin"
+cp "$SCRIPT_DIR/Dockerfile" "$SCRIPT_DIR/packages.txt" "$BUILD_CTX/"
+cp -a "$SCRIPT_DIR/../qemu/phase0/guest-rootfs/." "$BUILD_CTX/vm-guest/"
+(
+  cd "$SCRIPT_DIR/../qemu/phase0/guest-agent"
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 "$GO_BIN" build \
+    -trimpath -ldflags='-s -w' -o "$BUILD_CTX/vm-guest/usr/local/bin/wmb-agent" main.go
+)
+chmod 0755 "$BUILD_CTX/vm-guest/usr/local/bin/wmb-agent"
 cleanup() {
   if [ -n "$CONTAINER_ID" ]; then
     docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
@@ -96,6 +114,7 @@ mkdir -p "$ROOTFS"
 if [ -n "$FROM_DIR" ]; then
   [ -d "$FROM_DIR" ] || { echo "rootfs 目录不存在：$FROM_DIR" >&2; exit 1; }
   cp -a "$FROM_DIR/." "$ROOTFS/"
+  cp -a "$BUILD_CTX/vm-guest/." "$ROOTFS/"
 else
   if ! command -v docker >/dev/null 2>&1; then
     echo "未找到 docker，无法构建 arm64 rootfs" >&2
@@ -110,10 +129,10 @@ else
   docker buildx build \
     --platform "$PLATFORM" \
     --build-arg "ROOTFS_VERSION=$VERSION" \
-    -f "$SCRIPT_DIR/Dockerfile" \
+    -f "$BUILD_CTX/Dockerfile" \
     -t "$IMAGE_TAG" \
     --load \
-    "$SCRIPT_DIR"
+    "$BUILD_CTX"
   # 镜像内已经执行过 postgres/initdb 版本检查；这里再取出完整文件系统。
   CONTAINER_ID="$(docker create --platform "$PLATFORM" "$IMAGE_TAG")"
   docker export "$CONTAINER_ID" -o "$WORK/rootfs.tar"
@@ -121,8 +140,7 @@ else
 fi
 
 # 容器运行时生成的本地配置不属于 rootfs，交给应用运行时按当前网络重新写入。
-rm -rf "$ROOTFS/.dockerenv" "$ROOTFS/etc/hosts" \
-  "$ROOTFS/etc/hostname" "$ROOTFS/etc/resolv.conf"
+rm -rf "$ROOTFS/.dockerenv" "$ROOTFS/etc/hosts" "$ROOTFS/etc/resolv.conf"
 
 # 必要运行组件做一次硬校验，任何一项缺失都直接终止构建。
 for required in \
@@ -155,7 +173,11 @@ for required in \
   usr/libexec/postgresql/pg_ctl \
   usr/libexec/postgresql/psql \
   usr/share/postgresql19/extension/vector.control \
-  usr/lib/postgresql19/vector.so; do
+  usr/lib/postgresql19/vector.so \
+  sbin/openrc-run \
+  sbin/mke2fs \
+  usr/local/bin/wmb-agent \
+  usr/local/sbin/wmb-guest-setup; do
   if [ ! -e "$ROOTFS/$required" ]; then
     echo "rootfs 缺少必要组件：/$required" >&2
     exit 1
@@ -163,7 +185,7 @@ for required in \
 done
 
 if command -v file >/dev/null 2>&1; then
-  for binary in bin/busybox usr/bin/curl usr/bin/python3 usr/bin/php85 usr/bin/php83 usr/bin/mariadbd usr/bin/node usr/sbin/nginx usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so; do
+  for binary in bin/busybox usr/bin/curl usr/bin/python3 usr/bin/php85 usr/bin/php83 usr/bin/mariadbd usr/bin/node usr/sbin/nginx usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so usr/local/bin/wmb-agent; do
     if ! file -L -b "$ROOTFS/$binary" | grep -q "$FILE_ARCH_PATTERN"; then
       echo "组件架构不符合 $ARCH：/$binary（$(file -L -b "$ROOTFS/$binary")）" >&2
       exit 1
@@ -190,6 +212,12 @@ mariadb=11.8.10-r0
 nginx=1.30.9-r0
 node=26.15.1-r0
 npm=12.2.3-r0
+EOF
+cat > "$ROOTFS/etc/wizard-vm-release" <<EOF
+image=$VERSION
+alpine=$ALPINE_VERSION
+agent=1
+dataFormat=1
 EOF
 
 TAR_NAME="wizard-rootfs-${VERSION}-${ARCH}.tar.gz"
