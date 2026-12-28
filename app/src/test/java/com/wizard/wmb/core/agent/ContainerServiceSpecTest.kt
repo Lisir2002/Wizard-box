@@ -37,6 +37,13 @@ class ContainerServiceSpecTest {
         assertTrue(precheck.contains("mariadb-install-db"))
         assertTrue(precheck.contains("ALREADY_RUNNING"))
         assertTrue(precheck.contains("NEED_PKG:"))
+        assertTrue(precheck.contains("STALE_PID_SOCKET_CLEANED"))
+        assertTrue(precheck.contains("kill -0"))
+        val stale = ContainerServiceSpec.cleanStaleMariaFilesScript()
+        assertTrue(shSyntaxOk(stale))
+        assertTrue(stale.contains("STALE_CLEANED"))
+        assertTrue(stale.contains("mariadb-admin"))
+        assertTrue(stale.contains("rm -f /run/mysqld/mysqld.pid"))
 
         val daemon = ContainerServiceSpec.mariaDaemonCommand()
         assertTrue(shSyntaxOk(daemon))

@@ -38,6 +38,18 @@ object ContainerServiceSpec {
             mkdir -p /run/mysqld /var/lib/mysql /var/log 2>/dev/null || true
             chown -R mysql:mysql /run/mysqld /var/lib/mysql /var/log 2>/dev/null || true
             chmod 755 /run/mysqld 2>/dev/null || true
+            # 清理强杀（pkill -9 / 崩溃）遗留的 pid 与 socket：只在数据库无响应且 pid 对应进程不存在时删除，
+            # 避免下次启动误判实例仍在运行或绑定旧 socket 失败。
+            if [ -f /run/mysqld/mysqld.pid ]; then
+              MPID=§(cat /run/mysqld/mysqld.pid 2>/dev/null || true)
+              if [ -z "§MPID" ] || ! kill -0 "§MPID" 2>/dev/null; then
+                rm -f /run/mysqld/mysqld.pid /run/mysqld/mysqld.sock /run/mysqld/mysqld.sock.lock
+                echo 'STALE_PID_SOCKET_CLEANED'
+              fi
+            elif [ -e /run/mysqld/mysqld.sock ] || [ -S /run/mysqld/mysqld.sock ]; then
+              rm -f /run/mysqld/mysqld.sock /run/mysqld/mysqld.sock.lock
+              echo 'STALE_SOCKET_CLEANED'
+            fi
             if [ ! -d /var/lib/mysql/mysql ]; then
               echo 'INITIALIZING_DATA_DIR'
               MINSTALL=$(command -v mariadb-install-db || command -v mysql_install_db || true)
@@ -115,6 +127,27 @@ object ContainerServiceSpec {
         "mariadb-admin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock shutdown >/dev/null 2>&1 || true; " +
             "if [ -f /run/mysqld/mysqld.pid ]; then kill $(cat /run/mysqld/mysqld.pid) 2>/dev/null || true; fi; " +
             "sleep 2; rm -f /run/mysqld/mysqld.sock /run/mysqld/mysqld.pid"
+
+    /** 仅当数据库无响应且 pid 对应进程已不存在时清理遗留 pid/socket，供启动失败后重试前自愈 */
+    fun cleanStaleMariaFilesScript(): String {
+        val script = """
+            if mariadb-admin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1 || mysqladmin --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then
+              echo 'SERVER_RUNNING'
+              exit 0
+            fi
+            MPID=""
+            if [ -f /run/mysqld/mysqld.pid ]; then
+              MPID=§(cat /run/mysqld/mysqld.pid 2>/dev/null || true)
+            fi
+            if [ -z "§MPID" ] || ! kill -0 "§MPID" 2>/dev/null; then
+              rm -f /run/mysqld/mysqld.pid /run/mysqld/mysqld.sock /run/mysqld/mysqld.sock.lock
+              echo 'STALE_CLEANED'
+            else
+              echo "PID_ALIVE:§MPID"
+            fi
+        """.trimIndent()
+        return script.replace('§', '$')
+    }
 
     fun mariaVersionScript(): String {
         val q = "'SELECT VERSION();'"

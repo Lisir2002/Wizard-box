@@ -1603,9 +1603,15 @@ class AgentToolHost(
         }
 
         reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 55, text = "正在后台拉起 mariadbd 守护进程…"))
-        val jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand(), fakeRoot = false)
+        var jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand(), fakeRoot = false)
         if (jobStart.isError) {
-            return ToolOutcome("MariaDB 后台守护启动失败：\n" + jobStart.output, true)
+            // 首次启动立即失败时，自动清理一次强杀/崩溃遗留的 pid 与 socket 后重试，不再让模型手动 pkill 或清文件
+            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 62, text = "MariaDB 启动失败，清理遗留 pid/socket 后重试…"))
+            linux.run(ContainerServiceSpec.cleanStaleMariaFilesScript(), 15_000L)
+            jobStart = startBackgroundJob(ContainerServiceSpec.mariaDaemonCommand(), fakeRoot = false)
+            if (jobStart.isError) {
+                return ToolOutcome("MariaDB 后台守护启动失败：\n" + jobStart.output, true)
+            }
         }
         reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 70, text = "正在容器内等待服务就绪与 ping 验证（最长 30 秒）…"))
         val waitRes = linux.run(ContainerServiceSpec.mariaWaitReadyScript(30), 45_000L)
