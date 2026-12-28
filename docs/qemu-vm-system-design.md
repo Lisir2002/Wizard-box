@@ -1,6 +1,6 @@
 # Wizard MagicBox QEMU 虚拟机系统层设计
 
-- 状态：设计草案 v0.1（2026-12-28）
+- 状态：设计草案 v0.2（2026-12-28，补充双引擎共存与任务路由）
 - 范围：QEMU 虚拟机运行时的系统层设计；GPU、MediaCodec、看屏调度、热感知调度不在本阶段实现，只预留接口。
 - 关联文档：[QEMU 虚拟机系统层接口定义](qemu-vm-interfaces.md)、[Linux 环境 rootfs 构建与维护](linux-rootfs.md)
 
@@ -12,7 +12,7 @@
 
 1. 面向 ARM64 Android 8+（minSdk 26），不依赖 pKVM、AVF、SoC 白名单或额外虚拟化权限；
 2. 运行完整 Linux 内核与用户态（Alpine 3.25.1 + OpenRC），支持真实 `/proc`、cgroups、挂载命名空间、overlayfs 和后续容器能力；
-3. 与现有 proot 运行时共享同一套工具层、工作区和业务数据模型，上层工具不感知引擎差异；
+3. 与现有 proot 运行时共享同一套工具层和宿主工作区，支持两个引擎同时存活并按任务类型自动路由，上层工具可通过引擎标识获知实际执行环境；
 4. 系统盘可升级、可回滚，业务数据盘与宿主共享工作区不被升级/重置误删；
 5. 网络、端口转发、日志、状态机、崩溃恢复、诊断可观测；
 6. 为后续 GPU 调度、看屏管线、宿主 ADB 桥和 AVF 加速预留清晰接口，但不把未来能力耦合进系统层。
@@ -28,29 +28,36 @@
 
 ### 1.3 引擎定位
 
-- **QEMU VM 模式**：全功能 Linux 引擎，下一阶段的建设重点；
-- **proot-rs 模式**：保留为极速轻量模式，处理短命令、快速探测和 QEMU 未启动时的兜底；
-- 两个引擎实现同一套 `LinuxRuntime` 接口，由设置页显式选择；是否默认切到 QEMU 由 Phase 2 验收后决定，不在系统层写死。
+- **QEMU VM 模式**：全功能 Linux 引擎，下一阶段的建设重点，接管用户项目的长驻服务、数据库和端口预览；
+- **proot-rs 模式**：极速轻量模式，处理短命令、快速探测、CPU 密集型 CLI 和 QEMU 未启动时的兜底；同时独占应用内置记忆数据库等宿主级基础设施；
+- 两个引擎实现同一套 `LinuxRuntime` 接口，**可以同时存活**：QEMU VM 由前台服务保活，proot-rs 按需执行，不互斥；
+- 默认采用 `auto` 任务路由，工具可显式指定 `proot-rs` 或 `qemu-vm`；设置页可固定引擎偏好。是否把 QEMU 设为默认全功能引擎由 Phase 2 验收后决定，不在系统层写死。
 
 ## 2. 总体架构
 
 ```text
 UI / Agent Tools / Terminal / Jobs
               │
-         LinuxRuntime API
+      RuntimeRouter / LinuxRuntimeManager
+      （auto / proot-rs / qemu-vm，双引擎状态独立）
               │
-   ┌──────────┴──────────┐
-   │                     │
-QemuVmRuntime       ProotRsRuntime（极速模式）
-   │
-   ├─ QemuLauncher       组装参数、启动独立 QEMU 进程、收集退出状态
-   ├─ QmpClient          QMP socket：状态、balloon、端口转发、退出
-   ├─ GuestAgentClient   virtio-serial 帧协议：exec/PTY/Job/服务/文件/探测
-   ├─ VmImageManager     镜像组件下载、校验、系统盘/数据盘、升级回滚
-   ├─ WorkspaceShare     宿主共享目录 ↔ guest /root、/mnt/host
-   ├─ PortForwardManager SLIRP hostfwd 规则、localhost 端口
-   ├─ VmDiagnostics      日志、启动阶段耗时、崩溃恢复、诊断包
-   └─ PerformancePolicy  资源策略接口（当前固定配置，后续接 GPU/热调度）
+   ┌──────────┴───────────────────────────────┐
+   │                                          │
+ProotRsRuntime（极速模式）              QemuVmRuntime（虚拟机模式）
+   │                                          │
+   ├─ 按需 exec/PTY/Job                 ├─ QemuLauncher
+   ├─ 预置包集，不做 apk 安装             ├─ QmpClient
+   ├─ 独立私有根目录                      ├─ GuestAgentClient
+   └─ 独占内置记忆数据库                  ├─ VmImageManager
+      （/var/lib/wizard）                ├─ WorkspaceShareManager
+                                          ├─ PortForwardManager
+                                          ├─ VmDiagnostics
+                                          └─ PerformancePolicy
+              │ 共享基础设施（宿主侧单例）
+              ├─ WorkspaceCoordinator   同一工作区读写锁与单写者约束
+              ├─ PortRegistry           所有监听/转发端口统一登记
+              ├─ WorkspaceShareManager  两个引擎共用同一宿主共享工作区
+              └─ CoexistencePolicy      双活资源策略（低内存降级）
               │
    ┌──────────┴──────────────────────────────┐
    │        QEMU 子进程（App UID）           │
@@ -139,6 +146,51 @@ NOT_INSTALLED
 - 用户期望运行时允许有限自动重启（默认上限 3 次/10 分钟，指数退避）；
 - 镜像损坏、磁盘满、连续启动失败时停止自动重启，展示 `ERROR` 原因和处理建议；
 - 系统触发 LMK 或 App 被杀后，重启恢复只依赖磁盘与元数据，不依赖内存状态。
+
+### 3.6 双引擎共存与任务路由
+
+QEMU VM 与 proot-rs 允许同时存活：QEMU VM 常驻由前台服务保活，proot-rs 不需要常驻内存，按任务拉起命令或会话，不互斥。
+
+**路由规则（`RuntimeRouter`）**
+
+工具调用带 `engine = auto | proot-rs | qemu-vm`，默认 `auto`，按任务能力分类而非解析命令字符串：
+
+| 任务类别 | 默认引擎 | 说明 |
+| --- | --- | --- |
+| `FAST_COMMAND`：短命令、文件读写、文本处理、短脚本 | `proot-rs` | `ls`、`grep`、`jq`、`awk`、短 PHP/Python 脚本、`git status` |
+| `CPU_BOUND_CLI`：CPU 密集型 CLI、编译、批处理 | `proot-rs` 优先 | 原生执行避免 TCG 逐指令开销；不依赖完整内核语义 |
+| `LONG_JOB` / `SERVICE`：长驻服务、数据库、Web 服务、OpenRC、Docker/Podman | `qemu-vm` | MariaDB、PostgreSQL、nginx、PHP-FPM、监听端口、容器 |
+| `FULL_LINUX`：命名空间、挂载、完整 `/proc`、内核相关能力 | `qemu-vm` | mount、容器、系统级探测 |
+| `PACKAGE_INSTALL`：安装或修改系统包 | 仅 `qemu-vm` | `apk add` 等只作用于 VM 系统盘；proot 使用预置包集合 |
+| 显式指定 | 按指定引擎 | 指定引擎不可用时明确报错，或按设置自动启动 VM |
+| 任务需要 VM 但 VM 未启动 | 自动启动 VM 并提示状态 | 启动失败返回明确原因，不静默降级执行不等价任务 |
+
+- 轻量模式下若命令因预置包不存在返回 `command not found`，路由器可在 VM 已启用或可启动时自动转交 VM 重试，结果中返回实际引擎标识；
+- 交互式终端不使用 `auto`：终端标签显式选择极速/虚拟机引擎，并在提示符/状态栏展示当前引擎，避免用户误判环境；
+- 工具结果统一携带 `engine` 和 `routeReason`，让模型和用户知道命令实际跑在哪里。
+
+**工作区统一**
+
+- 两个引擎共用同一宿主工作区根：`Documents/WizardMagicBox`；`workspaceId` 到宿主目录的映射由 `WorkspaceShareManager` 统一提供；
+- QEMU 内 `/root` bind 到默认工作区、其他工作区在 `/mnt/host/workspaces/<id>`；proot-rs 通过 `--bind` 把同一宿主工作区挂到 `/root`，并把 `.ssh`、`.cache` 等排除目录绑到各自私有目录；
+- 当前 proot 默认的 App 私有 `workspaceRoot` 作为一次性迁移来源，迁移后统一读共享工作区；
+- 双向并发写通过宿主 `WorkspaceCoordinator` 协调：普通读取和原子文件写允许并发；破坏性操作（`git checkout`、批量删除/改名、安装依赖、写锁文件）获取每工作区写锁；跨引擎的长期服务与写操作不能同时持有冲突写锁；
+- 宿主文件管理器、proot 快命令、VM 服务看到同一份源码和产物；数据库文件、socket、锁文件、缓存和密钥仍不得放进共享区。
+
+**状态型数据单写者**
+
+- 用户项目服务（MariaDB、PostgreSQL、nginx、PHP-FPM、端口预览）由 QEMU VM 独占；proot-rs 模式禁止启动、停止或修改这些服务，需要时路由到 VM；
+- 内置记忆库（PostgreSQL/pgvector 与 `/var/lib/wizard` 数据）作为应用内部基础设施，归 proot-rs/轻量运行时独占；QEMU 不挂载、不读取、不修改该数据目录，也不复用其端口；
+- `apk_tool` 的安装/服务操作只路由到 VM；包查询结果带引擎标识，避免两套包库混淆；
+- 宿主 `PortRegistry` 统一登记所有端口：VM hostfwd、proot 快命令监听、服务预览端口都先登记再绑定，发现冲突返回实际分配端口或明确错误；
+- 旧 proot 项目数据只做一次性迁移到 VM 数据盘（用户项目 DB/站点配置）；迁移后 VM 是用户项目数据的唯一写者，旧 proot 数据保留为只读备份，不做双向同步。
+
+**资源与生命周期**
+
+- 两个引擎状态独立：停止/重启 VM 不终止 proot 会话，停止轻量模式不影响 VM；两者共享宿主工作区但各自持有根文件系统/数据盘；
+- 普通设备允许双活；`CoexistencePolicy` 根据总内存和低内存标记决定 VM 配置（如降为 1 vCPU/1GB）或限制重任务并发；proot 短命令始终可执行；
+- 不在两个引擎同时跑重 CPU 任务：CPU 密集型 CLI 优先 proot，VM 专注服务和内核能力；后续 `PerformancePolicy` 将热余量与负载纳入调度；
+- 双活不引入内存状态依赖：任一引擎崩溃/退出，工作区文件已落盘，另一引擎仍可工作。
 
 ## 4. QEMU 基线配置
 
@@ -244,29 +296,32 @@ files/linux-vm/
 
 系统盘根文件系统按现有 rootfs 目录组织；数据盘挂载在 `/data`，首次启动创建以下目录并通过 bind mount 映射：
 
+数据盘只承载 QEMU 托管的用户项目数据；**内置记忆库（PostgreSQL/pgvector、`/var/lib/wizard`）归 proot-rs/轻量运行时独占，不挂进 VM 数据盘**。
+
 | Guest 路径 | 数据盘路径 | 说明 |
 | --- | --- | --- |
-| `/var/lib/wizard` | `/data/wizard` | PostgreSQL/pgvector、技能、记忆等业务数据 |
-| `/var/lib/mysql` | `/data/mysql` | MariaDB 数据 |
+| `/var/lib/mysql` | `/data/mysql` | 用户项目 MariaDB 数据 |
+| `/var/lib/postgresql` | `/data/postgres` | 用户项目 PostgreSQL 数据（不是内置记忆库） |
 | `/var/www` | `/data/www` | 网站目录 |
 | `/etc/nginx`、`/etc/php85`、`/etc/php83`、`/etc/mysql` | `/data/etc/<name>` | 业务配置 |
-| `/root/.cache`、`/root/.npm`、`/root/.composer`、`/root/.pip`、`/root/.local/share` | `/data/caches/<name>` | 本地缓存，避免共享盘小文件 I/O |
-| `/root/.ssh`、`/root/.adb`、`/root/.wizard` | `/data/private/<name>` | 密钥和内部状态，不放进共享盘 |
+| `/root/.cache`、`/root/.npm`、`/root/.composer`、`/root/.pip`、`/root/.local/share` | `/data/caches/<name>` | VM 本地缓存，避免共享盘小文件 I/O |
+| `/root/.ssh`、`/root/.adb`、`/root/.wizard` | `/data/private/<name>` | VM 私有密钥和内部状态，不放进共享盘 |
 
 首次创建数据盘时，guest init 检查 `/dev/vdb` 是否已有 `wmb-data` ext4 文件系统；没有则由系统盘内 `mkfs.ext4` 格式化并写标签，再创建目录结构。
 
 ### 5.4 共享工作区规范
 
 - 宿主共享根：`/sdcard/Documents/WizardMagicBox/`
-  - `workspace/`：默认工作区，映射到 guest `/root`；
-  - `workspaces/<workspaceId>/`：其他项目工作区；
+  - `workspace/`：默认工作区，映射到 QEMU guest `/root`，同时由 proot-rs 绑定到 `/root`；
+  - `workspaces/<workspaceId>/`：其他项目工作区，proot-rs 按 workspaceId 绑定，QEMU 内位于 `/mnt/host/workspaces/<id>`；
   - 整个 `WizardMagicBox` 目录以 9p `mount_tag=hostshare` 挂到 guest `/mnt/host`，guest 内 `/root` bind 到 `/mnt/host/workspace`，多工作区通过 `/mnt/host/workspaces/<id>` 访问；
+- 共享根与 `workspaceId` 映射由宿主 `WorkspaceShareManager` 统一管理，两个引擎都从这里取得宿主路径；proot 当前 App 私有工作区迁移到这里，不再维护第二份工作区；
 - 共享模式是显式设置：
   - `SHARED`：需要用户显式授予公共目录访问权限；权限缺失时启动前明确阻止并提示，不静默切换；
-  - `LOCAL`：`/root` 落在数据盘，不依赖公共目录；用于不希望开放公共目录或权限被拒绝的场景；
+  - `LOCAL`：两个引擎的 `/root` 使用各自本地私有目录，不依赖公共目录；用于不希望开放公共目录或权限被拒绝的场景；
 - 共享目录只用于源码、配置、文档和输出文件；数据库文件、socket、锁文件、缓存、密钥不进入共享区；
-- 主持人文件与 guest root 都是 App UID 映射；禁止通过符号链接逃逸共享根；guest 侧写文件使用临时文件 + 原子 rename；
-- 9p 元数据性能有限，UI 在共享模式提示不要在 `/root` 内直接放 `node_modules`、`vendor` 等大量小文件，默认缓存路径由环境变量指向 `/data/caches`；
+- 主持人文件与 guest root 都是 App UID 映射；禁止通过符号链接逃逸共享根；guest 侧写文件使用临时文件 + 原子 rename；跨引擎破坏性写操作使用宿主 `WorkspaceCoordinator` 的工作区写锁，避免 `git checkout`、批量删除等与另一引擎撞车；
+- 9p 元数据性能有限，UI 在共享模式提示不要在 `/root` 内直接放 `node_modules`、`vendor` 等大量小文件，默认缓存路径由环境变量指向各自本地缓存（VM 为 `/data/caches`，proot 为私有缓存目录）；
 - 重置 VM 或升级系统盘不删除宿主共享目录；卸载 App 也不主动删除公共目录。
 
 ### 5.5 升级、回滚与迁移
@@ -280,11 +335,12 @@ files/linux-vm/
 5. 启动新系统，等待 agent 执行幂等的数据目录/权限/版本迁移；
 6. 健康检查通过后提交 `manifest.json`；失败则恢复旧系统盘并重启，记录回滚原因。
 
-proot → QEMU 一次性迁移：
+proot → QEMU 一次性迁移（仅用户项目数据）：
 
 - 将当前 proot 工作区（`LinuxEnvStore.workspaceRoot(workspaceId)`）复制到共享工作区对应目录；
-- 从 proot rootfs 导出 `/var/lib/wizard`、`/var/www`、数据库 dump 和站点配置，先在数据盘暂存，再由 guest agent 导入并校验；
-- 迁移前保留 proot 环境与备份；迁移失败可继续使用 proot，不清空原数据。
+- 从 proot rootfs 导出 `/var/www`、用户项目数据库 dump 和站点配置（`/etc/nginx`、`/etc/php*`、`/etc/mysql` 等），先在数据盘暂存，再由 guest agent 导入并校验；
+- **不迁移内置记忆库 `/var/lib/wizard`**：它归 proot-rs/轻量运行时独占，迁移前后都继续由原运行时读写；
+- 迁移前保留 proot 环境与备份；迁移失败可继续使用 proot，不清空原数据；迁移成功后用户项目服务由 VM 单写者接管，旧 proot 数据保留为只读备份。
 
 ## 6. Guest 系统与 Guest Agent
 
@@ -318,13 +374,14 @@ RPC 与帧格式详见 [qemu-vm-interfaces.md](qemu-vm-interfaces.md)。
 
 ### 6.3 服务与探测统一
 
-现有 proot 侧依赖宿主 `/proc` 的服务探针不再适用于 guest。新 `LinuxRuntime` 必须提供：
+现有 proot 侧依赖宿主 `/proc` 的服务探针不适用于 guest。新 `LinuxRuntime` 必须提供：
 
-- `probePackage(name)`：QEMU 走 agent 的包索引缓存；
-- `probeProcess(pattern)`：在 guest 内查询 `/proc`；
-- `probeListening(port)`：在 guest 内检查监听 socket 或通过端口转发探测；
-- `serviceStatus(name)`：走 OpenRC/agent；
-- `LocalServiceClaimGuard`、`apk_tool`、Job 全部改用上述探针，不假设宿主能看到 guest 进程。
+- `probePackage(name)`：QEMU 走 agent 的包索引缓存，proot 走预置 rootfs 包库；结果带引擎标识；
+- `probeProcess(pattern)`：QEMU 在 guest 内查询 `/proc`，proot 查询自身可见范围；
+- `probeListening(port)`：QEMU 在 guest 内检查监听 socket 或通过端口转发探测，proot 检查宿主/namespace 可见 socket；同时查询 `PortRegistry` 归属；
+- `serviceStatus(name)`：QEMU 走 OpenRC/agent；用户项目服务只允许 VM；proot 不提供用户项目服务启停；
+- `LocalServiceClaimGuard`、`apk_tool`、Job 全部改用上述探针，并携带引擎标识，不假设宿主能看到 guest 进程；
+- 两个引擎的服务探测结果不混用：模型声称“MariaDB 已启动”时校验的是 VM 的服务与端口，proot 侧同名命令返回“需在 QEMU 模式执行/已转发到 VM”。
 
 ## 7. 网络、端口转发与安全边界
 
@@ -334,6 +391,8 @@ RPC 与帧格式详见 [qemu-vm-interfaces.md](qemu-vm-interfaces.md)。
 - guest 出站互联网和访问宿主桥走 SLIRP，不需要 root，不创建 TAP/虚拟网卡；
 - 宿主通过 QEMU QMP/HMP 动态添加 `hostfwd` 映射 guest 端口到 `127.0.0.1:<hostPort>`，默认不监听 `0.0.0.0`，不向局域网暴露；
 - `PortForwardManager` 负责端口冲突检测、自动选择可用端口、持久化规则、UI 展示 `http://127.0.0.1:<port>`；
+- 所有引擎的监听端口统一通过宿主 `PortRegistry` 登记：VM hostfwd、proot 快命令监听、服务预览都先占位再绑定；冲突时返回实际分配端口或明确错误，不静默抢占；
+- 用户项目服务端口只由 VM 的 hostfwd 暴露；proot 快命令若临时监听端口，登记为 `proot-rs` 归属并只用于该短任务，任务结束释放；
 - SLIRP 的 `10.0.2.2` 可访问宿主本机端口，因此宿主桥只监听随机 token 鉴权的专用端点，不能把 App 内其他敏感 localhost 服务裸露给 guest。
 
 ### 7.2 安全边界
@@ -350,7 +409,7 @@ RPC 与帧格式详见 [qemu-vm-interfaces.md](qemu-vm-interfaces.md)。
 - 启动时间线事件：`image_verify_ms`、`qemu_spawn_ms`、`kernel_boot_ms`、`agent_ready_ms`、`share_mount_ms`、首次命令 RTT；
 - 运行指标：状态、PID、QEMU RSS/CPU、guest 内存使用、磁盘占用与剩余空间、端口规则、agent 心跳延迟；
 - 诊断包：最近日志、manifest、QEMU 参数（脱敏）、错误原因码、磁盘检查结果；不包含共享目录内容和密钥；
-- UI 的 Linux 环境页显示引擎、镜像版本、状态、启动/停止/重启、端口预览、错误详情和日志入口。
+- UI 的 Linux 环境页显示两个引擎各自状态、当前任务路由结果、镜像版本、启动/停止/重启、端口预览、错误详情和日志入口；终端标签显式选择引擎，工具结果带实际执行引擎。
 
 ## 9. 性能策略接口（GPU/热调度前置钩子）
 
@@ -358,10 +417,11 @@ RPC 与帧格式详见 [qemu-vm-interfaces.md](qemu-vm-interfaces.md)。
 
 - `PerformancePolicy.beforeStart(config): RuntimeConfig`：当前返回 2 vCPU / 2048MB / 默认磁盘参数；
 - `PerformancePolicy.onStateChanged(state, metrics)`：当前记录指标，后续热感知/GPU 调度实现动态 balloon、暂停恢复、线程优先级、端口/服务降载；
+- `CoexistencePolicy`：双引擎资源策略接口，当前根据总内存/低内存标记决定双活时是否降低 VM 配置或限制重任务并发；`proot-rs` 短命令不受影响；
 - `ResourceController`：暴露 `setBalloon(targetBytes)`、`pause()`、`resume()`；
 - `HostBridge`：预留 guest → 宿主的 token 鉴权通道；后续 `PhoneAdbBridge` 和看屏管线独立接入，不进入 QEMU 内核/系统层。
 
-后续 GPU 设计可以在不改变本设计状态机、镜像布局和 Guest Agent 协议的情况下，通过 `PerformancePolicy`、宿主渲染/解码模块与可选 `virtio-gpu` 实验开关接入。
+后续 GPU 设计可以在不改变本设计状态机、镜像布局、Guest Agent 协议和双引擎路由的前提下，通过 `PerformancePolicy`、`CoexistencePolicy`、宿主渲染/解码模块与可选 `virtio-gpu` 实验开关接入。
 
 ## 10. 分阶段实施与验收
 
@@ -379,30 +439,46 @@ RPC 与帧格式详见 [qemu-vm-interfaces.md](qemu-vm-interfaces.md)。
 
 ### Phase 1：系统层 MVP
 
-- `LinuxRuntime` + `QemuVmRuntime` + `QemuLauncher` + `QmpClient` + `GuestAgentClient`；
+- `LinuxRuntime` + `RuntimeManager` + `RuntimeRouter` + `CoexistencePolicy`；
+- `QemuVmRuntime` + `QemuLauncher` + `QmpClient` + `GuestAgentClient`；
 - guest 镜像/数据盘首次创建、端口转发、共享模式；
-- 终端、`code_execute`、Job、`apk_tool` 基础链路；
+- 终端、`code_execute`、Job、`apk_tool` 基础链路接入路由与引擎标识；
+- 双引擎共用共享工作区，proot 适配器改绑同一工作区；
+- `WorkspaceCoordinator`、`PortRegistry` 和单写者规则落地；
 - 状态机、错误码、日志与 Linux 环境页；
-- proot-rs 适配同一接口，两个引擎可切换。
+- proot-rs 适配同一接口，两个引擎可同时在位、独立启停。
 
 ### Phase 2：可靠性与迁移
 
 - 镜像组件下载、校验、升级回滚、备份与扩容；
 - 崩溃恢复、DEGRADED 重连、磁盘满/权限丢失处理；
-- proot → QEMU 工作区与业务数据迁移；
-- 服务探针统一，`LocalServiceClaimGuard` 回归；
+- proot → QEMU 用户项目数据迁移（不含内置记忆库）与旧数据只读保留；
+- 双引擎并发测试：同一工作区读写锁、端口冲突、VM 启停不影响 proot、proot 快命令与 VM 服务并行；
+- 服务探针统一，`LocalServiceClaimGuard` 回归与引擎归属校验；
 - 全量测试和系统层性能基线报告；冻结系统层后进入 GPU 调度设计。
 
 ### 总体验收门槛
 
 - 真机连续冷启动 10 次成功率达到预定基线，启动耗时稳定可解释；
 - 优雅停止、强杀后重启、系统盘升级/回滚均不丢失数据盘业务数据；
+- 双引擎同时存活时任务按路由表正确分发，显式引擎覆盖生效，结果带引擎标识；
+- 停止/重启 VM 不影响 proot 快命令与内置记忆库，proot 不启动用户项目服务；
+- 同一共享工作区跨引擎破坏性写操作受 `WorkspaceCoordinator` 保护，端口经 `PortRegistry` 无冲突；
 - `code_execute`、`apk_tool`、静态网页、MariaDB/PostgreSQL 服务与端口预览全部通过；
 - 共享目录在系统文件管理器和 guest 之间一致可见，权限/越界访问受控；
 - 没有依赖宿主 `/proc` 的探测在 QEMU 模式下误判；
 - 任何失败都有明确错误码和可导出的诊断信息。
 
-## 11. 待确认项
+## 11. 已确认与待确认项
+
+已确认（2026-12-28）：
+
+- 双引擎同时存活，默认 `auto` 路由，允许显式指定引擎；
+- 用户项目服务/数据库归 QEMU VM 独占；内置记忆库归 proot-rs/轻量运行时独占，不迁入 VM；
+- 两个引擎共用同一个宿主共享工作区，破坏性写操作由宿主协调锁保护；
+- 双引擎端口统一由宿主 `PortRegistry` 登记。
+
+待确认：
 
 1. 数据盘默认容量取 8GB 是否合适（稀疏文件，实际占用按写入增长）；
 2. 共享模式默认值：首次启用是否默认要求 `Documents/WizardMagicBox` 授权，拒绝时是否只允许用户显式选 `LOCAL`；

@@ -1,6 +1,6 @@
 # QEMU 虚拟机系统层接口定义（草案）
 
-- 状态：设计草案 v0.1（2026-12-28）
+- 状态：设计草案 v0.2（2026-12-28，补充双引擎路由与共存接口）
 - 说明：本文只定义接口与协议，不包含实现代码；包路径为拟新增位置，Phase 0/1 落地时再创建。
 - 关联文档：[QEMU 虚拟机系统层设计](qemu-vm-system-design.md)
 
@@ -12,6 +12,11 @@
 app/src/main/java/com/wizard/wmb/linux/runtime/
   LinuxRuntime.kt          统一运行时接口与模型
   RuntimeModels.kt         State/Error/Config/Exec/Service/Port/Probe 模型
+  RuntimeManager.kt        持有两个引擎状态，统一启停/探活
+  RuntimeRouter.kt         任务分类、引擎选择、自动启动、结果引擎标识
+  CoexistencePolicy.kt     双活资源策略
+  WorkspaceCoordinator.kt  跨引擎工作区写锁与单写者约束
+  PortRegistry.kt          所有引擎监听/转发端口统一登记
   PerformancePolicy.kt     资源策略钩子（GPU/热调度前置接口）
 
 app/src/main/java/com/wizard/wmb/linux/proot/
@@ -77,6 +82,22 @@ enum class RuntimeEngine(val id: String, val label: String) {
     PROOT_RS("proot-rs", "极速模式"),
     QEMU_VM("qemu-vm", "虚拟机模式"),
 }
+
+enum class EnginePreference(val id: String) {
+    AUTO("auto"),
+    PROOT_RS("proot-rs"),
+    QEMU_VM("qemu-vm"),
+}
+
+enum class TaskClass(val id: String) {
+    FAST_COMMAND("fast-command"),
+    CPU_BOUND_CLI("cpu-bound-cli"),
+    LONG_JOB("long-job"),
+    SERVICE("service"),
+    FULL_LINUX("full-linux"),
+    PACKAGE_INSTALL("package-install"),
+    EXPLICIT("explicit"),
+}
 ```
 
 ### 2.1 状态
@@ -111,8 +132,8 @@ enum class PreparePhase(val label: String) {
 }
 
 enum class WorkspaceShareMode(val id: String) {
-    SHARED("shared"),  // Documents/WizardMagicBox，需要公共目录权限
-    LOCAL("local"),    // /root 位于数据盘，不依赖公共目录
+    SHARED("shared"),  // Documents/WizardMagicBox，需要公共目录权限，两个引擎共享同一工作区
+    LOCAL("local"),    // 两个引擎各自使用本地私有工作区，不依赖公共目录
 }
 ```
 
@@ -146,9 +167,11 @@ data class ExecRequest(
     val cols: Int = 120,
     val rows: Int = 32,
     val timeoutMs: Long? = null,
+    val engine: EnginePreference = EnginePreference.AUTO,
 )
 
 data class PtyRequest(
+    val engine: RuntimeEngine,           // 交互式终端必须显式选择引擎，不使用 auto
     val workspaceId: String = "default",
     val cwd: String? = null,
     val env: Map<String, String> = emptyMap(),
@@ -159,6 +182,7 @@ data class PtyRequest(
 
 interface ExecSession {
     val id: String
+    val engine: RuntimeEngine
     val jobId: String?
     val events: Flow<ExecEvent>
 
@@ -185,6 +209,7 @@ data class ExecExit(val exitCode: Int, val signal: Int? = null)
 
 data class JobInfo(
     val jobId: String,
+    val engine: RuntimeEngine,
     val workspaceId: String,
     val command: List<String>,
     val cwd: String,
@@ -200,7 +225,7 @@ enum class JobState { RUNNING, EXITED, FAILED, CANCELLED }
 
 约定：
 
-- 默认工作区 `default` 的根目录是 guest `/root`；其他 `workspaceId` 映射到 `/mnt/host/workspaces/<workspaceId>`；`cwd` 为 null 时使用对应根目录，并设置对应的 `HOME`；
+- 默认工作区 `default` 在两个引擎内都可访问为 `/root`；`ProotRsRuntime` 按本次 `workspaceId` 把对应宿主工作区绑定到 `/root`，`QemuVmRuntime` 的 `default` 绑定到 `/root`、其他 `workspaceId` 映射到 `/mnt/host/workspaces/<workspaceId>`；`cwd` 为 null 时使用对应根目录，并设置对应的 `HOME`；
 - `command` 是 argv 列表，shell 命令由调用方显式传 `["/bin/sh","-c", script]`；
 - `ExecSession.events` 为冷流或单订阅流，会话内按产生顺序分发；宿主断开重连后通过 `attachJob` 继续接收缓冲输出，缓冲不足时发 `OutputGap`；
 - `exec` 超时不依赖客户端计时器，guest agent 负责在超时后向进程组发 SIGTERM/SIGKILL 并返回退出信息。
@@ -227,6 +252,7 @@ data class RuntimeInspection(
 )
 
 data class ServiceInfo(
+    val engine: RuntimeEngine,
     val name: String,
     val running: Boolean,
     val autoStart: Boolean,
@@ -237,6 +263,7 @@ enum class ServiceAction { START, STOP, RESTART }
 
 data class PortRule(
     val id: String,
+    val engine: RuntimeEngine = RuntimeEngine.QEMU_VM,
     val proto: String,          // "tcp" | "udp"
     val hostAddr: String = "127.0.0.1",
     val hostPort: Int,
@@ -254,9 +281,10 @@ data class PortForwardRequest(
 
 data class PackageProbeResult(
     val name: String,
+    val engine: RuntimeEngine,
     val installed: Boolean,
     val version: String? = null,
-    val source: String? = null, // "guest-index" | "host-fast-path"
+    val source: String? = null, // "guest-index" | "proot-rootfs-db"
 )
 
 data class ProcessInfo(
@@ -283,6 +311,136 @@ data class RuntimeLogEntry(
     val message: String,
 )
 ```
+
+### 2.5 双引擎路由、共存与共享资源
+
+```kotlin
+data class RouteRequest(
+    val taskClass: TaskClass,
+    val workspaceId: String = "default",
+    val engine: EnginePreference = EnginePreference.AUTO,
+    val allowAutoStart: Boolean = true,
+)
+
+data class RouteDecision(
+    val engine: RuntimeEngine,
+    val reason: String,
+    val autoStart: Boolean = false,
+)
+
+data class RoutedResult<T>(
+    val engine: RuntimeEngine,
+    val routeReason: String,
+    val value: T,
+)
+
+interface RuntimeRouter {
+    suspend fun resolve(request: RouteRequest): Result<RouteDecision>
+    suspend fun <T> run(
+        request: RouteRequest,
+        block: suspend (LinuxRuntime) -> T,
+    ): Result<RoutedResult<T>>
+}
+```
+
+路由规则：
+
+- `AUTO`：`FAST_COMMAND` / `CPU_BOUND_CLI` → `PROOT_RS`；`LONG_JOB` / `SERVICE` / `FULL_LINUX` / `PACKAGE_INSTALL` → `QEMU_VM`；
+- 显式 `PROOT_RS` / `QEMU_VM`：按指定执行，不静默换引擎；`PACKAGE_INSTALL` 和用户项目服务操作指定 `PROOT_RS` 时返回明确拒绝原因；
+- `SERVICE` / `LONG_JOB` 且 VM 未启动：`allowAutoStart=true` 时自动启动，`autoStart=true` 返回给调用方展示状态；
+- proot 执行返回 `command not found` 且 VM 已启用时，允许改在 VM 重试一次，`RoutedResult.engine` 返回实际引擎；
+- 交互式终端显式构造 `PtyRequest(engine=...)`，不走 `RuntimeRouter`。
+
+```kotlin
+class RuntimeManager(
+    private val runtimes: Map<RuntimeEngine, LinuxRuntime>,
+    private val router: RuntimeRouter,
+) {
+    val engineStates: StateFlow<Map<RuntimeEngine, RuntimeState>>
+
+    fun runtime(engine: RuntimeEngine): LinuxRuntime
+    suspend fun start(engine: RuntimeEngine): Result<Unit>
+    suspend fun stop(engine: RuntimeEngine, graceful: Boolean = true): Result<Unit>
+    suspend fun ensureReady(engine: RuntimeEngine): Result<LinuxRuntime>
+    suspend fun exec(request: ExecRequest): Result<ExecSession>
+    suspend fun openPty(request: PtyRequest): Result<PtySession>
+}
+```
+
+`RuntimeManager` 只负责持有两个独立状态机；任一引擎停止/崩溃不修改另一个引擎状态。
+
+```kotlin
+interface CoexistencePolicy {
+    suspend fun adjustForCoexistence(
+        requested: RuntimeConfig,
+        snapshot: RuntimeMetrics,
+    ): RuntimeConfig
+
+    fun canRunHeavyTask(
+        engine: RuntimeEngine,
+        snapshot: RuntimeMetrics,
+    ): Boolean
+}
+```
+
+默认策略：总内存充足时允许原始 `RuntimeConfig` 双活；低内存或系统 low-memory 时先降低 VM 启动配置（如 1 vCPU/1GB），仍不足时限制同时运行的重任务，但保留 proot 短命令。阈值由 Phase 0 真机内存实测回填。
+
+```kotlin
+enum class WorkspaceLockMode { READ, WRITE, EXCLUSIVE }
+enum class DataKind { MEMORY_DATABASE, USER_PROJECT_SERVICE, SYSTEM_PACKAGE_DB }
+enum class DataOwner { PROOT_RS, QEMU_VM }
+
+interface WorkspaceCoordinator {
+    suspend fun <T> withWorkspaceLock(
+        workspaceId: String,
+        owner: RuntimeEngine,
+        mode: WorkspaceLockMode,
+        block: suspend () -> T,
+    ): T
+
+    fun ownerOf(kind: DataKind): DataOwner
+    suspend fun requireOwner(kind: DataKind, engine: RuntimeEngine): Result<Unit>
+}
+```
+
+所有权映射固定为：`MEMORY_DATABASE → PROOT_RS`，`USER_PROJECT_SERVICE → QEMU_VM`，`SYSTEM_PACKAGE_DB → QEMU_VM`。
+
+- 工作区写锁用于短时破坏性操作（`git checkout`、批量删除/改名、依赖安装、锁文件写入），不得跨长驻 Job 生命周期持有；
+- 普通文件写路径使用临时文件 + 原子 rename，不做全局串行化；
+- 跨引擎共享 `/root` 时读写锁作用在宿主工作区目录上，两个引擎使用同一路径映射。
+
+```kotlin
+enum class PortOwnerKind { QEMU_HOSTFWD, PROOT_TEMP_LISTENER, SERVICE_PREVIEW }
+
+data class PortLease(
+    val id: String,
+    val engine: RuntimeEngine,
+    val ownerKind: PortOwnerKind,
+    val workspaceId: String,
+    val proto: String,
+    val hostAddr: String = "127.0.0.1",
+    val hostPort: Int,
+    val guestPort: Int? = null,
+    val acquiredAtMs: Long,
+)
+
+interface PortRegistry {
+    suspend fun reserve(
+        engine: RuntimeEngine,
+        ownerKind: PortOwnerKind,
+        workspaceId: String,
+        proto: String = "tcp",
+        preferredPort: Int? = null,
+        guestPort: Int? = null,
+    ): Result<PortLease>
+
+    suspend fun release(leaseId: String): Result<Unit>
+    suspend fun list(): List<PortLease>
+    suspend fun findByHostPort(hostPort: Int, proto: String = "tcp"): PortLease?
+}
+```
+
+`PortRegistry` 是 App 进程内单例，`PortForwardManager` 与 proot 临时监听都必须先 `reserve` 再绑定；Activity/Service 重建时按租约恢复，崩溃残留租约由启动清理校验端口占用后回收。
 
 ## 3. QEMU 实现门面
 
@@ -508,10 +666,14 @@ data class VmImageStatus(
 interface WorkspaceShareManager {
     fun sharedRoot(): File             // Documents/WizardMagicBox
     fun defaultWorkspaceDir(): File    // Documents/WizardMagicBox/workspace
-    fun workspaceDir(workspaceId: String): File
+    fun workspaceDir(
+        mode: WorkspaceShareMode,
+        workspaceId: String,
+        engine: RuntimeEngine? = null, // LOCAL 模式下 proot/qemu 落在各自私有目录
+    ): File
     suspend fun checkAccess(mode: WorkspaceShareMode): ShareAccess
     suspend fun prepare(mode: WorkspaceShareMode): Result<Unit>
-    fun guestCwd(workspaceId: String): String  // default -> /root，其它 -> /mnt/host/workspaces/<id>
+    fun guestCwd(engine: RuntimeEngine, workspaceId: String): String
 }
 
 sealed interface ShareAccess {
@@ -520,6 +682,10 @@ sealed interface ShareAccess {
     data class Unavailable(val reason: String) : ShareAccess
 }
 ```
+
+- `SHARED` 模式下两个引擎对同一 `workspaceId` 返回同一个宿主目录：QEMU `default → /root`、其它 → `/mnt/host/workspaces/<id>`；proot-rs 每次 exec 把对应 `workspaceDir(...)` 绑定到 `/root`，`guestCwd` 返回 `/root`；
+- `LOCAL` 模式下按 `engine` 返回各自私有工作区，不要求公共目录权限；
+- `prepare` 负责创建目录、迁移旧 proot 私有工作区（首次）、权限校验和共享根防逃逸；`WorkspaceCoordinator` 使用本接口得到的同一宿主目录做跨引擎加锁。
 
 ### 5.3 PortForwardManager
 
@@ -533,7 +699,7 @@ interface PortForwardManager {
 }
 ```
 
-规则持久化到 `files/linux-vm/port-rules.json`；添加时先尝试 `preferredHostPort`，冲突则从临时端口段选择并返回实际端口；宿主监听地址固定 `127.0.0.1`。
+规则持久化到 `files/linux-vm/port-rules.json`；添加时通过 `PortRegistry.reserve(engine=QEMU_VM, ownerKind=QEMU_HOSTFWD, ...)` 预约宿主端口：优先 `preferredHostPort`，冲突则从临时端口段选择并返回实际端口；宿主监听地址固定 `127.0.0.1`。proot-rs 快命令临时监听同类端口也走 `PortRegistry`，`PortForwardManager` 不管理 proot 任务端口。
 
 ### 5.4 PerformancePolicy 与资源控制
 
@@ -582,6 +748,7 @@ interface ResourceController {
 [
   {
     "id": "pf_...",
+    "engine": "qemu-vm",
     "proto": "tcp",
     "hostAddr": "127.0.0.1",
     "hostPort": 18080,
@@ -616,3 +783,5 @@ object VmPathConstants {
 | data 盘默认大小 | 8GB 稀疏 | 安装体积与用户存储 |
 | 9p vs virtiofs | 第一版 9p | 公共目录挂载兼容性与性能实测 |
 | QMP hostfwd 具体语法 | 待实测 | QEMU 版本 HMP/QMP 行为 |
+| 双活内存阈值与降配档位 | 待实测 | 宿主总内存、LMK、VM+proot 并发 RSS/延迟 |
+| 共享工作区跨引擎写锁超时 | 初始 5s | 真机 FUSE/9p 文件操作耗时 |
