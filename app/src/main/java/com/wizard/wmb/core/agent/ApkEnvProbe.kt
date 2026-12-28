@@ -116,14 +116,8 @@ object ApkEnvProbe {
 
         val script = """
             PKGLIST=""
-            apkg=""
-            if [ -r /lib/apk/db/installed ]; then
-              while IFS= read -r ln; do
-                case "§ln" in
-                  P:*) apkg="§{ln#P:}" ;;
-                  V:*) if [ -n "§apkg" ]; then PKGLIST="§PKGLIST§apkg:§{ln#V:} "; apkg=""; fi ;;
-                esac
-              done < /lib/apk/db/installed
+            if [ -r /lib/apk/db/installed ] && command -v awk >/dev/null 2>&1; then
+              PKGLIST=§(awk '/^P:/{name=substr(§0,3)} /^V:/{if(name!=""){printf "%s:%s ",name,substr(§0,3);name=""}}' /lib/apk/db/installed 2>/dev/null)
             fi
             lookup_pkg_ver() {
               VER_OUT=""

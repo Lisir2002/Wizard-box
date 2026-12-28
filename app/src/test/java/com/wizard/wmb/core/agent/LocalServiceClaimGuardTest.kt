@@ -64,6 +64,17 @@ class LocalServiceClaimGuardTest {
         assertNull(LocalServiceClaimGuard.analyze("之前已经启动成功，但切后台后退出了。"))
         assertNull(LocalServiceClaimGuard.analyze("PHP 网站启动失败：端口被占用。"))
         assertNull(LocalServiceClaimGuard.analyze("启动后可以通过 http://127.0.0.1:8080 访问页面。"))
+        assertNull(
+            LocalServiceClaimGuard.analyze(
+                "提示默认未安装 python3/node/git/httpd，但实际列表里能看到它们，说明已就绪。",
+            ),
+        )
+    }
+
+    @Test
+    fun `数据库或服务紧邻已就绪时仍触发真实探测`() {
+        assertNotNull(LocalServiceClaimGuard.analyze("MariaDB 已就绪"))
+        assertNotNull(LocalServiceClaimGuard.analyze("PHP 网站已就绪，可以访问"))
     }
 
     @Test

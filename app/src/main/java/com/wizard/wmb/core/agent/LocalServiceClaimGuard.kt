@@ -30,7 +30,13 @@ object LocalServiceClaimGuard {
     )
 
     private val POSITIVE_CLAIM = Regex(
-        """(已重启|重启完成|重启成功|已重新启动|已启动|启动成功|已恢复|运行中|保持运行|正在运行|运行正常|正常监听|已就绪|无需重启|无需启动|返回\s*(?:HTTP\s*)?200|→\s*200|->\s*200|HTTP\s*200|监听\s*(?:0\.0\.0\.0|127\.0\.0\.1|localhost|端口|\d)|状态[:：]\s*(?:✅|正常))""",
+        """(已重启|重启完成|重启成功|已重新启动|已启动|启动成功|已恢复|运行中|保持运行|正在运行|运行正常|正常监听|无需重启|无需启动|返回\s*(?:HTTP\s*)?200|→\s*200|->\s*200|HTTP\s*200|监听\s*(?:0\.0\.0\.0|127\.0\.0\.1|localhost|端口|\d)|状态[:：]\s*(?:✅|正常))""",
+    )
+
+    /** 「已就绪」可能只是在说命令/工具列表已就绪，只有紧挨着服务或数据库主语时才当作服务成功声明 */
+    private val READY_CLAIM = Regex("已就绪")
+    private val READY_SUBJECT = Regex(
+        """(?i)(mariadb|mysqld|mysql|postgres|php\d*|php-fpm|nginx|apache|数据库|服务|网站|网页|接口|端口|localhost|127\.0\.0\.1)\s*$""",
     )
 
     /** 强成功信号：即使同一段话里出现「无法访问」等负向词，也仍然认为它在宣称服务可用 */
@@ -59,7 +65,12 @@ object LocalServiceClaimGuard {
         val text = reply.trim()
         if (text.isEmpty()) return null
         if (!LOCAL_SUBJECT.containsMatchIn(text)) return null
-        val positives = POSITIVE_CLAIM.findAll(text).map { it.value }.toList()
+        val positives = POSITIVE_CLAIM.findAll(text).map { it.value }.toMutableList()
+        READY_CLAIM.findAll(text).forEach { match ->
+            val start = (match.range.first - 12).coerceAtLeast(0)
+            val prefix = text.substring(start, match.range.first)
+            if (READY_SUBJECT.containsMatchIn(prefix)) positives.add(match.value)
+        }
         if (positives.isEmpty()) return null
         val strong = STRONG_POSITIVE.containsMatchIn(text)
         if (NEGATIVE.containsMatchIn(text) && !strong) return null

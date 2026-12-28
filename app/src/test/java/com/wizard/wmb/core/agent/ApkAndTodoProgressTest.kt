@@ -134,8 +134,10 @@ class ApkAndTodoProgressTest {
         assertFalse("快检不再使用 pidof 子进程循环，进程由宿主按 UID 扫描", script.contains("pidof"))
         assertFalse("快检不再执行二进制 --version", script.contains("--version"))
         assertTrue("版本信息直接读本地包数据库", script.contains("/lib/apk/db/installed"))
+        assertTrue("包数据库用单次 awk 读取，避免 335 包环境下 proot shell 逐字节 read 超时", script.contains("awk '/^P:/"))
         assertFalse("proot 下禁止按字节 read 慢循环", script.contains("read -n"))
-        assertFalse("快检脚本不再启动子 shell 取命令替换结果", script.contains("$(") || script.contains("`"))
+        assertFalse("快检脚本不再在 shell 里逐行 read 整个包数据库", script.contains("done < /lib/apk/db/installed"))
+        assertFalse("快检脚本不包含反引号子命令", script.contains("`"))
         assertTrue(script.contains("/run/mysqld/mysqld.sock"))
 
         val sample = """
