@@ -47,6 +47,16 @@ RUN set -eux; \
     test -x /usr/bin/jq; \
     test -x /usr/bin/zip; \
     test -x /usr/bin/unzip; \
+    test -x /usr/bin/vim; \
+    test -x /usr/bin/htop; \
+    test -x /usr/bin/ncdu; \
+    test -x /usr/bin/nmap; \
+    test -x /usr/bin/tcpdump; \
+    test -x /usr/bin/rg; \
+    test -x /usr/bin/fd; \
+    test -x /usr/bin/yq; \
+    test -x /usr/bin/bsdtar; \
+    test -x /usr/bin/xmlstarlet; \
     test -x /bin/busybox; \
     postgres --version | grep -q ' 19\.0'; \
     initdb --version | grep -q ' 19\.0'; \
@@ -67,9 +77,20 @@ RUN set -eux; \
     bash --version | grep -q '5\.3\.9'; \
     git --version | grep -q '2\.56\.1'; \
     jq --version | grep -q '1\.8\.2'; \
+    vim --version | grep -q 'VIM - Vi IMproved 9\.2'; \
+    htop --version | grep -q '3\.5\.3'; \
+    ncdu --version | grep -q 'ncdu 1\.22'; \
+    nmap --version | grep -q 'Nmap version 7\.992'; \
+    tcpdump --version 2>&1 | grep -q 'tcpdump version 4\.99\.7'; \
+    rg --version | grep -q 'ripgrep 16\.0\.0'; \
+    fd --version | grep -q 'fd 10\.5\.1'; \
+    yq --version | grep -q 'v4\.54\.1'; \
+    bsdtar --version | grep -q 'bsdtar 3\.8\.11'; \
+    xmlstarlet --version 2>&1 | grep -q '1\.7\.0'; \
     test -x /sbin/openrc-run; \
     test -x /sbin/mke2fs; \
     test -x /usr/local/bin/wmb-agent; \
+    test -x /usr/local/sbin/wmb-data-layout; \
     mkdir -p /etc/runlevels/sysinit /etc/runlevels/boot /etc/runlevels/default /etc/runlevels/shutdown; \
     ln -sf /etc/init.d/devfs /etc/runlevels/sysinit/devfs; \
     ln -sf /etc/init.d/dmesg /etc/runlevels/sysinit/dmesg; \
@@ -81,7 +102,7 @@ RUN set -eux; \
     ln -sf /etc/init.d/seedrng /etc/runlevels/boot/seedrng; \
     ln -sf /etc/init.d/wmb-guest /etc/runlevels/default/wmb-guest; \
     ln -sf /etc/init.d/wmb-agent /etc/runlevels/default/wmb-agent; \
-    chmod 0755 /usr/local/sbin/wmb-guest-setup /etc/init.d/wmb-guest /etc/init.d/wmb-agent /usr/local/bin/wmb-agent; \
+    chmod 0755 /usr/local/sbin/wmb-guest-setup /usr/local/sbin/wmb-data-layout /etc/init.d/wmb-guest /etc/init.d/wmb-agent /usr/local/bin/wmb-agent; \
     mkdir -p /var/lib/wizard; \
     chmod 0755 /var/lib/wizard; \
     printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\npostgresql=19.0-r1\npgvector=0.8.7-r0\npython3=3.14.11-r0\nphp=8.5.14-r0\nphp83=8.3.38-r0\ncomposer=2.11.4-r0\nmariadb=11.8.10-r0\nnginx=1.30.9-r0\nnode=26.15.1-r0\nnpm=12.2.3-r0\n' "$ROOTFS_VERSION" > /etc/wizard-build-info

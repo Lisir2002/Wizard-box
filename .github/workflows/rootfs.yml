@@ -6,7 +6,7 @@ on:
       version:
         description: rootfs 版本号（x.y.z）
         required: true
-        default: '1.3.0'
+        default: '1.3.1'
   push:
     tags:
       - 'rootfs-v*'
@@ -96,6 +96,7 @@ jobs:
             - 内置 MariaDB 11.8.10 服务端/客户端、nginx 1.30.9、PostgreSQL 19.0-r1 + pgvector 0.8.7-r0
             - 内置 Python 3.14.11 + pip、Node.js 26.15.1 + npm 12.2.3
             - 内置 bash/coreutils/findutils/procps/git/jq/zip/unzip/openssh-client/curl/wget 等常用工具
+            - 新增 vim/xxd、htop、ncdu、nmap（含脚本库）、tcpdump、ripgrep（rg）、fd、yq、xmlstarlet、libarchive-tools（bsdtar，兼容 RAR/7z 等）等运维与开发工具
             - 新增 ext4 持久系统盘 `wizard-system-${{ steps.meta.outputs.version }}-aarch64.ext4.gz` 与 64MB 数据盘模板 `wizard-data-${{ steps.meta.outputs.version }}-aarch64.ext4.gz`
             - 已移除 proot-rs 极速模式与旧版运行库；应用只需下载这一份系统镜像即可启动 QEMU 虚拟机
             - 原始 rootfs 压缩包、系统盘/数据盘镜像、内核与 initramfs、SHA-256、清单 JSON 同页发布
