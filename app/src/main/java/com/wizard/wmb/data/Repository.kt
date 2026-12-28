@@ -40,6 +40,7 @@ import com.wizard.wmb.core.model.UserSummary
 import com.wizard.wmb.core.model.VpnStatus
 import com.wizard.wmb.core.tunnel.TunnelStateHolder
 import com.wizard.wmb.linux.LinuxEnv
+import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.web.WebAccountManager
@@ -106,6 +107,9 @@ class Repository(
 
     /** 本地 Linux 环境：模型的命令在这里跑 */
     val linuxEnv: LinuxEnv = LinuxEnv(appContext)
+
+    /** 双引擎宿主：proot-rs 极速模式 + QEMU 全功能虚拟机，可同时存活并按任务路由 */
+    val linuxRuntime: LinuxRuntimeHost = LinuxRuntimeHost(appContext, linuxEnv)
 
     init {
         linuxEnv.setActiveWorkspace(workspace.activeWorkspaceId.value)

@@ -1,6 +1,8 @@
 #!/bin/sh
-# Wizard MagicBox QEMU Phase 0 initramfs init。
-# 只负责最小启动验证：proc/sys/dev、SLIRP 静态网络、9p 共享、可选数据盘与 Guest Agent。
+# Wizard MagicBox QEMU Phase 1 initramfs init。
+# 挂载 proc/sys/dev、SLIRP 静态网络、9p 共享、数据盘与 virtio-serial Guest Agent。
+# 共享模式下把 hostshare 的 workspace 目录 bind 到 /root（默认工作区），
+# 其他工作区位于 /mnt/host/workspaces/<id>。
 
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root
@@ -9,8 +11,9 @@ mkdir -p /proc /sys /dev /tmp /run /mnt/host /data /dev/virtio-ports /var/log
 mount -t proc proc /proc 2>/dev/null
 mount -t sysfs sysfs /sys 2>/dev/null
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /dev/virtio-ports
 mount -t devpts devpts /dev/pts 2>/dev/null
-mkdir -p /dev/virtio-ports
+[ -e /dev/ptmx ] || ln -sf pts/ptmx /dev/ptmx
 
 # SLIRP 固定地址：guest 10.0.2.15/24，网关/宿主 10.0.2.2，DNS 10.0.2.3
 ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null
@@ -23,7 +26,7 @@ HOST_MOUNT=fail
 if mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144 hostshare /mnt/host 2>/dev/null; then
     HOST_MOUNT=ok
 else
-    echo "WMB_PHASE0 9p-mount-failed" > /dev/console
+    echo "WMB_PHASE1 9p-mount-failed" > /dev/console
 fi
 
 # 数据盘按 ext4 卷标 wmb-data 识别，避免依赖 virtio-blk 设备枚举顺序（vda/vdb 可能互换）
@@ -39,8 +42,23 @@ done
 if [ -n "$DATA_DEV" ]; then
     if mount -t ext4 -o rw "$DATA_DEV" /data 2>/dev/null; then
         DATA_MOUNT=ok
+        # 宿主把稀疏数据盘文件增长到目标容量后，guest 上网扩展 ext4 文件系统以覆盖全部空间
+        if command -v resize2fs >/dev/null 2>&1; then
+            resize2fs "$DATA_DEV" > /run/resize2fs.log 2>&1 || true
+        fi
     else
         DATA_MOUNT=fail
+    fi
+fi
+
+# 默认工作区 bind 到 /root；其他工作区通过 /mnt/host/workspaces/<id> 访问
+ROOT_BIND=skip
+if [ "$HOST_MOUNT" = "ok" ] && [ -d /mnt/host/workspace ]; then
+    mkdir -p /root
+    if mount --bind /mnt/host/workspace /root 2>/dev/null || mount -o bind /mnt/host/workspace /root 2>/dev/null; then
+        ROOT_BIND=ok
+    else
+        ROOT_BIND=fail
     fi
 fi
 
@@ -55,24 +73,29 @@ for d in /sys/class/virtio-ports/*; do
     fi
 done
 
-if [ -f /mnt/host/phase0-share.txt ]; then
+# 兼容 Phase 0 探针与正式运行时的两种共享检查：Phase 0 直接把工作区作为 9p 根，正式模式根下有 workspace/
+if [ -f /mnt/host/phase0-share.txt ] || [ -d /mnt/host/workspace ]; then
     SHARE_MARK=ok
 else
     SHARE_MARK=fail
 fi
 if [ -f /data/.wmb-data ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
-printf 'host_mount=%s data_mount=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' "$HOST_MOUNT" "$DATA_MOUNT" "$SHARE_MARK" "$DATA_MARK" > /run/wmb-mounts
-printf 'image=phase0\nkernel=%s\n' "$(uname -r)" > /etc/wizard-vm-release
+printf 'host_mount=%s data_mount=%s root_bind=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' \
+    "$HOST_MOUNT" "$DATA_MOUNT" "$ROOT_BIND" "$SHARE_MARK" "$DATA_MARK" > /run/wmb-mounts
+printf 'image=phase1-0\nkernel=%s\n' "$(uname -r)" > /etc/wizard-vm-release
 
 (
     while true; do
         /usr/local/bin/wmb-agent -http :8080
-        echo "WMB_PHASE0 agent exited rc=$?; restarting" > /dev/console
+        echo "WMB_PHASE1 agent exited rc=$?; restarting" > /dev/console
         sleep 1
     done
 ) &
 AGENT_PID=$!
 # 给 agent 一点时间打开 virtio-serial 端口再报告 READY，避免宿主过早握手丢帧
 sleep 1
-echo "WMB_PHASE0_READY host_mount=$HOST_MOUNT data_mount=$DATA_MOUNT share_mark=$SHARE_MARK kernel=$(uname -r)" > /dev/console
+READY_LINE="host_mount=$HOST_MOUNT data_mount=$DATA_MOUNT root_bind=$ROOT_BIND share_mark=$SHARE_MARK data_mark=$DATA_MARK kernel=$(uname -r)"
+echo "WMB_PHASE1_READY $READY_LINE" > /dev/console
+# 兼容 Phase 0 探针只识别 WMB_PHASE0_READY 标记
+echo "WMB_PHASE0_READY $READY_LINE" > /dev/console
 wait $AGENT_PID

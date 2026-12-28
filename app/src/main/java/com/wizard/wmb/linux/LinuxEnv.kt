@@ -106,6 +106,12 @@ class LinuxEnv(private val context: Context) {
     /** rootfs 的版本号，展示用 */
     fun rootfsVersion(): String = store.rootfsVersion()
 
+    /** 极速模式统一运行时适配器使用的 rootfs 目录（只读/文件探测用） */
+    fun rootfsDirectory(): File = store.rootfsDir
+
+    /** 指定工作区的临时绑定目录（proot /tmp 对应的宿主目录） */
+    fun workspaceTmpDir(workspaceId: String = activeWorkspaceId): File = store.workspaceTmp(workspaceId)
+
     /** rootfs 压缩包的大小，展示用 */
     fun rootfsSizeBytes(): Long = store.rootfsSizeBytes()
 

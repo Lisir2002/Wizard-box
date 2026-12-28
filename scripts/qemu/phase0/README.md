@@ -50,3 +50,14 @@ Phase 0 只验证 `QemuVmRuntime` 依赖的最短系统链路：**QEMU TCG 启�
 ## 真机首轮验证记录
 
 首版探针 APK 在真机上已通过 QEMU TCG 启动、9p 共享、ext4 数据盘、QMP 端口转发、Guest HTTP、Agent HELLO 与 PING；仅在 `exec.run` 报 `argv required`。根因是 Android `org.json.JSONObject.put(String, Object)` 不会自动把 `Collection` 包装成 `JSONArray`，Kotlin `listOf(...)` 被序列化成字符串导致 Guest 反序列化 `[]string` 失败。已改为显式 `JSONArray().put("/bin/uname").put("-a")`，重新打包为 `execfix` 验证包。
+
+
+## Phase 1 升级（正式运行时 MVP）
+
+Phase 0 探针已验证通过，Phase 1 把同一套系统链路升级为常驻的 `QemuVmRuntime` 并接入 Linux 环境页：
+
+- `guest-agent/main.go` 升级为正式 WAG1 Guest Agent：保留 HELLO/PING/`exec.run`/HTTP `/phase0` 兼容，新增 `exec.start/write/resize/signal`、`job.list/status/wait/attach`、`fs.*`、`service.*`、`package.index/query`、`proc.list`、`net.listen`、`share.*`、`system.info/syncClock/shutdown`；非 TTY 使用独立进程组与 stdin 队列，TTY 使用 `/dev/ptmx` 并支持窗口调整。
+- `init` 更新：挂载 9p 后把 `/mnt/host/workspace` bind 到 `/root`；数据盘按 `wmb-data` 卷标挂载后调用 `resize2fs` 在线扩展；先输出 `WMB_PHASE1_READY`，继续输出 `WMB_PHASE0_READY` 兼容 Phase 0 探针。
+- `build-initramfs.sh`：新增 Python newc 打包器（无 `cpio` 的构建机可回退），并从 Alpine 3.25 仓库提取 `resize2fs` 及其运行库（e2fsprogs-extra/libs、libblkid/libuuid/libcom_err/libeconf）到 initramfs；产物约 6.6 MB。
+- App 侧：`LinuxRuntimeHost` 同时持有 `ProotRsRuntime`（极速模式）与 `QemuVmRuntime`（虚拟机模式），通过 `DefaultRuntimeRouter` 按任务类别路由，状态机彼此独立；Linux 环境页的 QEMU 卡片展示 VM 状态、启停与端到端自检（启动、流式 exec、文件往返、内存/数据盘信息）。
+- 资产约定：`BundledVmImageManager` 把 APK 内 `qemu/phase0/{vmlinuz,initramfs.cpio,system.ext4,data.ext4}` 释放到 `files/linux-vm/images/phase1-0` 与 `disks/`，后续 Phase 2 替换为远端 `system-v*`/`initramfs-v*` Release 资产。

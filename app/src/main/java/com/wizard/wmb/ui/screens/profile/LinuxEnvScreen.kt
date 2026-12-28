@@ -34,8 +34,9 @@ import com.wizard.wmb.linux.LinuxEnvPhase
 import com.wizard.wmb.linux.LinuxEnvState
 import com.wizard.wmb.linux.LinuxModuleSpec
 import com.wizard.wmb.linux.LinuxModuleState
-import com.wizard.wmb.linux.qemu.QemuPhase0Probe
-import com.wizard.wmb.linux.qemu.QemuPhase0State
+import com.wizard.wmb.linux.runtime.RuntimeState
+import com.wizard.wmb.linux.runtime.VmSelfCheckState
+import com.wizard.wmb.linux.runtime.WorkspaceShareMode
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
 import com.wizard.wmb.ui.components.WizardButton
@@ -76,8 +77,8 @@ internal fun LinuxEnvScreen(
     val moduleStates by repo.linuxEnv.moduleStates.collectAsState()
     val moduleSpecs = remember { repo.linuxEnv.moduleSpecs() }
     val envInstalled = repo.linuxEnv.isReady()
-    val phase0State by QemuPhase0Probe.state.collectAsState()
-    val context = LocalContext.current
+    val vmState by repo.linuxRuntime.qemu.state.collectAsState()
+    val vmSelfCheck by repo.linuxRuntime.selfCheck.collectAsState()
 
     LaunchedEffect(Unit) {
         repo.linuxEnv.refreshState()
@@ -226,9 +227,12 @@ internal fun LinuxEnvScreen(
         )
 
         Spacer(modifier = Modifier.height(WizardSpace.sm))
-        QemuPhase0Card(
-            state = phase0State,
-            onRun = { QemuPhase0Probe.start(context) },
+        QemuVmCard(
+            state = vmState,
+            selfCheck = vmSelfCheck,
+            onStart = { repo.linuxRuntime.startVm() },
+            onStop = { repo.linuxRuntime.stopVm() },
+            onSelfCheck = { repo.linuxRuntime.runSelfCheck() },
         )
 
         if (moduleSpecs.isNotEmpty()) {
@@ -245,13 +249,19 @@ internal fun LinuxEnvScreen(
     }
 }
 
-/** QEMU 系统层 Phase 0 真机验证卡片：最短链路跑通后才进入正式 QemuVmRuntime 实现。 */
+/** QEMU 虚拟机正式卡片：展示双引擎中的 VM 状态，提供启停与端到端自检。 */
 @Composable
-private fun QemuPhase0Card(
-    state: QemuPhase0State,
-    onRun: () -> Unit,
+private fun QemuVmCard(
+    state: RuntimeState,
+    selfCheck: VmSelfCheckState,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onSelfCheck: () -> Unit,
 ) {
     val t = LocalTokens.current
+    val transitioning = state is RuntimeState.Preparing ||
+        state is RuntimeState.Booting ||
+        state is RuntimeState.Stopping
     WizardCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.sm)) {
             Row(
@@ -260,40 +270,51 @@ private fun QemuPhase0Card(
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(
-                    text = "QEMU 虚拟机 · Phase 0",
+                    text = "QEMU 虚拟机",
                     style = WizardType.bodyStrong,
                     color = t.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.width(WizardSpace.xs))
                 Text(
-                    text = when (state) {
-                        QemuPhase0State.Idle -> "待验证"
-                        is QemuPhase0State.Running -> "验证中"
-                        is QemuPhase0State.Success -> "已通过"
-                        is QemuPhase0State.Failed -> "未通过"
-                    },
+                    text = vmStateLabel(state),
                     style = WizardType.captionLarge,
                     color = when (state) {
-                        is QemuPhase0State.Success -> t.successColor
-                        is QemuPhase0State.Failed -> t.dangerColor
+                        is RuntimeState.Ready -> t.successColor
+                        is RuntimeState.Degraded -> t.warningColor
+                        is RuntimeState.Error -> t.dangerColor
                         else -> t.textSecondary
                     },
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "验证 QEMU TCG 启动、9p 共享、virtio-serial Guest Agent、" +
-                    "QMP 端口转发与 ext4 数据盘。验证完成后会自动关闭虚拟机，不保留常驻进程。",
+                text = "全功能 Linux 虚拟机（QEMU TCG 多线程），与极速模式同时存活、独立启停；" +
+                    "按任务需求在两套引擎间路由。",
                 style = WizardType.caption,
                 color = t.textSecondary,
             )
-            when (val s = state) {
-                QemuPhase0State.Idle -> Unit
-                is QemuPhase0State.Running -> {
-                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            when (state) {
+                RuntimeState.NotInstalled -> {
                     Text(
-                        text = s.stage + (s.detail?.let { " · $it" } ?: ""),
+                        text = "尚未释放内置系统镜像。首次启动会从 APK 资产释放内核、initramfs、系统盘与数据盘模板。",
+                        style = WizardType.captionLarge,
+                        color = t.textPrimary,
+                    )
+                }
+
+                is RuntimeState.Stopped -> {
+                    Text(
+                        text = "虚拟机已停止。启动后将恢复完整 Linux 用户态、Guest Agent、9p 共享与持久端口转发。",
+                        style = WizardType.captionLarge,
+                        color = t.textSecondary,
+                    )
+                }
+
+                is RuntimeState.Preparing -> {
+                    Text(
+                        text = state.phase.label + (state.detail?.let { " · $it" } ?: ""),
                         style = WizardType.captionLarge,
                         color = t.textPrimary,
                     )
@@ -304,61 +325,210 @@ private fun QemuPhase0Card(
                         trackColor = t.divider,
                     )
                 }
-                is QemuPhase0State.Success -> {
-                    Spacer(modifier = Modifier.height(WizardSpace.xs))
-                    EnvInfoRow(label = "启动耗时", value = "${s.report.bootMs} ms")
-                    WizardDivider()
-                    EnvInfoRow(label = "QMP / 端口转发", value = if (s.report.httpOk) "正常" else "异常")
-                    WizardDivider()
-                    EnvInfoRow(label = "9p / 数据盘", value = "已挂载")
-                    WizardDivider()
-                    EnvInfoRow(
-                        label = "Guest Agent",
-                        value = "握手 ${s.report.agentHelloMs} ms · exec ${s.report.agentExecMs} ms",
+
+                is RuntimeState.Booting -> {
+                    val seconds = String.format(java.util.Locale.US, "%.1f", state.elapsedMs / 1000.0)
+                    Text(
+                        text = "内核与 Guest Agent 启动中 · 已等待 ${seconds}s",
+                        style = WizardType.captionLarge,
+                        color = t.textPrimary,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = s.report.agentKernel,
-                        style = WizardType.caption,
-                        color = t.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(WizardShape.pill),
+                        color = t.textPrimary,
+                        trackColor = t.divider,
                     )
                 }
-                is QemuPhase0State.Failed -> {
-                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+
+                is RuntimeState.Ready -> {
+                    EnvInfoRow(label = "镜像版本", value = state.imageVersion)
+                    WizardDivider()
+                    EnvInfoRow(
+                        label = "工作区",
+                        value = if (state.workspaceMode == WorkspaceShareMode.SHARED) "共享 Documents/WizardMagicBox" else "本地私有工作区",
+                    )
+                    WizardDivider()
+                    EnvInfoRow(label = "引擎", value = "QEMU TCG multi-thread · virtio")
+                }
+
+                is RuntimeState.Degraded -> {
                     Text(
-                        text = s.stage + "：" + s.message,
+                        text = "降级运行：${state.reason}。后台正在重连 Guest Agent，进程仍在运行。",
+                        style = WizardType.captionLarge,
+                        color = t.warningColor,
+                    )
+                }
+
+                is RuntimeState.Stopping -> {
+                    Text(
+                        text = if (state.graceful) "正在优雅停止虚拟机…" else "正在强制停止虚拟机…",
+                        style = WizardType.captionLarge,
+                        color = t.textPrimary,
+                    )
+                }
+
+                is RuntimeState.Error -> {
+                    Text(
+                        text = "${state.code.name}：${state.message}",
                         style = WizardType.captionLarge,
                         color = t.dangerColor,
                     )
-                    if (s.logTail.isNotBlank()) {
+                    if (!state.detail.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         SelectionContainer {
                             Text(
-                                text = s.logTail,
+                                text = state.detail,
                                 style = WizardType.caption,
                                 color = t.textSecondary,
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState()),
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).verticalScroll(rememberScrollState()),
                             )
                         }
                     }
                 }
             }
+
+            if (selfCheck !is VmSelfCheckState.Idle) {
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardDivider()
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                VmSelfCheckSection(selfCheck)
+            }
+
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            if (state is RuntimeState.Ready || state is RuntimeState.Degraded) {
+                WizardButton(
+                    text = "停止虚拟机",
+                    onClick = onStop,
+                    style = WizardButtonStyle.Outline,
+                    enabled = !transitioning,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                WizardButton(
+                    text = when (state) {
+                        is RuntimeState.Error -> "重新启动虚拟机"
+                        is RuntimeState.Preparing, is RuntimeState.Booting -> "正在启动…"
+                        else -> "启动虚拟机"
+                    },
+                    onClick = onStart,
+                    style = WizardButtonStyle.Primary,
+                    enabled = !transitioning,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(modifier = Modifier.height(WizardSpace.xs))
             WizardButton(
-                text = when (state) {
-                    is QemuPhase0State.Running -> "正在验证…"
-                    is QemuPhase0State.Success -> "重新验证"
-                    is QemuPhase0State.Failed -> "重试验证"
-                    QemuPhase0State.Idle -> "运行 Phase 0 验证"
+                text = when (selfCheck) {
+                    is VmSelfCheckState.Running -> "正在自检…"
+                    is VmSelfCheckState.Passed -> "重新自检"
+                    is VmSelfCheckState.Failed -> "重试自检"
+                    VmSelfCheckState.Idle -> "启动并自检"
                 },
-                onClick = onRun,
+                onClick = onSelfCheck,
                 style = WizardButtonStyle.Secondary,
-                enabled = state !is QemuPhase0State.Running,
+                enabled = !transitioning && selfCheck !is VmSelfCheckState.Running,
                 modifier = Modifier.fillMaxWidth(),
             )
-            ActionHint("日志与报告保存在应用私有目录 linux-vm/phase0/，不会上传。")
+            ActionHint("自检验证：TCG 启动、Guest Agent 流式命令与退出码、文件读写往返、内存与数据盘信息。日志保存在私有目录 linux-vm/logs/。")
+        }
+    }
+}
+
+private fun vmStateLabel(state: RuntimeState): String = when (state) {
+    RuntimeState.NotInstalled -> "未释放镜像"
+    is RuntimeState.Stopped -> "已停止"
+    is RuntimeState.Preparing -> "准备中"
+    is RuntimeState.Booting -> "启动中"
+    is RuntimeState.Ready -> "运行中"
+    is RuntimeState.Degraded -> "降级"
+    is RuntimeState.Stopping -> "停止中"
+    is RuntimeState.Error -> "异常"
+}
+
+@Composable
+private fun VmSelfCheckSection(state: VmSelfCheckState) {
+    val t = LocalTokens.current
+    when (state) {
+        VmSelfCheckState.Idle -> Unit
+        is VmSelfCheckState.Running -> {
+            Text(
+                text = state.stage + (state.detail?.let { " · $it" } ?: ""),
+                style = WizardType.captionLarge,
+                color = t.textPrimary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(WizardShape.pill),
+                color = t.textPrimary,
+                trackColor = t.divider,
+            )
+        }
+
+        is VmSelfCheckState.Passed -> {
+            val r = state.result
+            Text(
+                text = "自检通过",
+                style = WizardType.bodyStrong,
+                color = t.successColor,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            EnvInfoRow(label = "启动耗时", value = "${r.bootMs} ms")
+            WizardDivider()
+            EnvInfoRow(label = "流式 exec", value = "${r.execMs} ms · exit 0")
+            WizardDivider()
+            EnvInfoRow(label = "内核", value = r.kernel)
+            WizardDivider()
+            EnvInfoRow(label = "系统镜像", value = r.imageVersion)
+            WizardDivider()
+            EnvInfoRow(
+                label = "内存",
+                value = "${formatBytes(r.memoryAvailableBytes)} 可用 / ${formatBytes(r.memoryTotalBytes)}",
+            )
+            WizardDivider()
+            EnvInfoRow(
+                label = "数据盘",
+                value = "${formatBytes(r.diskDataUsedBytes)} 已用 / ${formatBytes(r.diskDataTotalBytes)}",
+            )
+            WizardDivider()
+            EnvInfoRow(label = "文件往返", value = if (r.fsRoundTripOk) "通过" else "异常")
+            Spacer(modifier = Modifier.height(4.dp))
+            SelectionContainer {
+                Text(
+                    text = r.execStdout.replace("\n", " · "),
+                    style = WizardType.caption,
+                    color = t.textSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "工作区：" + if (r.workspaceMode == WorkspaceShareMode.SHARED) "共享" else "本地私有",
+                style = WizardType.caption,
+                color = t.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        is VmSelfCheckState.Failed -> {
+            Text(
+                text = "自检失败 · ${state.stage}：${state.message}",
+                style = WizardType.captionLarge,
+                color = t.dangerColor,
+            )
+            if (!state.detail.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                SelectionContainer {
+                    Text(
+                        text = state.detail,
+                        style = WizardType.caption,
+                        color = t.textSecondary,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).verticalScroll(rememberScrollState()),
+                    )
+                }
+            }
         }
     }
 }
