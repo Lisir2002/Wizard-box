@@ -34,3 +34,7 @@ design/mascot/momo3d/__pycache__/
 app/src/main/jniLibs/arm64-v8a/libqemu-system-aarch64.so
 app/src/main/jniLibs/arm64-v8a/libslirp.so
 app/src/main/assets/qemu/
+
+# Python 字节码缓存
+__pycache__/
+*.pyc
