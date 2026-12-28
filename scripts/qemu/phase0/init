@@ -1,0 +1,78 @@
+#!/bin/sh
+# Wizard MagicBox QEMU Phase 0 initramfs init。
+# 只负责最小启动验证：proc/sys/dev、SLIRP 静态网络、9p 共享、可选数据盘与 Guest Agent。
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+mkdir -p /proc /sys /dev /tmp /run /mnt/host /data /dev/virtio-ports /var/log
+
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mount -t devpts devpts /dev/pts 2>/dev/null
+mkdir -p /dev/virtio-ports
+
+# SLIRP 固定地址：guest 10.0.2.15/24，网关/宿主 10.0.2.2，DNS 10.0.2.3
+ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null
+ip link set eth0 up 2>/dev/null || ifconfig eth0 up 2>/dev/null
+ip addr add 10.0.2.15/24 dev eth0 2>/dev/null || ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up 2>/dev/null
+ip route add default via 10.0.2.2 dev eth0 2>/dev/null || route add default gw 10.0.2.2 2>/dev/null
+printf 'nameserver 10.0.2.3\n' > /etc/resolv.conf
+
+HOST_MOUNT=fail
+if mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144 hostshare /mnt/host 2>/dev/null; then
+    HOST_MOUNT=ok
+else
+    echo "WMB_PHASE0 9p-mount-failed" > /dev/console
+fi
+
+# 数据盘按 ext4 卷标 wmb-data 识别，避免依赖 virtio-blk 设备枚举顺序（vda/vdb 可能互换）
+DATA_MOUNT=absent
+DATA_DEV=""
+for dev in /dev/vda /dev/vdb /dev/vdc /dev/vdd; do
+    [ -b "$dev" ] || continue
+    if blkid "$dev" 2>/dev/null | grep -q 'LABEL="wmb-data"'; then
+        DATA_DEV="$dev"
+        break
+    fi
+done
+if [ -n "$DATA_DEV" ]; then
+    if mount -t ext4 -o rw "$DATA_DEV" /data 2>/dev/null; then
+        DATA_MOUNT=ok
+    else
+        DATA_MOUNT=fail
+    fi
+fi
+
+# virtio-serial 端口在无 udev 环境下由 devtmpfs 生成 /dev/vportXpY；
+# 按 sysfs name 建出协议约定的 /dev/virtio-ports/org.wizard.agent 链接。
+for d in /sys/class/virtio-ports/*; do
+    [ -d "$d" ] || continue
+    n=$(cat "$d/name" 2>/dev/null)
+    b=$(basename "$d")
+    if [ "$n" = "org.wizard.agent" ] && [ -e "/dev/$b" ]; then
+        ln -sf "/dev/$b" /dev/virtio-ports/org.wizard.agent
+    fi
+done
+
+if [ -f /mnt/host/phase0-share.txt ]; then
+    SHARE_MARK=ok
+else
+    SHARE_MARK=fail
+fi
+if [ -f /data/.wmb-data ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
+printf 'host_mount=%s data_mount=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' "$HOST_MOUNT" "$DATA_MOUNT" "$SHARE_MARK" "$DATA_MARK" > /run/wmb-mounts
+printf 'image=phase0\nkernel=%s\n' "$(uname -r)" > /etc/wizard-vm-release
+
+(
+    while true; do
+        /usr/local/bin/wmb-agent -http :8080
+        echo "WMB_PHASE0 agent exited rc=$?; restarting" > /dev/console
+        sleep 1
+    done
+) &
+AGENT_PID=$!
+# 给 agent 一点时间打开 virtio-serial 端口再报告 READY，避免宿主过早握手丢帧
+sleep 1
+echo "WMB_PHASE0_READY host_mount=$HOST_MOUNT data_mount=$DATA_MOUNT share_mark=$SHARE_MARK kernel=$(uname -r)" > /dev/console
+wait $AGENT_PID

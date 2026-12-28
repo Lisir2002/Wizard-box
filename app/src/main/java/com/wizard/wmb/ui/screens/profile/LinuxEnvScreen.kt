@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,8 @@ import com.wizard.wmb.linux.LinuxEnvPhase
 import com.wizard.wmb.linux.LinuxEnvState
 import com.wizard.wmb.linux.LinuxModuleSpec
 import com.wizard.wmb.linux.LinuxModuleState
+import com.wizard.wmb.linux.qemu.QemuPhase0Probe
+import com.wizard.wmb.linux.qemu.QemuPhase0State
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
 import com.wizard.wmb.ui.components.WizardButton
@@ -73,6 +76,8 @@ internal fun LinuxEnvScreen(
     val moduleStates by repo.linuxEnv.moduleStates.collectAsState()
     val moduleSpecs = remember { repo.linuxEnv.moduleSpecs() }
     val envInstalled = repo.linuxEnv.isReady()
+    val phase0State by QemuPhase0Probe.state.collectAsState()
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         repo.linuxEnv.refreshState()
@@ -220,6 +225,12 @@ internal fun LinuxEnvScreen(
             upgradePending = upgradePending,
         )
 
+        Spacer(modifier = Modifier.height(WizardSpace.sm))
+        QemuPhase0Card(
+            state = phase0State,
+            onRun = { QemuPhase0Probe.start(context) },
+        )
+
         if (moduleSpecs.isNotEmpty()) {
             Spacer(modifier = Modifier.height(WizardSpace.sm))
             OptionalModulesSection(
@@ -230,6 +241,124 @@ internal fun LinuxEnvScreen(
                 onCancel = { repo.linuxEnv.cancelModule(it) },
                 onRemove = { repo.linuxEnv.removeModule(it) },
             )
+        }
+    }
+}
+
+/** QEMU 系统层 Phase 0 真机验证卡片：最短链路跑通后才进入正式 QemuVmRuntime 实现。 */
+@Composable
+private fun QemuPhase0Card(
+    state: QemuPhase0State,
+    onRun: () -> Unit,
+) {
+    val t = LocalTokens.current
+    WizardCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = WizardSpace.sm)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    text = "QEMU 虚拟机 · Phase 0",
+                    style = WizardType.bodyStrong,
+                    color = t.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(WizardSpace.xs))
+                Text(
+                    text = when (state) {
+                        QemuPhase0State.Idle -> "待验证"
+                        is QemuPhase0State.Running -> "验证中"
+                        is QemuPhase0State.Success -> "已通过"
+                        is QemuPhase0State.Failed -> "未通过"
+                    },
+                    style = WizardType.captionLarge,
+                    color = when (state) {
+                        is QemuPhase0State.Success -> t.successColor
+                        is QemuPhase0State.Failed -> t.dangerColor
+                        else -> t.textSecondary
+                    },
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "验证 QEMU TCG 启动、9p 共享、virtio-serial Guest Agent、" +
+                    "QMP 端口转发与 ext4 数据盘。验证完成后会自动关闭虚拟机，不保留常驻进程。",
+                style = WizardType.caption,
+                color = t.textSecondary,
+            )
+            when (val s = state) {
+                QemuPhase0State.Idle -> Unit
+                is QemuPhase0State.Running -> {
+                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+                    Text(
+                        text = s.stage + (s.detail?.let { " · $it" } ?: ""),
+                        style = WizardType.captionLarge,
+                        color = t.textPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(WizardShape.pill),
+                        color = t.textPrimary,
+                        trackColor = t.divider,
+                    )
+                }
+                is QemuPhase0State.Success -> {
+                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+                    EnvInfoRow(label = "启动耗时", value = "${s.report.bootMs} ms")
+                    WizardDivider()
+                    EnvInfoRow(label = "QMP / 端口转发", value = if (s.report.httpOk) "正常" else "异常")
+                    WizardDivider()
+                    EnvInfoRow(label = "9p / 数据盘", value = "已挂载")
+                    WizardDivider()
+                    EnvInfoRow(
+                        label = "Guest Agent",
+                        value = "握手 ${s.report.agentHelloMs} ms · exec ${s.report.agentExecMs} ms",
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = s.report.agentKernel,
+                        style = WizardType.caption,
+                        color = t.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                is QemuPhase0State.Failed -> {
+                    Spacer(modifier = Modifier.height(WizardSpace.xs))
+                    Text(
+                        text = s.stage + "：" + s.message,
+                        style = WizardType.captionLarge,
+                        color = t.dangerColor,
+                    )
+                    if (s.logTail.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        SelectionContainer {
+                            Text(
+                                text = s.logTail,
+                                style = WizardType.caption,
+                                color = t.textSecondary,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState()),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
+            WizardButton(
+                text = when (state) {
+                    is QemuPhase0State.Running -> "正在验证…"
+                    is QemuPhase0State.Success -> "重新验证"
+                    is QemuPhase0State.Failed -> "重试验证"
+                    QemuPhase0State.Idle -> "运行 Phase 0 验证"
+                },
+                onClick = onRun,
+                style = WizardButtonStyle.Secondary,
+                enabled = state !is QemuPhase0State.Running,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ActionHint("日志与报告保存在应用私有目录 linux-vm/phase0/，不会上传。")
         }
     }
 }

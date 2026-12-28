@@ -1,0 +1,146 @@
+{
+  "argv": [
+    "/tmp/wmb-phase0/out/qemu-system-aarch64-host",
+    "-machine",
+    "virt",
+    "-accel",
+    "tcg,thread=multi,tb-size=256",
+    "-cpu",
+    "max,pauth-impdef=on",
+    "-smp",
+    "2",
+    "-m",
+    "2048",
+    "-kernel",
+    "/tmp/wmb-phase0/out/vmlinuz",
+    "-initrd",
+    "/tmp/wmb-phase0/out/initramfs.cpio.gz",
+    "-append",
+    "console=ttyAMA0 rdinit=/init net.ifnames=0 mitigations=off arm64.nompam",
+    "-drive",
+    "if=none,id=sys,file=/tmp/wmb-phase0/host-verify/system.ext4,format=raw,cache=writeback,discard=unmap,aio=threads",
+    "-device",
+    "virtio-blk-device,drive=sys",
+    "-drive",
+    "if=none,id=data,file=/tmp/wmb-phase0/host-verify/data.ext4,format=raw,cache=writeback,discard=unmap,aio=threads",
+    "-device",
+    "virtio-blk-device,drive=data",
+    "-netdev",
+    "user,id=net0,net=10.0.2.0/24,host=10.0.2.2,dhcpstart=10.0.2.15",
+    "-device",
+    "virtio-net-device,netdev=net0",
+    "-virtfs",
+    "local,path=/tmp/wmb-phase0/host-verify/hostshare,mount_tag=hostshare,security_model=none,id=hostshare",
+    "-chardev",
+    "socket,id=agent,path=/tmp/wmb-phase0/host-verify/run/agent.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-device",
+    "-device",
+    "virtserialport,chardev=agent,name=org.wizard.agent",
+    "-device",
+    "virtio-rng-device",
+    "-device",
+    "virtio-balloon-device",
+    "-display",
+    "none",
+    "-serial",
+    "file:/tmp/wmb-phase0/host-verify/serial.log",
+    "-qmp",
+    "unix:/tmp/wmb-phase0/host-verify/run/qmp.sock,server=on,wait=off",
+    "-pidfile",
+    "/tmp/wmb-phase0/host-verify/run/vm.pid"
+  ],
+  "startedAt": "2026-12-28T05:38:43Z",
+  "pid": 20833,
+  "qmpGreeting": {
+    "QMP": {
+      "version": {
+        "qemu": {
+          "micro": 2,
+          "minor": 1,
+          "major": 11
+        },
+        "package": ""
+      },
+      "capabilities": [
+        "oob"
+      ]
+    }
+  },
+  "qmpCapabilities": true,
+  "queryStatusBoot": {
+    "status": "running",
+    "running": true
+  },
+  "vmStateBoot": "running",
+  "bootMs": 5084,
+  "serialReady": [
+    "WMB_PHASE0_READY host_mount=ok data_mount=ok share_mark=ok kernel=7.3.0"
+  ],
+  "hostfwdAdd": "",
+  "guestHttp": {
+    "agentVersion": "phase0",
+    "protocol": 1,
+    "capabilities": [
+      "hello",
+      "ping",
+      "agent.hello",
+      "exec.run",
+      "http.status"
+    ],
+    "bootId": "60fb088e-7cdd-4aad-afc3-9b051163ec88",
+    "imageVersion": "phase0",
+    "dataFormatVersion": 1,
+    "workspaceMounted": true,
+    "dataMounted": true,
+    "hostname": "(none)",
+    "kernel": "Linux version 7.3.0 (user@vefaas-8u4p86q1-m9pgvwm5u7-dcoth5o44i1jsfu1opeg-sandbox) (Android (12027248, +pgo, +bolt, +lto, +mlgo, based on r522817) clang version",
+    "uptimeSec": "3.89 4.20"
+  },
+  "hostfwdRemove": "host forwarding rule for tcp:127.0.0.1:33533 removed\r\n",
+  "httpAfterRemove": true,
+  "agentHelloType": 2,
+  "agentHelloMs": 374,
+  "agentHello": {
+    "agentVersion": "phase0",
+    "protocol": 1,
+    "capabilities": [
+      "hello",
+      "ping",
+      "agent.hello",
+      "exec.run",
+      "http.status"
+    ],
+    "bootId": "60fb088e-7cdd-4aad-afc3-9b051163ec88",
+    "imageVersion": "phase0",
+    "dataFormatVersion": 1,
+    "workspaceMounted": true,
+    "dataMounted": true,
+    "hostname": "(none)",
+    "kernel": "Linux version 7.3.0 (user@vefaas-8u4p86q1-m9pgvwm5u7-dcoth5o44i1jsfu1opeg-sandbox) (Android (12027248, +pgo, +bolt, +lto, +mlgo, based on r522817) clang version",
+    "uptimeSec": "4.27 4.93"
+  },
+  "agentPong": {
+    "type": 9,
+    "requestId": 2,
+    "payload": "phase0-ping"
+  },
+  "agentExecMs": 38,
+  "agentExec": {
+    "ok": true,
+    "result": {
+      "exitCode": 0,
+      "stderr": "",
+      "stdout": "Linux (none) 7.3.0 #2 SMP PREEMPT Mon Dec 28 13:35:53 +08 2026 aarch64 Linux\n"
+    }
+  },
+  "balloon": {},
+  "queryStatusRun": {
+    "status": "running",
+    "running": true
+  },
+  "pidAlive": true,
+  "exitCode": 0,
+  "totalMs": 5693,
+  "ok": true
+}

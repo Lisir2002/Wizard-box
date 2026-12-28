@@ -29,3 +29,8 @@ kernel-original/
 # 3D 角色建模中间产物
 design/mascot/momo3d/__pycache__/
 *.blend1
+
+# Phase 0 本地验证产物：Android QEMU 二进制与最小内核/镜像由 scripts/qemu/phase0 构建，不入库
+app/src/main/jniLibs/arm64-v8a/libqemu-system-aarch64.so
+app/src/main/jniLibs/arm64-v8a/libslirp.so
+app/src/main/assets/qemu/
