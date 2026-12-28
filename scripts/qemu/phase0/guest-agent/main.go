@@ -182,7 +182,7 @@ func collectInfo() map[string]any {
 		"imageVersion":         readImageVersion(),
 		"dataFormatVersion":    1,
 		"workspaceMounted":     workspaceMounted(),
-		"dataMounted":          pathExists("/data/.wmb-data"),
+		"dataMounted":          dataDiskMounted(),
 		"hostname":             hostname(),
 		"kernel":               kernelVersion(),
 		"uptimeSec":            readTrimmed("/proc/uptime"),
@@ -215,6 +215,20 @@ func pathExists(p string) bool {
 
 // workspaceMounted 读取 init 写入的 /run/wmb-mounts：Phase 1 只有 root_bind=ok 才算工作区挂载成功；
 // Phase 0 探针把共享目录直接作为 9p 根，存在 phase0-share.txt 即视为已挂载。
+func dataDiskMounted() bool {
+	b, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[1] == "/data" {
+			return true
+		}
+	}
+	return false
+}
+
 func workspaceMounted() bool {
 	if b, err := os.ReadFile("/run/wmb-mounts"); err == nil {
 		if strings.Contains(string(b), "root_bind=ok") {
@@ -1151,7 +1165,7 @@ func systemInfo() map[string]any {
 	info["ipv4"] = firstIPv4()
 	info["load1"] = load1
 	info["workspaceMounted"] = workspaceMounted()
-	info["dataMounted"] = pathExists("/data/.wmb-data")
+	info["dataMounted"] = dataDiskMounted()
 	info["imageVersion"] = readImageVersion()
 	info["dataFormatVersion"] = 1
 	delete(info, "uptimeSec")

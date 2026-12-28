@@ -23,6 +23,7 @@ object GuestAgentProtocol {
     const val METHOD_SYSTEM_INFO = "system.info"
     const val METHOD_SYSTEM_SYNC_CLOCK = "system.syncClock"
     const val METHOD_SYSTEM_SHUTDOWN = "system.shutdown"
+    const val METHOD_EXEC_RUN = "exec.run"
     const val METHOD_EXEC_START = "exec.start"
     const val METHOD_EXEC_WRITE = "exec.write"
     const val METHOD_EXEC_RESIZE = "exec.resize"

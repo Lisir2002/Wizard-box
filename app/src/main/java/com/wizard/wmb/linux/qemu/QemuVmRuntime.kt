@@ -229,9 +229,7 @@ class QemuVmRuntime(
         if (!workspaceMounted) {
             throw VmStartException(RuntimeErrorCode.WORKSPACE_MOUNT_FAILED, "guest 9p 共享工作区挂载失败", logTail())
         }
-        if (!dataMounted) {
-            throw VmStartException(RuntimeErrorCode.DISK_ALLOC_FAILED, "guest 数据盘未挂载", logTail())
-        }
+        ensureDataDiskMounted(dataMounted)
         runCatching {
             agent.requestOk(
                 GuestAgentProtocol.METHOD_SYSTEM_SYNC_CLOCK,
@@ -261,6 +259,39 @@ class QemuVmRuntime(
         startHeartbeat()
         policy.onStateChanged(_state.value, metricsProvider())
         WizardLogger.i("QemuVmRuntime", "QEMU 虚拟机就绪：${now - bootStartedAt}ms，image=$activeImageVersion，mode=${effective.workspaceMode.id}")
+    }
+
+    /**
+     * 1.3.0 数据盘模板最初没有写入 .wmb-data 标记，旧 Guest Agent 会把已挂载的 /data
+     * 误报为 dataMounted=false。这里先在 guest 内确认 /data 确实在 /proc/mounts 中，
+     * 再补齐两个数据布局标记并复核；初始镜像已装好的设备无需重新下载 196MB 系统盘。
+     */
+    private suspend fun ensureDataDiskMounted(reportedDataMounted: Boolean) {
+        if (reportedDataMounted) return
+        val script = "if ! grep -q ' /data ' /proc/mounts 2>/dev/null; then exit 42; fi; " +
+            "mkdir -p /data || exit 43; " +
+            "[ -f /data/.wmb-data ] || printf 'phase1\\n' > /data/.wmb-data || exit 44; " +
+            "[ -f /data/.wmb-vm-data.json ] || printf '{\"format\":1,\"createdBy\":\"wmb-guest\"}\\n' > /data/.wmb-vm-data.json || exit 45; " +
+            "echo data-marker-repaired"
+        val result = runCatching {
+            agent.requestOk(
+                GuestAgentProtocol.METHOD_EXEC_RUN,
+                JSONObject()
+                    .put("argv", JSONArray().put("/bin/sh").put("-c").put(script))
+                    .put("timeoutMs", 5_000),
+                timeoutMs = 8_000,
+            )
+        }.getOrNull()
+        if (result == null || result.optInt("exitCode", -1) != 0) {
+            throw VmStartException(RuntimeErrorCode.DISK_ALLOC_FAILED, "guest 数据盘未挂载", logTail())
+        }
+        val info = runCatching {
+            agent.requestOk(GuestAgentProtocol.METHOD_SYSTEM_INFO, timeoutMs = 5_000)
+        }.getOrNull()
+        if (info?.optBoolean("dataMounted", false) != true) {
+            throw VmStartException(RuntimeErrorCode.DISK_ALLOC_FAILED, "guest 数据盘挂载状态确认失败", logTail())
+        }
+        WizardLogger.i("QemuVmRuntime", "已补齐 guest 数据盘缺失的元数据标记")
     }
 
     private suspend fun waitForKernelReady(launched: QemuProcess, bootStartedAt: Long, paths: VmPaths) {

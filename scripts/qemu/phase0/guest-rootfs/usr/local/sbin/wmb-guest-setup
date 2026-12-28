@@ -23,7 +23,14 @@ is_mounted() {
 if is_mounted /mnt/host; then HOST_MOUNT=ok; else HOST_MOUNT=fail; fi
 if [ -f /mnt/host/phase0-share.txt ] || [ -d /mnt/host/workspace ]; then SHARE_MARK=ok; else SHARE_MARK=fail; fi
 if is_mounted /data; then DATA_MOUNT=ok; else DATA_MOUNT=absent; fi
-if [ -f /data/.wmb-data ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
+# 数据盘布局标记；仅首次缺省时写入，不覆盖更高版本元数据。
+# .wmb-data 是 Phase 0/1 initramfs 与 Guest Agent 检查的挂载标记，.wmb-vm-data.json
+# 记录数据布局版本；两者在首次挂盘时一并补齐，避免新模板出现 data_mark=fail。
+if [ "$DATA_MOUNT" = "ok" ]; then
+    [ -f /data/.wmb-data ] || printf 'phase1\n' > /data/.wmb-data
+    [ -f /data/.wmb-vm-data.json ] || printf '{"format":1,"createdBy":"wmb-guest"}\n' > /data/.wmb-vm-data.json
+fi
+if [ -f /data/.wmb-data ] || [ -f /data/.wmb-vm-data.json ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
 if is_mounted /root; then ROOT_BIND=ok; elif grep -q ' /root ' /proc/mounts 2>/dev/null; then ROOT_BIND=ok; else
     ROOT_BIND=skip
     [ "$HOST_MOUNT" = "ok" ] && [ -d /mnt/host/workspace ] && ROOT_BIND=fail
@@ -31,8 +38,3 @@ fi
 
 printf 'host_mount=%s data_mount=%s root_bind=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' \
     "$HOST_MOUNT" "$DATA_MOUNT" "$ROOT_BIND" "$SHARE_MARK" "$DATA_MARK" > /run/wmb-mounts
-
-# 数据盘布局标记；仅首次缺省时写入，不覆盖更高版本元数据
-if [ "$DATA_MOUNT" = "ok" ] && [ ! -f /data/.wmb-vm-data.json ]; then
-    printf '{"format":1,"createdBy":"wmb-guest"}\n' > /data/.wmb-vm-data.json
-fi

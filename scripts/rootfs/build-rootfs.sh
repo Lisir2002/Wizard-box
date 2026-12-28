@@ -277,8 +277,12 @@ else
   echo "提示：当前用户非 root 且无法 sudo，ext4 内文件属主将沿用当前用户（仅用于本地验证）" >&2
 fi
 rm -f "$IMAGE_WORK/system.ext4" "$IMAGE_WORK/data.ext4"
+DATA_ROOT="$IMAGE_WORK/data-root"
+mkdir -p "$DATA_ROOT"
+printf 'phase1\n' > "$DATA_ROOT/.wmb-data"
+printf '{"format":1,"createdBy":"wmb-rootfs-build"}\n' > "$DATA_ROOT/.wmb-vm-data.json"
 "${run_root[@]}" "$MKE2FS_BIN" -q -t ext4 -F -L wmb-system -d "$ROOTFS" "$IMAGE_WORK/system.ext4" "${SYSTEM_MB}M"
-"${run_root[@]}" "$MKE2FS_BIN" -q -t ext4 -F -L wmb-data "$IMAGE_WORK/data.ext4" 64M
+"${run_root[@]}" "$MKE2FS_BIN" -q -t ext4 -F -L wmb-data -d "$DATA_ROOT" "$IMAGE_WORK/data.ext4" 64M
 gzip -n -9 -c "$IMAGE_WORK/system.ext4" > "$OUT_DIR/$SYSTEM_NAME"
 gzip -n -9 -c "$IMAGE_WORK/data.ext4" > "$OUT_DIR/$DATA_NAME"
 SYSTEM_SHA256="$(sha256sum "$OUT_DIR/$SYSTEM_NAME" | awk '{print $1}')"

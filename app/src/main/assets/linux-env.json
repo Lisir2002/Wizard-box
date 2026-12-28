@@ -48,9 +48,9 @@
       "size": 4631779
     },
     "data": {
-      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.0/wizard-data-1.3.0-aarch64.ext4.gz",
-      "sha256": "6f3e4581e60c630ed10d431b4d5bdf4b588f6fa9bee1567e0d707e22b1d02554",
-      "size": 66088
+      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.0/wizard-data-1.3.0-aarch64-r2.ext4.gz",
+      "sha256": "043b1d1f800446a22729e1e185cfedb6e02d03ce67239ec4fc70bef5364d58c1",
+      "size": 65915
     }
   }
 }
