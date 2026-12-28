@@ -685,7 +685,7 @@ sealed interface ShareAccess {
 
 - `SHARED` 模式下两个引擎对同一 `workspaceId` 返回同一个宿主目录：QEMU `default → /root`、其它 → `/mnt/host/workspaces/<id>`；proot-rs 每次 exec 把对应 `workspaceDir(...)` 绑定到 `/root`，`guestCwd` 返回 `/root`；
 - `LOCAL` 模式下按 `engine` 返回各自私有工作区，不要求公共目录权限；
-- `prepare` 负责创建目录、迁移旧 proot 私有工作区（首次）、权限校验和共享根防逃逸；`WorkspaceCoordinator` 使用本接口得到的同一宿主目录做跨引擎加锁。
+- `prepare` 负责创建目录、权限校验和共享根防逃逸；不做旧 proot 私有工作区迁移；`WorkspaceCoordinator` 使用本接口得到的同一宿主目录做跨引擎加锁。
 
 ### 5.3 PortForwardManager
 

@@ -47,7 +47,7 @@ const (
 	maxStreamPayload  = 64 * 1024
 	ringSize          = 256 * 1024
 	agentVersion      = "phase1"
-	imageVersion      = "phase1-0"
+	imageVersion      = "phase1-1"
 	defaultPathEnv    = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	tiocGPTN          = 0x80045430
 	tiocSPTLCK        = 0x40045431

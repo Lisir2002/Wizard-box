@@ -1,13 +1,12 @@
 #!/bin/sh
-# Wizard MagicBox QEMU Phase 1 initramfs init。
-# 挂载 proc/sys/dev、SLIRP 静态网络、9p 共享、数据盘与 virtio-serial Guest Agent。
-# 共享模式下把 hostshare 的 workspace 目录 bind 到 /root（默认工作区），
-# 其他工作区位于 /mnt/host/workspaces/<id>。
+# Wizard MagicBox QEMU initramfs init。
+# 只负责挂载虚拟设备并把根切换到持久 system.ext4；系统服务由系统盘内的
+# OpenRC 与 wmb-agent 管理。这样 apk add 安装的包与服务配置才能跨重启保留。
 
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root
-mkdir -p /proc /sys /dev /tmp /run /mnt/host /data /dev/virtio-ports /var/log
 
+mkdir -p /proc /sys /dev /sysroot /dev/virtio-ports /run
 mount -t proc proc /proc 2>/dev/null
 mount -t sysfs sysfs /sys 2>/dev/null
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
@@ -15,87 +14,99 @@ mkdir -p /dev/pts /dev/virtio-ports
 mount -t devpts devpts /dev/pts 2>/dev/null
 [ -e /dev/ptmx ] || ln -sf pts/ptmx /dev/ptmx
 
-# SLIRP 固定地址：guest 10.0.2.15/24，网关/宿主 10.0.2.2，DNS 10.0.2.3
-ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null
-ip link set eth0 up 2>/dev/null || ifconfig eth0 up 2>/dev/null
-ip addr add 10.0.2.15/24 dev eth0 2>/dev/null || ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up 2>/dev/null
-ip route add default via 10.0.2.2 dev eth0 2>/dev/null || route add default gw 10.0.2.2 2>/dev/null
-printf 'nameserver 10.0.2.3\n' > /etc/resolv.conf
+find_disk_by_label() {
+    want="$1"
+    for dev in /dev/vda /dev/vdb /dev/vdc /dev/vdd; do
+        [ -b "$dev" ] || continue
+        if blkid "$dev" 2>/dev/null | grep -q "LABEL=\"$want\""; then
+            echo "$dev"
+            return 0
+        fi
+    done
+    return 1
+}
 
-HOST_MOUNT=fail
-if mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144 hostshare /mnt/host 2>/dev/null; then
-    HOST_MOUNT=ok
-else
-    echo "WMB_PHASE1 9p-mount-failed" > /dev/console
+SYSTEM_DEV=$(find_disk_by_label wmb-system || true)
+DATA_DEV=$(find_disk_by_label wmb-data || true)
+
+if [ -z "$SYSTEM_DEV" ]; then
+    echo "WMB_BOOT_FAIL system-disk-missing" > /dev/console
+    exec /bin/sh
+fi
+if ! mount -t ext4 -o rw "$SYSTEM_DEV" /sysroot 2>/dev/null; then
+    echo "WMB_BOOT_FAIL system-mount-failed dev=$SYSTEM_DEV" > /dev/console
+    exec /bin/sh
 fi
 
-# 数据盘按 ext4 卷标 wmb-data 识别，避免依赖 virtio-blk 设备枚举顺序（vda/vdb 可能互换）
-DATA_MOUNT=absent
-DATA_DEV=""
-for dev in /dev/vda /dev/vdb /dev/vdc /dev/vdd; do
-    [ -b "$dev" ] || continue
-    if blkid "$dev" 2>/dev/null | grep -q 'LABEL="wmb-data"'; then
-        DATA_DEV="$dev"
-        break
+mkdir -p /sysroot/proc /sysroot/sys /sysroot/dev /sysroot/dev/pts /sysroot/dev/virtio-ports \
+    /sysroot/run /sysroot/data /sysroot/mnt/host /sysroot/root /sysroot/tmp /sysroot/var/log
+mount -t proc proc /sysroot/proc 2>/dev/null
+mount -t sysfs sysfs /sysroot/sys 2>/dev/null
+mount -t devtmpfs devtmpfs /sysroot/dev 2>/dev/null
+mount -t devpts devpts /sysroot/dev/pts 2>/dev/null
+[ -e /sysroot/dev/ptmx ] || ln -sf pts/ptmx /sysroot/dev/ptmx
+
+# virtio-serial 端口在无 udev 环境下由 devtmpfs 生成 /dev/vportXpY，
+# 按 sysfs name 建出协议约定的 /dev/virtio-ports/org.wizard.agent 链接。
+for d in /sysroot/sys/class/virtio-ports/*; do
+    [ -d "$d" ] || continue
+    n=$(cat "$d/name" 2>/dev/null)
+    b=$(basename "$d")
+    if [ "$n" = "org.wizard.agent" ] && [ -e "/sysroot/dev/$b" ]; then
+        ln -sf "/dev/$b" /sysroot/dev/virtio-ports/org.wizard.agent
     fi
 done
+
+DATA_MOUNT=absent
 if [ -n "$DATA_DEV" ]; then
-    if mount -t ext4 -o rw "$DATA_DEV" /data 2>/dev/null; then
+    if mount -t ext4 -o rw "$DATA_DEV" /sysroot/data 2>/dev/null; then
         DATA_MOUNT=ok
-        # 宿主把稀疏数据盘文件增长到目标容量后，guest 上网扩展 ext4 文件系统以覆盖全部空间
+        # 宿主把稀疏数据盘文件增长到目标容量后，guest 上在线扩展 ext4 以覆盖全部空间
         if command -v resize2fs >/dev/null 2>&1; then
-            resize2fs "$DATA_DEV" > /run/resize2fs.log 2>&1 || true
+            resize2fs "$DATA_DEV" > /sysroot/run/resize2fs.log 2>&1 || true
         fi
     else
         DATA_MOUNT=fail
     fi
 fi
 
+HOST_MOUNT=fail
+if mount -t 9p -o trans=virtio,version=9p2000.L,msize=262144 hostshare /sysroot/mnt/host 2>/dev/null; then
+    HOST_MOUNT=ok
+else
+    echo "WMB_BOOT_FAIL 9p-mount-failed" > /dev/console
+fi
+
 # 默认工作区 bind 到 /root；其他工作区通过 /mnt/host/workspaces/<id> 访问
 ROOT_BIND=skip
-if [ "$HOST_MOUNT" = "ok" ] && [ -d /mnt/host/workspace ]; then
-    mkdir -p /root
-    if mount --bind /mnt/host/workspace /root 2>/dev/null || mount -o bind /mnt/host/workspace /root 2>/dev/null; then
+if [ "$HOST_MOUNT" = "ok" ] && [ -d /sysroot/mnt/host/workspace ]; then
+    if mount --bind /sysroot/mnt/host/workspace /sysroot/root 2>/dev/null ||
+        mount -o bind /sysroot/mnt/host/workspace /sysroot/root 2>/dev/null; then
         ROOT_BIND=ok
     else
         ROOT_BIND=fail
     fi
 fi
 
-# virtio-serial 端口在无 udev 环境下由 devtmpfs 生成 /dev/vportXpY；
-# 按 sysfs name 建出协议约定的 /dev/virtio-ports/org.wizard.agent 链接。
-for d in /sys/class/virtio-ports/*; do
-    [ -d "$d" ] || continue
-    n=$(cat "$d/name" 2>/dev/null)
-    b=$(basename "$d")
-    if [ "$n" = "org.wizard.agent" ] && [ -e "/dev/$b" ]; then
-        ln -sf "/dev/$b" /dev/virtio-ports/org.wizard.agent
-    fi
-done
-
-# 兼容 Phase 0 探针与正式运行时的两种共享检查：Phase 0 直接把工作区作为 9p 根，正式模式根下有 workspace/
-if [ -f /mnt/host/phase0-share.txt ] || [ -d /mnt/host/workspace ]; then
+if [ -f /sysroot/mnt/host/phase0-share.txt ] || [ -d /sysroot/mnt/host/workspace ]; then
     SHARE_MARK=ok
 else
     SHARE_MARK=fail
 fi
-if [ -f /data/.wmb-data ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
-printf 'host_mount=%s data_mount=%s root_bind=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' \
-    "$HOST_MOUNT" "$DATA_MOUNT" "$ROOT_BIND" "$SHARE_MARK" "$DATA_MARK" > /run/wmb-mounts
-printf 'image=phase1-0\nkernel=%s\n' "$(uname -r)" > /etc/wizard-vm-release
+if [ -f /sysroot/data/.wmb-data ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
 
-(
-    while true; do
-        /usr/local/bin/wmb-agent -http :8080
-        echo "WMB_PHASE1 agent exited rc=$?; restarting" > /dev/console
-        sleep 1
-    done
-) &
-AGENT_PID=$!
-# 给 agent 一点时间打开 virtio-serial 端口再报告 READY，避免宿主过早握手丢帧
-sleep 1
-READY_LINE="host_mount=$HOST_MOUNT data_mount=$DATA_MOUNT root_bind=$ROOT_BIND share_mark=$SHARE_MARK data_mark=$DATA_MARK kernel=$(uname -r)"
-echo "WMB_PHASE1_READY $READY_LINE" > /dev/console
-# 兼容 Phase 0 探针只识别 WMB_PHASE0_READY 标记
-echo "WMB_PHASE0_READY $READY_LINE" > /dev/console
-wait $AGENT_PID
+# /run 使用 tmpfs；把挂载标记与启动前已知信息写入，供 guest 系统与 agent 读取
+mount -t tmpfs tmpfs /sysroot/run 2>/dev/null || true
+mkdir -p /sysroot/run/openrc /sysroot/run/lock
+printf 'host_mount=%s data_mount=%s root_bind=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' \
+    "$HOST_MOUNT" "$DATA_MOUNT" "$ROOT_BIND" "$SHARE_MARK" "$DATA_MARK" > /sysroot/run/wmb-mounts
+
+# SLIRP 静态 DNS；真实网络配置由系统盘里的 wmb-guest-setup 幂等完成
+printf 'nameserver 10.0.2.3\n' > /sysroot/etc/resolv.conf
+
+if [ ! -x /sysroot/sbin/init ]; then
+    echo "WMB_BOOT_FAIL system-init-missing" > /dev/console
+    exec /bin/sh
+fi
+
+exec switch_root /sysroot /sbin/init

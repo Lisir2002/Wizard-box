@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 构建 Phase 1 initramfs（Alpine minirootfs + 静态 Go Guest Agent 正式版）。
-# 依赖：go、tar、gzip、cpio、curl。
+# 构建 Phase 1 initramfs（最小引导盘：挂载系统盘/数据盘/9p 后 switch_root）。
+# 系统盘内容由 build-system-image.sh 单独生成。
+# 依赖：tar、gzip、cpio（或 Python 回退）、curl。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,11 +17,6 @@ if [ ! -f "$MINI" ]; then
 fi
 rm -rf "$ROOT" && mkdir -p "$ROOT"
 tar xzf "$MINI" -C "$ROOT"
-
-(
-  cd "$SCRIPT_DIR/guest-agent"
-  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o "$WORK/wmb-agent" main.go
-)
 
 # e2fsprogs 运行库与 resize2fs：用于首次启动时把数据盘 ext4 扩展到宿主稀疏文件大小
 APK_CACHE="$WORK/apk"
@@ -66,9 +62,8 @@ fetch_alpine_apk libblkid 2.42.4-r3
 fetch_alpine_apk libuuid 2.42.4-r3
 fetch_alpine_apk libeconf 0.8.8-r0
 
-install -m 0755 "$WORK/wmb-agent" "$ROOT/usr/local/bin/wmb-agent"
 install -m 0755 "$SCRIPT_DIR/init" "$ROOT/init"
-printf 'image=phase1-0\n' > "$ROOT/etc/wizard-vm-release"
+printf 'image=phase1-1\n' > "$ROOT/etc/wizard-vm-release"
 
 if command -v cpio >/dev/null 2>&1; then
   (

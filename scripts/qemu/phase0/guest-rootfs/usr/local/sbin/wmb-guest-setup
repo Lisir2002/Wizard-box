@@ -1,0 +1,38 @@
+#!/bin/sh
+# Wizard MagicBox QEMU guest 每轮启动初始化（幂等）。
+# 负责 SLIRP 静态网络、DNS、挂载状态标记以及数据盘元数据版本号。
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+
+mkdir -p /run /run/openrc /run/lock /var/log /var/lib/misc /tmp
+
+# SLIRP 固定地址：guest 10.0.2.15/24，网关/宿主 10.0.2.2，DNS 10.0.2.3
+ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null
+ip link set eth0 up 2>/dev/null || ifconfig eth0 up 2>/dev/null
+ip addr replace 10.0.2.15/24 dev eth0 2>/dev/null || {
+    ip addr add 10.0.2.15/24 dev eth0 2>/dev/null || ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up 2>/dev/null
+}
+ip route replace default via 10.0.2.2 dev eth0 2>/dev/null || route add default gw 10.0.2.2 2>/dev/null || true
+printf 'nameserver 10.0.2.3\n' > /etc/resolv.conf
+
+is_mounted() {
+    awk -v mp="$1" '$2 == mp { found = 1 } END { exit(found ? 0 : 1) }' /proc/mounts
+}
+
+if is_mounted /mnt/host; then HOST_MOUNT=ok; else HOST_MOUNT=fail; fi
+if [ -f /mnt/host/phase0-share.txt ] || [ -d /mnt/host/workspace ]; then SHARE_MARK=ok; else SHARE_MARK=fail; fi
+if is_mounted /data; then DATA_MOUNT=ok; else DATA_MOUNT=absent; fi
+if [ -f /data/.wmb-data ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
+if is_mounted /root; then ROOT_BIND=ok; elif grep -q ' /root ' /proc/mounts 2>/dev/null; then ROOT_BIND=ok; else
+    ROOT_BIND=skip
+    [ "$HOST_MOUNT" = "ok" ] && [ -d /mnt/host/workspace ] && ROOT_BIND=fail
+fi
+
+printf 'host_mount=%s data_mount=%s root_bind=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' \
+    "$HOST_MOUNT" "$DATA_MOUNT" "$ROOT_BIND" "$SHARE_MARK" "$DATA_MARK" > /run/wmb-mounts
+
+# 数据盘布局标记；仅首次缺省时写入，不覆盖更高版本元数据
+if [ "$DATA_MOUNT" = "ok" ] && [ ! -f /data/.wmb-vm-data.json ]; then
+    printf '{"format":1,"createdBy":"wmb-guest"}\n' > /data/.wmb-vm-data.json
+fi

@@ -1,0 +1,30 @@
+#!/sbin/openrc-run
+description="Wizard MagicBox QEMU Guest Agent"
+
+command="/usr/local/bin/wmb-agent"
+command_args="-http :8080"
+command_background="yes"
+pidfile="/run/wmb-agent.pid"
+output_log="/var/log/wmb-agent.log"
+error_log="/var/log/wmb-agent.log"
+
+depend() {
+    need wmb-guest
+    after bootmisc
+}
+
+start_pre() {
+    checkpath --directory --mode 0755 /var/log
+    checkpath --file --mode 0644 /var/log/wmb-agent.log
+}
+
+start_post() {
+    # 给 agent 一点时间打开 virtio-serial 端口再输出 READY，避免宿主过早握手丢帧
+    sleep 1
+    MOUNTS=$(cat /run/wmb-mounts 2>/dev/null)
+    RELEASE=$(grep -m1 '^image=' /etc/wizard-vm-release 2>/dev/null | cut -d= -f2)
+    LINE="$MOUNTS kernel=$(uname -r) image=${RELEASE:-unknown}"
+    echo "WMB_PHASE1_READY $LINE" > /dev/console 2>/dev/null || true
+    # 兼容仍只识别 Phase 0 标记的旧探针
+    echo "WMB_PHASE0_READY $LINE" > /dev/console 2>/dev/null || true
+}

@@ -145,6 +145,16 @@ class QemuVmRuntime(
                 _state.value = RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, detail)
             }.getOrElse { throw VmStartException(RuntimeErrorCode.IMAGE_MISSING, "释放镜像失败：${it.message}", logTail()) }
             activeImageVersion = BundledVmImageManager.BUNDLED_VERSION
+        } else if (status.activeVersion != BundledVmImageManager.BUNDLED_VERSION) {
+            // 内置镜像随 APK 升级：替换系统盘并保留数据盘；旧版模板进入 backups 供回滚
+            _state.value = RuntimeState.Preparing(
+                PreparePhase.VERIFYING_IMAGES,
+                "升级内置系统镜像 ${status.activeVersion} → ${BundledVmImageManager.BUNDLED_VERSION}",
+            )
+            imageManager.upgrade(BundledVmImageManager.BUNDLED_MANIFEST) { phase ->
+                _state.value = RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, "准备系统镜像：${phase.name}")
+            }.getOrElse { throw VmStartException(RuntimeErrorCode.IMAGE_MISSING, "升级内置镜像失败：${it.message}", logTail()) }
+            activeImageVersion = BundledVmImageManager.BUNDLED_VERSION
         } else {
             activeImageVersion = status.activeVersion ?: BundledVmImageManager.BUNDLED_VERSION
         }

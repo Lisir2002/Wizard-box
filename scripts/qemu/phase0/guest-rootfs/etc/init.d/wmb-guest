@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+description="Wizard MagicBox guest bootstrap"
+
+depend() {
+    after bootmisc hostname
+    before wmb-agent
+}
+
+start() {
+    ebegin "Preparing Wizard MagicBox guest network and mounts"
+    /usr/local/sbin/wmb-guest-setup
+    eend $?
+}

@@ -163,16 +163,15 @@ class BundledVmImageManager(
             }
             if (_paths.systemDisk.exists()) _paths.systemDisk.delete()
             val systemCopy = File(versionDir, "system.ext4")
-            // 系统盘命名遵循设计：disks/system-<version>.ext4；此处通过复制保持 QEMU 参数稳定
-            _paths.systemDisk.parentFile?.mkdirs()
-            systemCopy.copyTo(_paths.systemDisk, overwrite = true)
+            // 系统盘是 512MB 稀疏 ext4 模板；按空洞复制，避免把未使用块实际写入 App 私有目录
+            copyFileSparse(systemCopy, _paths.systemDisk)
             val dataCreated = ensureDataDiskLocked(manifest)
             onProgress(ImageInstallPhase.COMMITTING, total, total)
             val previous = oldActive?.takeIf { it != manifest.version }
             if (previous != null) {
                 val oldSystem = File(File(_paths.imagesDir, previous), "system.ext4")
                 if (oldSystem.isFile) runCatching {
-                    oldSystem.copyTo(File(_paths.backupsDir, "system-$previous.ext4"), overwrite = true)
+                    copyFileSparse(oldSystem, File(_paths.backupsDir, "system-$previous.ext4"))
                 }
             }
             val now = System.currentTimeMillis()
@@ -205,7 +204,7 @@ class BundledVmImageManager(
             val prevDir = File(_paths.imagesDir, previous)
             val prevSystem = File(prevDir, "system.ext4")
             if (!prevSystem.isFile) throw IllegalStateException("上一版系统盘不存在：$previous")
-            prevSystem.copyTo(_paths.systemDisk, overwrite = true)
+            copyFileSparse(prevSystem, _paths.systemDisk)
             manifest.put("activeSystemVersion", previous)
             manifest.put("previousSystemVersion", current)
             writeManifest(manifest)
@@ -256,23 +255,34 @@ class BundledVmImageManager(
         return dest
     }
 
+    private fun copyFileSparse(source: File, dest: File) {
+        dest.parentFile?.mkdirs()
+        java.io.RandomAccessFile(dest, "rw").use { out ->
+            out.setLength(0)
+            source.inputStream().use { input -> SparseFileCopy.copy(input, out) }
+            out.setLength(source.length())
+        }
+    }
+
     private fun copyAssetTo(asset: VmAsset, dest: File, onBytes: (Long) -> Unit) {
         dest.parentFile?.mkdirs()
         val url = asset.url
         if (url.startsWith("asset://")) {
             val assetPath = url.removePrefix("asset://")
             context.assets.open(assetPath).use { input ->
-                dest.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        output.write(buffer, 0, read)
-                        total += read
-                        onBytes(read.toLong())
+                java.io.RandomAccessFile(dest, "rw").use { out ->
+                    out.setLength(0)
+                    // 512MB 模板按 4MB 聚合进度，避免数千次 Preparing 状态更新阻塞主线程
+                    var pending = 0L
+                    SparseFileCopy.copy(input, out) { read ->
+                        pending += read
+                        if (pending >= PROGRESS_REPORT_BYTES) {
+                            onBytes(pending)
+                            pending = 0
+                        }
                     }
-                    if (total <= 0) error("资产为空：$assetPath")
+                    if (pending > 0) onBytes(pending)
+                    if (out.length() <= 0L) error("资产为空：$assetPath")
                 }
             }
             return
@@ -297,16 +307,17 @@ class BundledVmImageManager(
     }
 
     companion object {
-        const val BUNDLED_VERSION = "phase1-0"
+        private const val PROGRESS_REPORT_BYTES = 4L * 1024 * 1024
+        const val BUNDLED_VERSION = "phase1-1"
 
         val BUNDLED_MANIFEST = QemuVmManifest(
             version = BUNDLED_VERSION,
             alpine = "3.25.1",
             qemuVersion = "11.1.2",
-            kernel = VmAsset("asset://qemu/phase0/vmlinuz", sha256 = "phase1-bundled"),
-            initramfs = VmAsset("asset://qemu/phase0/initramfs.cpio", sha256 = "phase1-bundled"),
-            system = VmAsset("asset://qemu/phase0/system.ext4", sha256 = "phase1-bundled"),
-            dataTemplate = VmAsset("asset://qemu/phase0/data.ext4", sha256 = "phase1-bundled"),
+            kernel = VmAsset("asset://qemu/phase0/vmlinuz", sha256 = "53f822dc351163cb7390fcee702a6f89edcac0d26a6224f9d861592eeea4873c", size = 15_094_764),
+            initramfs = VmAsset("asset://qemu/phase0/initramfs.cpio", sha256 = "c85c7f5e90e7efe663430d991787b0a72d8947fe1877e2319da4117188523910", size = 4_631_779),
+            system = VmAsset("asset://qemu/phase0/system.ext4", sha256 = "0e526f09c15b74ae902801be11776297d9e1a83e21968fb07c81b0bdd04e4c43", size = 536_870_912),
+            dataTemplate = VmAsset("asset://qemu/phase0/data.ext4", sha256 = "556cc950a8f7cf125fd6357928990ee8ae6d594b9aa05e22da4e0b65e513c738", size = 33_554_432),
         )
     }
 }

@@ -163,7 +163,7 @@ class LinuxRuntimeHost(
                     ExecRequest(
                         command = listOf(
                             "/bin/sh", "-c",
-                            "echo wmb-phase1-ok; uname -r; echo uid=$(id -u); pwd; df -k /data 2>/dev/null | tail -n 1",
+                            "echo wmb-phase1-ok; uname -r; echo uid=$(id -u); echo rootfs=$(stat -f -c %T / 2>/dev/null || echo unknown); cat /etc/wizard-vm-release 2>/dev/null | head -n 1; pwd; df -k /data 2>/dev/null | tail -n 1",
                         ),
                         workspaceId = "default",
                         cwd = "/root",

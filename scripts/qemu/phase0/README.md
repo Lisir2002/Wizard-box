@@ -61,3 +61,12 @@ Phase 0 探针已验证通过，Phase 1 把同一套系统链路升级为常驻�
 - `build-initramfs.sh`：新增 Python newc 打包器（无 `cpio` 的构建机可回退），并从 Alpine 3.25 仓库提取 `resize2fs` 及其运行库（e2fsprogs-extra/libs、libblkid/libuuid/libcom_err/libeconf）到 initramfs；产物约 6.6 MB。
 - App 侧：`LinuxRuntimeHost` 同时持有 `ProotRsRuntime`（极速模式）与 `QemuVmRuntime`（虚拟机模式），通过 `DefaultRuntimeRouter` 按任务类别路由，状态机彼此独立；Linux 环境页的 QEMU 卡片展示 VM 状态、启停与端到端自检（启动、流式 exec、文件往返、内存/数据盘信息）。
 - 资产约定：`BundledVmImageManager` 把 APK 内 `qemu/phase0/{vmlinuz,initramfs.cpio,system.ext4,data.ext4}` 释放到 `files/linux-vm/images/phase1-0` 与 `disks/`，后续 Phase 2 替换为远端 `system-v*`/`initramfs-v*` Release 资产。
+
+## Phase 2A 步骤 1（2026-12-28）：持久系统盘与 switch_root
+
+- 新增 `build-system-image.sh`：用 Alpine 官方 x86 `apk-tools-static` 跨架构安装 Alpine 3.25.1 + `openrc` + `e2fsprogs` + `bash` + `curl` + `ca-certificates-bundle` + `tzdata`，写入静态 `wmb-agent`、`wmb-guest-setup` 与 OpenRC 服务 `wmb-guest`/`wmb-agent`，生成 512MB 稀疏 `system.ext4`（标签 `wmb-system`，版本 `phase1-1`，rootfs 内文件 uid/gid 可经可选 proot 归一化为 0:0）。
+- `init` 改为引导挂载器：按卷标找系统盘/数据盘，挂载 `system.ext4` 到 `/sysroot`、`data.ext4` 到 `/sysroot/data` 并在线 `resize2fs`、9p 共享挂到 `/sysroot/mnt/host` 且把 `workspace` bind 到 `/sysroot/root`，挂载 `/proc /sys /dev /run` 后 `switch_root /sysroot /sbin/init`；不再把 agent 放在 initramfs。
+- 系统盘内 `/etc/inittab` 启动 OpenRC：`wmb-guest` 幂等配置 SLIRP 网络与挂载标记，`wmb-agent` 前台守护并输出 `WMB_PHASE1_READY`/`WMB_PHASE0_READY`（带 `image=phase1-1`）；数据盘首次写入 `/data/.wmb-vm-data.json`。
+- `build-initramfs.sh` 不再嵌入 agent（只负责挂盘），仍保留 `resize2fs` 及依赖库；initramfs 压缩后约 4.5MB。
+- App 侧 `BundledVmImageManager` 升级版本为 `phase1-1`，新增 `SparseFileCopy` 稀疏复制（512MB 逻辑系统盘实际只写数据块），并在 `QemuVmRuntime.doStart()` 中检测已安装版本与内置版本不一致时自动 `upgrade`（保留数据盘、旧系统盘模板进入 backups）。
+- 宿主用 x86 `qemu-system-aarch64 11.1.4` + 同款内核/initramfs 实测：READY 约 10s（桌面 TCG，非 Android），根为 `/dev/vdb ext4`、`/data` 为 `/dev/vda ext4` 且已在线扩展，`/root` 为 9p；guest 内 `apk add` 安装 `tree` 与 `/var/lib/wmb-persist-test` 在 QMP 退出重启后仍存在；`rc-service wmb-agent status` 为 started。

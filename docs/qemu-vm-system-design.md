@@ -173,7 +173,6 @@ QEMU VM 与 proot-rs 允许同时存活：QEMU VM 常驻由前台服务保活，
 
 - 两个引擎共用同一宿主工作区根：`Documents/WizardMagicBox`；`workspaceId` 到宿主目录的映射由 `WorkspaceShareManager` 统一提供；
 - QEMU 内 `/root` bind 到默认工作区、其他工作区在 `/mnt/host/workspaces/<id>`；proot-rs 通过 `--bind` 把同一宿主工作区挂到 `/root`，并把 `.ssh`、`.cache` 等排除目录绑到各自私有目录；
-- 当前 proot 默认的 App 私有 `workspaceRoot` 作为一次性迁移来源，迁移后统一读共享工作区；
 - 双向并发写通过宿主 `WorkspaceCoordinator` 协调：普通读取和原子文件写允许并发；破坏性操作（`git checkout`、批量删除/改名、安装依赖、写锁文件）获取每工作区写锁；跨引擎的长期服务与写操作不能同时持有冲突写锁；
 - 宿主文件管理器、proot 快命令、VM 服务看到同一份源码和产物；数据库文件、socket、锁文件、缓存和密钥仍不得放进共享区。
 
@@ -183,7 +182,7 @@ QEMU VM 与 proot-rs 允许同时存活：QEMU VM 常驻由前台服务保活，
 - 内置记忆库（PostgreSQL/pgvector 与 `/var/lib/wizard` 数据）作为应用内部基础设施，归 proot-rs/轻量运行时独占；QEMU 不挂载、不读取、不修改该数据目录，也不复用其端口；
 - `apk_tool` 的安装/服务操作只路由到 VM；包查询结果带引擎标识，避免两套包库混淆；
 - 宿主 `PortRegistry` 统一登记所有端口：VM hostfwd、proot 快命令监听、服务预览端口都先登记再绑定，发现冲突返回实际分配端口或明确错误；
-- 旧 proot 项目数据只做一次性迁移到 VM 数据盘（用户项目 DB/站点配置）；迁移后 VM 是用户项目数据的唯一写者，旧 proot 数据保留为只读备份，不做双向同步。
+- 不做旧 proot 项目数据向 VM 的一次性迁移；QEMU 直接使用全新的系统盘与数据盘，旧 proot 数据不被搬移、也不要求兼容。
 
 **资源与生命周期**
 
@@ -263,7 +262,7 @@ files/linux-vm/
 
 | 盘 | 设备 | 标签 | 内容 | 生命周期 |
 | --- | --- | --- | --- | --- |
-| 系统盘 | `/dev/vda` | `wmb-system` | Alpine 3.25.1、OpenRC、固定包集、内核模块、wmb-agent、迁移脚本 | 随版本替换，保留旧版可回滚 |
+| 系统盘 | `/dev/vda` | `wmb-system` | Alpine 3.25.1、OpenRC、基础包集、wmb-agent、guest 初始化脚本 | 可写持久化，随版本替换并保留旧版可回滚 |
 | 数据盘 | `/dev/vdb` | `wmb-data` | 数据库、站点、记忆数据、缓存、包世界记录 | 永久保留，系统升级不删除 |
 
 数据盘默认容量 8GB 稀疏文件，用户可在设置里扩大，宿主增加文件长度后由 guest 内 `resize2fs` 扩展；不支持缩容。
@@ -315,7 +314,7 @@ files/linux-vm/
   - `workspace/`：默认工作区，映射到 QEMU guest `/root`，同时由 proot-rs 绑定到 `/root`；
   - `workspaces/<workspaceId>/`：其他项目工作区，proot-rs 按 workspaceId 绑定，QEMU 内位于 `/mnt/host/workspaces/<id>`；
   - 整个 `WizardMagicBox` 目录以 9p `mount_tag=hostshare` 挂到 guest `/mnt/host`，guest 内 `/root` bind 到 `/mnt/host/workspace`，多工作区通过 `/mnt/host/workspaces/<id>` 访问；
-- 共享根与 `workspaceId` 映射由宿主 `WorkspaceShareManager` 统一管理，两个引擎都从这里取得宿主路径；proot 当前 App 私有工作区迁移到这里，不再维护第二份工作区；
+- 共享根与 `workspaceId` 映射由宿主 `WorkspaceShareManager` 统一管理，两个引擎都从这里取得宿主路径；共享模式下使用同一宿主工作区，不迁移旧 proot 私有工作区数据；
 - 共享模式是显式设置：
   - `SHARED`：需要用户显式授予公共目录访问权限；权限缺失时启动前明确阻止并提示，不静默切换；
   - `LOCAL`：两个引擎的 `/root` 使用各自本地私有目录，不依赖公共目录；用于不希望开放公共目录或权限被拒绝的场景；
@@ -324,7 +323,7 @@ files/linux-vm/
 - 9p 元数据性能有限，UI 在共享模式提示不要在 `/root` 内直接放 `node_modules`、`vendor` 等大量小文件，默认缓存路径由环境变量指向各自本地缓存（VM 为 `/data/caches`，proot 为私有缓存目录）；
 - 重置 VM 或升级系统盘不删除宿主共享目录；卸载 App 也不主动删除公共目录。
 
-### 5.5 升级、回滚与迁移
+### 5.5 升级与回滚
 
 升级系统盘：
 
@@ -332,15 +331,12 @@ files/linux-vm/
 2. 通过 agent 停止业务服务、优雅关机；
 3. 备份当前 `manifest.json` 与关键业务导出（至少数据盘元数据与 `/etc/apk/world`）；
 4. 将旧系统盘移入 `backups/`，原子替换新系统盘；
-5. 启动新系统，等待 agent 执行幂等的数据目录/权限/版本迁移；
+5. 启动新系统，等待 agent 执行幂等的首次启动初始化与数据盘挂载检查；
 6. 健康检查通过后提交 `manifest.json`；失败则恢复旧系统盘并重启，记录回滚原因。
 
-proot → QEMU 一次性迁移（仅用户项目数据）：
+proot → QEMU 用户项目数据迁移（已取消，2026-12-28）：
 
-- 将当前 proot 工作区（`LinuxEnvStore.workspaceRoot(workspaceId)`）复制到共享工作区对应目录；
-- 从 proot rootfs 导出 `/var/www`、用户项目数据库 dump 和站点配置（`/etc/nginx`、`/etc/php*`、`/etc/mysql` 等），先在数据盘暂存，再由 guest agent 导入并校验；
-- **不迁移内置记忆库 `/var/lib/wizard`**：它归 proot-rs/轻量运行时独占，迁移前后都继续由原运行时读写；
-- 迁移前保留 proot 环境与备份；迁移失败可继续使用 proot，不清空原数据；迁移成功后用户项目服务由 VM 单写者接管，旧 proot 数据保留为只读备份。
+- 不迁移旧 proot 框架的用户项目数据；QEMU 使用全新的持久 `system.ext4` 与 `data.ext4`，旧 proot 环境只保留极速轻量模式与内置记忆库，不向 VM 搬迁项目数据。
 
 ## 6. Guest 系统与 Guest Agent
 
@@ -448,11 +444,10 @@ RPC 与帧格式详见 [qemu-vm-interfaces.md](qemu-vm-interfaces.md)。
 - 状态机、错误码、日志与 Linux 环境页；
 - proot-rs 适配同一接口，两个引擎可同时在位、独立启停。
 
-### Phase 2：可靠性与迁移
+### Phase 2：可靠性与验收
 
 - 镜像组件下载、校验、升级回滚、备份与扩容；
 - 崩溃恢复、DEGRADED 重连、磁盘满/权限丢失处理；
-- proot → QEMU 用户项目数据迁移（不含内置记忆库）与旧数据只读保留；
 - 双引擎并发测试：同一工作区读写锁、端口冲突、VM 启停不影响 proot、proot 快命令与 VM 服务并行；
 - 服务探针统一，`LocalServiceClaimGuard` 回归与引擎归属校验；
 - 全量测试和系统层性能基线报告；冻结系统层后进入 GPU 调度设计。
