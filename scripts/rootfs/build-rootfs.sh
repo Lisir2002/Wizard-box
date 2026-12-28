@@ -244,6 +244,44 @@ SHA256="$(sha256sum "$OUT_DIR/$TAR_NAME" | awk '{print $1}')"
 SIZE="$(stat -c '%s' "$OUT_DIR/$TAR_NAME")"
 printf '%s  %s\n' "$SHA256" "$TAR_NAME" > "$OUT_DIR/$TAR_NAME.sha256"
 
+# 由同一份 rootfs 目录直接生成 QEMU 持久系统盘与数据盘模板（gzip）。
+# 系统盘 ext4 使用 root 属主，保证 guest 内文件 uid/gid 为 0；本地无 root/sudo
+# 时仍可构建用于验证，但正式 GitHub Actions 运行环境具备 sudo。
+SYSTEM_NAME="wizard-system-${VERSION}-${ARCH}.ext4.gz"
+DATA_NAME="wizard-data-${VERSION}-${ARCH}.ext4.gz"
+IMAGE_WORK="$WORK/images"
+mkdir -p "$IMAGE_WORK"
+ROOTFS_BYTES="$(du -sb "$ROOTFS" | awk '{print $1}')"
+SYSTEM_MB="$(python3 -c "import math; b=${ROOTFS_BYTES}; mb=max(2048, int((b*1.5)//(1024*1024))+1); print(((mb+255)//256)*256)")"
+MKE2FS_BIN="$(command -v mke2fs || true)"
+if [ -z "$MKE2FS_BIN" ] && [ -x /usr/sbin/mke2fs ]; then MKE2FS_BIN=/usr/sbin/mke2fs; fi
+if [ -z "$MKE2FS_BIN" ] && [ -x /sbin/mke2fs ]; then MKE2FS_BIN=/sbin/mke2fs; fi
+if [ -z "$MKE2FS_BIN" ]; then
+  echo "未找到 mke2fs，无法生成 QEMU 系统盘（请安装 e2fsprogs）" >&2
+  exit 1
+fi
+run_root=()
+if [ "$(id -u)" -eq 0 ]; then
+  run_root=()
+  chown -R 0:0 "$ROOTFS"
+elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+  run_root=(sudo)
+  sudo chown -R 0:0 "$ROOTFS"
+else
+  echo "提示：当前用户非 root 且无法 sudo，ext4 内文件属主将沿用当前用户（仅用于本地验证）" >&2
+fi
+rm -f "$IMAGE_WORK/system.ext4" "$IMAGE_WORK/data.ext4"
+"${run_root[@]}" "$MKE2FS_BIN" -q -t ext4 -F -L wmb-system -d "$ROOTFS" "$IMAGE_WORK/system.ext4" "${SYSTEM_MB}M"
+"${run_root[@]}" "$MKE2FS_BIN" -q -t ext4 -F -L wmb-data "$IMAGE_WORK/data.ext4" 64M
+gzip -n -9 -c "$IMAGE_WORK/system.ext4" > "$OUT_DIR/$SYSTEM_NAME"
+gzip -n -9 -c "$IMAGE_WORK/data.ext4" > "$OUT_DIR/$DATA_NAME"
+SYSTEM_SHA256="$(sha256sum "$OUT_DIR/$SYSTEM_NAME" | awk '{print $1}')"
+SYSTEM_SIZE="$(stat -c '%s' "$OUT_DIR/$SYSTEM_NAME")"
+DATA_SHA256="$(sha256sum "$OUT_DIR/$DATA_NAME" | awk '{print $1}')"
+DATA_SIZE="$(stat -c '%s' "$OUT_DIR/$DATA_NAME")"
+printf '%s  %s\n' "$SYSTEM_SHA256" "$SYSTEM_NAME" > "$OUT_DIR/$SYSTEM_NAME.sha256"
+printf '%s  %s\n' "$DATA_SHA256" "$DATA_NAME" > "$OUT_DIR/$DATA_NAME.sha256"
+
 MANIFEST_PATH="$OUT_DIR/$MANIFEST_NAME" \
 TAR_NAME="$TAR_NAME" \
 FILES_NAME="$FILES_NAME" \
@@ -254,6 +292,12 @@ SHA256="$SHA256" \
 SIZE="$SIZE" \
 FILE_COUNT="$FILE_COUNT" \
 FILES_SHA256="$FILES_SHA256" \
+SYSTEM_NAME="$SYSTEM_NAME" \
+SYSTEM_SHA256="$SYSTEM_SHA256" \
+SYSTEM_SIZE="$SYSTEM_SIZE" \
+DATA_NAME="$DATA_NAME" \
+DATA_SHA256="$DATA_SHA256" \
+DATA_SIZE="$DATA_SIZE" \
 ROOTFS="$ROOTFS" \
 python3 - <<'PY'
 import json, os
@@ -286,6 +330,16 @@ manifest = {
     "files": int(os.environ["FILE_COUNT"]),
     "fileList": os.environ["FILES_NAME"],
     "fileListSha256": os.environ["FILES_SHA256"],
+    "system": {
+        "file": os.environ["SYSTEM_NAME"],
+        "sha256": os.environ["SYSTEM_SHA256"],
+        "size": int(os.environ["SYSTEM_SIZE"]),
+    },
+    "data": {
+        "file": os.environ["DATA_NAME"],
+        "sha256": os.environ["DATA_SHA256"],
+        "size": int(os.environ["DATA_SIZE"]),
+    },
     "postgresql": "19.0-r1",
     "python3": "3.14.11-r0",
     "pgvector": "0.8.7-r0",
@@ -308,4 +362,6 @@ echo "  文件：$OUT_DIR/$TAR_NAME"
 echo "  体积：$SIZE 字节"
 echo "  SHA-256：$SHA256"
 echo "  文件数：$FILE_COUNT"
+echo "  系统盘镜像：$OUT_DIR/$SYSTEM_NAME（$SYSTEM_SIZE 字节，SHA-256 $SYSTEM_SHA256）"
+echo "  数据盘模板：$OUT_DIR/$DATA_NAME（$DATA_SIZE 字节，SHA-256 $DATA_SHA256）"
 echo "  清单：$OUT_DIR/$MANIFEST_NAME"
