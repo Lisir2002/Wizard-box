@@ -12,14 +12,14 @@ package com.wizard.wmb.core.agent
 object ApkEnvProbe {
 
     private val baseCommands = listOf(
-        "php", "php83", "php-fpm", "php-fpm83", "composer",
+        "php", "php85", "php83", "php-fpm", "php-fpm85", "php-fpm83", "composer",
         "mariadbd", "mariadb", "mysql", "psql", "sqlite3",
         "python3", "pip3", "node", "npm", "nginx", "httpd", "apache2",
         "git", "curl", "wget", "gcc", "g++", "make", "cmake", "go", "java", "javac",
     )
 
     private val aliasExpansions = mapOf(
-        "php" to listOf("php", "php83", "php-fpm", "php-fpm83", "composer"),
+        "php" to listOf("php", "php85", "php83", "php-fpm", "php-fpm85", "php-fpm83", "composer"),
         "mariadb" to listOf("mariadbd", "mariadb", "mysql"),
         "mysql" to listOf("mariadbd", "mariadb", "mysql"),
         "postgres" to listOf("psql"),

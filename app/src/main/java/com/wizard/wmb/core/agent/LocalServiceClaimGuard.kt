@@ -121,7 +121,7 @@ object LocalServiceClaimGuard {
             appendLine("if mariadb-admin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1 || mysqladmin --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo MARIADB_PING=OK; else echo MARIADB_PING=FAIL; fi")
         }
         if (claim.checkHttp) {
-            appendLine("if pidof php83 >/dev/null 2>&1 || pidof php >/dev/null 2>&1 || pidof php-fpm >/dev/null 2>&1 || pidof nginx >/dev/null 2>&1 || ps 2>/dev/null | grep -qE '[p]hp83|[p]hp -S|[n]ginx'; then echo HTTP_PROC=OK; else echo HTTP_PROC=MISSING; fi")
+            appendLine("if pidof php85 >/dev/null 2>&1 || pidof php83 >/dev/null 2>&1 || pidof php >/dev/null 2>&1 || pidof php-fpm >/dev/null 2>&1 || pidof php-fpm85 >/dev/null 2>&1 || pidof nginx >/dev/null 2>&1 || ps 2>/dev/null | grep -qE '[p]hp85|[p]hp83|[p]hp -S|[p]hp-fpm|[n]ginx'; then echo HTTP_PROC=OK; else echo HTTP_PROC=MISSING; fi")
             appendLine("probe_http() { if command -v curl >/dev/null 2>&1; then curl -fsS -m 3 -o /dev/null \"\$1\" >/dev/null 2>&1; elif command -v wget >/dev/null 2>&1; then wget -q -T 3 -O /dev/null \"\$1\" >/dev/null 2>&1; else busybox wget -q -T 3 -O /dev/null \"\$1\" >/dev/null 2>&1; fi; }")
             claim.urls.distinct().take(3).forEachIndexed { index, url ->
                 val quoted = "'" + url.replace("'", "'\\''") + "'"

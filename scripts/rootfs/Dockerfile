@@ -1,8 +1,9 @@
-# 内置 PostgreSQL、pgvector 与 Python 3 的 Linux 环境 rootfs。
+# 进阶 Linux 环境 rootfs（Alpine 3.25.1 / arm64）。
 #
-# 基础镜像锁定为 Alpine 3.25.1 的多架构摘要，构建时指定 --platform linux/arm64；
-# 软件包全部按 packages.txt 里的精确版本安装，构建阶段直接用 arm64 二进制执行
-# 版本检查与扩展文件检查，避免出现架构不对或缺少扩展的包。
+# 默认在下载后由应用解压到私有目录运行；基础镜像锁定为 Alpine 3.25.1 的多架构摘要，
+# 构建时指定 --platform linux/arm64；软件包全部按 packages.txt 里的精确版本安装并通过
+# arm64 仿真直接执行版本、扩展与关键命令检查，避免出现架构不对、缺包或扩展缺失。
+# 进程管理不依赖 openrc/systemd，mariadbd/nginx 等由应用 job 或 apk_tool service 直接拉起。
 ARG BASE_IMAGE=alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 FROM ${BASE_IMAGE}
 
@@ -22,10 +23,48 @@ RUN set -eux; \
     test -f /usr/lib/postgresql19/vector.so; \
     test -x /usr/bin/curl; \
     test -x /usr/bin/python3; \
+    test -x /usr/bin/pip3; \
+    test -x /usr/bin/php; \
+    test -x /usr/bin/php85; \
+    test -x /usr/bin/php83; \
+    test -x /usr/sbin/php-fpm85; \
+    test -x /usr/sbin/php-fpm83; \
+    ln -sfn php-fpm85 /usr/sbin/php-fpm; \
+    test -x /usr/bin/composer; \
+    test -x /usr/bin/mariadbd; \
+    test -x /usr/bin/mariadb; \
+    test -x /usr/bin/mariadb-admin; \
+    test -x /usr/bin/mariadb-install-db; \
+    test -x /usr/sbin/nginx; \
+    test -x /usr/bin/node; \
+    test -x /usr/bin/npm; \
+    test -x /bin/bash; \
+    test -x /bin/ls; \
+    test -x /bin/ps; \
+    test -x /usr/bin/git; \
+    test -x /usr/bin/jq; \
+    test -x /usr/bin/zip; \
+    test -x /usr/bin/unzip; \
     test -x /bin/busybox; \
     postgres --version | grep -q ' 19\.0'; \
     initdb --version | grep -q ' 19\.0'; \
     python3 --version | grep -q ' 3\.14\.11'; \
+    pip3 --version | grep -q ' 26\.2\.1'; \
+    php -v | grep -q ' 8\.5\.14'; \
+    php83 -v | grep -q ' 8\.3\.38'; \
+    php -m | grep -qi '^pdo_mysql$'; \
+    php -m | grep -qi '^pdo_pgsql$'; \
+    php83 -m | grep -qi '^pdo_mysql$'; \
+    php83 -m | grep -qi '^pdo_pgsql$'; \
+    composer --version | grep -q ' 2\.11\.4'; \
+    mariadbd --version | grep -q '11\.8\.10'; \
+    mariadb-admin --version | grep -q '11\.8\.10'; \
+    nginx -v 2>&1 | grep -q '1\.30\.9'; \
+    node --version | grep -q '^v26\.15\.1$'; \
+    npm --version | grep -q '^12\.2\.3$'; \
+    bash --version | grep -q '5\.3\.9'; \
+    git --version | grep -q '2\.56\.1'; \
+    jq --version | grep -q '1\.8\.2'; \
     mkdir -p /var/lib/wizard; \
     chmod 0755 /var/lib/wizard; \
-    printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\npython3=3.14.11-r0\n' "$ROOTFS_VERSION" > /etc/wizard-build-info
+    printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\npostgresql=19.0-r1\npgvector=0.8.7-r0\npython3=3.14.11-r0\nphp=8.5.14-r0\nphp83=8.3.38-r0\ncomposer=2.11.4-r0\nmariadb=11.8.10-r0\nnginx=1.30.9-r0\nnode=26.15.1-r0\nnpm=12.2.3-r0\n' "$ROOTFS_VERSION" > /etc/wizard-build-info

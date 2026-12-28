@@ -68,11 +68,17 @@ static const int kDeniedSyscalls[] = {
 };
 
 /*
- * API 探测型调用（openat2 / io_uring / pidfd_getfd）：
- * 返回 ENOSYS 而不是 EPERM，让 musl / 运行库按「内核不支持该新接口」正常回退到 openat/clone/read 等旧路径，
+ * API 探测型调用（openat2 / io_uring / pidfd_getfd / statx）：
+ * 返回 ENOSYS 而不是 EPERM，让 musl / 运行库按「内核不支持该新接口」正常回退到 openat/clone/read/stat 等旧路径，
  * 同时仍然不放开这些绕过 proot 路径翻译或异步文件访问的通道。
+ * statx 必须在这里拦截：随包的 proot 5.1.107 不会翻译 statx 的路径参数，
+ * 直接放行时 guest 里的 Node/libuv 等会拿 Alpine 绝对路径去命中 Android 宿主（通常未命中 ENOENT，
+ * 而不像 ENOSYS 那样触发 libuv 回退到经 proot 翻译的 stat/newfstatat），表现为 npm/require 找不到模块。
  */
 static const int kEnosysSyscalls[] = {
+#ifdef __NR_statx
+    __NR_statx,
+#endif
 #ifdef __NR_openat2
     __NR_openat2,
 #endif

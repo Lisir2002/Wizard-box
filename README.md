@@ -93,11 +93,11 @@ keyPassword=...
 - **归档锚点**：仓库根目录 `archive-anchor.json` 与 `archive-anchor.json.envelope.json` 构成长期信任锚点，信封由 Ed25519 + ML-DSA-44 + SLH-DSA-SHA2-192s 三签；客户端启动后后台每 24 小时刷新，验签通过后缓存到应用私有目录，读取时重新验签并拒绝篡改、回滚与同 epoch 替换；网络失败才回退已验证缓存，安全校验失败绝不回退。当前仅完成锚点分发与缓存闭环，尚未门控日常清单验签。
 - **字体（新仓库）**：字体清单 `fonts/fonts.json` 与字体包均从新仓库 `main` 分支 raw 地址下载；新增字体只需把压缩包放进 `fonts/`、跑一次 `python3 scripts/fonts-manifest.py`、补上中文名与说明后提交，无需改代码或发版。
 - **内核组件**：`kernel.json` 清单与组件压缩包都位于 `Lisir2002/Wizard-box`（清单在 `main`，资产在 Release）；组件包同时包含 VPN 核心库（`libclash.so`、`libbridge.so`）与 Geo 规则数据（`geoip.metadb`、`GeoSite.dat`、`ASN.mmdb`），不在安装包内，首次使用时按需下载。下载把直连与公共代理线路放在一起抢答式探测，哪条先应答先用哪条并缓存几分钟，支持分段线路分块并行取回再拼装，断线换线续传，压缩包整体与包内每个文件都核对大小与 SHA-256 后才部署。
-- **Linux 用户态**：rootfs 不随包分发，首次使用时从 `Lisir2002/Wizard-box` Release 下载项目自建的 Alpine 3.25.1 arm64 环境包（`rootfs-v*`，内置 PostgreSQL 19、pgvector、curl 与 busybox）；清单 `app/src/main/assets/linux-env.json` 配置版本、地址、SHA-256、体积与代理线路，支持断点续传，校验通过后解包到暂存目录再替换正式目录。
+- **Linux 用户态**：rootfs 不随包分发，首次使用时从 `Lisir2002/Wizard-box` Release 下载项目自建的 Alpine 3.25.1 arm64 环境包（`rootfs-v*`，内置 PHP 8.5/8.3、MariaDB 11.8、nginx、PostgreSQL 19 + pgvector、Python 3.14、Node.js 26、Composer 与常用命令行工具（335 个固定版本包））；清单 `app/src/main/assets/linux-env.json` 配置版本、地址、SHA-256、体积与代理线路，支持断点续传，校验通过后解包到暂存目录再替换正式目录。
 - **公共下载镜像**：内核、应用更新与 Linux 用户态默认会尝试第三方公共代理下载，代理站可以看到请求地址与访问来源；可在「设置 → 组件管理 → 公共下载镜像」关闭，关闭后只直连 GitHub 与 Alpine 官方源。
 - **环境包预置**：rootfs 已带齐数据库组件时先补齐运行时用户条目与记忆库目录权限，再做本机 initdb、配置、启动、建库建表与 schema 迁移，不再默认执行 `apk add`；旧环境包缺少组件时保留镜像与官方源兜底安装，并把退出码、当前 uid、用户条目状态、缺失组件与日志尾部写入错误详情。
 - **数据保护**：升级环境包时先校验 PGDATA 主版本，把记忆库数据复制到新环境包目录并逐文件核对路径、体积与 SHA-256，再切换目录；初始化或迁移失败会自动回滚旧环境与原数据。
-- **环境包构建**：`scripts/rootfs/packages.txt` 固定全部包版本，`scripts/rootfs/Dockerfile` 校验 PostgreSQL 19 与 pgvector 文件，`scripts/rootfs/build-rootfs.sh` 支持本地 `--from-dir` 验证，也可由 `.github/workflows/rootfs.yml` 在云端构建并发布；详见 `docs/linux-rootfs.md`。
+- **环境包构建**：`scripts/rootfs/packages.txt` 固定全部包版本，`scripts/rootfs/Dockerfile` 校验 PostgreSQL 19/pgvector、PHP 8.5/8.3 与扩展、MariaDB、nginx、Python、Node/npm 与常用命令，`scripts/rootfs/build-rootfs.sh` 支持本地 `--from-dir` 验证，也可由 `.github/workflows/rootfs.yml` 在云端构建并发布；详见 `docs/linux-rootfs.md`。
 - Linux 随包运行时：proot 与 loader 取自 Termux 的 aarch64 包，依赖名改写脚本见 `scripts/patch-elf-needed.py`，取包脚本见 `scripts/fetch-linux-env.sh`。
 
 ## 发版

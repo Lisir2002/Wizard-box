@@ -127,8 +127,29 @@ rm -rf "$ROOTFS/.dockerenv" "$ROOTFS/etc/hosts" \
 # 必要运行组件做一次硬校验，任何一项缺失都直接终止构建。
 for required in \
   bin/busybox \
+  bin/bash \
+  bin/ls \
+  bin/ps \
   usr/bin/curl \
   usr/bin/python3 \
+  usr/bin/pip3 \
+  usr/bin/php \
+  usr/bin/php83 \
+  usr/bin/php85 \
+  usr/sbin/php-fpm85 \
+  usr/sbin/php-fpm83 \
+  usr/bin/composer \
+  usr/bin/mariadbd \
+  usr/bin/mariadb \
+  usr/bin/mariadb-admin \
+  usr/bin/mariadb-install-db \
+  usr/sbin/nginx \
+  usr/bin/node \
+  usr/bin/npm \
+  usr/bin/git \
+  usr/bin/jq \
+  usr/bin/zip \
+  usr/bin/unzip \
   usr/libexec/postgresql/postgres \
   usr/libexec/postgresql/initdb \
   usr/libexec/postgresql/pg_ctl \
@@ -142,9 +163,9 @@ for required in \
 done
 
 if command -v file >/dev/null 2>&1; then
-  for binary in bin/busybox usr/bin/curl usr/bin/python3 usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so; do
-    if ! file -b "$ROOTFS/$binary" | grep -q "$FILE_ARCH_PATTERN"; then
-      echo "组件架构不符合 $ARCH：/$binary（$(file -b "$ROOTFS/$binary")）" >&2
+  for binary in bin/busybox usr/bin/curl usr/bin/python3 usr/bin/php85 usr/bin/php83 usr/bin/mariadbd usr/bin/node usr/sbin/nginx usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so; do
+    if ! file -L -b "$ROOTFS/$binary" | grep -q "$FILE_ARCH_PATTERN"; then
+      echo "组件架构不符合 $ARCH：/$binary（$(file -L -b "$ROOTFS/$binary")）" >&2
       exit 1
     fi
   done
@@ -152,6 +173,9 @@ fi
 
 mkdir -p "$ROOTFS/var/lib/wizard" "$ROOTFS/etc"
 chmod 0755 "$ROOTFS/var/lib/wizard"
+# Alpine 的 PHP 包只提供版本化 fpm 二进制；补一个 php-fpm -> php-fpm85 的通用入口，
+# 与 Dockerfile 保持一致（Dockerfile 构建出的 rootfs 已自带同名链接）。
+ln -sfn php-fpm85 "$ROOTFS/usr/sbin/php-fpm"
 cat > "$ROOTFS/etc/wizard-rootfs-release" <<EOF
 version=$VERSION
 alpine=$ALPINE_VERSION
@@ -159,6 +183,13 @@ arch=$ARCH
 postgresql=19.0-r1
 pgvector=0.8.7-r0
 python3=3.14.11-r0
+php=8.5.14-r0
+php83=8.3.38-r0
+composer=2.11.4-r0
+mariadb=11.8.10-r0
+nginx=1.30.9-r0
+node=26.15.1-r0
+npm=12.2.3-r0
 EOF
 
 TAR_NAME="wizard-rootfs-${VERSION}-${ARCH}.tar.gz"
@@ -230,6 +261,13 @@ manifest = {
     "postgresql": "19.0-r1",
     "python3": "3.14.11-r0",
     "pgvector": "0.8.7-r0",
+    "php": "8.5.14-r0",
+    "php83": "8.3.38-r0",
+    "composer": "2.11.4-r0",
+    "mariadb": "11.8.10-r0",
+    "nginx": "1.30.9-r0",
+    "node": "26.15.1-r0",
+    "npm": "12.2.3-r0",
     "packages": dict(sorted(packages.items())),
 }
 with open(os.environ["MANIFEST_PATH"], "w", encoding="utf-8") as handle:
