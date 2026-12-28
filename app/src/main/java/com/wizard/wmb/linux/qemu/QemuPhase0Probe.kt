@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.DataInputStream
@@ -193,7 +194,12 @@ object QemuPhase0Probe {
             if (pong != "phase0-ping") throw IllegalStateException("agent PING/PONG 不一致：$pong")
 
             val execStart = System.currentTimeMillis()
-            val exec = agentSession.request("exec.run", JSONObject().put("argv", listOf("/bin/uname", "-a")).put("timeoutMs", 8000))
+            // Android 的 JSONObject.put(String, Object) 不会像参考版 org.json 那样自动包装 Collection；
+            // 直接放 Kotlin List 会被序列化成字符串，Guest 端解析 argv 就会失败。必须显式构造 JSONArray。
+            val execParams = JSONObject()
+                .put("argv", JSONArray().put("/bin/uname").put("-a"))
+                .put("timeoutMs", 8000)
+            val exec = agentSession.request("exec.run", execParams)
             val execMs = System.currentTimeMillis() - execStart
             if (!exec.optBoolean("ok", false)) throw IllegalStateException("agent exec.run 失败：$exec")
             val kernelText = exec.optJSONObject("result")?.optString("stdout")?.trim().orEmpty()

@@ -46,3 +46,7 @@ Phase 0 只验证 `QemuVmRuntime` 依赖的最短系统链路：**QEMU TCG 启�
 - `libqemu-system-aarch64.so` 与 `libslirp.so` 依赖 `useLegacyPackaging = true` 解压到 `nativeLibraryDir` 并具备执行权限；若设备上 QEMU 无法启动，先看卡片上的 `logTail` 与 `qemu.log`。
 - 探针需要约 1.5 GB 可用内存与约 200 MB 私有存储（资产 73 MB 复制 + 运行盘）。
 - Phase 0 进程在探针结束时会 `quit` 退出；Phase 1 才会引入常驻 `QemuVmRuntime`、`RuntimeRouter` 与 `WorkspaceCoordinator`。
+
+## 真机首轮验证记录
+
+首版探针 APK 在真机上已通过 QEMU TCG 启动、9p 共享、ext4 数据盘、QMP 端口转发、Guest HTTP、Agent HELLO 与 PING；仅在 `exec.run` 报 `argv required`。根因是 Android `org.json.JSONObject.put(String, Object)` 不会自动把 `Collection` 包装成 `JSONArray`，Kotlin `listOf(...)` 被序列化成字符串导致 Guest 反序列化 `[]string` 失败。已改为显式 `JSONArray().put("/bin/uname").put("-a")`，重新打包为 `execfix` 验证包。
