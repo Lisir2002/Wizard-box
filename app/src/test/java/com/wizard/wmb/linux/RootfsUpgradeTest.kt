@@ -7,6 +7,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.channels.ServerSocketChannel
 import java.nio.file.Files
 
 class RootfsUpgradeTest {
@@ -44,6 +47,78 @@ class RootfsUpgradeTest {
         } finally {
             base.deleteRecursively()
         }
+    }
+
+    @Test
+    fun 升级备份跳过运行中的UnixSocket与运行时目录() {
+        val base = tempDir("socket")
+        try {
+            val old = File(base, "old")
+            val staging = File(base, "staging")
+            old.write("var/lib/wizard/pgdata/PG_VERSION", "19\n")
+            old.write("var/lib/wizard/logs/init.log", "done")
+            old.write("var/lib/wizard/run/.s.PGSQL.54329.lock", "54329")
+            val socket = File(old, "var/lib/wizard/run/.s.PGSQL.54329")
+            socket.parentFile?.mkdirs()
+            val channel = try {
+                // Android 的编译桩没有 open(ProtocolFamily) 重载，JVM 测试里反射调用真实 JDK 实现
+                val open = ServerSocketChannel::class.java.getMethod("open", java.net.ProtocolFamily::class.java)
+                (open.invoke(null, StandardProtocolFamily.UNIX) as ServerSocketChannel).also {
+                    it.bind(UnixDomainSocketAddress.of(socket.toPath()))
+                }
+            } catch (_: Throwable) {
+                return
+            }
+            try {
+                assertTrue("应成功创建 Unix socket 测试文件", socket.exists())
+                val stats = RootfsUpgrade.preserveData(old, staging)
+                assertEquals(2, stats.files)
+                assertEquals("19", File(staging, "var/lib/wizard/pgdata/PG_VERSION").readText().trim())
+                assertFalse(File(staging, "var/lib/wizard/run/.s.PGSQL.54329").exists())
+                assertFalse(File(staging, "var/lib/wizard/run/.s.PGSQL.54329.lock").exists())
+            } finally {
+                channel.close()
+            }
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun 升级前后保留MariaDB数据与Web及PHP配置() {
+        val base = tempDir("extra")
+        try {
+            val old = File(base, "old")
+            val staging = File(base, "staging")
+            old.write("var/lib/wizard/pgdata/PG_VERSION", "19\n")
+            old.write("var/lib/mysql/mysql/user.MYD", "prizes")
+            old.write("etc/mysql/my.cnf", "custom-mysql")
+            old.write("etc/nginx/http.d/default.conf", "custom-nginx")
+            old.write("etc/php85/conf.d/custom.ini", "extension=redis")
+            old.write("var/www/index.php", "<?php echo 1;")
+            staging.write("etc/nginx/http.d/new-default.conf", "new-rootfs-default")
+
+            val stats = RootfsUpgrade.preserveData(old, staging)
+            assertEquals(6, stats.files)
+            assertEquals("prizes", File(staging, "var/lib/mysql/mysql/user.MYD").readText())
+            assertEquals("custom-mysql", File(staging, "etc/mysql/my.cnf").readText())
+            assertEquals("custom-nginx", File(staging, "etc/nginx/http.d/default.conf").readText())
+            assertEquals("extension=redis", File(staging, "etc/php85/conf.d/custom.ini").readText())
+            assertEquals("<?php echo 1;", File(staging, "var/www/index.php").readText())
+            assertEquals("new-rootfs-default", File(staging, "etc/nginx/http.d/new-default.conf").readText())
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun 升级前停服脚本优雅停止PostgreSQL与MariaDB() {
+        val script = ContainerProvision.stopRuntimeServicesScript()
+        assertTrue(script.contains("-m fast -w -t 15 stop"))
+        assertTrue(script.contains("postmaster.pid"))
+        assertTrue(script.contains("mariadb-admin"))
+        assertTrue(script.contains("shutdown"))
+        assertTrue(script.contains("wizard-services-stopped"))
     }
 
     @Test

@@ -23,6 +23,19 @@ internal object RootfsUpgrade {
     const val LEGACY_DATA_DIR = "var/lib/riolu"
     const val LEGACY_PGDATA_DIR = "var/lib/riolu/pgdata"
 
+    /**
+     * 除记忆库外，升级时还要保留的容器运行数据。
+     * 数据库、Web 服务与 PHP 配置里存着用户部署的业务数据和自定义项，不能随 rootfs 替换丢失。
+     */
+    val EXTRA_PRESERVED_DIRS = listOf(
+        "var/lib/mysql",
+        "etc/mysql",
+        "etc/nginx",
+        "etc/php85",
+        "etc/php83",
+        "var/www",
+    )
+
     data class DataStats(
         val files: Int,
         val directories: Int,
@@ -58,11 +71,30 @@ internal object RootfsUpgrade {
             .map { File(oldRootfs, it) }
             .filter { it.exists() }
         val source = existing.firstOrNull { hasPayload(it) } ?: existing.firstOrNull()
-            ?: return DataStats(0, 0, 0)
-        val target = File(stagingRootfs, DATA_DIR)
+        var files = 0
+        var directories = 0
+        var bytes = 0L
+        if (source != null) {
+            val stats = copyPreservedDir(source, File(stagingRootfs, DATA_DIR))
+            files += stats.files
+            directories += stats.directories
+            bytes += stats.bytes
+        }
+        for (relative in EXTRA_PRESERVED_DIRS) {
+            val from = File(oldRootfs, relative)
+            if (!from.isDirectory) continue
+            val stats = copyPreservedDir(from, File(stagingRootfs, relative))
+            files += stats.files
+            directories += stats.directories
+            bytes += stats.bytes
+        }
+        return DataStats(files, directories, bytes)
+    }
+
+    private fun copyPreservedDir(source: File, target: File): DataStats {
         try {
             if (!target.isDirectory && !target.mkdirs()) {
-                throw UpgradeException("无法创建记忆数据目录")
+                throw UpgradeException("无法创建备份目录：" + target.name)
             }
             copyTree(source, target)
             return verifyCopy(source, target)
@@ -90,6 +122,9 @@ internal object RootfsUpgrade {
             object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                     val relative = sourcePath.relativize(dir)
+                    val relativeText = relative.toString().replace(File.separatorChar, '/')
+                    // 运行时目录里只有 Unix socket / 锁文件，复制时会 ENXIO，也不属于持久化数据
+                    if (relativeText == "run") return FileVisitResult.SKIP_SUBTREE
                     val out = targetPath.resolve(relative).toFile()
                     if (!out.isDirectory && !out.mkdirs()) {
                         throw UpgradeException("无法创建目录：" + relative)
@@ -104,6 +139,8 @@ internal object RootfsUpgrade {
                 }
 
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    // 跳过 socket、FIFO、设备节点等非常规文件，否则 Files.copy 会报 No such device or address
+                    if (!attrs.isRegularFile && !attrs.isSymbolicLink) return FileVisitResult.CONTINUE
                     val relative = sourcePath.relativize(file)
                     val out = targetPath.resolve(relative)
                     out.parent?.let { if (!Files.isDirectory(it)) Files.createDirectories(it) }
@@ -174,6 +211,13 @@ internal object RootfsUpgrade {
         Files.walkFileTree(
             rootPath,
             object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    val relative = rootPath.relativize(dir).toString().replace(File.separatorChar, '/')
+                    // 与 copyTree 保持一致：运行时目录不参与备份与校验
+                    if (relative == "run") return FileVisitResult.SKIP_SUBTREE
+                    return FileVisitResult.CONTINUE
+                }
+
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     val relative = rootPath.relativize(file).toString().replace(File.separatorChar, '/')
                     if (attrs.isSymbolicLink) {

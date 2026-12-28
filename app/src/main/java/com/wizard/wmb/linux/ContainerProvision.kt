@@ -476,5 +476,48 @@ SQL
     fun pingServerScript(): String =
         "/usr/bin/pg_isready -h $SOCKET_DIR -p $PGPORT -U $DB_USER -d $DATABASE -q"
 
+    /**
+     * rootfs 升级前停止会写数据目录的数据库服务，保证备份的 PGDATA / MariaDB 数据是一致快照。
+     * 全部为尽力而为：没有安装或本来没启动时直接跳过，停服失败也不会阻止后续步骤给出明确诊断。
+     */
+    fun stopRuntimeServicesScript(): String = """
+        PGCTL=/usr/bin/pg_ctl
+        [ -x "${'$'}PGCTL" ] || PGCTL=/usr/libexec/postgresql/pg_ctl
+        if [ -d "$PGDATA" ] && [ -x "${'$'}PGCTL" ]; then
+          "${'$'}PGCTL" -D "$PGDATA" -m fast -w -t 15 stop >/dev/null 2>&1 || true
+        fi
+        if [ -f "$PGDATA/postmaster.pid" ]; then
+          pgpid=""
+          read -r pgpid < "$PGDATA/postmaster.pid" 2>/dev/null || true
+          if [ -n "${'$'}pgpid" ] && kill -0 "${'$'}pgpid" 2>/dev/null; then
+            kill -TERM "${'$'}pgpid" 2>/dev/null || true
+            i=0
+            while kill -0 "${'$'}pgpid" 2>/dev/null && [ "${'$'}i" -lt 10 ]; do
+              sleep 1
+              i=${'$'}((i + 1))
+            done
+            if kill -0 "${'$'}pgpid" 2>/dev/null; then
+              kill -KILL "${'$'}pgpid" 2>/dev/null || true
+            fi
+          fi
+          rm -f "$PGDATA/postmaster.pid" "$SOCKET_DIR/.s.PGSQL.$PGPORT" "$SOCKET_DIR/.s.PGSQL.$PGPORT.lock"
+        fi
+        rm -f "$SOCKET_DIR/.s.PGSQL.$PGPORT" "$SOCKET_DIR/.s.PGSQL.$PGPORT.lock"
+        ADMIN=""
+        if command -v mariadb-admin >/dev/null 2>&1; then
+          ADMIN=mariadb-admin
+        elif command -v mysqladmin >/dev/null 2>&1; then
+          ADMIN=mysqladmin
+        fi
+        if [ -n "${'$'}ADMIN" ] && [ -S /run/mysqld/mysqld.sock ]; then
+          if command -v timeout >/dev/null 2>&1; then
+            timeout 8 "${'$'}ADMIN" --protocol=socket -S /run/mysqld/mysqld.sock -u root shutdown >/dev/null 2>&1 || true
+          else
+            "${'$'}ADMIN" --protocol=socket -S /run/mysqld/mysqld.sock -u root shutdown >/dev/null 2>&1 || true
+          fi
+        fi
+        echo wizard-services-stopped
+    """.trimIndent()
+
     private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 }

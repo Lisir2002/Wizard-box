@@ -66,6 +66,10 @@ class LinuxEnv(private val context: Context) {
     @Volatile
     private var pythonInstallFailed = false
 
+    /** rootfs 目录替换窗口内拒绝新开容器会话，避免并发查询把旧数据库重新拉起或读半替换目录 */
+    @Volatile
+    private var rootfsSwapping = false
+
     /** 容器 Python 3 安装/缺失的明确诊断，供工具目录报错与日志使用 */
     @Volatile
     private var pythonError: String? = null
@@ -186,7 +190,28 @@ class LinuxEnv(private val context: Context) {
         if (installJob?.isActive == true) return
         installJob = scope.launch {
             try {
-                if (!store.install()) {
+                val upgrading = store.isInstalled() && store.upgradePending()
+                if (upgrading) {
+                    // 先正常停掉旧容器里的 PostgreSQL/MariaDB，避免备份到运行中变化的数据库文件或残留 socket
+                    WizardLogger.i("LinuxEnv", "检测到 rootfs 升级，先停止容器内数据库服务")
+                    val stopped = runCatching {
+                        runUnprivileged(ContainerProvision.stopRuntimeServicesScript(), 45_000L)
+                    }.getOrNull()
+                    if (stopped == null || stopped.exitCode != 0) {
+                        WizardLogger.w(
+                            "LinuxEnv",
+                            "升级前停止数据库服务未正常完成（exit=" + (stopped?.exitCode ?: "异常") +
+                                "）：" + (stopped?.output?.trim()?.takeLast(300) ?: "无输出，将继续按快照校验保护数据"),
+                        )
+                    }
+                    rootfsSwapping = true
+                }
+                val installed = try {
+                    store.install()
+                } finally {
+                    rootfsSwapping = false
+                }
+                if (!installed) {
                     modules.refresh()
                     return@launch
                 }
@@ -804,6 +829,10 @@ class LinuxEnv(private val context: Context) {
         workspaceId: String? = null,
         keepAlive: Boolean = false,
     ): LinuxSession? = withContext(Dispatchers.IO) {
+        if (rootfsSwapping) {
+            WizardLogger.w("LinuxEnv", "rootfs 正在替换，暂不打开新的容器会话")
+            return@withContext null
+        }
         val resolvedWorkspaceId = workspaceId ?: currentWorkspaceId()
         // 宿主进程的工作目录先切到可写目录，guest 里的工作目录由 proot 的 -w 决定
         val workDir = store.workspaceRoot(resolvedWorkspaceId)
