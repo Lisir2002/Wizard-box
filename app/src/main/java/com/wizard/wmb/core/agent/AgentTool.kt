@@ -56,8 +56,11 @@ interface ToolHost {
     /** 列出容器内可用的命令与工具 */
     suspend fun listContainerTools(): ToolOutcome
 
-    /** 在 Linux 环境里跑一条命令 */
+    /** 在 Linux 环境里跑一条命令（默认极速模式；auto 路由见 AgentToolHost） */
     suspend fun runShell(command: String): ToolOutcome
+
+    /** 按引擎偏好执行 shell 命令：auto / proot-rs / qemu-vm；未实现双引擎的宿主忽略该参数 */
+    suspend fun runShellWithEngine(command: String, engine: String): ToolOutcome = runShell(command)
 
     /** 在容器内读取文件：相对路径限定在 /root，也允许读取沙箱系统绝对路径；按行分页 */
     suspend fun readFile(path: String, offset: Int = 1, limit: Int = 200): ToolOutcome
@@ -129,6 +132,9 @@ interface ToolHost {
 
     /** 在容器里查询或安装 Alpine 软件包 */
     suspend fun apkTool(action: String, packages: String): ToolOutcome
+
+    /** 按引擎偏好执行 apk 操作（装包/服务只在虚拟机模式执行） */
+    suspend fun apkToolWithEngine(action: String, packages: String, engine: String): ToolOutcome = apkTool(action, packages)
 
     /** 读写容器内 PostgreSQL 向量记忆库，scope 区分全局 / 工作区 / 对话三级 */
     suspend fun memoryTool(
@@ -213,6 +219,16 @@ interface ToolHost {
         offset: Long,
         lines: Int,
     ): ToolOutcome
+
+    /** 按引擎偏好管理后台任务；常驻服务类命令自动落到虚拟机模式 */
+    suspend fun jobToolWithEngine(
+        action: String,
+        command: String,
+        id: String,
+        offset: Long,
+        lines: Int,
+        engine: String,
+    ): ToolOutcome = jobTool(action, command, id, offset, lines)
 
     /** 工作目录检查点：创建快照、列出、对比与恢复 */
     suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome
@@ -333,12 +349,22 @@ object AgentTools {
                     JSONObject().put(
                         "command",
                         JSONObject().put("type", "string").put("description", "要执行的命令，例如 ls -la /"),
+                    ).put(
+                        "engine",
+                        JSONObject().put("type", "string")
+                            .put("enum", JSONArray().put("auto").put("proot-rs").put("qemu-vm"))
+                            .put("description", "可选执行引擎：auto 默认按任务路由（普通命令极速模式，改系统盘/OpenRC 服务走虚拟机模式），也可显式指定 proot-rs 或 qemu-vm"),
                     ),
                 )
                 .put("required", JSONArray().put("command")),
         ),
         needsApproval = true,
-        run = { args -> host.runShell(args.optString("command")) },
+        run = { args ->
+            host.runShellWithEngine(
+                args.optString("command"),
+                args.optString("engine", "auto"),
+            )
+        },
     )
 
     private fun readFile(host: ToolHost) = AgentTool(
@@ -934,6 +960,12 @@ object AgentTools {
                             "packages",
                             JSONObject().put("type", "string")
                                 .put("description", "包名、命令名或搜索关键词；install 把所需包合并一次传（空格分隔），check 时填过滤关键词（如 php mariadb），repair 时留空"),
+                        )
+                        .put(
+                            "engine",
+                            JSONObject().put("type", "string")
+                                .put("enum", JSONArray().put("auto").put("proot-rs").put("qemu-vm"))
+                                .put("description", "可选执行引擎：auto 默认把装包/服务/快检路由到 qemu-vm 持久系统盘，只读查询在虚拟机未启动时走 proot-rs 极速模式；也可显式指定"),
                         ),
                 )
                 .put("required", JSONArray().put("action")),
@@ -943,9 +975,10 @@ object AgentTools {
             action == "install" || action == "update" || action == "repair" || action == "service"
         },
         run = { args ->
-            host.apkTool(
+            host.apkToolWithEngine(
                 action = args.optString("action"),
                 packages = args.optString("packages"),
+                engine = args.optString("engine", "auto"),
             )
         },
     )
@@ -1741,6 +1774,12 @@ object AgentTools {
                             "lines",
                             JSONObject().put("type", "integer")
                                 .put("description", "可选，action=logs 未传 offset 时返回最近多少行，默认 120，范围 1-500"),
+                        )
+                        .put(
+                            "engine",
+                            JSONObject().put("type", "string")
+                                .put("enum", JSONArray().put("auto").put("proot-rs").put("qemu-vm"))
+                                .put("description", "可选执行引擎：auto 默认普通后台命令走极速模式，数据库/Web 服务守护进程与系统级命令走虚拟机模式；也可显式指定"),
                         ),
                 )
                 .put("required", JSONArray().put("action")),
@@ -1749,12 +1788,13 @@ object AgentTools {
         run = { args ->
             val action = args.optString("action").trim().lowercase()
             val offset = if (args.has("offset") && !args.isNull("offset")) args.optLong("offset", -1L) else -1L
-            host.jobTool(
+            host.jobToolWithEngine(
                 action = action,
                 command = args.optString("command"),
                 id = args.optString("id").trim(),
                 offset = offset,
                 lines = args.optInt("lines", 120),
+                engine = args.optString("engine", "auto"),
             )
         },
     )

@@ -202,6 +202,7 @@ class Repository(
             }
         },
         webAccounts = webAccounts,
+        runtime = linuxRuntime,
     )
 
     /** 最近一次外部分享进入收件箱的附件，供聊天界面观察并展示附件卡片 */

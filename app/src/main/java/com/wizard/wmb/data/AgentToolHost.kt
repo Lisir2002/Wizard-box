@@ -106,6 +106,18 @@ import com.wizard.wmb.linux.MemoryDbRuntime
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.linux.LinuxEvent
 import com.wizard.wmb.linux.LinuxSession
+import com.wizard.wmb.linux.runtime.ApkRouteDecision
+import com.wizard.wmb.linux.runtime.EnginePreference
+import com.wizard.wmb.linux.runtime.ExecEvent
+import com.wizard.wmb.linux.runtime.ExecRequest
+import com.wizard.wmb.linux.runtime.ExecSession
+import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
+import com.wizard.wmb.linux.runtime.RuntimeEngine
+import com.wizard.wmb.linux.runtime.RuntimeState
+import com.wizard.wmb.linux.runtime.RuntimeToolRouting
+import com.wizard.wmb.linux.runtime.VmCommandResult
+import com.wizard.wmb.linux.runtime.engineFooter
+import com.wizard.wmb.linux.runtime.runQemuCommand
 import com.wizard.wmb.core.agent.WebPageExtractor
 import com.wizard.wmb.core.agent.WebSearchOptimizer
 import kotlinx.coroutines.CancellationException
@@ -117,6 +129,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -152,6 +166,8 @@ class AgentToolHost(
     private val shadowRefs: suspend (conversationId: String) -> List<ShadowRef> = { emptyList() },
     /** 多站点网页账号会话：加密 Cookie 容器与登录守卫 */
     private val webAccounts: WebAccountManager,
+    /** 双引擎宿主：为空时所有工具保持原有 proot-rs 单引擎行为（单测与旧装配兼容） */
+    private val runtime: LinuxRuntimeHost? = null,
 ) : ToolHost {
 
     /**
@@ -251,7 +267,101 @@ class AgentToolHost(
         return outcome
     }
 
-    override suspend fun runShell(command: String): ToolOutcome {
+    override suspend fun runShell(command: String): ToolOutcome =
+        runShellWithEngine(command, "auto")
+
+    override suspend fun runShellWithEngine(command: String, engine: String): ToolOutcome {
+        val preference = RuntimeToolRouting.parseEngine(engine)
+        if (runtime != null && preference != EnginePreference.PROOT_RS) {
+            val routeVm = preference == EnginePreference.QEMU_VM ||
+                (preference == EnginePreference.AUTO && (
+                    RuntimeToolRouting.shellRequiresVm(command) ||
+                        (qemuReady() && RuntimeToolRouting.shellPrefersVmWhenReady(command))
+                    ))
+            if (routeVm) return withEngineFooter(runShellInVm(command), RuntimeEngine.QEMU_VM)
+        }
+        return withEngineFooter(runShellInProot(command), RuntimeEngine.PROOT_RS)
+    }
+
+    private fun withEngineFooter(outcome: ToolOutcome, engine: RuntimeEngine): ToolOutcome {
+        if (outcome.output.contains("[执行引擎：")) return outcome
+        return outcome.copy(output = outcome.output + engine.engineFooter())
+    }
+
+    /** 在 QEMU 虚拟机里执行命令并返回与极速模式一致的输出形态与截断策略 */
+    private suspend fun runShellInVm(command: String): ToolOutcome {
+        val reporter = currentCoroutineContext()[ToolProgressReporter]
+        var result = execInVm(command, 120_000L).getOrElse { error ->
+            return ToolOutcome(
+                "虚拟机命令执行失败：" + (error.message ?: error.javaClass.simpleName) +
+                    "\n提示：先在「Linux 环境」页确认虚拟机状态，再重试。",
+                true,
+            )
+        }
+        result.failure?.let { failure ->
+            return ToolOutcome(
+                "虚拟机命令执行失败：" + failure + if (result.output.isNotBlank()) "\n" + result.output.take(1_500) else "",
+                true,
+            )
+        }
+        var extraNote = ""
+        val initialText = ShellOutputSupport.cleanShellOutput(result.output)
+        val callsDbClient = Regex("(^|[\\s/|;(&])(mysql|mariadb)(\\s|$)").containsMatchIn(command)
+        val is2002 = initialText.contains("ERROR 2002") ||
+            (initialText.contains("Can't connect") && initialText.contains("sock") && initialText.contains("ERROR"))
+        if (result.exitCode != 0 && callsDbClient && is2002) {
+            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 30, text = "检测到 MariaDB 未在监听，正在调用 OpenRC 拉起服务并重试…"))
+            val recovered = withTimeoutOrNull(75_000L) { runApkServiceInVm("mariadb", reporter) }
+            if (recovered != null && !recovered.isError) {
+                val retried = execInVm(command, 120_000L).getOrNull()
+                if (retried != null && retried.failure == null) {
+                    result = retried
+                    extraNote = if (retried.exitCode == 0) {
+                        "\n（已由 OpenRC 启动 MariaDB 服务并重试成功）"
+                    } else {
+                        "\n（已由 OpenRC 拉起 MariaDB 服务，但重试命令仍失败：请检查 SQL 语法、库名或密码参数）"
+                    }
+                } else {
+                    extraNote = "\n（已由 OpenRC 拉起 MariaDB 服务，但重试时虚拟机命令执行失败）"
+                }
+            } else {
+                extraNote = "\n提示：虚拟机内 MariaDB 未在监听，自动拉起未成功。\n" +
+                    "诊断：\n" + (recovered?.output?.take(800) ?: "自动拉起超时未完成") +
+                    "\n建议：先单独调用 apk_tool(action='service', packages='mariadb')，再执行 SQL。"
+            }
+        }
+        val cleanOutput = ShellOutputSupport.cleanShellOutput(result.output)
+        recordShellHistory(command, result.exitCode, cleanOutput)
+        val emptyBody = if (result.exitCode == 1) {
+            "（没有输出；退出码 1 常见于 grep/pkill/test 等命令未匹配到目标或条件为假，不代表 shell 工具不存在或调用失败）"
+        } else {
+            "（没有输出）"
+        }
+        val body = cleanOutput.ifEmpty { emptyBody } + extraNote
+        val prefix = if (result.exitCode == -1) {
+            "命令超时或被中断（退出码 -1）；耗时或常驻任务请改用 job 工具后台运行。\n"
+        } else {
+            "退出码 " + result.exitCode + "\n"
+        }
+        val isTruncated = result.truncated || body.length > outputLimit
+        val spillFile = if (isTruncated) spillToolOutput("shell", body) else null
+        val spillPath = spillFile?.let { scratchContainerLogPath(it) }
+        val clipped = clipToolBody(
+            body = body,
+            limit = outputLimit,
+            captureTruncated = result.truncated,
+            preferTail = result.exitCode != 0,
+            hint = if (spillPath != null) {
+                "捕获到的内容已自动保存到临时目录 $spillPath；请用 read_file、search_files 或 extract_data 分页/按字段查看，" +
+                    "不要再次直接打印整段 HTML、JSON 或日志"
+            } else {
+                "请把完整输出重定向到临时目录 logs/ 下的文件，再用 extract_data、search_files、grep 或 read_file 分页读取"
+            },
+        )
+        return ToolOutcome(output = prefix + clipped, isError = result.exitCode != 0)
+    }
+
+    private suspend fun runShellInProot(command: String): ToolOutcome {
         var result = linux.run(command, 120_000L)
         var extraNote = ""
         val initialText = ShellOutputSupport.cleanShellOutput(result.output)
@@ -317,6 +427,31 @@ class AgentToolHost(
             isError = result.exitCode != 0,
         )
     }
+
+    /** 在 QEMU Guest 内执行非交互 shell 命令；必要时自动启动虚拟机 */
+    private suspend fun execInVm(
+        command: String,
+        timeoutMs: Long,
+        outputCharLimit: Int = 512_000,
+        onChunk: (suspend (String) -> Unit)? = null,
+    ): Result<VmCommandResult> {
+        val host = runtime ?: return Result.failure(IllegalStateException("虚拟机运行时未接入当前工具宿主"))
+        if (!qemuReady()) {
+            currentCoroutineContext()[ToolProgressReporter]?.onProgress?.invoke(
+                ToolProgressUpdate(percent = 5, text = "正在启动虚拟机并准备命令执行环境…"),
+            )
+        }
+        return runQemuCommand(
+            manager = host.manager,
+            command = listOf("/bin/bash", "-lc", command),
+            workspaceId = currentWorkspaceId(),
+            timeoutMs = timeoutMs,
+            outputCharLimit = outputCharLimit,
+            onChunk = onChunk,
+        )
+    }
+
+    private fun qemuReady(): Boolean = runtime?.qemu?.state?.value is RuntimeState.Ready
 
     override suspend fun readFile(path: String, offset: Int, limit: Int): ToolOutcome {
         val cleaned = path.trim()
@@ -1298,7 +1433,24 @@ class AgentToolHost(
         return listOf("--resolve", ContainerFiles.quote(arg))
     }
 
-    override suspend fun apkTool(action: String, packages: String): ToolOutcome {
+    override suspend fun apkTool(action: String, packages: String): ToolOutcome =
+        apkToolWithEngine(action, packages, "auto")
+
+    override suspend fun apkToolWithEngine(action: String, packages: String, engine: String): ToolOutcome {
+        val preference = RuntimeToolRouting.parseEngine(engine)
+        val verb = action.trim().lowercase()
+        if (runtime == null) {
+            return withEngineFooter(apkToolInProot(action, packages), RuntimeEngine.PROOT_RS)
+        }
+        return when (val route = RuntimeToolRouting.apkRoute(verb, preference, qemuReady())) {
+            is ApkRouteDecision.Rejected -> ToolOutcome(route.message, true)
+            is ApkRouteDecision.Proot -> withEngineFooter(apkToolInProot(action, packages), RuntimeEngine.PROOT_RS)
+            is ApkRouteDecision.Vm -> withEngineFooter(apkToolInVm(action, packages), RuntimeEngine.QEMU_VM)
+        }
+    }
+
+    /** 原有 proot-rs 极速模式下的 apk 工具完整实现 */
+    private suspend fun apkToolInProot(action: String, packages: String): ToolOutcome {
         val verb = action.trim().lowercase()
         val raw = packages.trim()
         val tokens = if (raw.isEmpty()) emptyList() else raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -1426,6 +1578,325 @@ class AgentToolHost(
             ) + diagnosis,
             isError = result.exitCode != 0,
         )
+    }
+
+    // —— 虚拟机（QEMU Guest Agent + 持久 system.ext4 + OpenRC）apk 实现 ——
+
+    private suspend fun vmApkExec(
+        command: String,
+        timeoutMs: Long,
+        onChunk: (suspend (String) -> Unit)? = null,
+    ): Result<VmCommandResult> = execInVm(command, timeoutMs, 512_000, onChunk)
+
+    private fun vmFailureText(result: Result<VmCommandResult>): String? {
+        result.exceptionOrNull()?.let { return it.message ?: it.javaClass.simpleName }
+        val value = result.getOrNull() ?: return "没有返回执行结果"
+        return value.failure
+    }
+
+    private fun vmApkOutcome(
+        result: Result<VmCommandResult>,
+        label: String,
+        successPrefix: String = "",
+    ): ToolOutcome {
+        vmFailureText(result)?.let { failure ->
+            return ToolOutcome("虚拟机内 $label 失败：$failure\n提示：请在「Linux 环境」页确认虚拟机状态与系统镜像。", true)
+        }
+        val value = result.getOrThrow()
+        val clean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(value.output).ifEmpty { "（没有输出）" }
+        return ToolOutcome(
+            output = successPrefix + "退出码 " + value.exitCode + "\n" + clipToolBody(
+                body = clean,
+                limit = outputLimit,
+                captureTruncated = value.truncated,
+                preferTail = value.exitCode != 0,
+                hint = "可在虚拟机内查看 /var/log 或重新执行 apk_tool(action='check') 诊断",
+            ),
+            isError = value.exitCode != 0,
+        )
+    }
+
+    private suspend fun runVmApkEnvProbe(
+        tokens: List<String>,
+        validName: Regex,
+        reporter: ToolProgressReporter?,
+    ): ToolOutcome {
+        val bad = tokens.firstOrNull { !validName.matches(it) }
+        if (bad != null) return ToolOutcome("check 的过滤词不合法：" + bad + "，请用包名或命令名（空格分隔）", true)
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 15, text = "正在虚拟机内读取包库、命令路径与进程状态…"))
+        val startedAt = System.currentTimeMillis()
+        val result = vmApkExec(com.wizard.wmb.core.agent.ApkEnvProbe.buildScript(tokens), 30_000L)
+        vmFailureText(result)?.let { failure ->
+            return ToolOutcome("虚拟机环境快检失败：$failure", true)
+        }
+        val value = result.getOrThrow()
+        val elapsed = System.currentTimeMillis() - startedAt
+        val clean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(value.output)
+        val probeFinished = clean.contains("## PROCS") && clean.contains("SOCK_MYSQL")
+        if (value.exitCode != 0 && !probeFinished) {
+            val reason = if (value.exitCode == -1) "已超时终止" else "异常退出"
+            return ToolOutcome(
+                "虚拟机环境快检未完成（退出码 " + value.exitCode + "，" + reason + "，耗时 " + elapsed + "ms），以下仅为部分输出不可当作完整结论：\n" + clean.takeLast(1_200),
+                true,
+            )
+        }
+        return ToolOutcome(
+            "执行环境：QEMU 虚拟机（qemu-vm，持久 system.ext4 + OpenRC）\n" +
+                com.wizard.wmb.core.agent.ApkEnvProbe.formatSummary(clean, hostProcesses = emptyList(), elapsedMs = elapsed),
+        )
+    }
+
+    private suspend fun runVmSimpleApk(
+        command: String,
+        label: String,
+        reporter: ToolProgressReporter?,
+        timeoutMs: Long,
+    ): ToolOutcome {
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = "正在虚拟机内执行 $label…"))
+        return vmApkOutcome(vmApkExec(command, timeoutMs), label)
+    }
+
+    private suspend fun runVmStreamingApk(
+        command: String,
+        initialText: String,
+        reporter: ToolProgressReporter?,
+        timeoutMs: Long,
+    ): ToolOutcome {
+        val parser = ApkProgressParser()
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = initialText))
+        val result = vmApkExec(command, timeoutMs) { chunk ->
+            parser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
+        }
+        vmFailureText(result)?.let { failure ->
+            return ToolOutcome("虚拟机软件源更新失败：$failure", true)
+        }
+        val value = result.getOrThrow()
+        parser.finish(value.exitCode == 0).let { update -> reporter?.onProgress?.invoke(update) }
+        return vmApkOutcome(result, "更新软件源索引")
+    }
+
+    private suspend fun runVmApkInstall(
+        tokens: List<String>,
+        validName: Regex,
+        reporter: ToolProgressReporter?,
+    ): ToolOutcome {
+        if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要安装的包名，例如 curl 或 git", true)
+        val bad = tokens.firstOrNull { !validName.matches(it) }
+        if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 15, text = "正在虚拟机内核对包名与已装状态…"))
+        val probe = vmApkExec(ApkPackageNames.buildResolutionScript(tokens), 120_000L)
+        vmFailureText(probe)?.let { failure ->
+            return ToolOutcome("虚拟机内解析包名失败：$failure", true)
+        }
+        val probeValue = probe.getOrThrow()
+        val resolution = ApkPackageNames.parseResolution(
+            com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(probeValue.output),
+            tokens,
+        )
+        val mapText = if (resolution.mappings.isNotEmpty()) {
+            "已按 Alpine 实际软件源自动纠正包名：" + resolution.mappings.joinToString("、") { (a, b) -> "$a→$b" } + "。\n"
+        } else ""
+        val dropText = if (resolution.dropped.isNotEmpty()) {
+            "\n【以下请求包名在当前软件源不存在，已跳过以免整批回滚】\n" + resolution.dropped.joinToString("\n") { d ->
+                "- ${d.requested}" + if (d.suggestions.isNotEmpty()) "（相近真实包名：${d.suggestions.joinToString("、")}）" else "（无相近建议，建议 search 换关键词）"
+            }
+        } else ""
+        if (resolution.toInstall.isEmpty()) {
+            return if (resolution.dropped.isEmpty()) {
+                ToolOutcome(
+                    mapText + "目标包全部已安装（或已随其他包提供），跳过下载与求解：" + tokens.joinToString("、") +
+                        "\n提示：用 apk_tool(action='check', packages='" + tokens.joinToString(" ") + "') 确认命令路径与运行状态。",
+                )
+            } else {
+                ToolOutcome(mapText + "本次请求的包名经本地索引核对均不存在，未执行下载安装。" + dropText, true)
+            }
+        }
+        val skippedNote = buildString {
+            if (mapText.isNotEmpty()) append(mapText)
+            if (resolution.alreadyInstalled.isNotEmpty()) {
+                append("已自动跳过已装包：").append(resolution.alreadyInstalled.joinToString("、")).append("；\n")
+            }
+        }
+        val command = "apk --no-progress --wait 30 add " + resolution.toInstall.joinToString(" ") + " 2>&1"
+        val parser = ApkProgressParser()
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = null, text = "正在虚拟机内下载并安装缺失包：" + resolution.toInstall.joinToString("、")))
+        val result = vmApkExec(command, 300_000L) { chunk ->
+            parser.feed(chunk)?.let { update -> reporter?.onProgress?.invoke(update) }
+        }
+        vmFailureText(result)?.let { failure ->
+            return ToolOutcome("虚拟机内安装失败：$failure\n" + skippedNote + dropText, true)
+        }
+        val value = result.getOrThrow()
+        parser.finish(value.exitCode == 0).let { update -> reporter?.onProgress?.invoke(update) }
+        val cleanBody = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(value.output).ifEmpty { "（没有输出）" }
+        val prefix = if (value.exitCode == 0) {
+            skippedNote + "安装完成（退出码 0，本次仅安装缺失包：" + resolution.toInstall.joinToString("、") + "）。" +
+                "软件包已写入持久系统盘，重启虚拟机后保留。\n"
+        } else {
+            skippedNote + "退出码 " + value.exitCode + "\n"
+        }
+        cachedContainerTools = null
+        cachedContainerToolsAt = 0L
+        return ToolOutcome(
+            output = prefix + clipToolBody(
+                body = cleanBody,
+                limit = outputLimit,
+                captureTruncated = value.truncated,
+                preferTail = value.exitCode != 0,
+                hint = "可先用 apk_tool(action='check') 检查命令与进程状态，或查看完整安装日志",
+            ) + dropText,
+            isError = value.exitCode != 0,
+        )
+    }
+
+    /** 虚拟机内由 OpenRC 托管服务：装包 -> rc-service start -> 就绪检查 -> 加入 default 运行级 */
+    private suspend fun runApkServiceInVm(rawPackages: String, reporter: ToolProgressReporter? = null): ToolOutcome {
+        val tokens = rawPackages.trim().lowercase().split(Regex("[\\s,，、]+")).filter { it.isNotEmpty() }
+        val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+        val canonical = ContainerServiceSpec.canonicalService(rawPackages)
+        val serviceName = canonical ?: tokens.firstOrNull { validName.matches(it) }
+            ?: return ToolOutcome("请在 packages 里填写要启动的服务名或包名（如 mariadb）。", true)
+        if (!validName.matches(serviceName)) return ToolOutcome("服务名不合法：$serviceName", true)
+
+        if (canonical == "mariadb") {
+            val installed = vmApkExec("apk info -e mariadb >/dev/null 2>&1 && apk info -e mariadb-client >/dev/null 2>&1 && echo __OK__ || echo __NEED__", 20_000L)
+            val need = installed.getOrNull()?.output?.contains("__NEED__") == true
+            if (vmFailureText(installed) != null || need) {
+                reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 20, text = "正在虚拟机内安装 MariaDB 组件…"))
+                val install = runVmApkInstall(listOf("mariadb", "mariadb-client"), validName, reporter)
+                if (install.isError) {
+                    return ToolOutcome("MariaDB 所需组件在虚拟机内安装失败，未继续启动：\n" + install.output.take(2_200), true)
+                }
+            }
+        }
+
+        val initCheck = vmApkExec("test -x /etc/init.d/$serviceName && echo __OK__ || echo __MISSING__", 15_000L)
+        vmFailureText(initCheck)?.let { return ToolOutcome("虚拟机服务检查失败：$it", true) }
+        if (!initCheck.getOrThrow().output.contains("__OK__")) {
+            val list = vmApkExec("ls /etc/init.d 2>/dev/null | tr '\\n' ' '", 10_000L).getOrNull()?.output?.trim().orEmpty()
+            return ToolOutcome(
+                "虚拟机内没有找到 OpenRC 服务「$serviceName」（/etc/init.d/$serviceName 不存在）。\n" +
+                    "当前可用服务脚本：" + list.ifBlank { "（无）" } +
+                    "\n请先用 apk_tool(action='install', packages='<包名>') 安装对应服务，或确认服务名。",
+                true,
+            )
+        }
+
+        if (canonical == "mariadb") {
+            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 45, text = "正在准备 MariaDB 数据目录…"))
+            val initScript = "mkdir -p /run/mysqld /var/lib/mysql; " +
+                "chown -R mysql:mysql /run/mysqld /var/lib/mysql 2>/dev/null || true; " +
+                "chmod 755 /run/mysqld 2>/dev/null || true; " +
+                "if [ ! -d /var/lib/mysql/mysql ]; then " +
+                "(mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db 2>&1 || " +
+                "mysql_install_db --user=mysql --datadir=/var/lib/mysql --skip-test-db 2>&1) > /tmp/wmb-mariadb-init.log 2>&1; " +
+                "fi; echo __INIT_DONE__"
+            val init = vmApkExec(initScript, 120_000L)
+            vmFailureText(init)?.let { return ToolOutcome("MariaDB 数据目录初始化失败：$it", true) }
+            if (!init.getOrThrow().output.contains("__INIT_DONE__")) {
+                val log = vmApkExec("tail -n 25 /tmp/wmb-mariadb-init.log 2>/dev/null || true", 15_000L)
+                    .getOrNull()?.output?.trim().orEmpty()
+                return ToolOutcome("MariaDB 数据目录初始化失败：\n" + log.ifBlank { init.getOrThrow().output.take(1_200) }, true)
+            }
+        }
+
+        reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 55, text = "正在虚拟机内通过 OpenRC 启动 $serviceName…"))
+        val started = vmApkExec("rc-service $serviceName start 2>&1", 60_000L)
+        vmFailureText(started)?.let { return ToolOutcome("虚拟机内启动 $serviceName 失败：$it", true) }
+        val startValue = started.getOrThrow()
+        if (startValue.exitCode != 0) {
+            return ToolOutcome(
+                "虚拟机内 OpenRC 启动 $serviceName 失败（退出码 ${startValue.exitCode}）：\n" + startValue.output.takeLast(1_800),
+                true,
+            )
+        }
+
+        if (canonical == "mariadb") {
+            reporter?.onProgress?.invoke(ToolProgressUpdate(percent = 72, text = "正在等待 MariaDB 通过 ping 健康检查…"))
+            val waitScript = "for i in \$(seq 1 30); do " +
+                "if mariadb-admin -uroot --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1 || " +
+                "mysqladmin -uroot --connect-timeout=2 --socket=/run/mysqld/mysqld.sock ping >/dev/null 2>&1; then echo READY; exit 0; fi; " +
+                "sleep 1; done; echo NOT_READY; exit 1"
+            val wait = vmApkExec(waitScript, 45_000L)
+            vmFailureText(wait)?.let { return ToolOutcome("等待 MariaDB 就绪失败：$it", true) }
+            val waitValue = wait.getOrThrow()
+            if (waitValue.exitCode != 0 || !waitValue.output.contains("READY")) {
+                val log = vmApkExec("tail -n 25 /var/log/mariadb/mariadb.log 2>/dev/null || tail -n 25 /var/log/mysql.err 2>/dev/null || true", 15_000L)
+                    .getOrNull()?.output?.trim().orEmpty()
+                return ToolOutcome(
+                    "MariaDB 已发起 OpenRC 启动但 30 秒内未通过 ping 健康检查。\n启动输出：\n" + startValue.output.take(1_200) +
+                        "\n日志尾部：\n" + log.ifBlank { "（无可用日志）" }.take(1_500),
+                    true,
+                )
+            }
+        }
+        val status = vmApkExec("rc-service $serviceName status 2>&1", 20_000L).getOrNull()
+        vmApkExec("rc-update add $serviceName default 2>&1 || true", 20_000L)
+        val version = if (canonical == "mariadb") {
+            vmApkExec("mariadb --version 2>&1 || mariadbd --version 2>&1", 15_000L).getOrNull()?.output?.trim().orEmpty()
+        } else {
+            ""
+        }
+        return ToolOutcome(
+            buildString {
+                append("服务已由虚拟机 OpenRC 启动并验证：").append(serviceName).append("\n")
+                if (version.isNotBlank()) append("版本：").append(version.lineSequence().first().take(200)).append("\n")
+                append("运行级：已加入 default（重启虚拟机后自动启动）\n")
+                append("状态：").append(status?.output?.trim()?.lineSequence()?.firstOrNull()?.take(200) ?: "started").append("\n")
+                append("说明：虚拟机模式拥有完整 OpenRC 与持久系统盘，数据目录位于 /var/lib/ 下并由数据盘持久保存；")
+                append("请直接在虚拟机内连接 localhost 对应端口（例如 MariaDB 127.0.0.1:3306 / /run/mysqld/mysqld.sock）。\n")
+                append("启动输出：\n").append(startValue.output.trim().takeLast(800))
+            },
+        )
+    }
+
+    /** 虚拟机内 apk 工具入口：与 proot 实现保持相同的动作集合与输出结构 */
+    private suspend fun apkToolInVm(action: String, packages: String): ToolOutcome {
+        val verb = action.trim().lowercase()
+        val raw = packages.trim()
+        val tokens = if (raw.isEmpty()) emptyList() else raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val validName = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+        val reporter = currentCoroutineContext()[ToolProgressReporter]
+        return when (verb) {
+            "repair" -> runVmSimpleApk("apk --no-progress fix 2>&1", "修复软件包", reporter, 180_000L)
+            "check" -> runVmApkEnvProbe(tokens, validName, reporter)
+            "service" -> runApkServiceInVm(raw, reporter)
+            "search" -> {
+                if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要搜索的关键词，例如 curl 或 postgresql", true)
+                val bad = tokens.firstOrNull { !validName.matches(it) }
+                if (bad != null) return ToolOutcome("搜索关键词不合法：" + bad, true)
+                val local = vmApkExec("apk --no-progress search -q " + tokens.joinToString(" ") + " 2>&1", 30_000L)
+                vmFailureText(local)?.let { return ToolOutcome("虚拟机内搜索包失败：$it", true) }
+                val localValue = local.getOrThrow()
+                if (localValue.exitCode == 0 && localValue.output.isNotBlank()) {
+                    return ToolOutcome(
+                        "匹配包名（用 install 安装准确包名，别猜版本后缀）：\n" + localValue.output.trim().take(outputLimit) +
+                            "\n（查询来自 qemu-vm 持久系统盘）",
+                    )
+                }
+                vmApkExec("apk --no-progress update 2>&1", 90_000L)
+                vmApkOutcome(vmApkExec("apk --no-progress search -q " + tokens.joinToString(" ") + " 2>&1", 60_000L), "搜索包")
+            }
+            "info" -> {
+                if (tokens.isEmpty()) return ToolOutcome("请在 packages 里填写要查看的包名", true)
+                val bad = tokens.firstOrNull { !validName.matches(it) }
+                if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
+                vmApkOutcome(vmApkExec("apk info -a " + tokens.joinToString(" "), 60_000L), "查看包详情")
+            }
+            "list" -> {
+                val command = if (tokens.isEmpty()) {
+                    "apk info -v"
+                } else {
+                    val bad = tokens.firstOrNull { !validName.matches(it) }
+                    if (bad != null) return ToolOutcome("包名不合法：" + bad, true)
+                    "apk info -e " + tokens.joinToString(" ")
+                }
+                vmApkOutcome(vmApkExec(command, 60_000L), "查询已装包")
+            }
+            "install" -> runVmApkInstall(tokens, validName, reporter)
+            "update" -> runVmStreamingApk("apk --no-progress update 2>&1", "正在更新虚拟机软件源索引…", reporter, 120_000L)
+            else -> ToolOutcome("不支持的 action：" + action + "，可用 check / search / info / list / install / update / repair / service", true)
+        }
     }
 
     /** action=check：一次容器会话完成 OS/镜像/磁盘、命令路径与版本、包状态、进程与 socket 快检 */
@@ -4344,6 +4815,36 @@ class AgentToolHost(
         id: String,
         offset: Long,
         lines: Int,
+    ): ToolOutcome = jobToolWithEngine(action, command, id, offset, lines, "auto")
+
+    override suspend fun jobToolWithEngine(
+        action: String,
+        command: String,
+        id: String,
+        offset: Long,
+        lines: Int,
+        engine: String,
+    ): ToolOutcome {
+        val cleanAction = action.trim().lowercase(Locale.ROOT)
+        if (cleanAction != "start") return jobToolInProot(action, command, id, offset, lines)
+        val preference = RuntimeToolRouting.parseEngine(engine)
+        val routeVm = runtime != null && (
+            preference == EnginePreference.QEMU_VM ||
+                (preference == EnginePreference.AUTO && RuntimeToolRouting.jobRequiresVm(command))
+            )
+        return if (routeVm) {
+            withEngineFooter(startBackgroundJobInVm(command), RuntimeEngine.QEMU_VM)
+        } else {
+            withEngineFooter(jobToolInProot(action, command, id, offset, lines), RuntimeEngine.PROOT_RS)
+        }
+    }
+
+    private suspend fun jobToolInProot(
+        action: String,
+        command: String,
+        id: String,
+        offset: Long,
+        lines: Int,
     ): ToolOutcome {
         return when (action.trim().lowercase(Locale.ROOT)) {
             "start" -> startBackgroundJob(command)
@@ -4399,13 +4900,13 @@ class AgentToolHost(
             id = id,
             command = cmd,
             logPath = logPath,
-            scriptPath = scriptPath,
-            session = session,
+            engine = RuntimeEngine.PROOT_RS,
             startedAt = System.currentTimeMillis(),
+            closeSession = { session.close() },
         )
         jobs[id] = job
         pruneJobHistory()
-        collectJobOutput(job)
+        collectJobOutput(job, session.events)
         // 等一小会儿收集启动输出：若任务在启动窗口内就失败退出，直接作为失败结果返回，
         // 不再笼统显示「后台任务已启动」误导模型以为服务已经在运行。
         var waited = 0L
@@ -4428,14 +4929,96 @@ class AgentToolHost(
         return ToolOutcome(startText)
     }
 
-    private fun collectJobOutput(job: BackgroundJob) {
+    /** 在 QEMU 虚拟机里启动后台任务，输出流由宿主持续收集到内存缓冲 */
+    private suspend fun startBackgroundJobInVm(command: String): ToolOutcome {
+        val cmd = command.trim()
+        if (cmd.isEmpty()) return ToolOutcome("action=start 需要提供 command。", true)
+        val active = jobs.values.count { it.status == BackgroundJob.STATUS_RUNNING }
+        if (active >= MAX_ACTIVE_JOBS) {
+            return ToolOutcome("后台任务已有 $active 个在运行，最多同时运行 $MAX_ACTIVE_JOBS 个；请先停止不需要的任务。", true)
+        }
+        val host = runtime ?: return ToolOutcome("后台任务无法启动：虚拟机运行时未接入当前工具宿主。", true)
+        val id = "job-" + jobCounter.incrementAndGet()
+        val logPath = JOB_DIR + "/" + id + ".log"
+        val wrapped = "mkdir -p " + ContainerFiles.quote(JOB_DIR) + "; set -o pipefail 2>/dev/null; {\n" +
+            cmd + "\n} 2>&1 | tee -a " + ContainerFiles.quote(logPath)
+        currentCoroutineContext()[ToolProgressReporter]?.onProgress?.invoke(
+            ToolProgressUpdate(percent = 10, text = "正在准备虚拟机并创建后台任务…"),
+        )
+        val ready = host.manager.ensureReady(RuntimeEngine.QEMU_VM)
+            .getOrElse { error ->
+                return ToolOutcome(
+                    "后台任务无法启动：虚拟机未就绪（" + (error.message ?: error.javaClass.simpleName) + "）。\n提示：先在「Linux 环境」页确认虚拟机状态。",
+                    true,
+                )
+            }
+        val session = ready.exec(
+            ExecRequest(
+                command = listOf("/bin/bash", "-lc", wrapped),
+                workspaceId = currentWorkspaceId(),
+                timeoutMs = null,
+                engine = EnginePreference.QEMU_VM,
+            ),
+        ).getOrElse { error ->
+            return ToolOutcome(
+                "后台任务无法启动：虚拟机内创建任务失败（" + (error.message ?: error.javaClass.simpleName) + "）。",
+                true,
+            )
+        }
+        val job = BackgroundJob(
+            id = id,
+            command = cmd,
+            logPath = logPath,
+            engine = RuntimeEngine.QEMU_VM,
+            startedAt = System.currentTimeMillis(),
+            closeSession = { jobScope.launch { runCatching { session.cancel() } } },
+        )
+        jobs[id] = job
+        pruneJobHistory()
+        collectJobOutput(job, vmJobEvents(session))
+        var waited = 0L
+        while (waited < 700L && job.status == BackgroundJob.STATUS_RUNNING) {
+            delay(100L)
+            waited += 100L
+        }
+        val startText = formatJobStart(job)
+        if (job.status == BackgroundJob.STATUS_FAILED) {
+            return ToolOutcome(
+                startText + "\n失败：后台任务启动后立即退出（" + (job.error ?: ("退出码 " + (job.exitCode ?: -1))) + "），服务并未保持运行。",
+                true,
+            )
+        }
+        if (job.status == BackgroundJob.STATUS_RUNNING) {
+            return ToolOutcome(
+                startText + "\n提示：虚拟机模式任务运行在持久 system.ext4 中；端口默认仅虚拟机内部可访问，如需宿主机访问请通过端口转发规则或后续预览功能。",
+            )
+        }
+        return ToolOutcome(startText)
+    }
+
+    private fun vmJobEvents(session: ExecSession): Flow<LinuxEvent> = flow {
+        session.events.collect { event ->
+            when (event) {
+                is ExecEvent.Started -> Unit
+                is ExecEvent.Stdout -> emit(LinuxEvent.Output(event.bytes))
+                is ExecEvent.Stderr -> emit(LinuxEvent.Output(event.bytes))
+                is ExecEvent.Exited -> emit(LinuxEvent.Exit(event.exitCode))
+                is ExecEvent.Error -> emit(LinuxEvent.Failure(event.message))
+                is ExecEvent.OutputGap -> emit(
+                    LinuxEvent.Output("\n[输出过大，虚拟机已丢弃最早 ${event.lostBytes} 字节]\n".toByteArray()),
+                )
+            }
+        }
+    }
+
+    private fun collectJobOutput(job: BackgroundJob, events: Flow<LinuxEvent>) {
         jobScope.launch {
             val decoder = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPLACE)
                 .onUnmappableCharacter(CodingErrorAction.REPLACE)
             val chars = CharBuffer.allocate(16 * 1024)
             try {
-                job.session.events.collect { event ->
+                events.collect { event ->
                     when (event) {
                         is LinuxEvent.Output -> {
                             val bytes = ByteBuffer.wrap(event.bytes)
@@ -4493,6 +5076,7 @@ class AgentToolHost(
         job.exitCode?.let { builder.append("退出码：").append(it).append('\n') }
         job.error?.let { builder.append("错误：").append(it.take(400)).append('\n') }
         builder.append("命令：").append(job.command.replace('\n', ' ').take(300)).append('\n')
+        builder.append("引擎：").append(job.engine.id).append("（").append(job.engine.label).append("）\n")
         builder.append("工作目录：/root\n")
         builder.append("日志：").append(job.logPath).append('\n')
         builder.append("查看状态：job(action=status, id=").append(job.id).append(")；")
@@ -4521,6 +5105,7 @@ class AgentToolHost(
         builder.append("退出码：").append(job.exitCode?.toString() ?: "尚未结束").append('\n')
         job.error?.let { builder.append("错误：").append(it.take(400)).append('\n') }
         builder.append("命令：").append(job.command.replace('\n', ' ').take(300)).append('\n')
+        builder.append("引擎：").append(job.engine.id).append("（").append(job.engine.label).append("）\n")
         builder.append("耗时：").append(elapsedSeconds).append(" 秒\n")
         builder.append("日志：").append(job.logPath).append('\n')
         builder.append("输出：累计 ").append(job.logBuffer.total).append(" 字符，内存保留从偏移 ")
@@ -4540,6 +5125,7 @@ class AgentToolHost(
         val builder = StringBuilder()
         builder.append("任务：").append(job.id)
         builder.append("  状态：").append(job.statusLabel())
+        builder.append("  引擎：").append(job.engine.id)
         job.exitCode?.let { builder.append("  退出码：").append(it) }
         builder.append('\n').append("日志：").append(job.logPath).append('\n')
         if (offset >= 0L) {
@@ -4587,9 +5173,9 @@ class AgentToolHost(
             return ToolOutcome("任务 ${job.id} 已经结束（${job.statusLabel()}），不需要停止。\n日志：${job.logPath}")
         }
         job.markStopped()
-        runCatching { job.session.close() }
+        runCatching { job.closeSession() }
         return ToolOutcome(
-            "已停止后台任务 ${job.id}。\n命令：" + job.command.replace('\n', ' ').take(200) +
+            "已停止后台任务 ${job.id}（引擎：" + job.engine.id + "）。\n命令：" + job.command.replace('\n', ' ').take(200) +
                 "\n日志保留在：" + job.logPath,
         )
     }
@@ -4601,6 +5187,7 @@ class AgentToolHost(
         jobs.values.sortedBy { it.startedAt }.forEach { job ->
             val elapsed = ((job.finishedAt ?: now) - job.startedAt).coerceAtLeast(0L) / 1000L
             builder.append("- ").append(job.id).append(" · ").append(job.statusLabel())
+            builder.append(" · ").append(job.engine.id)
             job.exitCode?.let { builder.append(" · 退出码 ").append(it) }
             builder.append(" · ").append(elapsed).append(" 秒 · ")
                 .append(job.command.replace('\n', ' ').take(120)).append('\n')
@@ -5340,14 +5927,14 @@ class AgentToolHost(
 
     private data class CreatedCheckpoint(val id: String, val sizeBytes: Long)
 
-    /** 一个后台任务：容器会话、累计输出和结束状态都由宿主保存 */
+    /** 一个后台任务：会话关闭动作、累计输出和结束状态都由宿主保存（覆盖 proot-rs 与 qemu-vm 两种引擎） */
     private class BackgroundJob(
         val id: String,
         val command: String,
         val logPath: String,
-        val scriptPath: String,
-        val session: LinuxSession,
+        val engine: RuntimeEngine,
         val startedAt: Long,
+        val closeSession: () -> Unit,
     ) {
         val logBuffer = JobLogBuffer(JOB_BUFFER_CHARS)
 

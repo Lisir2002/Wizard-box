@@ -350,6 +350,11 @@ interface RuntimeRouter {
 - `SERVICE` / `LONG_JOB` 且 VM 未启动：`allowAutoStart=true` 时自动启动，`autoStart=true` 返回给调用方展示状态；
 - proot 执行返回 `command not found` 且 VM 已启用时，允许改在 VM 重试一次，`RoutedResult.engine` 返回实际引擎；
 - 交互式终端显式构造 `PtyRequest(engine=...)`，不走 `RuntimeRouter`。
+- 工具层（Phase 2A 步骤 2）通过 `RuntimeToolRouting` 把上述规则落成可单测的判定：
+  - `shell` / `apk_tool` / `job` 增加可选 `engine=auto|proot-rs|qemu-vm` 参数；
+  - 普通 shell 命令留在 `proot-rs`；`apk add/del/upgrade/fix`、`rc-service/rc-update/openrc`、`/etc/init.d/*` 以及虚拟机已就绪时的 MariaDB/nginx 等服务客户端命令路由到 `qemu-vm`；
+  - `apk_tool` 的 `install/update/repair/service/check` 默认由 `qemu-vm` 执行（写持久系统盘与 OpenRC 服务），`search/info/list` 在虚拟机未就绪时走极速模式避免冷启动；显式 `engine=proot-rs` 执行写操作会被拒绝；
+  - `job start` 的数据库/Web 守护进程与系统级命令路由到 `qemu-vm`；所有工具结果末尾附 `[执行引擎：<id>（<label>）]`，后台任务状态与列表也带引擎标识。
 
 ```kotlin
 class RuntimeManager(

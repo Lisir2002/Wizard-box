@@ -70,3 +70,12 @@ Phase 0 探针已验证通过，Phase 1 把同一套系统链路升级为常驻�
 - `build-initramfs.sh` 不再嵌入 agent（只负责挂盘），仍保留 `resize2fs` 及依赖库；initramfs 压缩后约 4.5MB。
 - App 侧 `BundledVmImageManager` 升级版本为 `phase1-1`，新增 `SparseFileCopy` 稀疏复制（512MB 逻辑系统盘实际只写数据块），并在 `QemuVmRuntime.doStart()` 中检测已安装版本与内置版本不一致时自动 `upgrade`（保留数据盘、旧系统盘模板进入 backups）。
 - 宿主用 x86 `qemu-system-aarch64 11.1.4` + 同款内核/initramfs 实测：READY 约 10s（桌面 TCG，非 Android），根为 `/dev/vdb ext4`、`/data` 为 `/dev/vda ext4` 且已在线扩展，`/root` 为 9p；guest 内 `apk add` 安装 `tree` 与 `/var/lib/wmb-persist-test` 在 QMP 退出重启后仍存在；`rc-service wmb-agent status` 为 started。
+
+## Phase 2A 步骤 2（2026-12-28）：Agent 工具链接入双引擎路由
+
+- 新增 `RuntimeToolRouting`（纯 Kotlin 判定）与 `VmCommandRunner`（收集 Guest Agent `ExecSession` 事件、超时取消、输出截断），并新增 `RuntimeToolRoutingTest` / `VmCommandRunnerTest`。
+- `ToolHost` 新增 `runShellWithEngine` / `apkToolWithEngine` / `jobToolWithEngine`（带默认实现，旧测试替身无需改动）；`shell`、`apk_tool`、`job` 工具规格增加可选 `engine=auto|proot-rs|qemu-vm` 参数，`code_execute` 通过同一工具宿主自动继承路由。
+- `AgentToolHost` 接入 `LinuxRuntimeHost`：普通 shell 留在 proot-rs 极速模式；装包/OpenRC 服务/虚拟机已就绪时的数据库与 Web 服务客户端命令自动走 QEMU 虚拟机；`apk_tool` 的 install/update/repair/service/check 在虚拟机内用持久 system.ext4 + OpenRC 执行；`job start` 的服务守护进程走虚拟机，后台输出通过 Guest Agent 事件流聚合到宿主 `JobLogBuffer`。
+- 所有工具结果末尾附加 `[执行引擎：qemu-vm（虚拟机模式）]` 或 `[执行引擎：proot-rs（极速模式）]`；`job status/logs/list` 同样显示任务所在引擎。虚拟机内 MariaDB 服务通过 `rc-service mariadb start` 启动并加入 OpenRC default 运行级，数据目录首次启动自动初始化并轮询 `mariadb-admin ping`。
+- 仍未在本步骤覆盖：交互式终端切换引擎、端口转发/预览工具入口、QEMU 宿主重连后的 `job.attach` 流恢复；这些留待 Phase 2A 后续步骤。
+
