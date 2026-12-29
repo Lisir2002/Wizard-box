@@ -47,6 +47,8 @@ data class ColorTokens(
     val data: DataRamp,
     /** 长按选词的高亮底与拖动手柄，按主题强调色推导 */
     val selection: SelectionTone,
+    /** 工具/脚本运行状态的微渲染色，随纸面与明暗自适应 */
+    val runStatus: RunStatusColors,
 )
 
 /**
@@ -165,6 +167,7 @@ val DarkTokens = ColorTokens(
         bad = Color(0xFFE5484D),
     ),
     selection = selectionToneFor(Color(0xFF1FA35F), dark = true),
+    runStatus = DarkRunStatusBase,
 )
 
 /** 亮色令牌 */
@@ -207,6 +210,7 @@ val LightTokens = ColorTokens(
         bad = Color(0xFFC62F33),
     ),
     selection = selectionToneFor(Color(0xFF17854C), dark = false),
+    runStatus = LightRunStatusBase,
 )
 
 /** 当前主题使用的令牌，默认暗色 */

@@ -75,6 +75,7 @@ import com.wizard.wmb.core.model.ChatOpKind
 import com.wizard.wmb.core.model.ChatOpState
 import com.wizard.wmb.core.model.ChatReplyKind
 import com.wizard.wmb.core.model.ChatThinking
+import com.wizard.wmb.core.model.RunStatus
 import com.wizard.wmb.core.model.ReplyActionsPolicy
 import com.wizard.wmb.core.model.ReplyPlainText
 import com.wizard.wmb.core.web.WebAccountState
@@ -213,6 +214,8 @@ private data class ProcessDigest(
     val activeOp: ChatOp?,
     val activeIndex: Int,
     val waiting: Boolean,
+    /** 无活动/等待时，整组步骤的折叠摘要状态；纯思考/回复的 fallback 不影响 */
+    val terminalStatus: RunStatus?,
 )
 
 private fun processDigest(blocks: List<ChatBlock>): ProcessDigest {
@@ -238,6 +241,7 @@ private fun processDigest(blocks: List<ChatBlock>): ProcessDigest {
         activeOp = activeOp,
         activeIndex = activeIndex,
         waiting = waiting,
+        terminalStatus = if (ops.isNotEmpty() && activeOp == null && !waiting) dominantRunStatus(ops) else null,
     )
 }
 
@@ -325,19 +329,23 @@ private fun ProcessStrip(
 
                 active -> LiveDot(color = t.progressColor)
 
-                else -> Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(t.bgFill),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = WizardIcons.spark,
-                        contentDescription = null,
-                        tint = t.textSecondary,
-                        modifier = Modifier.size(13.dp),
-                    )
+                else -> {
+                    val status = digest.terminalStatus
+                    val tone = status?.let { t.runStatus.tone(it) }
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(tone?.fill ?: t.bgFill),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (status != null) runStatusIcon(status) else WizardIcons.spark,
+                            contentDescription = null,
+                            tint = tone?.fg ?: t.textSecondary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.width(9.dp))
@@ -824,6 +832,18 @@ private fun OpsBlock(
                 .padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val blockStatus = remember(ops.items) {
+                if (waiting || active) null else dominantRunStatus(ops.items)
+            }
+            if (blockStatus != null && blockStatus != RunStatus.Success) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(t.runStatus.tone(blockStatus).fg),
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+            }
             Text(
                 text = when {
                     waiting -> "操作 · 等待确认"
@@ -890,18 +910,40 @@ private fun OpRow(
     val active = item.state == ChatOpState.Running || item.state == ChatOpState.Generating
     val waiting = item.approval == ChatApproval.Pending
     val failed = item.state == ChatOpState.Failed
+    val visualStatus = item.visualRunStatus()
+    val tone = t.runStatus.tone(visualStatus)
+    val tintedFailure = failed && visualStatus != RunStatus.Unknown && visualStatus != RunStatus.Cancelled
     val shape = RoundedCornerShape(12.dp)
     val background = when {
         active -> t.status.progressFill
         waiting -> t.status.warningFill
+        tintedFailure -> tone.fill
+        failed -> t.bgFill
         else -> Color.Transparent
     }
     val displayName = if (todoState != null) "任务清单" else item.name.ifBlank { item.kind.label }
+    val railColor = when {
+        failed && tintedFailure -> tone.fg.copy(alpha = 0.85f)
+        failed -> t.textTertiary.copy(alpha = 0.30f)
+        else -> Color.Transparent
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(background)
+            .drawBehind {
+                if (failed) {
+                    val railWidth = 2.dp.toPx()
+                    val inset = 5.dp.toPx()
+                    drawRoundRect(
+                        color = railColor,
+                        topLeft = Offset(1.5.dp.toPx(), inset),
+                        size = Size(railWidth, (size.height - inset * 2).coerceAtLeast(4.dp.toPx())),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                    )
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -914,7 +956,7 @@ private fun OpRow(
                 contentDescription = null,
                 tint = when {
                     active -> t.progressColor
-                    failed -> t.dangerColor
+                    failed -> tone.fg
                     waiting -> t.warningColor
                     else -> t.textTertiary
                 },
@@ -924,11 +966,7 @@ private fun OpRow(
             Text(
                 text = displayName,
                 style = WizardType.captionLarge,
-                color = when {
-                    failed -> t.dangerColor
-                    active || waiting -> t.textPrimary
-                    else -> t.textPrimary.copy(alpha = 0.88f)
-                },
+                color = if (active || waiting) t.textPrimary else t.textPrimary.copy(alpha = 0.88f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -982,35 +1020,40 @@ private fun OpRow(
                     }
                 }
 
-                failed -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = WizardIcons.warning,
-                        contentDescription = null,
-                        tint = t.dangerColor,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text("失败", style = WizardType.caption, color = t.dangerColor)
-                }
-
-                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                else -> {
                     val todoSettled = todoProgress == null || todoProgress.allDone || todoProgress.allCancelled
-                    Icon(
-                        imageVector = if (todoProgress != null && !todoSettled) WizardIcons.layers else WizardIcons.check,
-                        contentDescription = null,
-                        tint = t.textTertiary,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = if (todoProgress != null) {
-                            todoProgress.completed.toString() + "/" + todoProgress.total
-                        } else {
-                            "完成"
-                        },
-                        style = WizardType.caption,
-                        color = t.textTertiary,
-                    )
+                    if (todoProgress != null && !todoSettled) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = WizardIcons.layers,
+                                contentDescription = null,
+                                tint = t.textTertiary,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = todoProgress.completed.toString() + "/" + todoProgress.total,
+                                style = WizardType.caption,
+                                color = t.textTertiary,
+                            )
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = runStatusIcon(visualStatus),
+                                contentDescription = null,
+                                tint = tone.fg,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = runStatusLabel(visualStatus),
+                                style = WizardType.caption,
+                                color = tone.fg,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -7,6 +7,7 @@ import com.wizard.wmb.core.model.ChatMessage
 import com.wizard.wmb.core.model.ChatOp
 import com.wizard.wmb.core.model.ChatOpKind
 import com.wizard.wmb.core.model.ChatOpState
+import com.wizard.wmb.core.model.RunStatus
 import com.wizard.wmb.core.model.ChatReply
 import com.wizard.wmb.core.model.ChatReplyKind
 import com.wizard.wmb.core.model.ChatRole
@@ -96,6 +97,7 @@ internal object ChatCodec {
                                                     put("startedAtMs", item.startedAtMs)
                                                     item.approval?.let { approval -> put("approval", approval.name.lowercase()) }
                                                     if (item.artifact.isNotBlank()) put("artifact", item.artifact)
+                                                    if (item.runStatus != RunStatus.Unknown) put("runStatus", item.runStatus.wire)
                                                 })
                                             }
                                         })
@@ -217,6 +219,7 @@ internal object ChatCodec {
                                     else -> null
                                 },
                                 artifact = item.optString("artifact"),
+                                runStatus = RunStatus.fromWire(item.optString("runStatus")),
                             )
                         }
                     }

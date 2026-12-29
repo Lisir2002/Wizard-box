@@ -1,5 +1,6 @@
 package com.wizard.wmb.core.agent
 
+import com.wizard.wmb.core.model.RunStatus
 import org.json.JSONObject
 
 /**
@@ -27,7 +28,11 @@ object CodeModePolicy {
     fun isStateChange(toolName: String): Boolean = toolName in STATE_CHANGE_TOOLS
 
     fun deniedOutcome(toolName: String): ToolOutcome =
-        ToolOutcome("用户拒绝了这次 " + toolName + " 调用，请换一种方式或先向用户说明。", true)
+        ToolOutcome(
+            "用户拒绝了这次 " + toolName + " 调用，请换一种方式或先向用户说明。",
+            true,
+            runStatus = RunStatus.Cancelled,
+        )
 
     /**
      * 静态提示：只标记可疑的无退出条件循环与自递归，提示模型补退出条件；

@@ -44,6 +44,7 @@ import com.wizard.wmb.core.model.ChatMessage
 import com.wizard.wmb.core.model.ChatOp
 import com.wizard.wmb.core.model.ChatOpKind
 import com.wizard.wmb.core.model.ChatOpState
+import com.wizard.wmb.core.model.RunStatus
 import com.wizard.wmb.core.model.ChatReply
 import com.wizard.wmb.core.model.ChatReplyKind
 import com.wizard.wmb.core.model.ChatRole
@@ -1292,6 +1293,7 @@ class ChatViewModel(
                 items[index] = items[index].copy(
                     state = ChatOpState.Failed,
                     output = missing,
+                    runStatus = RunStatus.ToolError,
                 )
                 publishOps(opsId, items)
                 results += AiToolResult(call.id, call.name, missing, true)
@@ -1305,14 +1307,26 @@ class ChatViewModel(
                 val code = args.optString("code").trim()
                 if (code.isBlank()) {
                     val msg = "code 不能为空：请提供要执行的同步 JavaScript 脚本。"
-                    items[index] = items[index].copy(detail = codeExecuteDetail(args), state = ChatOpState.Failed, output = msg, durationMs = 0L)
+                    items[index] = items[index].copy(
+                        detail = codeExecuteDetail(args),
+                        state = ChatOpState.Failed,
+                        output = msg,
+                        durationMs = 0L,
+                        runStatus = RunStatus.ScriptError,
+                    )
                     publishOps(opsId, items)
                     results += AiToolResult(call.id, call.name, msg, true)
                     return@forEachIndexed
                 }
                 val blocked = checkLoopProtection(call.name, args, callHistory)
                 if (blocked != null) {
-                    items[index] = items[index].copy(detail = codeExecuteDetail(args), state = ChatOpState.Failed, output = blocked, durationMs = 0L)
+                    items[index] = items[index].copy(
+                        detail = codeExecuteDetail(args),
+                        state = ChatOpState.Failed,
+                        output = blocked,
+                        durationMs = 0L,
+                        runStatus = RunStatus.ScriptError,
+                    )
                     publishOps(opsId, items)
                     results += AiToolResult(call.id, call.name, blocked, true)
                     return@forEachIndexed
@@ -1351,6 +1365,7 @@ class ChatViewModel(
                         output = outcome.output.take(innerOpOutputLimit(name, outcome.artifact.isNotBlank())),
                         artifact = outcome.artifact.take(120_000),
                         startedAtMs = System.currentTimeMillis(),
+                        runStatus = outcome.effectiveRunStatus(),
                     )
                     items.add(op)
                     publishOps(opsId, items)
@@ -1358,12 +1373,13 @@ class ChatViewModel(
 
                 suspend fun handleInner(name: String, innerArgs: JSONObject): ToolOutcome {
                     val innerTool = repo.codeModeRegistry.tool(name)
-                        ?: return ToolOutcome("unknown_tool: " + name, true)
+                        ?: return ToolOutcome("unknown_tool: " + name, true, runStatus = RunStatus.ToolError)
                     val pseudoCall = AiToolCall(id = "code_inner", name = name, arguments = innerArgs.toString())
                     val blockedInner = checkLoopProtection(name, innerArgs, callHistory) ?: loopState.check(pseudoCall, innerArgs)
                     if (blockedInner != null) {
-                        appendInnerOp(name, innerArgs, opDetail(innerTool, pseudoCall), ToolOutcome(blockedInner, true))
-                        return ToolOutcome(blockedInner, true)
+                        val blockedOutcome = ToolOutcome(blockedInner, true, runStatus = RunStatus.ScriptError)
+                        appendInnerOp(name, innerArgs, opDetail(innerTool, pseudoCall), blockedOutcome)
+                        return blockedOutcome
                     }
                     val summary = opDetail(innerTool, pseudoCall)
                     if (CodeModePolicy.needsApproval(innerTool, innerArgs, trustedTools)) {
@@ -1446,7 +1462,7 @@ class ChatViewModel(
                         throw cancelled
                     } catch (error: Throwable) {
                         Log.w(TOOL_LOG_TAG, "Code Mode 内部工具 $name 执行异常", error)
-                        ToolOutcome("工具 $name 执行失败：" + (error.message ?: "未知原因"), true)
+                        ToolOutcome("工具 $name 执行失败：" + (error.message ?: "未知原因"), true, runStatus = RunStatus.ToolError)
                     }
                     if (innerOutcome.isError) {
                         Log.w(TOOL_LOG_TAG, "Code Mode 内部工具 $name 返回失败：" + innerOutcome.output.take(500))
@@ -1491,7 +1507,7 @@ class ChatViewModel(
                         val summary = opDetail(t, pseudoCall)
                         val blocked = checkLoopProtection(n, a, callHistory) ?: loopState.check(pseudoCall, a)
                         if (blocked != null) {
-                            val blockedOut = ToolOutcome(blocked, true)
+                            val blockedOut = ToolOutcome(blocked, true, runStatus = RunStatus.ScriptError)
                             appendInnerOp(n, a, summary, blockedOut)
                             results[i] = blockedOut
                             return@forEachIndexed
@@ -1522,7 +1538,7 @@ class ChatViewModel(
                                             throw cancelled
                                         } catch (error: Throwable) {
                                             Log.w(TOOL_LOG_TAG, "批量内部工具 $n 执行异常", error)
-                                            ToolOutcome("tool_error\t$n\t" + (error.message ?: "unknown"), true)
+                                            ToolOutcome("tool_error\t$n\t" + (error.message ?: "unknown"), true, runStatus = RunStatus.ToolError)
                                         }
                                     }
                                 }
@@ -1544,7 +1560,7 @@ class ChatViewModel(
                             results[originalIndex] = outcome
                         }
                     }
-                    return results.map { it ?: ToolOutcome("tool_no_result", true) }
+                    return results.map { it ?: ToolOutcome("tool_no_result", true, runStatus = RunStatus.ToolError) }
                 }
 
                 val stageId = args.optString("stage").trim().ifBlank { conversationId }
@@ -1565,17 +1581,18 @@ class ChatViewModel(
                             state = ChatOpState.Done,
                             output = replayOutput,
                             durationMs = 0L,
+                            runStatus = RunStatus.Success,
                         )
                         publishOps(opsId, items)
                         results += AiToolResult(call.id, call.name, replayOutput, false)
-                        recordCallHistory(call.name, args, ToolOutcome(replayOutput, false), callHistory)
+                        recordCallHistory(call.name, args, ToolOutcome(replayOutput, false, runStatus = RunStatus.Success), callHistory)
                         return@forEachIndexed
                     }
                 }
 
                 val tracker = CodeProgressTracker()
                 var decision = CodeSuspendDecision.CONTINUE
-                var outcome: ToolOutcome = ToolOutcome("script_no_output", true)
+                var outcome: ToolOutcome = ToolOutcome("script_no_output", true, runStatus = RunStatus.ToolError)
                 while (decision == CodeSuspendDecision.CONTINUE) {
                     val execution = withContext(Dispatchers.IO) {
                         val bridge: (String, JSONObject) -> ToolOutcome = { name, innerArgs ->
@@ -1600,7 +1617,12 @@ class ChatViewModel(
                         CodeExecutionState.COMPLETED -> {
                             ledger.complete(execution.output)
                             if (execution.visionRefused) throw IllegalStateException(visionRefusalMessage(execution.output))
-                            outcome = ToolOutcome(execution.output, false, execution.media)
+                            outcome = ToolOutcome(
+                                execution.output,
+                                false,
+                                execution.media,
+                                runStatus = execution.runStatus.takeIf { it != RunStatus.Unknown } ?: RunStatus.Success,
+                            )
                             decision = CodeSuspendDecision.CONTINUE
                             break
                         }
@@ -1618,12 +1640,12 @@ class ChatViewModel(
 
                                 CodeSuspendDecision.ABORT -> {
                                     ledger.abort()
-                                    outcome = ToolOutcome("script_aborted", true)
+                                    outcome = ToolOutcome("script_aborted", true, runStatus = RunStatus.Cancelled)
                                     break
                                 }
 
                                 CodeSuspendDecision.REWRITE -> {
-                                    outcome = ToolOutcome(renderSuspensionEvidence(evidence), false)
+                                    outcome = ToolOutcome(renderSuspensionEvidence(evidence), false, runStatus = RunStatus.Cancelled)
                                     break
                                 }
                             }
@@ -1631,20 +1653,24 @@ class ChatViewModel(
 
                         CodeExecutionState.RESOURCE_CRASH -> {
                             ledger.abort()
-                            outcome = ToolOutcome(execution.output, true)
+                            outcome = ToolOutcome(execution.output, true, runStatus = RunStatus.ScriptError)
                             break
                         }
 
                         CodeExecutionState.ABORTED -> {
                             ledger.abort()
-                            outcome = ToolOutcome(execution.output, true)
+                            outcome = ToolOutcome(execution.output, true, runStatus = RunStatus.Cancelled)
                             break
                         }
 
                         CodeExecutionState.FAILED -> {
                             ledger.abort()
                             if (execution.visionRefused) throw IllegalStateException(visionRefusalMessage(execution.output))
-                            outcome = ToolOutcome(execution.output, true)
+                            outcome = ToolOutcome(
+                                execution.output,
+                                true,
+                                runStatus = execution.runStatus.takeIf { it != RunStatus.Unknown } ?: RunStatus.ScriptError,
+                            )
                             break
                         }
                     }
@@ -1659,6 +1685,7 @@ class ChatViewModel(
                     progressPercent = null,
                     durationMs = System.currentTimeMillis() - started,
                     startedAtMs = started,
+                    runStatus = outcome.effectiveRunStatus(),
                 )
                 publishOps(opsId, items)
                 results += AiToolResult(call.id, call.name, outcome.output, outcome.isError, outcome.media)
@@ -1672,6 +1699,7 @@ class ChatViewModel(
                     state = ChatOpState.Failed,
                     output = blockedOuter,
                     durationMs = 0L,
+                    runStatus = RunStatus.ScriptError,
                 )
                 publishOps(opsId, items)
                 results += AiToolResult(call.id, call.name, blockedOuter, true)
@@ -1683,6 +1711,7 @@ class ChatViewModel(
                     state = ChatOpState.Failed,
                     output = loopMessage,
                     durationMs = 0L,
+                    runStatus = RunStatus.ScriptError,
                 )
                 publishOps(opsId, items)
                 results += AiToolResult(call.id, call.name, loopMessage, true)
@@ -1706,6 +1735,7 @@ class ChatViewModel(
                         approval = ChatApproval.Denied,
                         state = ChatOpState.Failed,
                         output = "用户拒绝了这次调用。",
+                        runStatus = RunStatus.Cancelled,
                     )
                     publishOps(opsId, items)
                     results += AiToolResult(call.id, call.name, "用户拒绝了这次调用，请换一种方式。", true)
@@ -1736,7 +1766,7 @@ class ChatViewModel(
                 throw cancelled
             } catch (error: Throwable) {
                 Log.w(TOOL_LOG_TAG, "工具 " + call.name + " 执行异常", error)
-                ToolOutcome("tool_error: " + (error.message ?: "unknown"), true)
+                ToolOutcome("tool_error: " + (error.message ?: "unknown"), true, runStatus = RunStatus.ToolError)
             }
             if (outcome.visionRefused) {
                 // 图片工具因模型不支持多模态看图而拒绝：把原因直接展示给用户，不继续后续调用
@@ -1753,6 +1783,7 @@ class ChatViewModel(
                 durationMs = System.currentTimeMillis() - started,
                 startedAtMs = started,
                 artifact = outcome.artifact.take(120_000),
+                runStatus = outcome.effectiveRunStatus(),
             )
             publishOps(opsId, items)
             results += AiToolResult(call.id, call.name, outcome.output, outcome.isError, outcome.media)

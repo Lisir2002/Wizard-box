@@ -63,6 +63,8 @@ data class ChatOp(
     val approval: ChatApproval? = null,
     /** 可选：数学等工具产出的结构化交互卡片信封（JSON），用于对话流卡片与全屏画布，不进模型上下文 */
     val artifact: String = "",
+    /** 结构化运行状态；旧记录缺省为 Unknown，界面不据此猜错色 */
+    val runStatus: RunStatus = RunStatus.Unknown,
 )
 
 /**

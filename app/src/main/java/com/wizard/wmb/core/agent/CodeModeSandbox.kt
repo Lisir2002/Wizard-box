@@ -1,6 +1,7 @@
 package com.wizard.wmb.core.agent
 
 import com.wizard.wmb.core.agent.multimodal.EncodedMedia
+import com.wizard.wmb.core.model.RunStatus
 import com.wizard.wmb.log.WizardLogger
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,6 +20,8 @@ import org.mozilla.javascript.WrapFactory
 import org.mozilla.javascript.Wrapper
 import java.util.concurrent.atomic.AtomicBoolean
 
+private const val RUN_STATUS_ERROR_PROPERTY = "__wmbRunStatus"
+
 /** 一次 Code Mode 脚本执行的结果 */
 data class CodeExecutionResult(
     val output: String,
@@ -32,6 +35,8 @@ data class CodeExecutionResult(
     val media: List<EncodedMedia> = emptyList(),
     /** 脚本内是否有图片工具因模型不支持多模态看图而拒绝执行 */
     val visionRefused: Boolean = false,
+    /** 结构化运行状态：脚本语法/运行时错误、工具根因失败、超时或取消 */
+    val runStatus: RunStatus = RunStatus.Unknown,
 )
 
 /**
@@ -82,7 +87,12 @@ class CodeModeSandbox(
             return if (summary.isEmpty()) text else text + "\n" + summary
         }
 
-        fun fail(message: String, calls: Int = 0, state: CodeExecutionState = CodeExecutionState.FAILED) =
+        fun fail(
+            message: String,
+            calls: Int = 0,
+            state: CodeExecutionState = CodeExecutionState.FAILED,
+            runStatus: RunStatus = RunStatus.ScriptError,
+        ) =
             CodeExecutionResult(
                 output = if (warnings.isEmpty()) message else message + "\n【脚本静态提示】" + warnings.joinToString("；"),
                 isError = true,
@@ -91,6 +101,7 @@ class CodeModeSandbox(
                 state = state,
                 warnings = warnings,
                 visionRefused = visionRefused,
+                runStatus = runStatus,
             )
 
         var normalized = normalizeCodeModeScript(code)
@@ -102,7 +113,10 @@ class CodeModeSandbox(
         val allToolNames = registry.names.toSet()
         val unknownDot = CodeScriptSupport.findUnknownDotTools(codeOnly, allToolNames)
         if (unknownDot.isNotEmpty()) {
-            return fail(CodeScriptSupport.unknownToolsPreflightMessage(unknownDot, allToolNames))
+            return fail(
+                CodeScriptSupport.unknownToolsPreflightMessage(unknownDot, allToolNames),
+                runStatus = RunStatus.ToolError,
+            )
         }
         val unsupportedHint = CodeScriptSupport.preflightUnsupportedHint(codeOnly)
         if (unsupportedHint != null) {
@@ -146,8 +160,24 @@ class CodeModeSandbox(
                 return Context.toString(argJsonFn.call(cx, scope, scope, arrayOf(value)))
             }
 
-            fun throwScriptErrorAt(cx: Context, scope: Scriptable, message: String, lineNumber: Int): Nothing {
+            fun throwScriptErrorAt(
+                cx: Context,
+                scope: Scriptable,
+                message: String,
+                lineNumber: Int,
+                runStatus: RunStatus = RunStatus.ScriptError,
+            ): Nothing {
                 val err = cx.newObject(scope, "Error", arrayOf<Any?>(message))
+                if (err is Scriptable) {
+                    runCatching {
+                        ScriptableObject.defineProperty(
+                            err,
+                            RUN_STATUS_ERROR_PROPERTY,
+                            runStatus.wire,
+                            ScriptableObject.DONTENUM,
+                        )
+                    }
+                }
                 throw JavaScriptException(err, "codemode.js", lineNumber)
             }
 
@@ -235,7 +265,7 @@ class CodeModeSandbox(
                 val outcome = try {
                     invoke(name, rawArgs)
                 } catch (error: Throwable) {
-                    ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true)
+                    ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true, runStatus = RunStatus.ToolError)
                 } finally {
                     tracker.endToolCall()
                 }
@@ -265,14 +295,14 @@ class CodeModeSandbox(
                         try {
                             batchInvoke.invoke(pendingCalls)
                         } catch (error: Throwable) {
-                            pendingCalls.map { ToolOutcome("批量工具调用异常：" + (error.message ?: "未知原因"), true) }
+                            pendingCalls.map { ToolOutcome("批量工具调用异常：" + (error.message ?: "未知原因"), true, runStatus = RunStatus.ToolError) }
                         }
                     } else {
                         pendingCalls.map { (name, rawArgs) ->
                             try {
                                 invoke(name, rawArgs)
                             } catch (error: Throwable) {
-                                ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true)
+                                ToolOutcome("工具 " + name + " 调用异常：" + (error.message ?: "未知原因"), true, runStatus = RunStatus.ToolError)
                             }
                         }
                     }
@@ -282,7 +312,7 @@ class CodeModeSandbox(
                 pendingIndices.forEachIndexed { k, originalIndex ->
                     val (name, rawArgs) = requests[originalIndex]
                     val outcome = fresh.getOrNull(k)
-                        ?: ToolOutcome("批量调用结果缺失（工具 " + name + "）", true)
+                        ?: ToolOutcome("批量调用结果缺失（工具 " + name + "）", true, runStatus = RunStatus.ToolError)
                     results[originalIndex] = recordFreshOutcome(name, rawArgs, outcome)
                 }
                 return results.map { it ?: ToolOutcome("工具调用无返回", true) }
@@ -406,7 +436,13 @@ class CodeModeSandbox(
                     val name = Context.toString(args?.getOrNull(0)).trim()
                     if (name.isEmpty()) throwScriptError(cx, scope, "工具名不能为空。")
                     if (registry.tool(name) == null) {
-                        throwScriptError(cx, scope, "没有名为 " + name + " 的工具；请先在宿主侧用 code_search 查找，并用 code_describe 查看参数。")
+                        throwScriptErrorAt(
+                            cx,
+                            scope,
+                            "没有名为 " + name + " 的工具；请先在宿主侧用 code_search 查找，并用 code_describe 查看参数。",
+                            0,
+                            RunStatus.ToolError,
+                        )
                     }
                     toolCalls++
                     val rawArgs = Context.toString(args?.getOrNull(1)).ifBlank { "{}" }
@@ -424,7 +460,7 @@ class CodeModeSandbox(
                         // wrapped 脚本 = "(function(){\n" + normalized + "\n})()",归一化行号 +1 即 wrapped 行号
                         val wrappedLine = locateCallLine(name, parsed) + 1
                         val message = failureMessage(name, outcome, parsed) + errorParamHint(name, outcome)
-                        throwScriptErrorAt(cx, scope, message, wrappedLine)
+                        throwScriptErrorAt(cx, scope, message, wrappedLine, outcome.effectiveRunStatus())
                     }
                     return outcomeWrapper(cx, scope, outcome)
                 }
@@ -491,7 +527,13 @@ class CodeModeSandbox(
                     toolCalls++
                     val outcome = runTool(name, parsed)
                     if (outcome.isError) {
-                        throwScriptError(cx, scope, outcome.output.ifBlank { "工具 " + name + " 执行失败" } + errorParamHint(name, outcome))
+                        throwScriptErrorAt(
+                            cx,
+                            scope,
+                            outcome.output.ifBlank { "工具 " + name + " 执行失败" } + errorParamHint(name, outcome),
+                            0,
+                            outcome.effectiveRunStatus(),
+                        )
                     }
                     return outcomeToJs(cx, scope, outcome)
                 }
@@ -742,6 +784,7 @@ class CodeModeSandbox(
                     warnings = warnings,
                     media = collectedMedia.toList(),
                     visionRefused = visionRefused,
+                    runStatus = RunStatus.Success,
                 )
             }
             val limited = if (combined.length > outputCap) {
@@ -762,6 +805,7 @@ class CodeModeSandbox(
                 warnings = warnings,
                 media = collectedMedia.toList(),
                 visionRefused = visionRefused,
+                runStatus = RunStatus.Success,
             )
         } catch (suspended: CodeSuspended) {
             val reason = suspended.reason
@@ -785,6 +829,12 @@ class CodeModeSandbox(
                 state = state,
                 evidence = evidence,
                 warnings = warnings,
+                visionRefused = visionRefused,
+                runStatus = when (state) {
+                    CodeExecutionState.ABORTED -> RunStatus.Cancelled
+                    CodeExecutionState.RESOURCE_CRASH -> RunStatus.ScriptError
+                    else -> RunStatus.Unknown
+                },
             )
         } catch (error: StackOverflowError) {
             tracker.recordCall("__emergency_stack__", JSONObject(), ToolOutcome("递归爆栈", true), false)
@@ -796,7 +846,8 @@ class CodeModeSandbox(
             return fail("内存不足，已紧急中止；请缩小处理范围或拆分脚本。", toolCalls, CodeExecutionState.RESOURCE_CRASH)
                 .copy(evidence = evidence)
         } catch (error: Throwable) {
-            return fail(formatFailure(error, normalized), toolCalls)
+            val rootStatus = runStatusFromThrowable(error) ?: RunStatus.ScriptError
+            return fail(formatFailure(error, normalized), toolCalls, runStatus = rootStatus)
         } finally {
             watchdog.stop()
             SandboxContextFactory.setGuard(null)
@@ -819,6 +870,16 @@ class CodeModeSandbox(
         }
         thread.start()
         return Watchdog(stopped, thread)
+    }
+
+    /** 从宿主工具失败抛出的 JS Error 上读取根因状态；普通脚本异常返回 null（按脚本错误处理） */
+    private fun runStatusFromThrowable(error: Throwable): RunStatus? {
+        val value = (error as? JavaScriptException)?.value ?: return null
+        if (value !is Scriptable) return null
+        val raw = runCatching { ScriptableObject.getProperty(value, RUN_STATUS_ERROR_PROPERTY) }.getOrNull() ?: return null
+        if (raw === Scriptable.NOT_FOUND || raw is Undefined) return null
+        val status = RunStatus.fromWire(raw.toString())
+        return status.takeIf { it != RunStatus.Unknown }
     }
 
     private fun formatFailure(error: Throwable, normalizedCode: String): String {

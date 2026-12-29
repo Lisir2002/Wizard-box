@@ -193,6 +193,13 @@ private fun buildTokens(
         status = if (dark) DarkTokens.status else LightTokens.status,
         data = if (dark) DarkTokens.data else LightTokens.data,
         selection = selectionToneFor(accent, dark),
+        runStatus = deriveRunStatusColors(
+            bg = bg,
+            paper = paper,
+            ink = ink,
+            dark = dark,
+            base = if (dark) DarkRunStatusBase else LightRunStatusBase,
+        ),
     )
 }
 

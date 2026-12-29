@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +54,7 @@ import com.wizard.wmb.core.model.ChatApproval
 import com.wizard.wmb.core.model.ChatOp
 import com.wizard.wmb.core.model.ChatOpKind
 import com.wizard.wmb.core.model.ChatOpState
+import com.wizard.wmb.core.model.RunStatus
 import com.wizard.wmb.core.agent.TodoList
 import com.wizard.wmb.core.agent.TodoResolver
 import com.wizard.wmb.core.agent.WebSearchCard
@@ -65,8 +67,8 @@ import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardShape
 import com.wizard.wmb.ui.theme.WizardSpace
 import com.wizard.wmb.ui.theme.WizardType
-import com.wizard.wmb.ui.theme.dangerColor
-import com.wizard.wmb.ui.theme.successColor
+import com.wizard.wmb.ui.theme.progressColor
+import com.wizard.wmb.ui.theme.warningColor
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -267,9 +269,20 @@ internal fun ToolDetailSheet(
                             op.approval != ChatApproval.Pending,
                     )
                 } else {
+                    val responseAccent = if (op.state == ChatOpState.Failed) {
+                        val status = op.visualRunStatus()
+                        if (status == RunStatus.ToolError || status == RunStatus.ScriptError || status == RunStatus.Timeout) {
+                            t.runStatus.tone(status).fg
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
                     DetailCodeBlock(
                         text = response,
-                        color = if (op.state == ChatOpState.Failed) t.dangerColor else t.textPrimary,
+                        color = t.textPrimary,
+                        accent = responseAccent,
                     )
                 }
             }
@@ -582,15 +595,23 @@ private fun DetailField(label: String, value: String) {
 }
 
 @Composable
-private fun DetailCodeBlock(text: String, color: Color) {
+private fun DetailCodeBlock(text: String, color: Color, accent: Color? = null) {
     val t = LocalTokens.current
     val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = Modifier
+    val container = if (accent != null) {
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(lerp(t.bgFill, accent, 0.07f))
+            .border(1.dp, accent.copy(alpha = 0.26f), shape)
+    } else {
+        Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(t.bgFill)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+    }
+    Box(
+        modifier = container.padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         SelectionContainer {
             Text(
@@ -649,30 +670,45 @@ private fun EmptyHint(
 private fun StatusChip(op: ChatOp) {
     val t = LocalTokens.current
     val waiting = op.approval == ChatApproval.Pending
-    val (text, color) = when {
-        waiting -> "等待确认" to t.textSecondary
-        op.state == ChatOpState.Done -> "已完成" to t.successColor
-        op.state == ChatOpState.Generating -> opStatusText(op) to t.textSecondary
-        op.state == ChatOpState.Running -> opStatusText(op) to t.textSecondary
-        else -> "失败" to t.dangerColor
+    val active = op.state == ChatOpState.Running || op.state == ChatOpState.Generating
+    val visualStatus = op.visualRunStatus()
+    val tone = t.runStatus.tone(visualStatus)
+    val text: String
+    val color: Color
+    val background: Color
+    val icon: androidx.compose.ui.graphics.vector.ImageVector?
+    when {
+        waiting -> {
+            text = "等待确认"
+            color = t.warningColor
+            background = t.status.warningFill
+            icon = WizardIcons.warning
+        }
+
+        active -> {
+            text = opStatusText(op)
+            color = t.progressColor
+            background = t.status.progressFill
+            icon = null
+        }
+
+        else -> {
+            text = runStatusLabel(visualStatus, doneAsCompleted = op.state == ChatOpState.Done)
+            color = tone.fg
+            background = tone.fill
+            icon = runStatusIcon(visualStatus)
+        }
     }
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(t.bgFill)
+            .background(background)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
-            waiting -> Icon(
-                imageVector = WizardIcons.warning,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(12.dp),
-            )
-
-            op.state == ChatOpState.Done -> Icon(
-                imageVector = WizardIcons.check,
+            waiting || op.state == ChatOpState.Done -> Icon(
+                imageVector = icon ?: runStatusIcon(visualStatus),
                 contentDescription = null,
                 tint = color,
                 modifier = Modifier.size(12.dp),
@@ -685,7 +721,7 @@ private fun StatusChip(op: ChatOp) {
             )
 
             else -> Icon(
-                imageVector = WizardIcons.warning,
+                imageVector = icon ?: runStatusIcon(visualStatus),
                 contentDescription = null,
                 tint = color,
                 modifier = Modifier.size(12.dp),

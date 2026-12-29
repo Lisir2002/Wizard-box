@@ -112,6 +112,7 @@ import com.wizard.wmb.linux.MemoryDbProvision
 import com.wizard.wmb.linux.adb.AdbDeviceManager
 import com.wizard.wmb.linux.qemu.PortHostPortPolicy
 import com.wizard.wmb.log.WizardLogger
+import com.wizard.wmb.core.model.RunStatus
 import com.wizard.wmb.core.model.WorkspaceDefaults
 import com.wizard.wmb.linux.MemoryDbRuntime
 import com.wizard.wmb.linux.WorkspaceContext
@@ -292,16 +293,19 @@ class AgentToolHost(
     private suspend fun runShellInVm(command: String): ToolOutcome {
         val reporter = currentCoroutineContext()[ToolProgressReporter]
         var result = execInVm(command, 120_000L).getOrElse { error ->
+            val message = error.message ?: error.javaClass.simpleName
             return ToolOutcome(
-                "虚拟机命令执行失败：" + (error.message ?: error.javaClass.simpleName) +
+                "虚拟机命令执行失败：" + message     +
                     "\n提示：先在「Linux 环境」页确认虚拟机状态，再重试。",
                 true,
+                runStatus = timeoutStatusIfTimeoutText(message),
             )
         }
         result.failure?.let { failure ->
             return ToolOutcome(
                 "虚拟机命令执行失败：" + failure + if (result.output.isNotBlank()) "\n" + result.output.take(1_500) else "",
                 true,
+                runStatus = timeoutStatusIfTimeoutText(failure),
             )
         }
         var extraNote = ""
@@ -358,7 +362,15 @@ class AgentToolHost(
                 "请把完整输出重定向到临时目录 logs/ 下的文件，再用 extract_data、search_files、grep 或 read_file 分页读取"
             },
         )
-        return ToolOutcome(output = prefix + clipped, isError = result.exitCode != 0)
+        return ToolOutcome(
+            output = prefix + clipped,
+            isError = result.exitCode != 0,
+            runStatus = when {
+                result.exitCode == 0 -> RunStatus.Success
+                result.exitCode == -1 -> RunStatus.Timeout
+                else -> RunStatus.ScriptError
+            },
+        )
     }
 
     /** 在 QEMU Guest 内执行非交互 shell 命令；必要时自动启动虚拟机 */
@@ -1312,6 +1324,10 @@ class AgentToolHost(
         onChunk: (suspend (String) -> Unit)? = null,
     ): Result<VmCommandResult> = execInVm(command, timeoutMs, 512_000, onChunk)
 
+    /** 仅用于把虚拟机/网络层明确的超时描述归类为 Timeout；其余失败保持 ToolError */
+    private fun timeoutStatusIfTimeoutText(text: String): RunStatus =
+        if (text.contains("超时")) RunStatus.Timeout else RunStatus.ToolError
+
     private fun vmFailureText(result: Result<VmCommandResult>): String? {
         result.exceptionOrNull()?.let { return it.message ?: it.javaClass.simpleName }
         val value = result.getOrNull() ?: return "没有返回执行结果"
@@ -1324,7 +1340,11 @@ class AgentToolHost(
         successPrefix: String = "",
     ): ToolOutcome {
         vmFailureText(result)?.let { failure ->
-            return ToolOutcome("虚拟机内 $label 失败：$failure\n提示：请在「Linux 环境」页确认虚拟机状态与系统镜像。", true)
+            return ToolOutcome(
+                "虚拟机内 $label 失败：$failure\n提示：请在「Linux 环境」页确认虚拟机状态与系统镜像。",
+                true,
+                runStatus = timeoutStatusIfTimeoutText(failure),
+            )
         }
         val value = result.getOrThrow()
         val clean = com.wizard.wmb.core.agent.ApkOutputSupport.stripControlCodes(value.output).ifEmpty { "（没有输出）" }
@@ -1337,6 +1357,11 @@ class AgentToolHost(
                 hint = "可在虚拟机内查看 /var/log 或重新执行 apk_tool(action='check') 诊断",
             ),
             isError = value.exitCode != 0,
+            runStatus = when {
+                value.exitCode == 0 -> RunStatus.Success
+                value.exitCode == -1 -> RunStatus.Timeout
+                else -> RunStatus.ScriptError
+            },
         )
     }
 
@@ -1351,7 +1376,7 @@ class AgentToolHost(
         val startedAt = System.currentTimeMillis()
         val result = vmApkExec(com.wizard.wmb.core.agent.ApkEnvProbe.buildScript(tokens), 30_000L)
         vmFailureText(result)?.let { failure ->
-            return ToolOutcome("虚拟机环境快检失败：$failure", true)
+            return ToolOutcome("虚拟机环境快检失败：$failure", true, runStatus = timeoutStatusIfTimeoutText(failure))
         }
         val value = result.getOrThrow()
         val elapsed = System.currentTimeMillis() - startedAt
@@ -1362,11 +1387,13 @@ class AgentToolHost(
             return ToolOutcome(
                 "虚拟机环境快检未完成（退出码 " + value.exitCode + "，" + reason + "，耗时 " + elapsed + "ms），以下仅为部分输出不可当作完整结论：\n" + clean.takeLast(1_200),
                 true,
+                runStatus = if (value.exitCode == -1) RunStatus.Timeout else RunStatus.ScriptError,
             )
         }
         return ToolOutcome(
             "执行环境：QEMU 虚拟机（qemu-vm，持久 system.ext4 + OpenRC）\n" +
                 com.wizard.wmb.core.agent.ApkEnvProbe.formatSummary(clean, hostProcesses = emptyList(), elapsedMs = elapsed),
+            runStatus = RunStatus.Success,
         )
     }
 

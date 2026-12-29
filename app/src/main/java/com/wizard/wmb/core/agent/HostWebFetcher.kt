@@ -1,5 +1,6 @@
 package com.wizard.wmb.core.agent
 
+import com.wizard.wmb.core.model.RunStatus
 import com.wizard.wmb.core.agent.grounding.WebPageParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -113,7 +114,7 @@ object HostWebFetcher {
         } catch (error: CancellationException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            ToolOutcome("抓取 $cleaned 失败：请求超时（${READ_TIMEOUT_SECONDS} 秒内无响应）", true)
+            ToolOutcome("抓取 $cleaned 失败：请求超时（${READ_TIMEOUT_SECONDS} 秒内无响应）", true, runStatus = RunStatus.Timeout)
         } catch (error: UnknownHostException) {
             ToolOutcome("抓取 $cleaned 失败：无法解析主机名：$cleaned", true)
         } catch (error: SSLException) {

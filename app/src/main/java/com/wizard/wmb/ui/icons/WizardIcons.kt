@@ -244,6 +244,18 @@ object WizardIcons {
         lineTo(19f, 6.5f)
     }
 
+    val code = lineIcon("code") {
+        moveTo(8.5f, 7f)
+        lineTo(4f, 12f)
+        lineTo(8.5f, 17f)
+        moveTo(15.5f, 7f)
+        lineTo(20f, 12f)
+        lineTo(15.5f, 17f)
+        moveTo(13.5f, 5f)
+        lineTo(10.5f, 19f)
+    }
+
+
     val close = lineIcon("close") {
         moveTo(6f, 6f)
         lineTo(18f, 18f)

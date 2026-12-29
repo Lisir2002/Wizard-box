@@ -5,6 +5,7 @@ import com.wizard.wmb.core.model.ChatBlock
 import com.wizard.wmb.core.model.ChatMessage
 import com.wizard.wmb.core.model.ChatOp
 import com.wizard.wmb.core.model.ChatOpState
+import com.wizard.wmb.core.model.RunStatus
 import com.wizard.wmb.core.model.ChatRole
 
 /**
@@ -52,6 +53,7 @@ internal object ConversationRecovery {
             progress = "",
             progressPercent = null,
             output = text,
+            runStatus = RunStatus.Cancelled,
         )
     }
 

@@ -7,6 +7,7 @@ import com.wizard.wmb.core.agent.multimodal.SlicePlan
 import com.wizard.wmb.core.agent.video.VideoFramePlan
 import com.wizard.wmb.core.model.AiToolSpec
 import com.wizard.wmb.core.model.ChatOpKind
+import com.wizard.wmb.core.model.RunStatus
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -26,7 +27,16 @@ data class ToolOutcome(
     val visionRefused: Boolean = false,
     /** 可选：结构化交互产物（如图表/几何/公式/校验卡片的 JSON 信封），仅用于界面展示，不进模型上下文。 */
     val artifact: String = "",
-)
+    /** 结构化运行状态；未显式设置时按 isError 回退（成功/工具错误），不靠输出文本猜测 */
+    val runStatus: RunStatus = RunStatus.Unknown,
+) {
+    /** 解析最终状态：显式状态优先，旧的无状态结果按 isError 回退 */
+    fun effectiveRunStatus(): RunStatus = when {
+        runStatus != RunStatus.Unknown -> runStatus
+        isError -> RunStatus.ToolError
+        else -> RunStatus.Success
+    }
+}
 
 /**
  * 一个可被模型调用的工具。
