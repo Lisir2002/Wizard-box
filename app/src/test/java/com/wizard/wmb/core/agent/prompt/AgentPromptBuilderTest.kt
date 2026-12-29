@@ -41,7 +41,7 @@ class AgentPromptBuilderTest {
         val staticText = prompt.staticText
         val dynamicText = prompt.dynamicText
 
-        listOf("身份定位", "目标与完成标准", "编排与工具策略", "上下文与记忆规则", "安全护栏", "升级兜底", "回复契约")
+        listOf("身份定位", "目标与完成标准", "编排与工具策略", "上下文与记忆规则", "日常场景行为规范", "安全护栏", "升级兜底", "回复契约")
             .forEach { title -> assertTrue("缺少静态区块：$title", staticText.contains("## $title")) }
         listOf("用户自定义指令", "工作区规则", "当前任务清单", "相关长期记忆", "扩展模块上下文", "运行信息")
             .forEach { title -> assertTrue("缺少动态区块：$title", dynamicText.contains("### $title")) }
@@ -170,12 +170,12 @@ class AgentPromptBuilderTest {
     fun 七段式静态区块顺序稳定且在预算内() {
         val prompt = AgentPromptBuilder().build(fullContext())
         val ids = prompt.sectionIds
-        val ordered = listOf("identity", "goal", "orchestration", "context-memory", "safety", "escalation", "response")
+        val ordered = listOf("identity", "goal", "orchestration", "context-memory", "behavior-spec", "safety", "escalation", "response")
         ordered.forEach { id -> assertTrue("缺少静态区块：$id", ids.contains(id)) }
         for (i in 1 until ordered.size) {
             assertTrue(ids.indexOf(ordered[i - 1]) < ids.indexOf(ordered[i]))
         }
-        assertTrue("static=${prompt.staticChars} dynamic=${prompt.dynamicChars}", prompt.staticChars <= 6_000)
+        assertTrue("static=${prompt.staticChars} dynamic=${prompt.dynamicChars}", prompt.staticChars <= 15_000)
         assertTrue("static=${prompt.staticChars} dynamic=${prompt.dynamicChars}", prompt.dynamicChars <= 5_000)
         assertFalse(prompt.staticText.contains("mimo-v2.6-flash"))
         assertFalse(prompt.staticText.contains("2026-12-17"))

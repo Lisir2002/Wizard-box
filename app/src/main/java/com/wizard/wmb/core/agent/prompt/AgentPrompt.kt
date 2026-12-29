@@ -90,7 +90,7 @@ interface PromptContributor {
  */
 class AgentPromptBuilder(
     private val contributors: List<PromptContributor> = AgentPromptContributors.defaults(),
-    private val staticBudgetChars: Int = 6000,
+    private val staticBudgetChars: Int = 15000,
     private val dynamicBudgetChars: Int = 5000,
 ) {
 
