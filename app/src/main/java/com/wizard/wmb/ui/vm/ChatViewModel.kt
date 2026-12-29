@@ -368,6 +368,8 @@ class ChatViewModel(
 
     private var job: Job? = null
     private var ticker: Job? = null
+    /** 本轮对话令牌：runRounds 开始时登记到屏幕管理器，finishLive/stop/异常/取消/onCleared 统一注销。 */
+    private var activeTurnToken: String? = null
     private var liveMessageId: String? = null
     private var liveCreatedAt = 0L
     private var liveModel = ""
@@ -508,6 +510,7 @@ class ChatViewModel(
 
         liveMessageId = assistantId
         liveUserMessageId = userMessage.id
+        activeTurnToken = UUID.randomUUID().toString()
         liveProvider = active.provider
         liveCreatedAt = now
         liveModel = active.model
@@ -573,11 +576,22 @@ class ChatViewModel(
         return true
     }
 
-    /** 停止生成：取消请求，已流出的部分保留并标记「已停止」；同时撤销当前对话的屏幕会话授权 */
+    /**
+     * 停止生成：取消请求，已流出的部分保留并标记「已停止」。
+     * 同时走统一的轮次收尾：暂停后台采样、清空本轮采样图像与临时 PNG；
+     * 本轮范围授权立即撤销，对话页面/工作区授权保留并等待下一轮自动恢复。
+     */
     fun stop() {
-        repo.adbDeviceManager.stopScreenForConversation(conversationId)
+        cleanupTurnScreen("用户停止了本轮生成")
         if (!_uiState.value.generating) return
         job?.cancel(CancellationException("用户已停止生成"))
+    }
+
+    /** 统一的轮次收尾入口：finishLive / stop / 异常 / 取消 / onCleared 都必须经过这里（幂等）。 */
+    private fun cleanupTurnScreen(reason: String) {
+        val token = activeTurnToken ?: return
+        activeTurnToken = null
+        repo.adbDeviceManager.endScreenTurn(workspaceId, conversationId, token, reason)
     }
 
     /**
@@ -676,6 +690,9 @@ class ChatViewModel(
      * 轮数到上限就收尾，避免模型绕圈。
      */
     private suspend fun runRounds(provider: AiProvider, model: String, initialHistory: List<ChatMessage>) {
+        // 本轮开始即登记轮次令牌：可跨轮授权自动恢复后台采样，本轮授权则只在本轮有效
+        val turnToken = activeTurnToken ?: throw CancellationException("本轮已停止")
+        repo.adbDeviceManager.beginScreenTurn(workspaceId, conversationId, turnToken)
         // 整个回答过程中已经发生的工具往返都要带给模型，不能只保留最后一轮
         val toolRounds = mutableListOf<AiToolRound>()
         val callHistory = mutableMapOf<String, CallHistory>()
@@ -2210,6 +2227,8 @@ class ChatViewModel(
         com.wizard.wmb.data.ConversationRecovery.closeInterruptedOps(blocks)
 
     private fun finishLive(stopped: Boolean, failure: String?) {
+        // 无论正常完成、停止、失败还是取消，都先清理本轮屏幕采样图像/暂停采样/处理授权到期
+        cleanupTurnScreen(if (stopped) "本轮已停止" else "本轮回答结束")
         ticker?.cancel()
         ticker = null
         job = null
@@ -2311,6 +2330,13 @@ class ChatViewModel(
     }
 
     override fun onCleared() {
+        // 对话页销毁：结束本轮采样并清理；只撤销属于本页的「对话页面」授权，工作区授权不被误撤
+        cleanupTurnScreen("对话页退出")
+        repo.adbDeviceManager.closeConversationScreen(
+            workspaceId = workspaceId,
+            conversationId = conversationId,
+            reason = "对话页已退出，屏幕授权已撤销",
+        )
         ticker?.cancel()
         ticker = null
         pendingApproval?.let { if (!it.isCompleted) it.complete(false) }

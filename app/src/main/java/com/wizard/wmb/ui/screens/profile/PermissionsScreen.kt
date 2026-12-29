@@ -187,10 +187,12 @@ internal fun PermissionsScreen(repo: Repository, onBack: () -> Unit) {
                     }
                     Spacer(Modifier.width(8.dp))
                     WizardSwitch(
+                        // 确认前开关保持关闭：只有用户点「同意并开启」且 ADB 写入校验成功后才显示已开启
                         checked = wechatA11yOn,
-                        enabled = !wechatA11yBusy,
+                        enabled = !wechatA11yBusy && !showWechatA11yConfirm,
                         onCheckedChange = { checked ->
                             if (checked) {
+                                // 只弹确认说明，不提前写入系统无障碍设置
                                 if (!wechatA11yOn) showWechatA11yConfirm = true
                             } else {
                                 applyWechatA11y(false)
@@ -284,6 +286,7 @@ internal fun PermissionsScreen(repo: Repository, onBack: () -> Unit) {
                     text = "同意并开启",
                     style = WizardButtonStyle.Primary,
                     onClick = {
+                        // 仅在用户明确确认后才真正写入系统无障碍设置；成功后由 applyWechatA11y 刷新开关
                         showWechatA11yConfirm = false
                         applyWechatA11y(true)
                     },
@@ -404,6 +407,14 @@ private val PermissionsHelp = HelpContent(
         HelpSection(
             heading = "微信兼容读取（无障碍）",
             body = "可选敏感权限，默认关闭，需用户主动确认后才通过本机 ADB 写入系统无障碍列表。仅监听微信 com.tencent.mm，用于读取微信界面节点与坐标，避免截图估算；仅本机处理、不上传、不用于支付或密码页面。服务类名使用系统同名 SelectToSpeakService 以兼容微信节点访问；关闭时只移除本应用组件并解绑服务，保留其他无障碍服务。",
+        ),
+        HelpSection(
+            heading = "屏幕自动化授权与采样清理",
+            body = "模型调用 device 的屏幕查看/操作动作时，会先在聊天页弹出确认窗，由你选择权限档（仅查看/可操作）、画面流采样方式与权限生效范围三档：本轮对话（默认，仅当前这一轮有效，本轮结束自动撤销授权、停止采样、删除本轮采样图像、恢复输入法并取消通知，下一轮重新申请）；对话页面（当前对话页内跨多轮有效，每轮结束仍删除本轮采样图像并暂停采样，下一轮授权仍有效时自动恢复，离开对话页自动撤销）；本工作区（当前工作区内跨对话页复用，无需重复弹窗，切换工作区、断开连接、关闭设备控制、手动停止或重启应用后失效）。在用户点确认前不会抓帧、不会开启输入法、不会启动采样或发送通知栏通知；等待确认阶段不打扰通知栏。每轮对话结束（正常完成、停止、失败、取消）都会自动删除本轮采样图像（内存帧缓存与工作区临时 PNG）并暂停后台采样；只清理屏幕采样图，不影响用户上传附件、正常生成图片或历史附件。所有授权仅存内存，不落盘。",
+        ),
+        HelpSection(
+            heading = "微信兼容读取的确认顺序",
+            body = "权限管理页的微信兼容读取开关点击开启时只会弹出确认说明，确认前开关保持关闭且不会调用 ADB 写入系统无障碍设置；点「取消」保持关闭，点「同意并开启」并写入校验成功后才刷新为已开启。关闭时只移除本应用组件并解绑服务，保留其他无障碍服务。",
         ),
         HelpSection(
             heading = "隐私保护",

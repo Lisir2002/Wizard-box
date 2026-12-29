@@ -144,7 +144,7 @@ class AdbDeviceManager(
     private var discoveryRefreshPending: Boolean = false
     private var discoveryRefreshJob: Job? = null
 
-    // ---- 屏幕查看 / 操作会话（当前对话内有效，全部仅存内存） ----
+    // ---- 屏幕查看 / 操作会话（三档范围：本轮对话 / 对话页面 / 本工作区；全部仅存内存） ----
 
     private val encoder = AndroidImageEncoder()
     private val requestSeq = AtomicLong(0)
@@ -157,6 +157,10 @@ class AdbDeviceManager(
 
     private var screenGrant: ScreenGrant? = null
     private var pendingScreen: PendingScreenAccess? = null
+    /** 每个对话当前有效轮次的令牌；轮次结束后移除，避免上一轮迟到的回调影响新一轮。 */
+    private val activeTurns = HashMap<String, String>()
+    /** 最近一次轮次结束清理屏幕采样图像的时间戳；新一轮开始或授权撤销时清零。 */
+    private var turnClearedAtMs: Long = 0L
     private var uiSnapshot: UiSnapshot? = null
     private var uiSnapshotConversationId: String? = null
     private val recentFrames = ArrayDeque<CapturedFrame>()
@@ -189,6 +193,7 @@ class AdbDeviceManager(
         val mode: ScreenAccessMode,
         val streamMode: ScreenStreamMode,
         val reason: String = "",
+        val scope: ScreenGrantScope = ScreenGrantScope.TURN,
     )
 
     private sealed interface ScreenAccessOutcome {
@@ -1241,17 +1246,246 @@ class AdbDeviceManager(
         }
     }
 
-    // ---- 屏幕授权确认、撤销与状态 ----
+    // ---- 屏幕授权确认、轮次生命周期、撤销与状态 ----
+
+    /**
+     * 新一轮对话开始：登记轮次令牌；若授权范围可跨轮（对话页面 / 本工作区），
+     * 更新轮次令牌并自动恢复后台采样（工作区范围同时绑定当前实际对话），同时清掉上一轮残留采样图。
+     * 「本轮对话」授权不会跨轮继承；发现遗留的本轮授权或跨工作区授权立即撤销。
+     */
+    fun beginScreenTurn(workspaceId: String, conversationId: String, turnToken: String) {
+        if (workspaceId.isBlank() || conversationId.isBlank() || turnToken.isBlank()) return
+        var staleGrant: ScreenGrant? = null
+        var resumed: ScreenGrant? = null
+        synchronized(screenLock) {
+            activeTurns[conversationId] = turnToken
+            val g = screenGrant
+            if (g != null) {
+                if (g.workspaceId != workspaceId) {
+                    staleGrant = g
+                } else when (g.scope) {
+                    ScreenGrantScope.TURN -> {
+                        // 本轮授权不允许跨轮保留
+                        if (g.turnToken != turnToken || g.ownerConversationId != conversationId || g.conversationId != conversationId) {
+                            staleGrant = g
+                        }
+                    }
+                    ScreenGrantScope.CONVERSATION, ScreenGrantScope.WORKSPACE -> {
+                        val next = ScreenGrantPolicy.resumeGrantForTurn(g, workspaceId, conversationId, turnToken)
+                        if (next != null) {
+                            screenGrant = next
+                            resumed = next
+                        } else if (g.conversationId == conversationId || g.ownerConversationId == conversationId) {
+                            staleGrant = g
+                        }
+                    }
+                }
+            }
+        }
+        if (staleGrant != null) {
+            revokeScreenInternal(null, "切换工作区或授权已过期，屏幕会话已结束；可重新发起权限申请")
+        }
+        val activeGrant = resumed
+        if (activeGrant != null) {
+            clearFrameCache()
+            cleanupScreenTempFiles(activeGrant.workspaceId)
+            synchronized(screenLock) {
+                if (screenGrant == activeGrant) {
+                    uiSnapshot = null
+                    uiSnapshotConversationId = null
+                    turnClearedAtMs = 0L
+                    syncScreenStateLocked { cur ->
+                        cur.copy(lastFrameAtMs = 0L, frameCount = 0, lastError = null)
+                    }
+                }
+            }
+            resumeBackgroundSampling(activeGrant)
+        }
+    }
+
+    /**
+     * 一轮对话结束（正常完成、停止、失败、取消或离开页面）统一收尾：
+     * - 取消本轮仍待确认的屏幕权限请求；
+     * - 暂停/停止后台采样、清空内存帧缓存与工作区临时 PNG、清理 UI 快照和屏幕错误状态；
+     * - 恢复可能仍在使用的内置输入法；
+     * - 本轮范围授权立即撤销并取消通知；对话页面/工作区范围保留授权但进入等待下一轮状态并更新通知。
+     */
+    fun endScreenTurn(
+        workspaceId: String,
+        conversationId: String,
+        turnToken: String,
+        reason: String = "本轮对话结束",
+    ) {
+        var pendingToCancel: PendingScreenAccess? = null
+        var cleanupNeeded = false
+        var shouldRevokeTurn = false
+        var shouldPausePersistent = false
+        var hadIme = false
+        var savedIme: String? = null
+        var imeConv: String? = null
+        var imeWs: String? = null
+        synchronized(screenLock) {
+            val registered = activeTurns[conversationId]
+            if (registered != null && turnToken.isNotBlank() && registered != turnToken) {
+                // 上一轮迟到的收尾不能影响正在进行的新一轮
+                return
+            }
+            if (registered != null) activeTurns.remove(conversationId)
+            val p = pendingScreen
+            if (p != null && p.request.conversationId == conversationId && p.workspaceId == workspaceId) {
+                pendingToCancel = p
+                pendingScreen = null
+            }
+            val g = screenGrant
+            when (ScreenGrantPolicy.turnEndAction(g, workspaceId, conversationId)) {
+                ScreenTurnEndAction.REVOKE -> {
+                    cleanupNeeded = true
+                    shouldRevokeTurn = true
+                    screenGrant = null
+                    turnClearedAtMs = 0L
+                    uiSnapshot = null
+                    uiSnapshotConversationId = null
+                }
+                ScreenTurnEndAction.PAUSE -> {
+                    cleanupNeeded = true
+                    shouldPausePersistent = true
+                    if (g != null) screenGrant = g.copy(turnToken = "")
+                    turnClearedAtMs = System.currentTimeMillis()
+                    uiSnapshot = null
+                    uiSnapshotConversationId = null
+                }
+                ScreenTurnEndAction.NONE -> Unit
+            }
+            if (imeSessionActive && imeConversationId == conversationId) {
+                hadIme = true
+                savedIme = savedImeComponent
+                imeConv = imeConversationId
+                imeWs = workspaceId
+                imeSessionActive = false
+                imeConversationId = null
+                savedImeComponent = null
+            }
+            if (cleanupNeeded || pendingToCancel != null || hadIme) {
+                syncScreenStateLocked { cur ->
+                    if (cleanupNeeded || shouldRevokeTurn) {
+                        cur.copy(lastFrameAtMs = 0L, frameCount = 0, lastError = null)
+                    } else {
+                        cur
+                    }
+                }
+            }
+        }
+        pendingToCancel?.deferred?.complete(
+            ScreenDecision(
+                false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND,
+                "$reason，该屏幕授权请求已取消；可重新发起权限申请。",
+            ),
+        )
+        if (cleanupNeeded) {
+            stopBackgroundSampling()
+            clearFrameCache()
+            cleanupScreenTempFiles(workspaceId)
+            screenLiveLine = null
+        }
+        if (hadIme || (shouldRevokeTurn && WizardImeBridge.hasActiveToken())) {
+            restoreImeAfterScreenSession(
+                workspaceId = imeWs ?: workspaceId,
+                conversationId = imeConv ?: conversationId,
+                savedIme = savedIme,
+                hadIme = hadIme,
+            )
+        }
+        if (cleanupNeeded) {
+            synchronized(screenLock) {
+                // 刷新暂停后的通知/状态；撤销时 activeMode 已为 NONE，会取消通知
+                syncScreenStateLocked()
+            }
+        }
+    }
+
+    /** 停止生成等旧入口：按当前激活轮次走统一轮次收尾，不再直接撤销持久范围授权。 */
+    fun stopScreenForConversation(conversationId: String, reason: String = "停止生成，本轮屏幕采样已结束") {
+        endScreenTurnForConversation(conversationId, reason)
+    }
+
+    /** 按对话结束当前轮次：尽力找到该对话的活动轮次令牌与工作区后执行统一收尾。 */
+    fun endScreenTurnForConversation(conversationId: String, reason: String = "本轮对话结束") {
+        var workspaceId: String? = null
+        var token: String? = null
+        synchronized(screenLock) {
+            token = activeTurns[conversationId]
+            val g = screenGrant
+            workspaceId = when {
+                g != null && (g.conversationId == conversationId || g.ownerConversationId == conversationId) -> g.workspaceId
+                pendingScreen?.request?.conversationId == conversationId -> pendingScreen?.workspaceId
+                else -> null
+            }
+        }
+        if (token == null && workspaceId == null) return
+        endScreenTurn(workspaceId ?: runtime.activeWorkspaceId, conversationId, token ?: "", reason)
+    }
+
+    /**
+     * 离开/销毁对话页：先结束该页可能仍在进行的轮次，再只撤销属于该页的「对话页面」授权；
+     * 工作区授权保留（仅暂停采样并更新状态），不会误撤其他对话或工作区授权。
+     */
+    fun closeConversationScreen(workspaceId: String, conversationId: String, reason: String = "对话页已退出，屏幕授权已撤销") {
+        val token = synchronized(screenLock) { activeTurns[conversationId] }
+        if (token != null) endScreenTurn(workspaceId, conversationId, token, reason)
+        cancelPendingForConversation(conversationId, reason)
+        val action = synchronized(screenLock) {
+            ScreenGrantPolicy.conversationCloseAction(screenGrant, workspaceId, conversationId)
+        }
+        when (action) {
+            ScreenConversationCloseAction.REVOKE -> {
+                revokeScreenInternal(
+                    onlyConversation = conversationId,
+                    reason = reason,
+                    onlyScope = ScreenGrantScope.CONVERSATION,
+                    ownerConversationId = conversationId,
+                )
+            }
+            ScreenConversationCloseAction.KEEP_WORKSPACE,
+            ScreenConversationCloseAction.NONE -> {
+                restoreImeAsync(workspaceId, conversationId, reason)
+            }
+        }
+    }
+
+    /** 切换工作区：屏幕授权仅存内存且绑定工作区，切换即失效并清理干净。 */
+    fun onWorkspaceSwitched(reason: String = "切换工作区，屏幕会话已失效") {
+        revokeScreenInternal(null, reason)
+    }
+
+    private fun cancelPendingForConversation(conversationId: String, reason: String) {
+        var pending: PendingScreenAccess? = null
+        synchronized(screenLock) {
+            val p = pendingScreen
+            if (p != null && p.request.conversationId == conversationId) {
+                pending = p
+                pendingScreen = null
+                syncScreenStateLocked()
+            }
+        }
+        pending?.deferred?.complete(
+            ScreenDecision(
+                false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND,
+                "$reason，该屏幕授权请求已取消；可重新发起权限申请。",
+            ),
+        )
+    }
 
     /**
      * 用户在确认弹窗/设备控制页上做出选择。返回 false 表示该请求已失效（例如已超时、已被拒绝或设备已断开）。
-     * 允许时按用户选择的权限档与采样方式立即生效；允许「仅查看」只会授予查看权限，不会自动升级为可操作。
+     * 允许时按用户选择的权限档、采样方式与生效范围立即生效；确认前不会抓帧、开启输入法、启动采样或发通知。
+     * 允许「仅查看」只会授予查看权限，不会自动升级为可操作。
      */
     fun respondScreenAccess(
         requestId: Long,
         allow: Boolean,
         mode: ScreenAccessMode,
         streamMode: ScreenStreamMode,
+        scope: ScreenGrantScope? = null,
     ): Boolean {
         var pending: PendingScreenAccess? = null
         var newGrant: ScreenGrant? = null
@@ -1264,21 +1498,29 @@ class AdbDeviceManager(
             if (allow && mode != ScreenAccessMode.NONE && _state.value.enabled) {
                 val previous = screenGrant
                 oldGrant = previous
+                val activeToken = activeTurns[p.request.conversationId]?.takeIf { it.isNotBlank() }
+                    ?: p.request.turnToken.takeIf { it.isNotBlank() }.orEmpty()
                 val g = ScreenGrant(
                     conversationId = p.request.conversationId,
                     workspaceId = p.workspaceId,
                     mode = mode,
                     streamMode = streamMode,
                     grantedAtMs = System.currentTimeMillis(),
+                    scope = ScreenGrantPolicy.resolveScope(p.request, scope),
+                    ownerConversationId = p.request.conversationId,
+                    turnToken = activeToken,
                 )
                 screenGrant = g
                 newGrant = g
-                if (previous == null || previous.conversationId != g.conversationId) {
+                turnClearedAtMs = 0L
+                if (previous == null || previous.conversationId != g.conversationId ||
+                    previous.workspaceId != g.workspaceId || previous.scope != g.scope
+                ) {
                     uiSnapshot = null
                     uiSnapshotConversationId = null
                 }
                 syncScreenStateLocked { cur ->
-                    if (previous == null || previous.conversationId != g.conversationId) {
+                    if (previous == null || previous.conversationId != g.conversationId || previous.workspaceId != g.workspaceId) {
                         cur.copy(lastFrameAtMs = 0L, frameCount = 0, lastError = null)
                     } else {
                         cur
@@ -1289,42 +1531,45 @@ class AdbDeviceManager(
             }
         }
         val granted = newGrant
+        val action = pending?.request?.action ?: "屏幕动作"
         if (granted != null) {
-            pending?.deferred?.complete(ScreenDecision(true, granted.mode, granted.streamMode))
+            pending?.deferred?.complete(ScreenDecision(true, granted.mode, granted.streamMode, scope = granted.scope))
             val prev = oldGrant
-            if (prev == null || prev.conversationId != granted.conversationId) {
+            if (prev == null || prev.conversationId != granted.conversationId || prev.workspaceId != granted.workspaceId) {
                 clearFrameCache()
+                cleanupScreenTempFiles(granted.workspaceId)
             }
-            if (prev != null && prev.conversationId != granted.conversationId &&
+            if (prev != null && (prev.conversationId != granted.conversationId || prev.workspaceId != granted.workspaceId) &&
                 (imeSessionActive || WizardImeBridge.hasActiveToken())
             ) {
                 restoreImeAsync(prev.workspaceId, prev.conversationId, "屏幕会话切换")
             }
             stopBackgroundSampling()
-            if (granted.streamMode.usesBackgroundSampling) startBackgroundSampling(granted)
+            if (granted.streamMode.usesBackgroundSampling && isGrantActive(granted)) {
+                startBackgroundSampling(granted)
+            }
         } else {
-            val reason = if (allow) "设备控制未开启或当前无法授予屏幕权限" else "用户拒绝了屏幕访问请求"
-            pending?.deferred?.complete(ScreenDecision(false, ScreenAccessMode.NONE, streamMode, reason))
+            val reason = if (allow) {
+                "设备控制未开启或当前无法授予屏幕权限，未执行 $action；可重新发起权限申请。"
+            } else {
+                "用户拒绝了屏幕访问请求，未执行 $action；可重新发起权限申请。"
+            }
+            pending?.deferred?.complete(ScreenDecision(false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND, reason))
         }
         return true
     }
 
-    /** 用户显式停止屏幕会话（聊天横幅、设备控制页、通知栏动作、断开连接、停止生成等）。 */
+    /** 用户显式停止屏幕会话（聊天横幅、设备控制页、通知栏动作、断开连接、切换工作区等）：任意范围授权都立即失效。 */
     fun revokeScreenAccess(reason: String = "用户停止了屏幕会话") {
         revokeScreenInternal(null, reason)
     }
 
-    /** 只撤销指定对话的屏幕授权；用于停止生成、模型主动结束会话等。 */
+    /** 只撤销指定对话的屏幕授权；用于模型主动结束会话等。 */
     fun revokeScreenAccessForConversation(conversationId: String, reason: String = "屏幕会话已结束") {
         revokeScreenInternal(conversationId, reason)
     }
 
-    /** 聊天页停止生成时调用：仅当当前活动/待确认的屏幕会话属于该对话时才撤销。 */
-    fun stopScreenForConversation(conversationId: String) {
-        revokeScreenInternal(conversationId, "停止生成，屏幕会话已结束并撤销授权")
-    }
-
-    /** 设备控制页降级入口：保留当前会话与采样方式，只把「可操作」降为「仅查看」。 */
+    /** 设备控制页降级入口：保留当前授权范围与采样方式，只把「可操作」降为「仅查看」。 */
     fun downgradeActiveScreenToView() {
         var downgraded: ScreenGrant? = null
         synchronized(screenLock) {
@@ -1336,36 +1581,53 @@ class AdbDeviceManager(
             syncScreenStateLocked()
         }
         val g = downgraded ?: return
-        // 授权标识变化后，让后台采样协程改用新的授权记录重新启动
         stopBackgroundSampling()
-        if (g.streamMode.usesBackgroundSampling) startBackgroundSampling(g)
+        if (isGrantActive(g) && g.streamMode.usesBackgroundSampling) startBackgroundSampling(g)
     }
 
-    private fun revokeScreenInternal(onlyConversation: String?, reason: String): Job? {
+    private fun revokeScreenInternal(
+        onlyConversation: String?,
+        reason: String,
+        onlyScope: ScreenGrantScope? = null,
+        ownerConversationId: String? = null,
+    ): Job? {
         var pending: PendingScreenAccess? = null
         var grant: ScreenGrant? = null
+        var cleanupWorkspace: String? = null
         var hadIme = false
         var savedIme: String? = null
+        var imeConv: String? = null
+        var imeWs: String? = null
         synchronized(screenLock) {
             val p = pendingScreen
-            if (p != null && (onlyConversation == null || p.request.conversationId == onlyConversation)) {
+            if (p != null && (onlyConversation == null || p.request.conversationId == onlyConversation) &&
+                (ownerConversationId == null || p.request.conversationId == ownerConversationId)
+            ) {
                 pending = p
                 pendingScreen = null
             }
             val g = screenGrant
-            if (g != null && (onlyConversation == null || g.conversationId == onlyConversation)) {
+            val matches = g != null &&
+                (onlyConversation == null || g.conversationId == onlyConversation || g.ownerConversationId == onlyConversation) &&
+                (onlyScope == null || g.scope == onlyScope) &&
+                (ownerConversationId == null || g.ownerConversationId == ownerConversationId)
+            if (matches) {
                 grant = g
+                cleanupWorkspace = g!!.workspaceId
                 screenGrant = null
+                turnClearedAtMs = 0L
                 uiSnapshot = null
                 uiSnapshotConversationId = null
             }
-            if (grant != null && imeSessionActive &&
+            if ((pending != null || grant != null) && imeSessionActive &&
                 (onlyConversation == null || imeConversationId == onlyConversation)
             ) {
                 hadIme = true
+                savedIme = savedImeComponent
+                imeConv = imeConversationId
+                imeWs = grant?.workspaceId ?: pending?.workspaceId
                 imeSessionActive = false
                 imeConversationId = null
-                savedIme = savedImeComponent
                 savedImeComponent = null
             }
             if (pending != null || grant != null || hadIme) {
@@ -1378,21 +1640,28 @@ class AdbDeviceManager(
                 }
             }
         }
-        pending?.deferred?.complete(ScreenDecision(false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND, reason))
+        pending?.deferred?.complete(
+            ScreenDecision(
+                false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND,
+                "$reason，该屏幕授权请求已取消；可重新发起权限申请。",
+            ),
+        )
         if (grant != null) {
             stopBackgroundSampling()
             clearFrameCache()
+            cleanupScreenTempFiles(cleanupWorkspace ?: grant!!.workspaceId)
+            screenLiveLine = null
         }
         var restoreJob: Job? = null
         if (hadIme || (grant != null && WizardImeBridge.hasActiveToken())) {
             WizardImeBridge.clearToken()
             val s = savedIme
             val serialAt = _state.value.serial
-            val workspaceId = grant?.workspaceId
-            val conversationId = grant?.conversationId
-            if (hadIme && s != null && serialAt != null && workspaceId != null && conversationId != null) {
+            val ws = imeWs ?: grant?.workspaceId
+            val conv = imeConv ?: grant?.conversationId
+            if (s != null && serialAt != null && ws != null && conv != null) {
                 restoreJob = scope.launch {
-                    runCatching { runAdbIn(workspaceId, conversationId, AdbProtocol.imeSetCommand(serialAt, s), 8_000) }
+                    runCatching { runAdbIn(ws, conv, AdbProtocol.imeSetCommand(serialAt, s), 8_000) }
                 }
             }
         }
@@ -1416,23 +1685,63 @@ class AdbDeviceManager(
         WizardImeBridge.clearToken()
         val s = saved
         val serialAt = _state.value.serial
-        if (s != null && serialAt != null) {
+        if (hadIme && s != null && serialAt != null) {
             scope.launch {
                 runCatching { runAdbIn(workspaceId, conversationId, AdbProtocol.imeSetCommand(serialAt, s), 8_000) }
             }
         }
     }
 
+    private fun restoreImeAfterScreenSession(
+        workspaceId: String,
+        conversationId: String,
+        savedIme: String?,
+        hadIme: Boolean,
+    ) {
+        val s = savedIme
+        val serialAt = _state.value.serial
+        if (s != null && serialAt != null && (hadIme || WizardImeBridge.hasActiveToken())) {
+            scope.launch {
+                runCatching { runAdbIn(workspaceId, conversationId, AdbProtocol.imeSetCommand(serialAt, s), 8_000) }
+            }
+        }
+        if (hadIme || WizardImeBridge.hasActiveToken()) {
+            WizardImeBridge.clearToken()
+        }
+    }
+
+    private fun cleanupScreenTempFiles(workspaceId: String) {
+        runCatching { ScreenFrameFiles.cleanup(runtime.workDir(workspaceId)) }
+            .onFailure { WizardLogger.w("AdbDevice", "清理屏幕采样临时文件失败：${it.message}", it) }
+    }
+
+    private fun resumeBackgroundSampling(grant: ScreenGrant) {
+        stopBackgroundSampling()
+        if (!grant.streamMode.usesBackgroundSampling) return
+        val s = _state.value
+        if (!s.enabled || !s.connected) return
+        if (!isGrantActive(grant)) return
+        startBackgroundSampling(grant)
+    }
+
     private fun syncScreenStateLocked(transform: (AdbScreenState) -> AdbScreenState = { it }) {
         _screenState.update { cur ->
             val g = screenGrant
             val p = pendingScreen
+            val activeToken = g?.let { activeTurns[it.conversationId] }
+            val turnActive = g != null && g.turnToken.isNotBlank() && activeToken == g.turnToken
             val base = cur.copy(
                 request = p?.request,
                 activeConversationId = g?.conversationId,
                 activeMode = g?.mode ?: ScreenAccessMode.NONE,
                 streamMode = g?.streamMode ?: ScreenStreamMode.ON_DEMAND,
                 imeActive = imeSessionActive,
+                scope = g?.scope ?: ScreenGrantScope.TURN,
+                ownerConversationId = g?.ownerConversationId,
+                turnActive = turnActive,
+                samplingPaused = g != null && !turnActive,
+                turnCleared = g != null && turnClearedAtMs > 0L,
+                lastTurnClearedAtMs = if (g != null) turnClearedAtMs else 0L,
             )
             transform(base)
         }
@@ -1452,15 +1761,20 @@ class AdbDeviceManager(
         synchronized(screenLock) { syncScreenStateLocked() }
     }
 
+    private fun isGrantActiveLocked(grant: ScreenGrant): Boolean {
+        val g = screenGrant ?: return false
+        if (g != grant) return false
+        return g.turnToken.isNotBlank() && activeTurns[g.conversationId] == g.turnToken
+    }
+
     private fun isGrantActive(grant: ScreenGrant): Boolean = synchronized(screenLock) {
-        val g = screenGrant
-        g != null && g.conversationId == grant.conversationId &&
-            g.workspaceId == grant.workspaceId && g.grantedAtMs == grant.grantedAtMs
+        isGrantActiveLocked(grant)
     }
 
     /**
      * 确保当前对话拥有执行动作所需的屏幕权限；没有或需要从仅查看升级到可操作时，
-     * 挂起工具调用并向界面发布确认请求，等待用户选择权限档与采样方式。
+     * 挂起工具调用并向界面发布确认请求，等待用户选择权限档、采样方式与生效范围。
+     * 确认前不做任何抓帧、输入法切换、后台采样或通知。
      */
     private suspend fun ensureScreenAccess(
         action: String,
@@ -1468,15 +1782,63 @@ class AdbDeviceManager(
         conversationId: String,
         workspaceId: String,
     ): ScreenAccessOutcome {
+        var workspaceSwitched = false
+        var rebound: ScreenGrant? = null
+        synchronized(screenLock) {
+            val g = screenGrant
+            val activeToken = activeTurns[conversationId]
+            if (g != null && g.workspaceId != workspaceId) {
+                workspaceSwitched = true
+            } else if (g != null && g.scope == ScreenGrantScope.WORKSPACE &&
+                !activeToken.isNullOrBlank() && (g.conversationId != conversationId || g.turnToken != activeToken)
+            ) {
+                val next = g.copy(conversationId = conversationId, turnToken = activeToken)
+                screenGrant = next
+                rebound = next
+                uiSnapshot = null
+                uiSnapshotConversationId = null
+            }
+        }
+        if (workspaceSwitched) {
+            revokeScreenInternal(null, "切换工作区，屏幕授权已失效")
+        }
+        val reboundGrant = rebound
+        if (reboundGrant != null) {
+            stopBackgroundSampling()
+            clearFrameCache()
+            cleanupScreenTempFiles(reboundGrant.workspaceId)
+            synchronized(screenLock) {
+                if (screenGrant == reboundGrant) {
+                    turnClearedAtMs = 0L
+                    syncScreenStateLocked { cur ->
+                        cur.copy(lastFrameAtMs = 0L, frameCount = 0, lastError = null)
+                    }
+                }
+            }
+            resumeBackgroundSampling(reboundGrant)
+        }
         val existing = synchronized(screenLock) {
             val g = screenGrant
-            if (g != null && g.conversationId == conversationId && g.workspaceId == workspaceId && g.mode.allows(required)) g else null
+            val token = activeTurns[conversationId]
+            if (ScreenGrantPolicy.canUse(g, conversationId, workspaceId, required, token)) g else null
         }
         if (existing != null) return ScreenAccessOutcome.Granted(existing)
         val current = synchronized(screenLock) {
             val g = screenGrant
-            if (g != null && g.conversationId == conversationId && g.workspaceId == workspaceId) g else null
+            val token = activeTurns[conversationId]
+            if (g == null || g.workspaceId != workspaceId) {
+                null
+            } else when (g.scope) {
+                ScreenGrantScope.WORKSPACE -> g
+                ScreenGrantScope.CONVERSATION -> if (g.ownerConversationId == conversationId) g else null
+                ScreenGrantScope.TURN -> {
+                    if (g.ownerConversationId == conversationId && g.conversationId == conversationId &&
+                        !token.isNullOrBlank() && g.turnToken == token
+                    ) g else null
+                }
+            }
         }
+        val activeToken = synchronized(screenLock) { activeTurns[conversationId] ?: "" }
         val request = ScreenAccessRequest(
             id = requestSeq.incrementAndGet(),
             conversationId = conversationId,
@@ -1484,6 +1846,9 @@ class AdbDeviceManager(
             requiredMode = required,
             currentMode = current?.mode ?: ScreenAccessMode.NONE,
             defaultStreamMode = current?.streamMode ?: ScreenStreamMode.ON_DEMAND,
+            currentScope = current?.scope,
+            defaultScope = ScreenGrantPolicy.defaultScopeFor(current),
+            turnToken = activeToken,
         )
         val pending = PendingScreenAccess(request, workspaceId, CompletableDeferred())
         var superseded: PendingScreenAccess? = null
@@ -1497,7 +1862,10 @@ class AdbDeviceManager(
             syncScreenStateLocked()
         }
         superseded?.deferred?.complete(
-            ScreenDecision(false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND, "该授权请求已被新的屏幕请求替代，请重新发起"),
+            ScreenDecision(
+                false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND,
+                "该屏幕授权请求已被新的屏幕请求替代，请重新发起权限申请。",
+            ),
         )
         val decision = try {
             withTimeoutOrNull(SCREEN_ACCESS_TIMEOUT_MS) { pending.deferred.await() }
@@ -1511,20 +1879,25 @@ class AdbDeviceManager(
         }
         if (decision == null) {
             return ScreenAccessOutcome.Denied(
-                "等待用户确认屏幕访问授权超时。若仍需查看或操作屏幕，请在用户回到对话后重新发起请求。",
+                "等待用户确认屏幕访问授权超时，未执行 $action。若仍需查看或操作屏幕，请重新发起权限申请。",
             )
         }
         if (!decision.allow) {
-            return ScreenAccessOutcome.Denied(decision.reason.ifBlank { "用户拒绝了屏幕访问请求，未执行 $action。" })
+            return ScreenAccessOutcome.Denied(
+                decision.reason.ifBlank { "用户拒绝了屏幕访问请求，未执行 $action；可重新发起权限申请。" },
+            )
         }
         val grant = synchronized(screenLock) {
             val g = screenGrant
-            if (g != null && g.conversationId == conversationId && g.workspaceId == workspaceId) g else null
-        } ?: return ScreenAccessOutcome.Denied("屏幕授权已失效，请重新发起请求。")
+            val token = activeTurns[conversationId]
+            if (ScreenGrantPolicy.canUse(g, conversationId, workspaceId, ScreenAccessMode.NONE, token)) g else null
+        } ?: return ScreenAccessOutcome.Denied(
+            "屏幕授权已失效（本轮已结束、已到期或被停止），未执行 $action；请重新发起权限申请。",
+        )
         if (!grant.mode.allows(required)) {
             return ScreenAccessOutcome.Denied(
-                "用户只授予了「仅查看」权限，动作 $action 需要「可操作」权限，因此未执行。" +
-                    "你可以继续使用 screen / ui 查看屏幕；不要在没有重新征得用户同意的情况下尝试操作。",
+                "用户只授予了「仅查看」权限（生效范围：${grant.scope.label}），动作 $action 需要「可操作」权限，因此未执行。" +
+                    "你可以继续使用 screen / ui 查看屏幕；如需操作请重新向用户发起升级授权申请，不要在没有重新征得用户同意的情况下尝试操作。",
             )
         }
         return ScreenAccessOutcome.Granted(grant)
@@ -1597,7 +1970,7 @@ class AdbDeviceManager(
                 } else {
                     revokeScreenInternal(null, "模型结束了屏幕会话")
                 }
-                return ToolOutcome("已结束本次屏幕会话并撤销该对话的屏幕授权；如需再次看屏或操作，会重新向用户发起确认。")
+                return ToolOutcome("已结束本次屏幕会话并撤销当前屏幕授权（含本轮/对话页面/本工作区范围）；如需再次看屏或操作，会重新向用户发起确认。")
             }
         }
         if (!_state.value.connected) awaitAutoReconnectBriefly()
@@ -1648,7 +2021,8 @@ class AdbDeviceManager(
                     if (!body.isNullOrBlank()) appendLine(body)
                     val screenStateNow = _screenState.value
                     if (screenStateNow.activeMode != ScreenAccessMode.NONE) {
-                        append("当前屏幕会话：${screenStateNow.activeMode.name.lowercase()}（${screenStateNow.streamMode.label}）。")
+                        append("当前屏幕会话：${screenStateNow.activeMode.name.lowercase()} · ${screenStateNow.scope.label} · ${screenStateNow.streamMode.label}")
+                        append(if (screenStateNow.turnActive) "（进行中，本轮采样图像在回答结束后自动删除）。" else "（本轮已结束：采样图像已清空、后台采样已暂停，下一轮在授权仍有效时自动恢复）。")
                     } else {
                         append("屏幕能力可用：screen / ui 查看画面与 UI 树（ui 支持 with_screen、节点过稀/失败自动附截图）；ime 查看默认输入法信息；tap / swipe / scroll / long_press / key / input_text 操作屏幕，首次调用会向用户发起权限确认。")
                     }
@@ -1839,7 +2213,7 @@ class AdbDeviceManager(
                 note = "实时短序列（${grant.streamMode.label}，帧间隔 ${intervalMs} ms）"
                 var failure: String? = null
                 for (i in 0 until framesWanted) {
-                    if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，本次看屏取消。", true)
+                    if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），本次看屏取消；请重新发起权限申请。", true)
                     when (val r = grabFrame(grant)) {
                         is FrameResult.Error -> {
                             failure = r.message
@@ -1886,7 +2260,7 @@ class AdbDeviceManager(
                 }
             }
         }
-        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，本次截图已作废。", true)
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），本次截图已作废；请重新发起权限申请。", true)
         if (collected.isEmpty()) return ToolOutcome("未获取到屏幕画面，请稍后重试。", true)
         val first = collected.first()
         val withUi = when {
@@ -2065,7 +2439,7 @@ class AdbDeviceManager(
 
     private fun storeUiSnapshot(grant: ScreenGrant, snapshot: UiSnapshot) {
         synchronized(screenLock) {
-            if (screenGrant?.conversationId == grant.conversationId) {
+            if (isGrantActiveLocked(grant)) {
                 uiSnapshot = snapshot
                 uiSnapshotConversationId = grant.conversationId
             }
@@ -2073,7 +2447,7 @@ class AdbDeviceManager(
     }
 
     private suspend fun uiTool(args: JSONObject, grant: ScreenGrant): ToolOutcome {
-        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，请重新发起请求。", true)
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），请重新发起权限申请。", true)
         val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
         val withScreen = optBoolArg(args, "with_screen") || optBoolArg(args, "withScreen") || optBoolArg(args, "attach_screen")
         val findQuery = args.optString("find", "").trim().ifEmpty { args.optString("query", "").trim() }
@@ -2119,7 +2493,7 @@ class AdbDeviceManager(
                 )
             }
         }
-        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，本次 UI 树已作废。", true)
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），本次 UI 树已作废；请重新发起权限申请。", true)
         storeUiSnapshot(grant, snapshot)
         val size = screenSize(grant)?.let { "${it.first}x${it.second}" } ?: "未知"
         val sparse = UiHierarchyParser.isSparse(snapshot)
@@ -2401,7 +2775,7 @@ class AdbDeviceManager(
         allowDirectFallback: Boolean,
     ): ToolOutcome {
         val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
-        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，未执行输入。", true)
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），未执行输入；请重新发起权限申请。", true)
         var original = defaultIme?.takeIf { it.isNotBlank() && !AdbProtocol.isWizardImeComponent(it) }
         if (original == null) {
             // 当前没有可用默认输入法或默认已遗留为内置输入法：从已启用优先、已安装兜底的系统输入法里选一个恢复目标
@@ -2450,7 +2824,7 @@ class AdbDeviceManager(
                 var attempt = 1
                 while (attempt <= IME_MAX_ATTEMPTS) {
                     if (!isGrantActive(grant)) {
-                        failure = "屏幕授权已结束，未执行输入"
+                        failure = "屏幕授权已结束（本轮已结束、已到期或被停止），未执行输入；请重新发起权限申请"
                         break
                     }
                     if (attempt > 1 && !WizardImeBridge.isEditorConnected()) {
@@ -2594,7 +2968,7 @@ class AdbDeviceManager(
     }
 
     private suspend fun runControlCommand(grant: ScreenGrant, command: String, successText: String): ToolOutcome {
-        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，未执行操作。", true)
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），未执行操作；请重新发起权限申请。", true)
         val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
         val r = ChatOverlayIsolation.withTouchPassThrough(overlayGate) { runAdbIn(grant.workspaceId, grant.conversationId, command, 12_000) }
         val out = cleanOutput(r.output)
@@ -2758,12 +3132,12 @@ class AdbDeviceManager(
     // ---- 截图抓帧、缓存与后台采样 ----
 
     private suspend fun grabFrame(grant: ScreenGrant): FrameResult {
-        if (!isGrantActive(grant)) return FrameResult.Error("屏幕授权已结束，请重新发起请求。")
+        if (!isGrantActive(grant)) return FrameResult.Error("屏幕授权已结束（本轮已结束、已到期或被停止），请重新发起权限申请。")
         return frameMutex.withLock {
-            if (!isGrantActive(grant)) return@withLock FrameResult.Error("屏幕授权已结束，请重新发起请求。")
+            if (!isGrantActive(grant)) return@withLock FrameResult.Error("屏幕授权已结束（本轮已结束、已到期或被停止），请重新发起权限申请。")
             val result = captureFrameLocked(grant)
             if (result is FrameResult.Ok) {
-                if (!isGrantActive(grant)) return@withLock FrameResult.Error("屏幕授权已结束，本次截图已作废。")
+                if (!isGrantActive(grant)) return@withLock FrameResult.Error("屏幕授权已结束（本轮已结束、已到期或被停止），本次截图已作废；请重新发起权限申请。")
                 rememberFrame(grant, result.frame)
             }
             result
@@ -2821,6 +3195,7 @@ class AdbDeviceManager(
     }.getOrDefault(false)
 
     private fun rememberFrame(grant: ScreenGrant, frame: CapturedFrame) {
+        if (!isGrantActive(grant)) return
         synchronized(frameCacheLock) {
             if (recentFramesConversationId != grant.conversationId) {
                 recentFrames.clear()
@@ -2867,9 +3242,7 @@ class AdbDeviceManager(
         backgroundJob = scope.launch {
             while (isActive) {
                 val stillActive = synchronized(screenLock) {
-                    val g = screenGrant
-                    g != null && g.conversationId == grant.conversationId &&
-                        g.workspaceId == grant.workspaceId && g.streamMode == grant.streamMode
+                    isGrantActiveLocked(grant)
                 }
                 val snap = _state.value
                 if (!stillActive || !snap.enabled || !snap.connected) break

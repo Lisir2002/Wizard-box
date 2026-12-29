@@ -32,6 +32,7 @@ import com.wizard.wmb.linux.adb.AdbScreenState
 import com.wizard.wmb.linux.RootfsState
 import com.wizard.wmb.linux.adb.AdbProtocol
 import com.wizard.wmb.linux.adb.ScreenAccessMode
+import com.wizard.wmb.linux.adb.ScreenGrantScope
 import com.wizard.wmb.linux.adb.ScreenStreamMode
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
@@ -149,12 +150,13 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
                     connected = state.connected,
                     onStop = { manager.revokeScreenAccess("用户停止了屏幕会话") },
                     onDowngrade = { manager.downgradeActiveScreenToView() },
-                    onRejectRequest = { requestId ->
+                    onRejectRequest = { requestId, scope ->
                         manager.respondScreenAccess(
                             requestId = requestId,
                             allow = false,
                             mode = ScreenAccessMode.NONE,
                             streamMode = ScreenStreamMode.ON_DEMAND,
+                            scope = scope,
                         )
                     },
                 )
@@ -354,7 +356,7 @@ private fun ScreenSessionCard(
     connected: Boolean,
     onStop: () -> Unit,
     onDowngrade: () -> Unit,
-    onRejectRequest: (Long) -> Unit,
+    onRejectRequest: (Long, ScreenGrantScope) -> Unit,
 ) {
     val t = LocalTokens.current
     WizardCard(modifier = Modifier.fillMaxWidth()) {
@@ -365,7 +367,8 @@ private fun ScreenSessionCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "模型请求${if (request.requiredMode == ScreenAccessMode.CONTROL) "操作" else "查看"}屏幕（动作：${request.action}）。" +
-                        "请在聊天页确认弹窗中选择「仅查看 / 允许操作」与画面流采样方式；也可以在这里拒绝本次请求。",
+                        "请在聊天页确认弹窗中选择「仅查看 / 允许操作」、画面流采样方式与生效范围（本轮对话 / 对话页面 / 本工作区）；" +
+                        "确认前不会抓帧、开启输入法、启动采样或发通知，等待确认阶段不会发送通知栏通知；也可以在这里拒绝本次请求。",
                     style = WizardType.footnote,
                     color = t.textSecondary,
                 )
@@ -373,7 +376,7 @@ private fun ScreenSessionCard(
                 WizardButton(
                     text = "拒绝本次请求",
                     style = WizardButtonStyle.Outline,
-                    onClick = { onRejectRequest(request.id) },
+                    onClick = { onRejectRequest(request.id, request.defaultScope) },
                     enabled = true,
                 )
                 if (state.activeMode != ScreenAccessMode.NONE) {
@@ -388,18 +391,31 @@ private fun ScreenSessionCard(
                     Spacer(modifier = Modifier.height(4.dp))
                 }
                 InfoRow("权限档", if (state.activeMode == ScreenAccessMode.CONTROL) "可操作（画面流 + UI 树 + 点击/滑动/按键/输入）" else "仅查看（画面流 + UI 树，不可操作）")
+                InfoRow("生效范围", "${state.scope.label} · ${state.scope.summary}")
                 InfoRow("采样方式", "${state.streamMode.label} · ${state.streamMode.summary}")
                 InfoRow(
                     "运行状态",
                     buildString {
-                        append(if (state.imeActive) "内置输入法输入中" else "采样中")
-                        append("，已获取 ${state.frameCount} 帧；仅当前对话有效")
+                        if (!state.turnActive) {
+                            append("等待下一轮（本轮采样图像已清理，后台采样已暂停，下一轮在授权仍有效时自动恢复）")
+                        } else {
+                            append(if (state.imeActive) "内置输入法输入中" else "采样中")
+                            append("，已获取 ${state.frameCount} 帧；本轮采样图像在回答结束后自动删除")
+                        }
+                        if (state.turnCleared) append(" · 已清理本轮采样")
                     },
                 )
                 if (!state.lastError.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("最近异常：${state.lastError}", style = WizardType.caption, color = t.dangerColor)
                 }
+                val scopeNote = when (state.scope) {
+                    ScreenGrantScope.TURN -> "本轮对话范围：本轮结束自动撤销授权、停止采样、清理采样图像并恢复输入法，下一轮需重新申请。"
+                    ScreenGrantScope.CONVERSATION -> "对话页面范围：当前对话页内跨多轮有效；每轮结束仍清理本轮采样图像并暂停采样，下一轮自动恢复；离开对话页自动撤销。"
+                    ScreenGrantScope.WORKSPACE -> "本工作区范围：当前工作区内跨对话页复用，无需重复弹窗；切换工作区、断开连接、关闭设备控制、手动停止或重启应用后失效。"
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(scopeNote, style = WizardType.caption, color = t.textTertiary)
                 Spacer(modifier = Modifier.height(WizardSpace.sm))
                 Row(horizontalArrangement = Arrangement.spacedBy(WizardSpace.sm)) {
                     if (state.activeMode == ScreenAccessMode.CONTROL) {
@@ -420,7 +436,7 @@ private fun ScreenSessionCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = if (connected) {
-                        "当模型调用 device 的 screen / ui / tap 等动作时，会在聊天页向你确认权限档（仅查看 / 可操作）与画面流采样方式。授权只对当前对话有效，可随时在这里或通知栏停止。"
+                        "当模型调用 device 的 screen / ui / tap 等动作时，会在聊天页向你确认权限档（仅查看 / 可操作）、画面流采样方式与生效范围（本轮对话 / 对话页面 / 本工作区）。每轮回答结束都会自动删除本轮采样图像并暂停后台采样；授权仅在确认后生效，可随时在这里、聊天顶部横幅或通知栏手动停止。"
                     } else {
                         "设备连接后，模型才能请求查看或操作屏幕；首次请求会在聊天页弹窗由你选择权限档与采样方式。"
                     },
@@ -663,8 +679,8 @@ private val DeviceControlHelp = HelpContent(
             body = "本页把当前手机的系统无线调试连接到应用内的 QEMU Linux 环境。模型通过 device 工具可以：status / info 查看连接与设备信息；screen 查看屏幕画面流（支持一次 1~4 帧短序列）；ui 读取当前界面 UI 树（bounds 为屏幕像素坐标，可按节点编号操作）；tap / swipe / long_press / key / input_text 操作屏幕；release 结束屏幕会话。截图与界面树不写入相册或聊天历史。",
         ),
         HelpSection(
-            heading = "屏幕授权与双档权限",
-            body = "模型第一次查看或操作屏幕时会在聊天页弹窗由你确认：仅查看档允许获取画面流与 UI 树；可操作档额外允许点击、滑动、长按、按键与输入文本（中文等任意文本使用应用内置输入法，不依赖第三方输入法）。在已有仅查看权限下尝试操作会再次请求升级确认。屏幕授权只在当前对话内有效，可随时从聊天顶部横幅、本页或通知栏停止；停止生成、断开连接、关闭设备控制开关或重启应用后屏幕授权自动失效（无线调试的设备配对授权仍然保留并会自动重连）。",
+            heading = "屏幕授权、三档生效范围与双档权限",
+            body = "模型第一次查看或操作屏幕时会在聊天页弹窗由你确认，确认前不会抓帧、切换输入法、启动采样或发通知：仅查看档允许获取画面流与 UI 树；可操作档额外允许点击、滑动、长按、按键与输入文本（中文等任意文本使用应用内置输入法，不依赖第三方输入法）；同时选择权限生效范围——本轮对话（默认，仅当前这一轮有效，本轮结束自动撤销授权、停止采样、删除本轮采样图像、恢复输入法并取消通知）；对话页面（当前对话页内跨多轮有效，每轮结束仍清理并暂停，下一轮自动恢复，离开对话页自动撤销）；本工作区（当前工作区内跨对话页复用，无需重复弹窗，切换工作区、断开连接、关闭设备控制、手动停止或重启应用后失效）。在已有仅查看权限下尝试操作会再次请求升级确认（默认沿用当前范围）。每轮对话结束（正常完成、停止、失败、取消）都会自动删除本轮采样图像并暂停后台采样，授权仅存内存；可随时从聊天顶部横幅、本页或通知栏手动停止，无线调试的设备配对授权仍然保留并会自动重连。",
         ),
         HelpSection(
             heading = "画面流采样方式",

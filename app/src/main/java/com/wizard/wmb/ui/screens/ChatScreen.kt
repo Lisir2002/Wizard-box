@@ -456,8 +456,8 @@ fun ChatScreen(
                 screenState.request?.let { request ->
                     ScreenAccessDialog(
                         request = request,
-                        onDecision = { allow, mode, streamMode ->
-                            repo.adbDeviceManager.respondScreenAccess(request.id, allow, mode, streamMode)
+                        onDecision = { allow, mode, streamMode, scope ->
+                            repo.adbDeviceManager.respondScreenAccess(request.id, allow, mode, streamMode, scope)
                         },
                     )
                 }

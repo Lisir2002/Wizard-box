@@ -118,8 +118,10 @@ class Repository(
     val activeWorkspaceId = workspace.activeWorkspaceId
 
     fun selectWorkspace(id: String): Boolean {
+        val previous = workspace.activeWorkspaceId.value
         if (!workspace.select(id)) return false
         linuxRuntime.setActiveWorkspace(id)
+        if (previous != id) adbDeviceManager.onWorkspaceSwitched()
         conversation.onWorkspaceChanged()
         return true
     }
@@ -127,6 +129,7 @@ class Repository(
     fun createWorkspace(name: String): ProjectWorkspace {
         val created = workspace.create(name)
         linuxRuntime.setActiveWorkspace(created.id)
+        adbDeviceManager.onWorkspaceSwitched()
         conversation.onWorkspaceChanged()
         return created
     }
@@ -138,6 +141,7 @@ class Repository(
         conversation.deleteByWorkspace(id)
         val active = workspace.activeWorkspaceId.value
         linuxRuntime.setActiveWorkspace(active)
+        adbDeviceManager.onWorkspaceSwitched("工作区已删除，屏幕会话已失效")
         conversation.onWorkspaceChanged()
         scope.launch(Dispatchers.IO) {
             runCatching { linuxRuntime.deleteWorkspaceData(id) }

@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wizard.wmb.linux.adb.AdbScreenState
 import com.wizard.wmb.linux.adb.ScreenAccessMode
 import com.wizard.wmb.linux.adb.ScreenAccessRequest
+import com.wizard.wmb.linux.adb.ScreenGrantScope
 import com.wizard.wmb.linux.adb.ScreenStreamMode
 import com.wizard.wmb.system.ChatOverlayPermission
 import com.wizard.wmb.ui.components.WizardButton
@@ -52,14 +53,16 @@ import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.theme.dangerColor
 
 /**
- * 模型请求查看/操作屏幕时的确认弹窗：由用户选择权限档（仅查看 / 可操作）与画面流采样方式。
+ * 模型请求查看/操作屏幕时的确认弹窗：由用户选择权限档（仅查看 / 可操作）、画面流采样方式
+ * 与权限生效范围（本轮对话 / 对话页面 / 本工作区）。只有点击确认按钮后才生效。
  *
- * 授权只对当前对话有效；拒绝或关闭弹窗不会授予任何新权限，已有「仅查看」权限在拒绝升级时保留。
+ * 确认前不会抓帧、开启输入法、启动采样或发通知；拒绝或关闭弹窗不会授予任何新权限，
+ * 已有「仅查看」权限在拒绝升级时保留。本轮采样图像在回答结束后自动删除。
  */
 @Composable
 internal fun ScreenAccessDialog(
     request: ScreenAccessRequest,
-    onDecision: (allow: Boolean, mode: ScreenAccessMode, streamMode: ScreenStreamMode) -> Unit,
+    onDecision: (allow: Boolean, mode: ScreenAccessMode, streamMode: ScreenStreamMode, scope: ScreenGrantScope) -> Unit,
 ) {
     val t = LocalTokens.current
     var selectedMode by remember(request.id) {
@@ -68,9 +71,10 @@ internal fun ScreenAccessDialog(
         )
     }
     var selectedStream by remember(request.id) { mutableStateOf(request.defaultStreamMode) }
+    var selectedScope by remember(request.id) { mutableStateOf(request.defaultScope) }
 
     Dialog(
-        onDismissRequest = { onDecision(false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND) },
+        onDismissRequest = { onDecision(false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND, selectedScope) },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
     ) {
         Box(
@@ -85,7 +89,7 @@ internal fun ScreenAccessDialog(
                     Text(text = request.title, style = WizardType.headline, color = t.textPrimary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "模型请求执行「${request.action}」。请选择本次对话允许的屏幕权限与画面流采样方式。",
+                        text = "模型请求执行「${request.action}」。请选择屏幕权限、画面流采样方式与权限生效范围；只有点击下方确认按钮后才会生效。",
                         style = WizardType.caption,
                         color = t.textSecondary,
                     )
@@ -99,7 +103,7 @@ internal fun ScreenAccessDialog(
                     ) {
                         if (request.upgradeOnly) {
                             Text(
-                                text = "当前对话已有「仅查看」权限；执行该动作需要升级为「可操作」。若选择仅查看，本次动作不会执行。",
+                                text = "当前已有「仅查看」权限（生效范围：${request.currentScope?.label ?: "本轮对话"}）；执行该动作需要升级为「可操作」。若选择仅查看，本次动作不会执行。",
                                 style = WizardType.footnote,
                                 color = t.textSecondary,
                             )
@@ -118,6 +122,21 @@ internal fun ScreenAccessDialog(
                             onClick = { selectedMode = ScreenAccessMode.CONTROL },
                         )
                         Spacer(modifier = Modifier.height(2.dp))
+                        Text("权限生效范围", style = WizardType.caption, color = t.textTertiary)
+                        ScreenGrantScope.entries.forEach { scope ->
+                            SelectionCard(
+                                title = scope.label + if (scope == request.defaultScope) "（当前默认）" else "",
+                                description = scope.summary,
+                                chosen = selectedScope == scope,
+                                onClick = { selectedScope = scope },
+                            )
+                        }
+                        Text(
+                            text = "当前选择：${selectedScope.label} · ${selectedScope.summary}",
+                            style = WizardType.footnote,
+                            color = t.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text("画面流采样方式", style = WizardType.caption, color = t.textTertiary)
                         ScreenStreamMode.entries.forEach { stream ->
                             SelectionCard(
@@ -128,7 +147,7 @@ internal fun ScreenAccessDialog(
                             )
                         }
                         Text(
-                            text = "授权仅在当前对话内有效，可随时在聊天顶部、设备控制页或通知栏停止；停止生成、断开连接、关闭设备控制开关或重启应用后自动失效。退出应用后可在对话悬浮小窗继续查看对话流，需在「权限管理」中允许悬浮显示。",
+                            text = "本轮采样图像在回答结束后自动删除（正常完成、停止、失败或取消都会清理，并暂停后台采样）；每轮结束恢复输入法，下一轮仅在授权仍有效时自动恢复采样。授权仅存内存，可随时在聊天顶部、设备控制页或通知栏手动停止；断开连接、关闭设备控制开关或重启应用后自动失效。退出应用后可在对话悬浮小窗继续查看对话流，需在「权限管理」中允许悬浮显示。",
                             style = WizardType.caption,
                             color = t.textTertiary,
                         )
@@ -140,13 +159,13 @@ internal fun ScreenAccessDialog(
                     ) {
                         WizardButton(
                             text = "拒绝",
-                            onClick = { onDecision(false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND) },
+                            onClick = { onDecision(false, ScreenAccessMode.NONE, ScreenStreamMode.ON_DEMAND, selectedScope) },
                             modifier = Modifier.weight(1f),
                             style = WizardButtonStyle.Outline,
                         )
                         WizardButton(
                             text = if (selectedMode == ScreenAccessMode.VIEW) "仅允许查看" else "允许操作",
-                            onClick = { onDecision(true, selectedMode, selectedStream) },
+                            onClick = { onDecision(true, selectedMode, selectedStream, selectedScope) },
                             modifier = Modifier.weight(1f),
                             style = WizardButtonStyle.Primary,
                         )
@@ -241,6 +260,12 @@ internal fun ScreenAccessBanner(
         ScreenAccessMode.VIEW -> "仅查看"
         ScreenAccessMode.NONE -> "仅查看"
     }
+    val scopeLabel = state.scope.label
+    val scopeLifecycle = when (state.scope) {
+        ScreenGrantScope.TURN -> "仅本轮对话有效，本轮结束自动撤销授权并清理采样图像"
+        ScreenGrantScope.CONVERSATION -> "当前对话页面内跨多轮有效，离开页面后自动撤销"
+        ScreenGrantScope.WORKSPACE -> "当前工作区内跨对话页有效，切换工作区/断开连接/关闭设备控制/手动停止/重启后失效"
+    }
     WizardCard(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -249,11 +274,20 @@ internal fun ScreenAccessBanner(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "屏幕会话进行中：$modeLabel · ${state.streamMode.label}",
+                    text = "屏幕会话${if (!state.turnActive) "已暂停" else "进行中"}：$modeLabel · $scopeLabel · ${state.streamMode.label}",
                     style = WizardType.captionLarge,
                     color = t.textPrimary,
                 )
                 when {
+                    !state.turnActive -> Text(
+                        text = if (state.turnCleared) {
+                            "已清空本轮采样图像并暂停后台采样，等待下一轮自动恢复（$scopeLifecycle）"
+                        } else {
+                            "等待下一轮自动恢复采样（$scopeLifecycle）"
+                        },
+                        style = WizardType.caption,
+                        color = t.textTertiary,
+                    )
                     state.imeActive -> Text(
                         text = "内置输入法正在输入文本…",
                         style = WizardType.caption,
@@ -266,16 +300,22 @@ internal fun ScreenAccessBanner(
                         maxLines = 1,
                     )
                     state.lastFrameAtMs > 0L -> Text(
-                        text = "已采样 ${state.frameCount} 帧，当前对话内有效",
+                        text = "已采样 ${state.frameCount} 帧，回答结束后自动删除本轮采样图像",
                         style = WizardType.caption,
                         color = t.textTertiary,
                     )
                     else -> Text(
-                        text = "当前对话内有效，可随时停止",
+                        text = "本轮采样图像在回答结束后自动删除；可随时停止",
                         style = WizardType.caption,
                         color = t.textTertiary,
                     )
                 }
+                Text(
+                    text = scopeLifecycle,
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                    maxLines = 2,
+                )
                 Text(
                     text = if (overlayGranted) {
                         "悬浮小窗已开启，退出应用后自动显示对话流"
