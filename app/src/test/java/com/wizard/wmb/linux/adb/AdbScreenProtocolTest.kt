@@ -245,7 +245,7 @@ class AdbScreenProtocolTest {
         // 同 bounds 同文本的两个节点去重为一个，并保留可点击的那个
         assertEquals(3, snap.nodes.size)
         assertEquals(3, snap.totalMeaningful)
-        assertEquals("btn1", snap.nodes[0].resourceId.substringAfterLast(':'))
+        assertEquals("btn1", snap.nodes[0].resourceId.substringAfterLast('/'))
         assertTrue(snap.nodes[0].clickable)
         assertFalse(UiHierarchyParser.isSparse(snap))
 

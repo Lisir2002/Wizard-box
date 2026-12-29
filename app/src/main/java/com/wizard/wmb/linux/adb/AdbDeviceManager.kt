@@ -492,15 +492,16 @@ class AdbDeviceManager(
                     }
                 }
                 if (!ensureAuthKeyLocked()) {
-                    invalidatePairedLocked("本机保存的 ADB 配对密钥不存在或已损坏，请重新配对；重新配对后重启应用会自动重连。")
-                    return@withLock AutoReconnectAttempt.Stop
+                    // 密钥彻底缺失时 ensureAuthKeyLocked 已把 paired 置 false 并给出重配提示；
+                    // 若只是备份恢复临时失败则保留配对状态，等待退避后重试。
+                    return@withLock if (_state.value.paired) AutoReconnectAttempt.Wait else AutoReconnectAttempt.Stop
                 }
                 val endpoint = _state.value.connectEndpoint
                 if (endpoint == null) {
                     updateDiscovery()
                     return@withLock AutoReconnectAttempt.Wait
                 }
-                connectTargetLocked(nsdTarget(endpoint), auto = true)
+                connectTargetLocked(nsdTarget(endpoint))
                 val now = _state.value
                 when {
                     now.connected -> AutoReconnectAttempt.Connected
@@ -572,7 +573,8 @@ class AdbDeviceManager(
         }
         val saved = authKeyBackup.save(key)
         if (!saved) WizardLogger.w("AdbDevice", "保存 ADB 密钥私有备份失败，将继续使用数据盘密钥")
-        authKeyReconciled = true
+        // 保存失败时保持未对账状态，下次环境/重连检查会再尝试写入宿主私有备份
+        authKeyReconciled = saved
         return saved
     }
 
@@ -1607,12 +1609,20 @@ class AdbDeviceManager(
 
     /** `device action=ime`：查看系统默认输入法、已启用/已安装输入法与内置自动化输入法状态。 */
     private suspend fun deviceImeOutcome(): ToolOutcome {
-        if (!_state.value.connected) refreshStatus(silent = false)
+        if (!_state.value.connected) {
+            refreshStatus(silent = false)
+            if (!_state.value.connected) awaitAutoReconnectBriefly()
+        }
         val s = _state.value
         val activeSerial = serial
         if (!s.connected || activeSerial == null) {
-            val reason = s.error ?: s.message ?: "尚未配对或未开启无线调试"
-            return ToolOutcome("未连接，无法查询输入法信息。\n说明：$reason\n请让用户打开「设置 → 设备控制」完成本机无线调试配对或重新连接后再试。", true)
+            val reason = s.error ?: s.message ?: if (s.paired) "正在自动重连已配对设备" else "尚未配对或未开启无线调试"
+            val next = if (s.paired && s.enabled) {
+                "已保存配对授权，应用会自动发现并重连；请确认系统「无线调试」已开启，无需重新配对。"
+            } else {
+                "请让用户打开「设置 → 设备控制」完成本机无线调试配对或重新连接后再试。"
+            }
+            return ToolOutcome("未连接，无法查询输入法信息。\n说明：$reason\n$next", true)
         }
         val ws = currentCoroutineContext()[WorkspaceContext]
         val r = runAdbIn(
@@ -1719,6 +1729,9 @@ class AdbDeviceManager(
     private suspend fun dumpUiTree(grant: ScreenGrant, serialAt: String): UiDumpOutcome {
         val failures = ArrayList<String>()
         var attempts = 0
+        var best: UiSnapshot? = null
+        var bestStrategy: String? = null
+        var sparseAttempts = 0
         for (strategy in AdbProtocol.UI_DUMP_STRATEGIES) {
             if (!isGrantActive(grant)) break
             if (strategy.delayBeforeMs > 0) delay(strategy.delayBeforeMs)
@@ -1728,7 +1741,18 @@ class AdbDeviceManager(
             if (xml != null) {
                 val snap = UiHierarchyParser.parse(xml)
                 if (snap != null && snap.nodes.isNotEmpty()) {
-                    return UiDumpOutcome(snap, strategy.label, failures, attempts)
+                    if (!UiHierarchyParser.isSparse(snap)) {
+                        return UiDumpOutcome(snap, strategy.label, failures, attempts)
+                    }
+                    // 节点过稀时不立即放弃：换策略重试几次，择优返回并配合截图视觉回退
+                    if (best == null || snap.nodes.size > best!!.nodes.size) {
+                        best = snap
+                        bestStrategy = strategy.label
+                    }
+                    sparseAttempts++
+                    failures += "${strategy.label}：节点过稀（${snap.nodes.size} 个有效节点）"
+                    if (sparseAttempts >= 3) break
+                    continue
                 }
                 failures += "${strategy.label}：XML 解析为空"
             } else {
@@ -1738,6 +1762,7 @@ class AdbDeviceManager(
                 failures += "${strategy.label}：$diag"
             }
         }
+        if (best != null) return UiDumpOutcome(best, bestStrategy, failures, attempts)
         return UiDumpOutcome(null, null, failures, attempts)
     }
 
@@ -2048,10 +2073,7 @@ class AdbDeviceManager(
         if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，未执行输入。", true)
         var original = defaultIme?.takeIf { it.isNotBlank() && !AdbProtocol.isWizardImeComponent(it) }
         if (original == null) {
-            val listRes = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeListCommand(s), 8_000)
-            original = AdbProtocol.parseImeList(listRes.output).firstOrNull { !AdbProtocol.isWizardImeComponent(it) }
-        }
-        if (original == null) {
+            // 当前没有可用默认输入法或默认已遗留为内置输入法：从已启用优先、已安装兜底的系统输入法里选一个恢复目标
             val infoRes = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeInfoCommand(s), 10_000)
             original = AdbProtocol.parseImeInfo(infoRes.output).fallbackSystemIme()
         }
@@ -2134,6 +2156,10 @@ class AdbDeviceManager(
         } finally {
             withContext(NonCancellable) {
                 if (original != null) {
+                    // 兜底从已安装列表选出的系统输入法可能未启用，恢复前先确保 enabled 再设为默认
+                    runCatching {
+                        runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeEnableCommand(s, original), 8_000)
+                    }
                     runCatching {
                         runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeSetCommand(s, original), 8_000)
                     }

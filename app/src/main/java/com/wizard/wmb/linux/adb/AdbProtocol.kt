@@ -450,8 +450,10 @@ object AdbProtocol {
 
     fun imeListCommand(serial: String): String = shellScriptCommand(serial, "ime list -a -s")
 
-    fun imeEnableCommand(serial: String): String =
-        shellScriptCommand(serial, "ime enable $WIZARD_IME_COMPONENT")
+    fun imeEnableCommand(serial: String, component: String = WIZARD_IME_COMPONENT): String {
+        require(SAFE_IME_COMPONENT.matches(component)) { "非法的输入法组件名" }
+        return shellScriptCommand(serial, "ime enable $component")
+    }
 
     fun imeDisableCommand(serial: String): String =
         shellScriptCommand(serial, "ime disable $WIZARD_IME_COMPONENT")

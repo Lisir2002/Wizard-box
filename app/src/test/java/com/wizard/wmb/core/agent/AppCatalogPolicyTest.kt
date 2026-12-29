@@ -39,7 +39,13 @@ class AppCatalogPolicyTest {
         val exact = AppCatalogPolicy.resolve(apps, "设置")
         assertTrue(exact is AppCatalogPolicy.NameResolution.Exact)
 
-        val ambiguous = AppCatalogPolicy.resolve(apps, "微信")
+        // 名称完全匹配优先于前缀匹配：输入「微信」直接命中微信，不会被「微信分身」干扰
+        val exactName = AppCatalogPolicy.resolve(apps, "微信")
+        assertTrue(exactName is AppCatalogPolicy.NameResolution.Exact)
+        assertEquals("com.tencent.mm", (exactName as AppCatalogPolicy.NameResolution.Exact).app.packageName)
+
+        // 仅前缀匹配且命中多个应用时才要求模型改用包名确认
+        val ambiguous = AppCatalogPolicy.resolve(apps, "微")
         assertTrue(ambiguous is AppCatalogPolicy.NameResolution.Ambiguous)
         assertEquals(2, (ambiguous as AppCatalogPolicy.NameResolution.Ambiguous).candidates.size)
 
