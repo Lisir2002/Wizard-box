@@ -355,6 +355,8 @@ object AdbProtocol {
         UiDumpStrategy("compressed", "压缩 dump", compressed = true, delayBeforeMs = 0),
         UiDumpStrategy("full_retry", "完整 dump 重试", compressed = false, delayBeforeMs = 350),
         UiDumpStrategy("compressed_retry", "压缩 dump 重试", compressed = true, delayBeforeMs = 550),
+        UiDumpStrategy("compressed_short_retry", "压缩 dump 短间隔重试", compressed = true, delayBeforeMs = 250),
+        UiDumpStrategy("full_backoff", "完整 dump 退避重试", compressed = false, delayBeforeMs = 900),
     )
 
     /**

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.wizard.wmb.MainActivity
 import com.wizard.wmb.core.model.ChatLiveSnapshot
+import com.wizard.wmb.core.model.LiveChatPhase
 import com.wizard.wmb.core.overlay.ChatOverlayGate
 import com.wizard.wmb.data.ChatLiveFeed
 import com.wizard.wmb.linux.adb.AdbDeviceManager
@@ -60,6 +61,11 @@ class ChatOverlayController(
     private var userClosed = false
     private var sessionEndPending = false
     private var sessionEndJob: Job? = null
+    private var chatWasActive = false
+    private var chatResultPending = false
+    private var chatResultTimeoutJob: Job? = null
+    private var showRetryJob: Job? = null
+    private var showFailures = 0
     private var wasScreenActive = false
     private var lastSessionConversationId: String? = null
     private var lastScreenState = AdbScreenState()
@@ -160,9 +166,11 @@ class ChatOverlayController(
         appInForeground = true
         permissionGranted = ChatOverlayPermission.isGranted(appContext)
         resetServiceRetry()
+        resetShowRetry()
         sessionEndJob?.cancel()
         sessionEndJob = null
         sessionEndPending = false
+        clearChatResultPending()
         WizardLogger.i(TAG, "应用回到前台，悬浮窗权限=$permissionGranted")
         requestSync()
     }
@@ -173,6 +181,7 @@ class ChatOverlayController(
         WizardLogger.i(
             TAG,
             "应用退到后台：权限=$permissionGranted，屏幕会话=${lastScreenState.activeMode != ScreenAccessMode.NONE}，" +
+                "对话活跃=${ChatOverlayPolicy.isChatActive(lastSnapshot)}，结果保持=$chatResultPending，" +
                 "服务已请求=$serviceRequested，宿主=${host != null}，窗口可见=$isVisible",
         )
         requestSync()
@@ -182,6 +191,8 @@ class ChatOverlayController(
 
     private fun onState(screen: AdbScreenState, snapshot: ChatLiveSnapshot) {
         val active = screen.activeMode != ScreenAccessMode.NONE
+        val chatActive = ChatOverlayPolicy.isChatActive(snapshot)
+        val wasChatActive = chatWasActive
         if (active) {
             val conversationId = screen.activeConversationId
             if (!wasScreenActive || (conversationId != null && conversationId != lastSessionConversationId)) {
@@ -193,7 +204,14 @@ class ChatOverlayController(
             wasScreenActive = true
             lastSessionConversationId = conversationId
             permissionGranted = ChatOverlayPermission.isGranted(appContext)
-            if (ChatOverlayPolicy.shouldKeepService(permissionGranted, true, sessionEndPending, userClosed)) {
+            if (ChatOverlayPolicy.shouldKeepService(
+                    permissionGranted,
+                    screenActive = true,
+                    sessionEndPending = sessionEndPending,
+                    userClosed = userClosed,
+                    chatNeedsOverlay = chatActive || chatResultPending,
+                )
+            ) {
                 ensureServiceStarted("screen_active")
             }
         } else if (wasScreenActive) {
@@ -209,9 +227,68 @@ class ChatOverlayController(
         } else if (sessionEndPending && !snapshot.generating) {
             scheduleSessionEndHide()
         }
+        if (chatActive) {
+            if (ChatOverlayPolicy.shouldResetUserClosed(wasChatActive, chatActive)) {
+                // 新的一轮对话生成开始：解除本轮关闭抑制与上一轮完成结果保持
+                userClosed = false
+                clearChatResultPending()
+            }
+            chatResultPending = false
+            permissionGranted = ChatOverlayPermission.isGranted(appContext)
+            if (ChatOverlayPolicy.shouldKeepService(
+                    permissionGranted,
+                    screenActive = active,
+                    sessionEndPending = sessionEndPending,
+                    userClosed = userClosed,
+                    chatNeedsOverlay = true,
+                )
+            ) {
+                ensureServiceStarted("chat_active")
+            }
+        } else if (wasChatActive) {
+            // 后台自然结束（Done/Error）：保持小窗显示结果，直到用户返回/关闭或应用回到前台
+            if (ChatOverlayPolicy.shouldKeepChatResult(
+                    wasChatActive = wasChatActive,
+                    chatActive = chatActive,
+                    phase = snapshot.phase,
+                    appInForeground = appInForeground,
+                    userClosed = userClosed,
+                )
+            ) {
+                chatResultPending = true
+                scheduleChatResultTimeout()
+                WizardLogger.i(TAG, "对话在后台结束（${snapshot.phase.label}），保持悬浮小窗展示结果")
+            } else {
+                chatResultPending = false
+            }
+        }
+        chatWasActive = chatActive
         lastScreenState = screen
         lastSnapshot = snapshot
         requestSync()
+    }
+
+    private fun clearChatResultPending() {
+        chatResultPending = false
+        cancelChatResultTimeout()
+    }
+
+    private fun cancelChatResultTimeout() {
+        chatResultTimeoutJob?.cancel()
+        chatResultTimeoutJob = null
+    }
+
+    private fun scheduleChatResultTimeout() {
+        cancelChatResultTimeout()
+        chatResultTimeoutJob = scope.launch {
+            delay(CHAT_RESULT_KEEP_TIMEOUT_MS)
+            chatResultTimeoutJob = null
+            if (chatResultPending && !ChatOverlayPolicy.isChatActive(lastSnapshot)) {
+                WizardLogger.i(TAG, "对话结果保持超时，自动收起悬浮小窗")
+                chatResultPending = false
+                requestSync()
+            }
+        }
     }
 
     private fun scheduleSessionEndHide() {
@@ -251,9 +328,18 @@ class ChatOverlayController(
         val hasPermission = ChatOverlayPermission.isGranted(appContext)
         permissionGranted = hasPermission
         val active = lastScreenState.activeMode != ScreenAccessMode.NONE
-        val keepForSession = ChatOverlayPolicy.shouldKeepService(hasPermission, active, sessionEndPending, userClosed)
+        val chatActive = ChatOverlayPolicy.isChatActive(lastSnapshot)
+        val chatNeedsOverlay = chatActive || chatResultPending
+        val keepForSession = ChatOverlayPolicy.shouldKeepService(
+            hasPermission = hasPermission,
+            screenActive = active,
+            sessionEndPending = sessionEndPending,
+            userClosed = userClosed,
+            chatNeedsOverlay = chatNeedsOverlay,
+        )
         if (!keepForSession) {
-            hideWindowIfNeeded("无需保持会话")
+            hideWindowIfNeeded("无需保持对话/屏幕会话")
+            resetShowRetry()
             if (serviceRequested) stopOverlayService()
             cancelServiceRetry()
             lastShowFailed = false
@@ -264,26 +350,40 @@ class ChatOverlayController(
         if (!serviceRequested && host == null) ensureServiceStarted("sync")
         val shouldShow = ChatOverlayPolicy.shouldAutoShow(
             hasPermission = hasPermission,
-            screenActive = true,
+            screenActive = active || sessionEndPending,
             appInForeground = appInForeground,
             userClosed = userClosed,
+            chatNeedsOverlay = chatNeedsOverlay,
         )
         if (!shouldShow) {
             hideWindowIfNeeded("应用在前台或用户已关闭")
+            resetShowRetry()
             lastShowFailed = false
         } else {
             wantedVisible = true
             val activeHost = host
-            if (activeHost != null && !isVisible && !captureInFlight) {
+            if (activeHost == null) {
+                WizardLogger.i(
+                    TAG,
+                    "等待悬浮小窗宿主绑定后显示：chatActive=$chatActive chatResult=$chatResultPending " +
+                        "screenActive=$active serviceRequested=$serviceRequested",
+                )
+            } else if (isVisible) {
+                resetShowRetry()
+                lastShowFailed = false
+            } else if (!captureInFlight) {
                 val error = OverlayHostGuard.show(activeHost, prefs.collapsed, prefs.edge, prefs.yRatio)
                 if (error == null) {
                     isVisible = true
                     lastShowFailed = false
-                    WizardLogger.i(TAG, "悬浮小窗已显示")
+                    resetShowRetry()
+                    WizardLogger.i(TAG, "悬浮小窗已显示（chatActive=$chatActive chatResult=$chatResultPending）")
                 } else {
                     isVisible = false
                     lastShowFailed = true
-                    WizardLogger.e(TAG, "显示悬浮小窗失败（保留前台服务并走通知栏降级）", error)
+                    showFailures += 1
+                    WizardLogger.e(TAG, "显示悬浮小窗失败（第 $showFailures 次，保留前台服务并自动重试）", error)
+                    scheduleShowRetry()
                 }
             }
         }
@@ -301,6 +401,24 @@ class ChatOverlayController(
         }
         wantedVisible = false
         isVisible = false
+        WizardLogger.i(TAG, "悬浮小窗已收起（$reason）")
+    }
+
+    private fun resetShowRetry() {
+        showRetryJob?.cancel()
+        showRetryJob = null
+        showFailures = 0
+    }
+
+    private fun scheduleShowRetry() {
+        if (showRetryJob?.isActive == true) return
+        val delayMs = ChatOverlayPolicy.nextShowRetryDelayMs(showFailures)
+        WizardLogger.i(TAG, "${delayMs}ms 后重试显示悬浮小窗（已失败 $showFailures 次）")
+        showRetryJob = scope.launch {
+            delay(delayMs)
+            showRetryJob = null
+            requestSync()
+        }
     }
 
     private fun ensureServiceStarted(reason: String) {
@@ -351,6 +469,7 @@ class ChatOverlayController(
             screenActive = active,
             sessionEndPending = sessionEndPending,
             userClosed = userClosed,
+            chatNeedsOverlay = ChatOverlayPolicy.isChatActive(lastSnapshot) || chatResultPending,
         )
     }
 
@@ -365,7 +484,7 @@ class ChatOverlayController(
         if (ChatOverlayPolicy.canAttemptServiceStart(serviceStartFailures) && serviceWantedNow()) {
             scheduleServiceRetry(reason)
         } else if (serviceWantedNow()) {
-            WizardLogger.e(TAG, "屏幕会话仍在进行，悬浮小窗服务多次失败，已降级为通知栏进度显示")
+            WizardLogger.e(TAG, "对话/屏幕会话仍在进行，悬浮小窗服务多次失败，已降级为通知栏进度显示")
         }
     }
 
@@ -388,6 +507,7 @@ class ChatOverlayController(
         host = null
         isVisible = false
         wantedVisible = false
+        resetShowRetry()
         if (cause != null) {
             WizardLogger.e(TAG, "悬浮小窗服务启动失败：$reason", cause)
         } else {
@@ -409,6 +529,7 @@ class ChatOverlayController(
         isVisible = false
         wantedVisible = false
         serviceRequested = false
+        resetShowRetry()
         WizardLogger.i(TAG, "悬浮小窗服务已销毁（hadHost=$hadHost, retryPending=$retryPending）")
         if (serviceWantedNow() && !retryPending) {
             noteServiceFailure("前台服务被销毁")
@@ -453,6 +574,9 @@ class ChatOverlayController(
             screenActive = lastScreenState.activeMode != ScreenAccessMode.NONE || sessionEndPending,
             capturing = captureInFlight,
             hasPermission = permissionGranted,
+            chatActive = ChatOverlayPolicy.isChatActive(lastSnapshot),
+            chatResultPending = chatResultPending,
+            showFailed = lastShowFailed && wantedVisible && !isVisible,
         )
     }
 
@@ -460,6 +584,7 @@ class ChatOverlayController(
 
     fun attachHost(host: ChatOverlayHost) {
         resetServiceRetry()
+        resetShowRetry()
         this.host = host
         serviceRequested = true
         serviceStartFailures = 0
@@ -493,6 +618,7 @@ class ChatOverlayController(
 
     fun returnToApp() {
         appInForeground = true
+        clearChatResultPending()
         scope.launch {
             hideWindowIfNeeded("返回应用")
             requestSync()
@@ -513,6 +639,7 @@ class ChatOverlayController(
         sessionEndPending = false
         sessionEndJob?.cancel()
         sessionEndJob = null
+        clearChatResultPending()
         adb.revokeScreenAccess("用户从小窗停止了屏幕会话")
         requestSync()
     }
@@ -523,6 +650,8 @@ class ChatOverlayController(
         sessionEndPending = false
         sessionEndJob?.cancel()
         sessionEndJob = null
+        clearChatResultPending()
+        resetShowRetry()
         requestSync()
     }
 
@@ -530,10 +659,10 @@ class ChatOverlayController(
 
     override suspend fun <T> withCaptureHidden(block: suspend () -> T): T {
         val activeHost = host
-        if (activeHost == null || !wantedVisible) return block()
+        if (activeHost == null || !wantedVisible || !isVisible) return block()
         return captureMutex.withLock {
             val lockedHost = host
-            if (lockedHost == null || !wantedVisible) return@withLock block()
+            if (lockedHost == null || !wantedVisible || !isVisible) return@withLock block()
             captureInFlight = true
             isVisible = false
             publishUiState()
@@ -546,7 +675,12 @@ class ChatOverlayController(
                     runCatching { lockedHost.setCaptureHidden(false) }
                         .onFailure { WizardLogger.w(TAG, "恢复悬浮小窗显示失败：${it.message}", it) }
                     captureInFlight = false
-                    isVisible = wantedVisible && host === lockedHost
+                    // 只有窗口确实曾显示、仍被需要且宿主未变时才恢复可见，不能把未真正显示的窗口误标为可见
+                    isVisible = ChatOverlayPolicy.canRestoreVisibleAfterCapture(
+                        wantedVisible = wantedVisible,
+                        sameHost = host === lockedHost,
+                        lastShowFailed = lastShowFailed,
+                    )
                     publishUiState()
                 }
             }
@@ -571,5 +705,6 @@ class ChatOverlayController(
     companion object {
         private const val TAG = "ChatOverlayController"
         internal const val SESSION_END_HIDE_DELAY_MS = 600L
+        internal const val CHAT_RESULT_KEEP_TIMEOUT_MS = 5 * 60 * 1000L
     }
 }

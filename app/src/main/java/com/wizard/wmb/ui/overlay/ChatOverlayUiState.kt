@@ -12,6 +12,9 @@ data class ChatOverlayUiState(
     val screenActive: Boolean = false,
     val capturing: Boolean = false,
     val hasPermission: Boolean = false,
+    val chatActive: Boolean = false,
+    val chatResultPending: Boolean = false,
+    val showFailed: Boolean = false,
 )
 
 /** 悬浮窗承载宿主（由前台 Service 实现，Controller 通过它操作窗口）。 */

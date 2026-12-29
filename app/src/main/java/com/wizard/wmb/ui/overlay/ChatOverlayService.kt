@@ -204,21 +204,32 @@ class ChatOverlayService : Service(), ChatOverlayHost {
         lastNotificationText = text
         runCatching {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(ui))
-        }.onFailure { WizardLogger.w(TAG, "更新悬浮小窗通知失败：${it.message}") }
+        }.onFailure { WizardLogger.w(TAG, "更新悬浮小窗通知失败：${it.message}", it) }
     }
 
     private fun notificationText(ui: ChatOverlayUiState): String {
         val snapshot = ui.snapshot
         val shown = ui.visible || ui.capturing
+        val chatRunning = ui.chatActive || snapshot.generating
         return when {
             shown && ui.collapsed -> "已折叠为胶囊 · ${snapshot.phase.label} · 点击展开"
             shown -> buildString {
-                append("正在显示对话流 · ").append(snapshot.phase.label)
+                append(if (chatRunning) "正在显示对话流 · " else "已显示对话结果 · ").append(snapshot.phase.label)
                 snapshot.toolSummary?.takeIf { it.isNotBlank() && it != snapshot.phase.label }?.let {
                     append(" · ").append(it.take(18))
                 }
             }
-            else -> "屏幕会话进行中 · 退出应用后在悬浮窗查看对话流"
+            ui.showFailed -> "悬浮窗显示失败，正在自动重试 · ${snapshot.phase.label} · 点击返回应用"
+            ui.chatActive -> buildString {
+                append("对话进行中 · ").append(snapshot.phase.label)
+                snapshot.toolSummary?.takeIf { it.isNotBlank() && it != snapshot.phase.label }?.let {
+                    append(" · ").append(it.take(18))
+                }
+                append(" · 退出应用后在悬浮窗查看对话流")
+            }
+            ui.chatResultPending -> "对话已完成 · 退出应用后在悬浮窗查看结果"
+            ui.screenActive -> "屏幕会话进行中 · 退出应用后在悬浮窗查看对话流"
+            else -> "对话悬浮小窗待命 · 退出应用后在悬浮窗查看对话流"
         }
     }
 
@@ -269,6 +280,23 @@ class ChatOverlayService : Service(), ChatOverlayHost {
         yRatio: Float,
     ) = withContext(Dispatchers.Main.immediate) {
         if (rootContainer != null) {
+            // 已存在窗口时重置所有可能残留的采屏隐藏/触控穿透状态，确保显示的是可见窗口
+            captureHidden = false
+            touchBlocked = false
+            val existing = rootContainer
+            val existingParams = layoutParams
+            if (existing != null && existingParams != null) {
+                existing.visibility = View.VISIBLE
+                existingParams.alpha = 1f
+                existingParams.flags = existingParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                runCatching { windowManager.updateViewLayout(existing, existingParams) }
+                    .onFailure { WizardLogger.w(TAG, "重置悬浮小窗可见状态失败：${it.message}", it) }
+                WizardLogger.i(
+                    TAG,
+                    "悬浮小窗已存在，已重置为可见：rootContainer=${rootContainer != null} " +
+                        "visibility=${existing.visibility} alpha=${existingParams.alpha} x=${existingParams.x} y=${existingParams.y}",
+                )
+            }
             setCollapsedInternal(collapsed)
             return@withContext
         }
@@ -300,11 +328,14 @@ class ChatOverlayService : Service(), ChatOverlayHost {
                 gravity = Gravity.TOP or Gravity.START
                 this.x = x
                 this.y = y
+                this.alpha = 1f
             }
             val createdOwner = OverlayLifecycleOwner()
             owner = createdOwner
             createdOwner.create()
-            val createdContainer = DraggableOverlayContainer(this@ChatOverlayService)
+            val createdContainer = DraggableOverlayContainer(this@ChatOverlayService).also {
+                it.visibility = View.VISIBLE
+            }
             container = createdContainer
             // AndroidComposeView.onAttachedToWindow 会通过 WindowRecomposer 从窗口根 View 向上查找
             // ViewTreeLifecycleOwner / ViewTreeSavedStateRegistryOwner；必须设在 WindowManager 添加的根容器上。
@@ -381,11 +412,19 @@ class ChatOverlayService : Service(), ChatOverlayHost {
                 throw addError
             }
             windowAdded = true
+            createdContainer.visibility = View.VISIBLE
             rootContainer = createdContainer
+            layoutParams = params
             lifecycleOwner = createdOwner
             container = null
             owner = null
-            WizardLogger.i(TAG, "悬浮小窗窗口已添加到 WindowManager")
+            WizardLogger.i(
+                TAG,
+                "悬浮小窗窗口已添加到 WindowManager：windowAdded=$windowAdded rootContainer=${rootContainer != null} " +
+                    "x=${params.x} y=${params.y} width=${params.width} height=${params.height} " +
+                    "visibility=${createdContainer.visibility} alpha=${params.alpha} flags=${params.flags} " +
+                    "captureHidden=$captureHidden touchBlocked=$touchBlocked",
+            )
             createdContainer.post { clampCurrentWindow(snap = false, persist = false) }
         } catch (t: Throwable) {
             WizardLogger.e(TAG, "创建悬浮小窗窗口失败，已清理资源并保留前台服务", t)

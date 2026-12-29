@@ -108,12 +108,14 @@ class ChatOverlayHardeningTest {
     }
 
     @Test
-    fun `屏幕会话保持服务与失败重试退避策略`() {
+    fun `屏幕会话与活跃对话保持服务及失败重试退避策略`() {
         assertTrue(ChatOverlayPolicy.shouldKeepService(true, true, false, false))
         assertTrue("会话结束生成收尾仍保持服务", ChatOverlayPolicy.shouldKeepService(true, false, true, false))
+        assertTrue("普通对话活跃也保持服务", ChatOverlayPolicy.shouldKeepService(true, false, false, false, chatNeedsOverlay = true))
+        assertTrue("后台对话结果保持也保持服务", ChatOverlayPolicy.shouldKeepService(true, false, false, false, chatNeedsOverlay = true))
         assertFalse("用户关闭后不保持", ChatOverlayPolicy.shouldKeepService(true, true, true, true))
         assertFalse("无权限不保持", ChatOverlayPolicy.shouldKeepService(false, true, true, false))
-        assertFalse("普通对话不保持", ChatOverlayPolicy.shouldKeepService(true, false, false, false))
+        assertFalse("普通对话空闲不保持", ChatOverlayPolicy.shouldKeepService(true, false, false, false, chatNeedsOverlay = false))
 
         assertTrue(ChatOverlayPolicy.canAttemptServiceStart(0))
         assertTrue(ChatOverlayPolicy.canAttemptServiceStart(3))
@@ -124,6 +126,86 @@ class ChatOverlayHardeningTest {
         assertEquals(3_000L, ChatOverlayPolicy.nextServiceRetryDelayMs(2))
         assertEquals(6_000L, ChatOverlayPolicy.nextServiceRetryDelayMs(3))
         assertEquals(6_000L, ChatOverlayPolicy.nextServiceRetryDelayMs(4))
+
+        assertEquals(1_000L, ChatOverlayPolicy.nextShowRetryDelayMs(1))
+        assertEquals(2_000L, ChatOverlayPolicy.nextShowRetryDelayMs(2))
+        assertEquals(4_000L, ChatOverlayPolicy.nextShowRetryDelayMs(3))
+        assertEquals(8_000L, ChatOverlayPolicy.nextShowRetryDelayMs(4))
+    }
+
+    @Test
+    fun `活跃对话后台显示完成保持关闭抑制与前台不显示`() {
+        // 普通对话活跃：后台显示，前台不显示
+        assertTrue(ChatOverlayPolicy.shouldAutoShow(true, false, false, false, chatNeedsOverlay = true))
+        assertFalse("前台不弹", ChatOverlayPolicy.shouldAutoShow(true, false, true, false, chatNeedsOverlay = true))
+        assertFalse("无权限不显示", ChatOverlayPolicy.shouldAutoShow(false, false, false, false, chatNeedsOverlay = true))
+        assertFalse("用户关闭不显示", ChatOverlayPolicy.shouldAutoShow(true, false, false, true, chatNeedsOverlay = true))
+        assertFalse("普通对话空闲退出不显示", ChatOverlayPolicy.shouldAutoShow(true, false, false, false, chatNeedsOverlay = false))
+        // 原有屏幕会话语义保持
+        assertTrue(ChatOverlayPolicy.shouldAutoShow(true, true, false, false))
+        assertFalse(ChatOverlayPolicy.shouldAutoShow(true, true, true, false))
+        assertFalse(ChatOverlayPolicy.shouldAutoShow(false, true, false, false))
+        assertFalse(ChatOverlayPolicy.shouldAutoShow(true, true, false, true))
+
+        // 后台 Done/Error 保持结果；前台结束、用户关闭、非活跃转不保持
+        assertTrue(
+            ChatOverlayPolicy.shouldKeepChatResult(
+                wasChatActive = true,
+                chatActive = false,
+                phase = com.wizard.wmb.core.model.LiveChatPhase.Done,
+                appInForeground = false,
+                userClosed = false,
+            ),
+        )
+        assertTrue(
+            ChatOverlayPolicy.shouldKeepChatResult(
+                true, false, com.wizard.wmb.core.model.LiveChatPhase.Error, appInForeground = false, userClosed = false,
+            ),
+        )
+        assertFalse(
+            ChatOverlayPolicy.shouldKeepChatResult(
+                true, false, com.wizard.wmb.core.model.LiveChatPhase.Done, appInForeground = true, userClosed = false,
+            ),
+        )
+        assertFalse(
+            ChatOverlayPolicy.shouldKeepChatResult(
+                true, false, com.wizard.wmb.core.model.LiveChatPhase.Done, appInForeground = false, userClosed = true,
+            ),
+        )
+        assertTrue("新一轮生成解除用户关闭", ChatOverlayPolicy.shouldResetUserClosed(false, true))
+        assertFalse("持续活跃不重复解除关闭", ChatOverlayPolicy.shouldResetUserClosed(true, true))
+        assertFalse(ChatOverlayPolicy.canRestoreVisibleAfterCapture(true, true, lastShowFailed = true))
+        assertTrue(ChatOverlayPolicy.canRestoreVisibleAfterCapture(true, true, lastShowFailed = false))
+        assertFalse(ChatOverlayPolicy.canRestoreVisibleAfterCapture(true, false, lastShowFailed = false))
+    }
+
+    @Test
+    fun `源码检查对话后台显示结果保持与窗口重试链路`() {
+        val controller = source("src/main/java/com/wizard/wmb/ui/overlay/ChatOverlayController.kt")
+        assertTrue(controller.contains("ChatOverlayPolicy.isChatActive(lastSnapshot)"))
+        assertTrue(controller.contains("chatResultPending = true"))
+        assertTrue(controller.contains("scheduleChatResultTimeout()"))
+        assertTrue(controller.contains("CHAT_RESULT_KEEP_TIMEOUT_MS"))
+        assertTrue(controller.contains("ChatOverlayPolicy.shouldKeepChatResult("))
+        assertTrue(controller.contains("ChatOverlayPolicy.shouldResetUserClosed("))
+        assertTrue(controller.contains("scheduleShowRetry()"))
+        assertTrue(controller.contains("chatNeedsOverlay = chatNeedsOverlay"))
+        assertTrue(controller.contains("wantedVisible = true"))
+        assertTrue(controller.contains("等待悬浮小窗宿主绑定后显示"))
+        assertTrue(controller.contains("!wantedVisible || !isVisible"))
+        assertTrue(controller.contains("ChatOverlayPolicy.canRestoreVisibleAfterCapture("))
+
+        val service = source("src/main/java/com/wizard/wmb/ui/overlay/ChatOverlayService.kt")
+        assertTrue(service.contains("对话进行中 · "))
+        assertTrue(service.contains("退出应用后在悬浮窗查看对话流"))
+        assertTrue(service.contains("对话已完成 · 退出应用后在悬浮窗查看结果"))
+        assertTrue(service.contains("已显示对话结果 · "))
+        assertTrue(service.contains("悬浮窗显示失败，正在自动重试"))
+        assertTrue(service.contains("captureHidden = false"))
+        assertTrue(service.contains("touchBlocked = false"))
+        assertTrue(service.contains("createdContainer.visibility = View.VISIBLE"))
+        assertTrue(service.contains("visibility=\${createdContainer.visibility} alpha=\${params.alpha}"))
+        assertTrue(service.contains("windowAdded=\$windowAdded rootContainer=\${rootContainer != null}"))
     }
 
     private fun source(path: String): String {

@@ -1784,6 +1784,11 @@ class AdbDeviceManager(
         if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，本次截图已作废。", true)
         if (collected.isEmpty()) return ToolOutcome("未获取到屏幕画面，请稍后重试。", true)
         val first = collected.first()
+        val withUi = when {
+            args.has("with_ui") -> optBoolArg(args, "with_ui")
+            args.has("withUi") -> optBoolArg(args, "withUi")
+            else -> true
+        }
         val sb = StringBuilder()
         sb.append("屏幕分辨率：${first.sourceWidth}x${first.sourceHeight}（屏幕像素）；本次返回 ${collected.size} 帧，$note。\n")
         val clock = java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
@@ -1792,7 +1797,45 @@ class AdbDeviceManager(
             val formula = m.mapping?.formula() ?: "source_x = x, source_y = y"
             sb.append("帧 ${index + 1}：图片 ${m.width}x${m.height}，拍摄于 ${clock.format(java.util.Date(frame.timestampMs))}；坐标换算：$formula\n")
         }
-        sb.append("用法：tap / swipe / long_press 直接传屏幕像素坐标；若根据图片像素估算位置，请按上面的公式换算。")
+        sb.append("用法（首选 UI 树）：默认已同步当前界面的结构化 UI 树，请优先按 UI 树节点编号 node 或 tap(text/desc) 操作，不要凭截图估算坐标；只有 UI 树稀疏/失败时才参考画面，并按上方换算公式换算坐标，点击后需返回 action=ui 确认结果。\n")
+        if (withUi) {
+            val s = serial
+            val dump = if (s == null) null else runCatching { dumpUiTree(grant, s) }
+                .onFailure { WizardLogger.w("AdbDevice", "screen 同步 UI 树失败：${it.message}", it) }
+                .getOrNull()
+            val snap = dump?.snapshot
+            if (snap != null && isGrantActive(grant)) {
+                storeUiSnapshot(grant, snap)
+                val sparse = UiHierarchyParser.isSparse(snap)
+                if (dump.strategy != null) {
+                    sb.append("已同步当前界面 UI 树（获取方式：${dump.strategy}")
+                    if (dump.attempts > 1) sb.append("，第 ${dump.attempts} 次尝试成功")
+                    sb.append("；有效节点 ${snap.totalMeaningful} 个")
+                    if (snap.truncated) sb.append("，已显示 ${snap.nodes.size} 个关键节点")
+                    sb.append("）。")
+                } else {
+                    sb.append("已同步当前界面 UI 树（有效节点 ${snap.totalMeaningful} 个）。")
+                }
+                if (dump.failures.isNotEmpty()) {
+                    sb.append("；此前尝试诊断：").append(dump.failures.joinToString("；").take(380))
+                }
+                sb.append('\n')
+                if (sparse) {
+                    sb.append("该应用 UI 树稀疏（仅 ${snap.nodes.size} 个有效节点），截图仅作辅助，不能靠目测坐标盲目点击；优先寻找可用文字/desc 节点，坐标点击后需返回 ui 确认结果。\n")
+                } else {
+                    sb.append("可直接用 node 编号或 tap(text=\"…\")/tap(desc=\"…\") 操作，不要凭截图估算坐标；操作后重新调用 action=ui 确认结果。\n")
+                }
+                sb.append(UiHierarchyParser.format(snap)).append('\n')
+            } else {
+                val detail = dump?.failures?.joinToString("；")?.take(380)?.ifBlank { null }
+                    ?: "uiautomator 未返回界面树"
+                val attempts = dump?.attempts ?: 0
+                sb.append("未能同步当前界面 UI 树：$detail（已尝试 $attempts 次 dump，含完整/压缩轮换与退避重试）。")
+                sb.append("截图仅作辅助，不能靠目测坐标盲目点击；优先寻找可用文字/desc 节点，或稍后重试 device(action=\"ui\")；坐标点击后需返回 ui 确认结果。\n")
+            }
+        } else {
+            sb.append("本次 with_ui=false 未同步 UI 树；仅用于观察画面/动效，交互操作前请先调用 device(action=\"ui\") 获取节点。\n")
+        }
         sb.append("若画面全黑，目标应用可能启用了 FLAG_SECURE 禁止截屏；若界面在动，可传 frames=2~4 与 interval_ms 观察变化。")
         return ToolOutcome(sb.toString(), media = collected.map { it.media })
     }
@@ -1813,7 +1856,6 @@ class AdbDeviceManager(
         var attempts = 0
         var best: UiSnapshot? = null
         var bestStrategy: String? = null
-        var sparseAttempts = 0
         for (strategy in AdbProtocol.UI_DUMP_STRATEGIES) {
             if (!isGrantActive(grant)) break
             if (strategy.delayBeforeMs > 0) delay(strategy.delayBeforeMs)
@@ -1831,9 +1873,7 @@ class AdbDeviceManager(
                         best = snap
                         bestStrategy = strategy.label
                     }
-                    sparseAttempts++
                     failures += "${strategy.label}：节点过稀（${snap.nodes.size} 个有效节点）"
-                    if (sparseAttempts >= 3) break
                     continue
                 }
                 failures += "${strategy.label}：XML 解析为空"
@@ -1874,7 +1914,7 @@ class AdbDeviceManager(
                     ToolOutcome(
                         "获取 UI 树失败：$detail\n已尝试 ${dump.attempts} 次 dump（完整优先、压缩回退与延迟重试）。\n" +
                             "已自动附带当前屏幕截图（屏幕分辨率 ${f.sourceWidth}x${f.sourceHeight}；图片 ${f.media.width}x${f.media.height}；坐标换算：$formula）。\n" +
-                            "请根据截图视觉判断界面；若按图片像素估算位置，请按上面的公式换算为屏幕像素；也可稍后重试 action=ui。",
+                            "该应用 UI 树暂不可用，截图仅作辅助，不能靠目测坐标盲目点击；请优先重试 action=ui 或寻找可用文字/desc 节点，坐标点击后需返回 ui 确认结果。",
                         media = listOf(f.media),
                     )
                 }
@@ -1904,6 +1944,9 @@ class AdbDeviceManager(
             if (dump.attempts > 1) sb.append("（第 ${dump.attempts} 次尝试成功）")
             sb.append("。")
         }
+        if (dump.failures.isNotEmpty()) {
+            sb.append("\n此前尝试诊断：").append(dump.failures.joinToString("；").take(380))
+        }
         sb.append("\n下面 bounds 即屏幕像素坐标；操作类动作可传 node 编号，也可用 tap(text=\"…\") 或 tap(desc=\"…\") 按界面文字/描述点击，scroll(direction=up/down/left/right) 语义滚动。\n")
         if (findQuery.isNotEmpty()) {
             val matches = UiHierarchyParser.search(snapshot, findQuery)
@@ -1925,8 +1968,12 @@ class AdbDeviceManager(
             }
             val m = frame.media
             val formula = m.mapping?.formula() ?: "source_x = x, source_y = y"
-            sb.append("\n已附带当前屏幕截图：$reason（屏幕分辨率 ${frame.sourceWidth}x${frame.sourceHeight}；图片 ${m.width}x${m.height}；坐标换算：$formula）。" +
-                "若 UI 树不准确，请结合截图视觉判断界面。")
+            sb.append("\n已附带当前屏幕截图：$reason（屏幕分辨率 ${frame.sourceWidth}x${frame.sourceHeight}；图片 ${m.width}x${m.height}；坐标换算：$formula）。")
+            if (sparse) {
+                sb.append("该应用 UI 树稀疏，截图仅作辅助，不能靠目测坐标盲目点击；优先寻找可用文字/desc 节点，坐标点击后需返回 ui 确认结果。")
+            } else {
+                sb.append("截图仅用于确认画面效果，操作仍请优先使用上方 UI 树的 node/text/desc，不要凭截图估算坐标。")
+            }
             media += m
         } else if (frameError != null) {
             sb.append("\n附带截图失败：$frameError（UI 树仍可使用）。")
@@ -2431,7 +2478,21 @@ class AdbDeviceManager(
         if (x == null || y == null) {
             return PointResult.Error("缺少目标：请传 x 与 y（屏幕像素）、node 编号，或 text/desc 按界面文字或描述点击；也可先调用 action=ui 后传 node 编号。")
         }
-        return PointResult.Ok(x, y, " ($x, $y)")
+        val snapshot = currentUiSnapshot(conversationId)
+        val hint = if (snapshot == null) {
+            "；当前没有有效 UI 快照，建议先调用 action=ui 后优先用 node 或 text/desc 操作"
+        } else {
+            val nearest = UiHierarchyParser.nearestNode(snapshot, x, y)
+            if (nearest != null) {
+                val snippet = nearest.text.ifBlank { nearest.contentDesc }.take(16).replace("\n", " ")
+                "；坐标命中最近节点 [${nearest.index}] ${nearest.simpleClass}" +
+                    (if (snippet.isNotBlank()) " \"$snippet\"" else "") +
+                    "，若目标是该节点请优先改用 node=${nearest.index} 或 text/desc"
+            } else {
+                "；当前 UI 快照附近未命中节点，建议优先用 action=ui 的 node 或 text/desc 精确定位"
+            }
+        }
+        return PointResult.Ok(x, y, " ($x, $y)$hint")
     }
 
     private fun firstNonBlank(args: JSONObject, vararg keys: String): String? {

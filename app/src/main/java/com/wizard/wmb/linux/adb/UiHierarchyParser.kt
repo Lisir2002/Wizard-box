@@ -186,7 +186,20 @@ object UiHierarchyParser {
             seen[key] = deduped.size
             deduped += node
         }
-        val nodes = if (deduped.size > maxNodes) deduped.subList(0, maxNodes) else deduped
+        // 超长页面按“带文字/描述、可点击/可编辑等关键交互节点优先”挑选保留节点，
+        // 再按原文档顺序重排并重新编号，避免只截前 N 个导致页面底部按钮丢失。
+        val nodes = if (deduped.size > maxNodes) {
+            deduped.withIndex()
+                .sortedWith(
+                    compareByDescending<IndexedValue<UiNode>> { retentionScore(it.value) }
+                        .thenBy { it.index },
+                )
+                .take(maxNodes)
+                .sortedBy { it.index }
+                .map { it.value }
+        } else {
+            deduped
+        }
         val indexed = nodes.mapIndexed { i, n -> n.copy(index = i) }
         return UiSnapshot(
             rotation = rotation,
@@ -195,6 +208,20 @@ object UiHierarchyParser {
             rawNodeCount = rawNodes.size,
             truncated = deduped.size > indexed.size,
         )
+    }
+
+    /** 截断时保留节点的优先级：文字/描述与可点击/可编辑节点优先，纯布局容器最低。 */
+    private fun retentionScore(n: UiNode): Int {
+        var score = 0
+        if (n.text.isNotBlank() || n.contentDesc.isNotBlank()) score += 30
+        if (n.clickable) score += 35
+        if (n.editable) score += 35
+        if (n.longClickable) score += 8
+        if (n.checkable) score += 6
+        if (n.focused) score += 5
+        if (n.scrollable) score += 3
+        if (n.resourceId.isNotBlank()) score += 2
+        return score
     }
 
     private fun interactionScore(n: UiNode): Int {
@@ -270,6 +297,44 @@ object UiHierarchyParser {
                 .thenBy { area(it.first.bounds) }
                 .thenBy { it.first.index },
         ).map { it.first }
+    }
+
+    /**
+     * 查找屏幕坐标附近（默认 160 屏幕像素内）最近的节点，用于坐标点击后的“命中了哪个节点”提示。
+     * 不改变坐标语义，只提供优先改用 node/text 的线索。
+     */
+    fun nearestNode(snapshot: UiSnapshot, x: Int, y: Int, maxDistancePx: Int = 160): UiNode? {
+        val maxSq = maxDistancePx.toLong().coerceAtLeast(0L) * maxDistancePx.toLong().coerceAtLeast(0L)
+        data class Candidate(val node: UiNode, val distSq: Long, val area: Long, val interactive: Int)
+        return snapshot.nodes
+            .mapNotNull { n ->
+                val dx = when {
+                    x < n.bounds.left -> n.bounds.left - x
+                    x > n.bounds.right -> x - n.bounds.right
+                    else -> 0
+                }.toLong()
+                val dy = when {
+                    y < n.bounds.top -> n.bounds.top - y
+                    y > n.bounds.bottom -> y - n.bounds.bottom
+                    else -> 0
+                }.toLong()
+                val distSq = dx * dx + dy * dy
+                if (distSq > maxSq) null
+                else Candidate(
+                    node = n,
+                    distSq = distSq,
+                    area = area(n.bounds),
+                    interactive = if (n.clickable || n.editable || n.text.isNotBlank() || n.contentDesc.isNotBlank()) 0 else 1,
+                )
+            }
+            .sortedWith(
+                compareBy<Candidate> { it.distSq }
+                    .thenBy { it.interactive }
+                    .thenBy { it.area }
+                    .thenBy { it.node.index },
+            )
+            .firstOrNull()
+            ?.node
     }
 
     /** 节点过稀（少于 3 个有效节点，或没有任何带文字/描述的节点）时建议附带截图视觉回退。 */

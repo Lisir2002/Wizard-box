@@ -1857,10 +1857,12 @@ object AgentTools {
             name = "device",
             title = "本机设备查看与操作",
             description = "查看或操作本机 Android 设备屏幕（需用户在「设置 → 设备控制」开启总开关并连接本机无线调试，只支持本机）。" +
+                "看界面/找按钮/判断当前页面一律首选 action=ui 获取结构化 UI 树，不要习惯性用 screen 截图代替 UI 树；" +
+                "action=ui 返回带编号节点与屏幕像素 bounds（支持 node、text/desc 精确点击，with_screen=true 可附截图，find 按文字筛选，失败或节点过稀自动附截图回退）；" +
+                "action=screen 获取屏幕画面流（frames=1~4 可实时短序列，interval_ms 控制帧间隔），默认 with_ui=true 会同时同步当前 UI 树并存入快照，可直接用 node/text 操作；只有看动效或 with_ui=false 时才作为纯画面使用；" +
+                "禁止凭截图目测像素坐标点击，除非 UI 树确实稀疏/获取失败，且坐标点击后必须返回 action=ui 确认结果。" +
                 "action=status/info 查询连接状态与设备信息；ime 查看系统默认输入法、已启用/已安装输入法与内置输入法状态；" +
-                "screen 获取屏幕画面流（frames=1~4 可实时短序列，interval_ms 控制帧间隔）；" +
-                "ui 获取当前界面 UI 树（bounds 为屏幕像素坐标，节点带编号可在操作时传 node；with_screen=true 同时附截图；find 按文字筛选；获取失败或节点过稀会自动附截图视觉回退）；" +
-                "tap/long_press 支持 node、x/y 坐标，或 text/desc 按界面文字描述点击；swipe 支持 x1,y1,x2,y2 或 direction=up/down/left/right；" +
+                "tap/long_press 优先用 node 编号或 text/desc，其次才用 x/y 坐标；swipe 支持 x1,y1,x2,y2 或 direction=up/down/left/right；" +
                 "scroll 按方向语义滚动（up 手指向上看下方内容/down 向上看/left 看右侧/right 看左侧）；" +
                 "所有点击与滑动会自动避让屏幕边缘系统手势区（避免触发返回/回桌面）；key/input_text 操作屏幕；release 结束屏幕会话。" +
                 "首次使用 screen/ui 需要用户确认「仅查看」或「可操作」权限与画面流采样方式（按需取帧/常驻低频/混合采样）；" +
@@ -1868,7 +1870,7 @@ object AgentTools {
                 "授权仅在当前对话内有效，用户停止、停止生成、断开连接、关闭设备控制开关或重启应用即失效。" +
                 "input_text 的 method=auto 会结合默认输入法选择：ASCII 直接输入，中文等非 ASCII、replace、editor_action 或默认输入法为内置输入法时走内置输入法" +
                 "（自动等待输入连接、重聚焦、重试、结束后恢复原输入法，ASCII 失败自动回退直接输入）；replace=true 覆盖原内容；editor_action 可执行搜索/发送/完成等动作；" +
-                "传 node 可先点击输入框。坐标统一使用屏幕像素；若按返回图片像素估算，请使用结果中的坐标换算公式。",
+                "传 node 可先点击输入框。坐标统一使用屏幕像素；若 UI 树确实不可用时才按返回图片像素估算，并使用结果中的坐标换算公式。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -1884,12 +1886,14 @@ object AgentTools {
                                 )
                                 .put(
                                     "description",
-                                    "status 连接状态；info 设备信息；ime 默认输入法信息；screen 看屏幕画面；ui 获取 UI 树；tap 点击；swipe 滑动；" +
-                                        "scroll 语义滚动；long_press 长按；key 按键；input_text 输入文本；release 结束屏幕会话。默认 status",
+                                    "status 连接状态；info 设备信息；ime 默认输入法信息；ui 首选，获取当前界面 UI 树（看界面/找按钮优先用它，可传 node/text/desc 操作）；" +
+                                        "screen 看屏幕画面并默认同步 UI 树（with_ui=true；仅看动效时可 with_ui=false，不要习惯性用它代替 ui）；" +
+                                        "tap 点击；swipe 滑动；scroll 语义滚动；long_press 长按；key 按键；input_text 输入文本；release 结束屏幕会话。默认 status",
                                 ),
                         )
                         .put("frames", JSONObject().put("type", "integer").put("description", "screen：1~4 帧，默认 1。按需/混合模式 >1 为实时短序列；常驻低频模式返回最近缓存帧"))
                         .put("interval_ms", JSONObject().put("type", "integer").put("description", "screen：短序列帧间隔 150~1500ms，默认 350"))
+                        .put("with_ui", JSONObject().put("type", "boolean").put("description", "screen：默认 true，抓帧后同步当前 UI 树并存入快照，可直接用 node/text 操作；仅看画面/动效时可传 false 关闭同步"))
                         .put("with_screen", JSONObject().put("type", "boolean").put("description", "ui：true 时同时附带当前屏幕截图；节点过稀/获取失败时也会自动附截图"))
                         .put("find", JSONObject().put("type", "string").put("description", "ui：按界面文字/描述/资源名过滤显示的节点（node 编号仍对应完整 UI 树）"))
                         .put("x", JSONObject().put("type", "integer").put("description", "tap/long_press：屏幕像素横坐标；也可用 node 或 text/desc 代替 x/y；靠近边缘会自动避让"))
