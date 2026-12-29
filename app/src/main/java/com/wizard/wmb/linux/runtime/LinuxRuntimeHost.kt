@@ -1,8 +1,10 @@
 package com.wizard.wmb.linux.runtime
 
 import android.app.ActivityManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.PowerManager
 import android.util.Base64
 import androidx.core.content.ContextCompat
@@ -113,6 +115,17 @@ class LinuxRuntimeHost(context: Context) {
     private val keepAliveLock = Any()
     private var vmWakeLock: PowerManager.WakeLock? = null
     private var keepAliveServiceStarted = false
+    private var wakeLockRefreshJob: Job? = null
+    @Volatile private var pausedForScreen = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> handleScreenOff()
+                Intent.ACTION_SCREEN_ON -> handleScreenOn()
+            }
+        }
+    }
 
     @Volatile private var provisionError: String? = null
 
@@ -278,7 +291,10 @@ class LinuxRuntimeHost(context: Context) {
         val deadline = System.currentTimeMillis() + VM_READY_WAIT_MS
         while (true) {
             val current = qemu.state.value
-            if (current is RuntimeState.Ready) return Result.success(qemu)
+            if (current is RuntimeState.Ready) {
+                prepareVmForActivity()
+                return Result.success(qemu)
+            }
             if (current is RuntimeState.Preparing ||
                 current is RuntimeState.Booting ||
                 current is RuntimeState.Stopping
@@ -290,7 +306,10 @@ class LinuxRuntimeHost(context: Context) {
                 continue
             }
             val result = manager.ensureReady(RuntimeEngine.QEMU_VM)
-            if (result.isSuccess) return result
+            if (result.isSuccess) {
+                prepareVmForActivity()
+                return result
+            }
             val after = qemu.state.value
             if ((after is RuntimeState.Preparing || after is RuntimeState.Booting) &&
                 System.currentTimeMillis() < deadline
@@ -404,6 +423,8 @@ class LinuxRuntimeHost(context: Context) {
             return@withLock true
         }
         WizardLogger.i("LinuxRuntimeHost", "开始在 QEMU 虚拟机内初始化 PostgreSQL 记忆库（$runtimeVersion）")
+        // 开机即写入多 nameserver 兜底 DNS，避免后续 apk 探测/联网撞上瞬时解析失败。
+        runCatching { runInternal(MemoryDbProvision.guestDnsScript(), 8_000L) }
         val prep = runCatching { ensureGuestSkills() }
         prep.exceptionOrNull()?.let { WizardLogger.w("LinuxRuntimeHost", "预置技能投放失败：" + (it.message ?: "未知原因")) }
 
@@ -534,8 +555,21 @@ class LinuxRuntimeHost(context: Context) {
     }
 
     private suspend fun prepareApkMirrorLocked() {
-        val marker = runInternal("test -f " + MemoryDbProvision.MIRROR_MARKER + " && echo YES || echo NO", 8_000L)
-        if (marker.output.contains("YES")) return
+        // 先兜底 resolv.conf：旧 rootfs 可能只写了 10.0.2.3，镜像探测与 apk 联网都依赖 DNS。
+        runCatching { runInternal(MemoryDbProvision.guestDnsScript(), 8_000L) }
+        // 读取 marker 首字段与当前 repositories；标记仍与源匹配时跳过探测，
+        // repositories 被重置回官方源或镜像被改走时（marker 失效）才重新探测。
+        val probe = runInternal(
+            "awk 'NR==1{print ${'$'}1}' " + MemoryDbProvision.MIRROR_MARKER + " 2>/dev/null || true; " +
+                "echo '---'; cat /etc/apk/repositories 2>/dev/null || true",
+            8_000L,
+        )
+        if (probe.exitCode == 0) {
+            val parts = probe.output.split("\n---\n", limit = 2)
+            val marker = parts.getOrElse(0) { "" }.trim()
+            val repos = parts.getOrElse(1) { "" }.trim()
+            if (MemoryDbProvision.mirrorStillValid(marker, repos)) return
+        }
         runCatching { runInternal(MemoryDbProvision.mirrorScript(), 60_000L) }
     }
 
@@ -716,9 +750,19 @@ class LinuxRuntimeHost(context: Context) {
         val workspaceId = currentWorkspaceId()
         workspaceStore.prepare(workspaceId)
         ensureVmReady().getOrElse { return Result.failure(it) }
+        // apk 变异命令必须与 [run] 走同一套前置流程：先主动探测/校验镜像源，再用 flock 串行，
+        // 避免 apk_tool / shell 直连 execVm 时绕过 prepareApkMirrorLocked 用未配置源装包。
+        val guardedCommand = if (ApkPackageNames.containsApkMutation(command)) {
+            apkMutex.withLock {
+                prepareApkMirrorLocked()
+                ApkPackageNames.wrapWithFlock(command)
+            }
+        } else {
+            command
+        }
         val session = qemu.exec(
             ExecRequest(
-                command = bashNonInteractiveArgv(command),
+                command = bashNonInteractiveArgv(guardedCommand),
                 workspaceId = workspaceId,
                 timeoutMs = timeoutMs,
                 engine = EnginePreference.QEMU_VM,
@@ -833,6 +877,55 @@ class LinuxRuntimeHost(context: Context) {
         if (!selfCheckBusy.get()) _selfCheck.value = VmSelfCheckState.Idle
     }
 
+    private suspend fun prepareVmForActivity() {
+        if (qemu.isBackgroundPaused()) {
+            val resumed = runCatching { withTimeout(5_000) { qemu.resumeFromBackground() } }.getOrDefault(false)
+            if (resumed) {
+                pausedForScreen = false
+                syncBackgroundKeepAlive()
+                WizardLogger.i("LinuxRuntimeHost", "虚拟机已在交互前从息屏暂停恢复")
+            }
+        }
+        runCatching { qemu.restoreMemoryBalloon() }
+    }
+
+    private fun handleScreenOff() {
+        val state = qemu.state.value
+        if (state !is RuntimeState.Ready || pausedForScreen) return
+        if (qemu.hasActiveSessions()) {
+            WizardLogger.i("LinuxRuntimeHost", "屏幕关闭但仍有活跃会话，暂不暂停虚拟机")
+            return
+        }
+        scope.launch {
+            if (qemu.state.value !is RuntimeState.Ready || qemu.hasActiveSessions()) return@launch
+            val metrics = readMetrics()
+            if (metrics.lowMemory) {
+                runCatching { qemu.reclaimMemoryForPressure(768L) }
+            }
+            val paused = runCatching { qemu.suspendForBackground() }.getOrDefault(false)
+            if (paused && qemu.isBackgroundPaused()) {
+                pausedForScreen = true
+                WizardLogger.i("LinuxRuntimeHost", "屏幕关闭且无活跃会话：QMP 暂停 vCPU 并释放保活")
+                syncBackgroundKeepAlive()
+            }
+        }
+    }
+
+    private fun handleScreenOn() {
+        if (!pausedForScreen && !qemu.isBackgroundPaused()) {
+            syncBackgroundKeepAlive()
+            return
+        }
+        scope.launch {
+            val resumed = runCatching { withTimeout(5_000) { qemu.resumeFromBackground() } }.getOrDefault(false)
+            if (resumed) {
+                pausedForScreen = false
+                WizardLogger.i("LinuxRuntimeHost", "屏幕点亮：QMP 恢复虚拟机并重新持有保活")
+            }
+            syncBackgroundKeepAlive()
+        }
+    }
+
     /**
      * 虚拟机后台保活：QEMU 处于 Preparing/Booting/Ready/Degraded 时持有
      * PARTIAL_WAKE_LOCK 并拉起前台保活服务；进入 Stopped/Error/NotInstalled 后立即释放。
@@ -840,7 +933,7 @@ class LinuxRuntimeHost(context: Context) {
      */
     fun syncBackgroundKeepAlive() {
         val active = when (val state = qemu.state.value) {
-            is RuntimeState.Preparing, is RuntimeState.Booting, is RuntimeState.Ready, is RuntimeState.Degraded -> true
+            is RuntimeState.Preparing, is RuntimeState.Booting, is RuntimeState.Ready, is RuntimeState.Degraded -> !pausedForScreen
             is RuntimeState.Stopping, is RuntimeState.Stopped, is RuntimeState.Error, is RuntimeState.NotInstalled -> false
         }
         synchronized(keepAliveLock) {
@@ -852,10 +945,11 @@ class LinuxRuntimeHost(context: Context) {
                             "wmb:qemu-vm",
                         ).apply {
                             setReferenceCounted(false)
-                            acquire()
+                            acquire(WAKE_LOCK_TIMEOUT_MS)
                         }
                     }.onFailure { WizardLogger.w("LinuxRuntimeHost", "获取虚拟机 WakeLock 失败：${it.message}") }
                 }
+                startWakeLockRefreshLocked()
                 if (!keepAliveServiceStarted) {
                     runCatching {
                         ContextCompat.startForegroundService(app, Intent(app, VmKeepAliveService::class.java))
@@ -868,7 +962,27 @@ class LinuxRuntimeHost(context: Context) {
         }
     }
 
+    private fun startWakeLockRefreshLocked() {
+        if (wakeLockRefreshJob?.isActive == true) return
+        wakeLockRefreshJob = scope.launch {
+            while (true) {
+                delay(WAKE_LOCK_REFRESH_MS)
+                var stillActive = false
+                synchronized(keepAliveLock) {
+                    val lock = vmWakeLock
+                    if (lock?.isHeld == true) {
+                        runCatching { lock.acquire(WAKE_LOCK_TIMEOUT_MS) }
+                        stillActive = true
+                    }
+                }
+                if (!stillActive) break
+            }
+        }
+    }
+
     private fun releaseKeepAliveLocked() {
+        wakeLockRefreshJob?.cancel()
+        wakeLockRefreshJob = null
         runCatching { if (vmWakeLock?.isHeld == true) vmWakeLock?.release() }
         vmWakeLock = null
         if (keepAliveServiceStarted) {
@@ -880,6 +994,11 @@ class LinuxRuntimeHost(context: Context) {
     fun shutdown() {
         synchronized(keepAliveLock) { releaseKeepAliveLocked() }
         sessionTransport.closeAll()
+        // 显式关闭宿主时同步收口虚拟机；放到 IO scope 避免阻塞调用线程，
+        // 优雅关机预算由 QemuVmRuntime.GRACEFUL_SHUTDOWN_MS 控制。
+        scope.launch {
+            runCatching { withTimeoutOrNull(25_000) { qemu.stop(graceful = true) } }
+        }
     }
 
     private fun readMetrics(): RuntimeMetrics = runCatching {
@@ -972,8 +1091,21 @@ class LinuxRuntimeHost(context: Context) {
             }
         }
         scope.launch { runCatching { qemu.refreshStatus() } }
+        runCatching {
+            ContextCompat.registerReceiver(
+                app,
+                screenReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                },
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure { WizardLogger.w("LinuxRuntimeHost", "注册屏幕状态监听失败：${it.message}") }
     }
     private companion object {
         const val VM_READY_WAIT_MS = 180_000L
+        const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
+        const val WAKE_LOCK_REFRESH_MS = 5 * 60_000L
     }
 }

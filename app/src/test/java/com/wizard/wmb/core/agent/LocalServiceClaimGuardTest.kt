@@ -50,11 +50,87 @@ class LocalServiceClaimGuardTest {
     }
 
     @Test
-    fun `含糊的成功结论默认探测8080`() {
+    fun `含糊的成功结论不硬编码8080而是动态发现真实监听端口`() {
         val claim = LocalServiceClaimGuard.analyze("服务已重启完成，现在可以访问了")
         assertNotNull(claim)
         assertTrue(claim!!.checkHttp)
+        assertTrue(claim.discoverHttp)
+        assertTrue(claim.urls.isEmpty())
+        val script = LocalServiceClaimGuard.buildProbeScript(claim)
+        assertTrue(script.contains("discover_http"))
+        assertTrue(script.contains("/proc/net/tcp"))
+        val ok = LocalServiceClaimGuard.parseProbeOutput(
+            claim,
+            """
+                __WMB_SERVICE_PROBE__
+                HTTP_PROC=OK
+                DYN_HTTP_FAIL=22
+                DYN_HTTP_OK=80
+            """.trimIndent(),
+            0,
+        )
+        assertTrue(ok.detail, ok.ok)
+        assertTrue(ok.detail.contains("80"))
+        val fail = LocalServiceClaimGuard.parseProbeOutput(
+            claim,
+            """
+                __WMB_SERVICE_PROBE__
+                HTTP_PROC=OK
+                DYN_HTTP_FAIL=22
+            """.trimIndent(),
+            0,
+        )
+        assertFalse(fail.ok)
+        assertTrue(fail.detail.contains("http_discover=not_found"))
+    }
+
+    @Test
+    fun `动态发现的探测脚本可被真实sh通过语法检查`() {
+        val claim = LocalServiceClaimGuard.analyze("服务已重启完成，现在可以访问了")!!
+        val file = java.io.File.createTempFile("wmb-probe-dyn", ".sh")
+        try {
+            file.writeText(LocalServiceClaimGuard.buildProbeScript(claim))
+            val proc = ProcessBuilder("/bin/sh", "-n", file.absolutePath).redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader().readText()
+            assertTrue("探测脚本语法错误：" + out + "\n" + file.readText(), proc.waitFor() == 0)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `nginx监听80与无端口URL不会被误判为8080`() {
+        val reply = """
+            MariaDB / nginx / php-fpm85 均已启动，nginx 正常监听 0.0.0.0:80。
+            VM 内访问 http://127.0.0.1/ 实测正常。
+            VM 内 http://127.0.0.1/ 一切正常，手机访问地址是 http://127.0.0.1:8080/。
+        """.trimIndent()
+        val claim = LocalServiceClaimGuard.analyze(reply)!!
+        assertTrue(claim.checkHttp)
+        assertFalse(claim.discoverHttp)
+        assertTrue(claim.urls.any { it == "http://127.0.0.1/" || it.startsWith("http://127.0.0.1:80") })
+        assertTrue(claim.urls.any { it.contains(":8080") })
+        val remapped = LocalServiceClaimGuard.remapMappedHostUrls(claim, mapOf(8080 to 80))
+        assertEquals(listOf("http://127.0.0.1/", "http://127.0.0.1:80/"), remapped.urls.distinct())
+        assertFalse(remapped.urls.any { it.contains(":8080") })
+    }
+
+    @Test
+    fun `手机映射端口8080还原为VM80后探测通过`() {
+        val claim = LocalServiceClaimGuard.analyze(
+            "PHP 网站已启动，手机访问地址 http://127.0.0.1:8080/ 已可访问",
+        )!!
         assertTrue(claim.urls.contains("http://127.0.0.1:8080/"))
+        val remapped = LocalServiceClaimGuard.remapMappedHostUrls(claim, mapOf(8080 to 80))
+        assertEquals(listOf("http://127.0.0.1:80/"), remapped.urls)
+        val script = LocalServiceClaimGuard.buildProbeScript(remapped)
+        assertTrue(script.contains("http://127.0.0.1:80/"))
+        val ok = LocalServiceClaimGuard.parseProbeOutput(
+            remapped,
+            "__WMB_SERVICE_PROBE__\nHTTP_PROC=OK\nHTTP_OK_0='http://127.0.0.1:80/'",
+            0,
+        )
+        assertTrue(ok.ok)
     }
 
     @Test
@@ -69,6 +145,41 @@ class LocalServiceClaimGuardTest {
                 "提示默认未安装 python3/node/git/httpd，但实际列表里能看到它们，说明已就绪。",
             ),
         )
+    }
+
+    @Test
+    fun `截图里的无工具验证结论会被识别为服务声明并抽取手机访问地址`() {
+        val reply = """
+            你好！我是 xing4.1-preview 模型。
+            顺便说明一下：上一条消息里我没能看到图片内容（当时模型侧图像输入不可用），现在看来你已经切换到支持视觉的模型了，所以截图能正常读取了。😊
+            博客服务一切正常，手机浏览器打开 http://127.0.0.1:41149/ 即可访问。有其他需要随时说。
+        """.trimIndent()
+        val claim = LocalServiceClaimGuard.analyze(reply)
+        assertNotNull(claim)
+        assertTrue(claim!!.checkHttp)
+        assertTrue(claim.urls.contains("http://127.0.0.1:41149/"))
+        assertTrue(claim.hostUrls.contains("http://127.0.0.1:41149/"))
+        val remapped = LocalServiceClaimGuard.remapMappedHostUrls(claim, mapOf(41149 to 39100))
+        assertEquals(listOf("http://127.0.0.1:39100/"), remapped.urls)
+        assertEquals(listOf("http://127.0.0.1:41149/"), remapped.hostUrls)
+    }
+
+    @Test
+    fun `明确标注仅虚拟机内访问的地址不作为手机宿主地址探测`() {
+        val reply = "VM 内 http://127.0.0.1/ 一切正常，手机访问地址是 http://127.0.0.1:8080/。"
+        val claim = LocalServiceClaimGuard.analyze(reply)!!
+        assertTrue(claim.urls.contains("http://127.0.0.1/"))
+        assertTrue(claim.urls.contains("http://127.0.0.1:8080/"))
+        assertEquals(listOf("http://127.0.0.1:8080/"), claim.hostUrls)
+    }
+
+    @Test
+    fun `服务正常与浏览器打开即可访问等结论都会触发探测且未来表述不会误触发`() {
+        assertNotNull(LocalServiceClaimGuard.analyze("服务一切正常"))
+        assertNotNull(LocalServiceClaimGuard.analyze("手机浏览器打开 http://127.0.0.1:41149/ 即可访问"))
+        assertNull(LocalServiceClaimGuard.analyze("服务不正常，请检查日志"))
+        assertNull(LocalServiceClaimGuard.analyze("重启后即可访问 http://127.0.0.1:8080/"))
+        assertNull(LocalServiceClaimGuard.analyze("部署后服务一切正常"))
     }
 
     @Test
@@ -87,9 +198,8 @@ class LocalServiceClaimGuardTest {
         """.trimIndent()
         val result = LocalServiceClaimGuard.parseProbeOutput(claim, output, 0)
         assertFalse(result.ok)
-        assertTrue(result.detail.contains("失败"))
-        assertTrue(result.detail.contains("未找到"))
-        assertTrue(result.detail.contains("不可访问"))
+        assertTrue(result.detail.contains("=fail"))
+        assertTrue(result.detail.contains("web_process=missing"))
     }
 
     @Test
@@ -124,7 +234,8 @@ class LocalServiceClaimGuardTest {
         """.trimIndent()
         val result = LocalServiceClaimGuard.parseProbeOutput(claim, output, 0)
         assertFalse(result.ok)
-        assertTrue(result.detail.contains("失败"))
+        assertTrue(result.detail.contains("=fail"))
+        assertTrue(result.detail.contains("mariadb_process=missing"))
     }
 
     @Test

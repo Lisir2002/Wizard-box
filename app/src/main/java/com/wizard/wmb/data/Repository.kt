@@ -576,6 +576,10 @@ class Repository(
     suspend fun verifyLocalServiceClaim(claim: LocalServiceClaimGuard.ServiceClaim): LocalServiceClaimGuard.ProbeResult =
         toolHost.verifyLocalServiceClaim(claim)
 
+    /** 手机访问地址守卫：返回当前自动端口映射的真实手机访问地址 */
+    suspend fun previewVmAccess(guestPort: Int = 0): ToolOutcome =
+        toolHost.previewUrlTool(guestPort)
+
     suspend fun buildAgentPrompt(
         model: String,
         userText: String,
@@ -780,7 +784,10 @@ class Repository(
             WizardLogger.i("MemoryAudit", "跳过自动记忆审计：本地 Linux 环境尚未安装")
             return
         }
-        val prompt = MemoryAudit.buildPrompt(recentContext, userText, assistantText)
+        val existingMemories = runCatching {
+            toolHost.memoryCandidates((userText.take(700) + "\n" + assistantText.take(1600)).trim(), 12)
+        }.getOrDefault(emptyList())
+        val prompt = MemoryAudit.buildPrompt(recentContext, userText, assistantText, existingMemories)
         val turn = AiTurn(
             history = listOf(
                 ChatMessage(
@@ -810,16 +817,31 @@ class Repository(
             WizardLogger.w("MemoryAudit", "记忆审计请求失败：" + failure.take(200))
             return
         }
-        val drafts = MemoryAudit.parseResponse(reply.toString())
-        if (drafts.isEmpty()) {
-            WizardLogger.i("MemoryAudit", "本轮没有高价值记忆，跳过写入")
-            return
-        }
-        val outcome = toolHost.memoryStoreBatch(drafts)
-        if (outcome.isError) {
-            WizardLogger.w("MemoryAudit", "自动记忆写入失败：" + outcome.output.take(300))
+        val operations = MemoryAudit.parseOperations(reply.toString())
+        if (operations.isNotEmpty()) {
+            val outcome = toolHost.memoryApplyOperations(operations)
+            if (outcome.isError) {
+                WizardLogger.w("MemoryAudit", "自动记忆整理失败：" + outcome.output.take(300))
+            } else {
+                WizardLogger.i("MemoryAudit", outcome.output + "（本轮审计出 ${operations.size} 个操作）")
+            }
         } else {
-            WizardLogger.i("MemoryAudit", outcome.output + "（本轮审计出 ${drafts.size} 条）")
+            val drafts = MemoryAudit.parseResponse(reply.toString())
+            if (drafts.isNotEmpty()) {
+                val outcome = toolHost.memoryStoreBatch(drafts)
+                if (outcome.isError) {
+                    WizardLogger.w("MemoryAudit", "自动记忆写入失败：" + outcome.output.take(300))
+                } else {
+                    WizardLogger.i("MemoryAudit", outcome.output + "（本轮审计出 ${drafts.size} 条）")
+                }
+            } else {
+                WizardLogger.i("MemoryAudit", "本轮没有高价值记忆变更")
+            }
+        }
+        // 每轮审计后顺手做一次确定性重复整理，清理旧数据里累积的近似重复项
+        val organize = runCatching { toolHost.memoryManage("organize", reason = "自动整理重复记忆") }.getOrNull()
+        if (organize != null && !organize.isError && organize.output.contains("合并")) {
+            WizardLogger.i("MemoryAudit", organize.output)
         }
     }
 

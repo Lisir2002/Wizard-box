@@ -47,18 +47,15 @@ class WebFetchToolsTest {
     }
 
     @Test
-    fun 搜索服务配置只保留免密钥来源并归一化旧值() {
+    fun 搜索服务配置固定为免密钥Parallel通道并归一化旧值() {
         val empty = SearchProviderConfig().normalized()
         assertEquals("auto", empty.primary)
-        assertEquals("自动 · 必应", empty.primaryLabel())
-        assertEquals("auto", SearchProviderConfig("unknown").normalized().primary)
-        assertEquals("auto", SearchProviderConfig("searxng").normalized().primary)
-        assertEquals("auto", SearchProviderConfig("tavily").normalized().primary)
-        assertEquals("auto", SearchProviderConfig("bocha").normalized().primary)
-        assertEquals("bing", SearchProviderConfig("bing").normalized().primary)
-        assertEquals("必应", SearchProviderConfig.labelOf("bing"))
-        assertEquals("GitHub", SearchProviderConfig.labelOf("github"))
-        assertEquals(listOf("auto", "bing"), SearchProviderConfig.PRIMARY_OPTIONS)
+        assertEquals("Parallel（免密钥）", empty.primaryLabel())
+        listOf("unknown", "searxng", "tavily", "bocha", "bing", "github", "douyin").forEach { legacy ->
+            assertEquals("auto", SearchProviderConfig(legacy).normalized().primary)
+            assertEquals("Parallel（免密钥）", SearchProviderConfig.labelOf(legacy))
+        }
+        assertEquals(listOf("auto"), SearchProviderConfig.PRIMARY_OPTIONS)
     }
 
     @Test

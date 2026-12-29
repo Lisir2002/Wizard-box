@@ -192,7 +192,8 @@ class AndroidQemuLauncher(
     }
 
     companion object {
-        const val KERNEL_CMDLINE = "console=ttyAMA0 rdinit=/init net.ifnames=0 mitigations=off arm64.nompam"
+        // quiet + loglevel=3 保留错误/紧急日志与串口探针，但抑制启动期海量 info 输出，减少 TCG 串口开销。
+        const val KERNEL_CMDLINE = "console=ttyAMA0 rdinit=/init quiet loglevel=3 net.ifnames=0 mitigations=off arm64.nompam"
         private val processHolder = java.util.concurrent.ConcurrentHashMap<Int, Process>()
         private val syntheticPid = java.util.concurrent.atomic.AtomicInteger(1000)
     }

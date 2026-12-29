@@ -41,7 +41,7 @@ object WebSearchFormatter {
         }
         val omitted = hits.size - shown
         if (omitted > 0) {
-            val note = "\n\n…（受 max_chars=${budget} 预算限制，已省略其余 $omitted 条；可提高 max_chars、减少 limit 或关闭 fetch_top 后再试）"
+            val note = "\n\n…（受输出预算 ${budget} 字符限制，已省略其余 $omitted 条；可缩小查询范围，或对具体链接调用 web_fetch 读取详情）"
             if (builder.length + note.length <= budget) {
                 builder.append(note)
             } else {

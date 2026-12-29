@@ -178,6 +178,7 @@ class AutoPortForwardEngine(
     private val missingPolls = ConcurrentHashMap<Int, Int>()
     private val relayByService = ConcurrentHashMap<Int, Int>()
     private val suppressed: MutableSet<Int> = Collections.newSetFromMap(ConcurrentHashMap())
+    private var suppressionLoaded = false
 
     private var job: Job? = null
 
@@ -211,23 +212,53 @@ class AutoPortForwardEngine(
         missingPolls.clear()
         relayByService.clear()
         suppressed.clear()
+        suppressionLoaded = false
     }
 
-    /** 用户手动移除某条自动规则后，本次 VM 运行期间不再自动映射该服务端口（重新启动 VM 后恢复自动映射）。 */
-    fun suppress(servicePort: Int) {
-        if (servicePort > 0) suppressed.add(servicePort)
+    private suspend fun ensureSuppressionLoadedLocked() {
+        if (suppressionLoaded) return
+        suppressed.addAll(runCatching { portManager.suppressedAutoPorts() }.getOrDefault(emptySet()))
+        suppressionLoaded = true
+    }
+
+    /** 用户手动移除某条自动规则后，跨重启保持抑制，直到用户手动为该端口添加规则或清除抑制。 */
+    suspend fun suppress(servicePort: Int) {
+        if (servicePort <= 0) return
+        mutex.withLock {
+            ensureSuppressionLoadedLocked()
+            suppressed.add(servicePort)
+            runCatching { portManager.setAutoPortSuppressed(servicePort, true) }
+        }
+    }
+
+    suspend fun suppressedPorts(): Set<Int> = mutex.withLock {
+        ensureSuppressionLoadedLocked()
+        suppressed.toSet()
+    }
+
+    /** 用户手动为该服务端口建立规则时清除持久化的抑制标记。 */
+    suspend fun unsuppress(servicePort: Int) {
+        if (servicePort <= 0) return
+        mutex.withLock {
+            ensureSuppressionLoadedLocked()
+            suppressed.remove(servicePort)
+            runCatching { portManager.setAutoPortSuppressed(servicePort, false) }
+        }
     }
 
     /** 单次对账：把当前 Guest 监听集合同步为 PortRule 与 QMP hostfwd 集合。 */
     suspend fun reconcileOnce() = mutex.withLock {
+        ensureSuppressionLoadedLocked()
         val listeners = backend.listListeners() ?: return@withLock
         val aggregated = aggregateListeners(listeners)
 
-        // 1. 已存在的自动规则：端口消失连续确认后清理；中继目标变化时重建
-        val existingAuto = portManager.list().filter { it.source == PortRuleSource.AUTO && it.enabled && it.proto == "tcp" }
-        for (rule in existingAuto) {
+        // 1. 已存在的规则：自动规则在端口消失连续确认后清理；所有规则在中继/直连目标变化时重建。
+        //    手动规则（例如 preview_url 先于服务启动时创建的规则）也要跟随真实监听地址切换：
+        //    回环监听服务先经 Guest 中继再映射，否则 hostfwd 指向 Guest 网卡地址会连接失败。
+        val existing = portManager.list().filter { it.enabled && it.proto == "tcp" }
+        for (rule in existing) {
             val servicePort = rule.servicePort
-            if (servicePort in suppressed) {
+            if (rule.source == PortRuleSource.AUTO && servicePort in suppressed) {
                 removeAutoRule(rule)
                 relayByService.remove(servicePort)
                 missingPolls.remove(servicePort)
@@ -236,6 +267,10 @@ class AutoPortForwardEngine(
             }
             val listener = aggregated[servicePort]
             if (listener == null) {
+                if (rule.source == PortRuleSource.MANUAL) {
+                    missingPolls.remove(servicePort)
+                    continue
+                }
                 val count = (missingPolls[servicePort] ?: 0) + 1
                 if (count >= missingConfirmPolls) {
                     logger("端口 $servicePort 连续 $count 次未监听，移除自动映射")
@@ -252,8 +287,12 @@ class AutoPortForwardEngine(
             val target = resolveTargetPort(listener, servicePort)
             if (target != null && target != rule.guestPort) {
                 logger("端口 $servicePort 映射目标变化（${rule.guestPort} -> $target），重建规则")
-                if (removeAutoRule(rule)) {
-                    addAutoRule(servicePort, target)
+                if (rule.source == PortRuleSource.AUTO) {
+                    if (removeAutoRule(rule)) {
+                        addAutoRule(servicePort, target)
+                    }
+                } else {
+                    rebindManualRule(rule, target)
                 }
             }
         }
@@ -305,7 +344,7 @@ class AutoPortForwardEngine(
         val request = PortForwardRequest(
             guestPort = guestPort,
             proto = "tcp",
-            preferredHostPort = servicePort.takeIf { it in 1024..65535 },
+            preferredHostPort = PortHostPortPolicy.preferredHostPort(servicePort),
             workspaceId = workspaceId(),
             source = PortRuleSource.AUTO,
             servicePort = servicePort,
@@ -322,6 +361,66 @@ class AutoPortForwardEngine(
             return
         }
         logger("自动映射 http://127.0.0.1:${rule.hostPort} -> guest ${rule.guestPort}（服务端口 $servicePort）")
+    }
+
+    /** 手动规则目标变化时，用同一宿主端口重建 hostfwd（不改变用户可见端口与来源）。 */
+    private suspend fun rebindManualRule(rule: PortRule, target: Int) {
+        val oldForward = backend.removeHostForward(rule)
+        val removed = portManager.remove(rule.id)
+        if (removed.isFailure) {
+            logger("手动规则 ${rule.id} 目标切换前移除失败：" + (removed.exceptionOrNull()?.message ?: "unknown"))
+            return
+        }
+        val replacement = portManager.add(
+            PortForwardRequest(
+                guestPort = target,
+                proto = rule.proto,
+                preferredHostPort = rule.hostPort,
+                workspaceId = rule.workspaceId,
+                source = rule.source,
+                servicePort = rule.servicePort,
+            ),
+            runtimeConfig(),
+        ).getOrElse { error ->
+            logger("手动规则 ${rule.id} 目标切换登记失败：" + (error.message ?: "unknown"))
+            // 尽量恢复旧规则，避免用户原有映射消失
+            runCatching {
+                val restored = portManager.add(
+                    PortForwardRequest(
+                        guestPort = rule.guestPort,
+                        proto = rule.proto,
+                        preferredHostPort = rule.hostPort,
+                        workspaceId = rule.workspaceId,
+                        source = rule.source,
+                        servicePort = rule.servicePort,
+                    ),
+                    runtimeConfig(),
+                ).getOrThrow()
+                backend.addHostForward(restored).getOrThrow()
+            }
+            return
+        }
+        val added = backend.addHostForward(replacement)
+        if (added.isFailure) {
+            logger("手动规则 ${rule.id} 目标切换 hostfwd 失败：" + (added.exceptionOrNull()?.message ?: "unknown"))
+            runCatching { portManager.remove(replacement.id) }
+            if (oldForward.isSuccess) {
+                runCatching {
+                    val restored = portManager.add(
+                        PortForwardRequest(
+                            guestPort = rule.guestPort,
+                            proto = rule.proto,
+                            preferredHostPort = rule.hostPort,
+                            workspaceId = rule.workspaceId,
+                            source = rule.source,
+                            servicePort = rule.servicePort,
+                        ),
+                        runtimeConfig(),
+                    ).getOrThrow()
+                    backend.addHostForward(restored).getOrThrow()
+                }
+            }
+        }
     }
 
     private suspend fun removeAutoRule(rule: PortRule): Boolean {

@@ -92,7 +92,7 @@ class AgentToolsExtraTest {
         assertTrue(init.contains("printf '%s\\n' '1.0.0'"))
         assertTrue(MemoryDbProvision.BUNDLED_PG_MAJOR == 19)
         assertTrue(init.contains("CREATE EXTENSION IF NOT EXISTS vector"))
-        assertTrue(MemoryDbProvision.SCHEMA_VERSION == 5)
+        assertTrue(MemoryDbProvision.SCHEMA_VERSION == 6)
         assertTrue(init.contains("ADD COLUMN IF NOT EXISTS kind"))
         assertTrue(init.contains("ADD COLUMN IF NOT EXISTS workspace_id"))
         assertTrue(init.contains("ADD COLUMN IF NOT EXISTS scope"))

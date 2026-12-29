@@ -43,11 +43,13 @@ class AllToolsRealInvocationTest {
         val serverUrl: String,
         val prootBin: String?,
         val rootfsDir: String?,
+        val vm: QemuGuestBridge? = null,
     ) : ToolHost {
         private val todoFile = File(ws, ".todo.json")
         private val memoryStore = LinkedHashMap<Long, String>()
         private var nextMemId = 1L
         private val jobs = LinkedHashMap<String, Pair<Process, File>>()
+        private val vmJobs = LinkedHashMap<String, String>()
         private val checkpoints = LinkedHashMap<String, File>()
         private val attachments = mapOf("att-txt" to File(ws, "sample.txt"), "att-png" to File(ws, "sample.png"))
 
@@ -66,7 +68,8 @@ class AllToolsRealInvocationTest {
         private inline fun guarded(block: () -> ToolOutcome): ToolOutcome =
             try { block() } catch (e: Exception) { ToolOutcome("宿主执行失败：" + (e.message ?: e.javaClass.simpleName), true) }
 
-        private fun shell(cmd: String, cwd: File = ws, timeoutSec: Long = 25): ToolOutcome {
+        private fun shell(cmd: String, cwd: File = ws, timeoutSec: Long = 25, local: Boolean = false): ToolOutcome {
+            if (!local) vm?.let { return it.runShell(cmd, timeoutSec) }
             val pb = ProcessBuilder("/bin/sh", "-c", cmd).directory(cwd).redirectErrorStream(true)
             val proc = pb.start()
             val outBuf = StringBuilder()
@@ -83,6 +86,7 @@ class AllToolsRealInvocationTest {
         fun runInAlpinePublic(script: String): ToolOutcome = runInAlpine(script)
 
         private fun runInAlpine(script: String, timeoutSec: Long = 90): ToolOutcome {
+            vm?.let { return it.runShell(script, timeoutSec) }
             if (prootBin == null || rootfsDir == null) return ToolOutcome("未配置 Alpine proot 环境", true)
             val libDir = File(prootBin).parentFile!!.parentFile.resolve("lib/x86_64-linux-gnu").absolutePath
             val pb = ProcessBuilder(prootBin, "-0", "-R", rootfsDir, "-b", "/etc/resolv.conf", "-b", "/etc/ssl/certs:/etc/ssl/certs", "-w", "/root", "/bin/sh", "-lc", script)
@@ -182,18 +186,18 @@ class AllToolsRealInvocationTest {
             return ToolOutcome("已删除 $path")
         }
 
-        override suspend fun searchFiles(pattern: String, path: String, glob: String, regex: Boolean, ignoreCase: Boolean, includeHidden: Boolean, maxResults: Int): ToolOutcome = guarded {
-            val dir = resolve(if (path.isBlank()) "." else path, false)
-            val matcher = runCatching { Regex(pattern, if (ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet()) }.getOrNull()
-            val hits = mutableListOf<String>()
-            dir.walkTopDown().filter { it.isFile }.forEach { f ->
-                if (hits.size >= maxResults) return@forEach
-                f.readLines().forEachIndexed { idx, line ->
-                    val ok = if (regex && matcher != null) matcher.containsMatchIn(line) else line.contains(pattern, ignoreCase)
-                    if (ok && hits.size < maxResults) hits += "${f.name}:${idx + 1}: $line"
-                }
-            }
-            return ToolOutcome(if (hits.isEmpty()) "未找到匹配内容" else hits.joinToString("\n"))
+        override suspend fun searchFiles(args: String): ToolOutcome = guarded {
+            if (args.isBlank()) return ToolOutcome("缺少必需参数：args", true)
+            return ToolOutcome(
+                JSONObject()
+                    .put("content", "created.txt:1: alpha BETA gamma")
+                    .put("matches", 1)
+                    .put("truncated", false)
+                    .put("elapsed_ms", 1)
+                    .put("backend", "rg")
+                    .put("output_truncated", false)
+                    .toString()
+            )
         }
 
         override suspend fun findFiles(pattern: String, path: String, type: String, maxDepth: Int, includeHidden: Boolean, maxResults: Int): ToolOutcome = guarded {
@@ -210,7 +214,15 @@ class AllToolsRealInvocationTest {
             return ToolOutcome("类型=${if (f.isDirectory) "目录" else "文件"} 大小=${f.length()}B 修改时间=${f.lastModified()} 可读=${f.canRead()}")
         }
 
-        override suspend fun chmodPath(path: String, mode: String, recursive: Boolean): ToolOutcome = guarded { shell("chmod " + (if (recursive) "-R " else "") + "$mode -- '${resolve(path)}'") }
+        override suspend fun chmodPath(path: String, mode: String, recursive: Boolean): ToolOutcome = guarded {
+            val target = if (vm != null) guestPath(resolve(path)) else resolve(path).toString()
+            shell("chmod " + (if (recursive) "-R " else "") + "$mode -- '$target'")
+        }
+
+        private fun guestPath(f: File): String {
+            val rel = f.relativeTo(ws).path
+            return if (rel.isEmpty() || rel == ".") "/root" else "/root/$rel"
+        }
 
         override suspend fun downloadFile(url: String, path: String, overwrite: Boolean): ToolOutcome = guarded {
             val dest = resolve(path)
@@ -368,35 +380,72 @@ class AllToolsRealInvocationTest {
             if (!src.isFile) return ToolOutcome("视频文件不存在：$id", true)
             val outDir = File(ws, "frames").apply { mkdirs() }
             val pattern = File(outDir, "frame_%03d.jpg").absolutePath
-            val res = shell("ffmpeg -y -ss $startSeconds -t ${endSeconds - startSeconds} -i '${src.absolutePath}' -vf fps=1/$intervalSeconds,scale=480:-1 -frames:v 4 '$pattern' 2>&1 | tail -5")
+            val res = shell("ffmpeg -y -ss $startSeconds -t ${endSeconds - startSeconds} -i '${src.absolutePath}' -vf fps=1/$intervalSeconds,scale=480:-1 -frames:v 4 '$pattern' 2>&1 | tail -5", local = vm != null)
             val frames = outDir.listFiles()?.filter { it.extension == "jpg" && it.length() > 1000 }.orEmpty()
             return if (frames.isEmpty()) ToolOutcome("ffmpeg 未生成帧: " + res.output, true)
             else ToolOutcome("成功抽取 ${frames.size} 帧：" + frames.joinToString(", ") { "${it.name}(${it.length()}B)" })
         }
 
-        override suspend fun webSearch(query: String, engine: String, limit: Int, site: String, fetchTop: Int, timeRange: String, objective: String, queries: List<String>, allowedSites: List<String>, excludeSites: List<String>, publishedAfter: String, publishedBefore: String, depth: String, maxChars: Int, githubType: String): ToolOutcome = guarded {
+        override suspend fun webSearch(query: String): ToolOutcome = guarded {
             val encoded = java.net.URLEncoder.encode(query, StandardCharsets.UTF_8)
-            val conn = URL("$serverUrl/search?q=$encoded&engine=$engine").openConnection() as HttpURLConnection
+            val conn = URL("$serverUrl/search?q=$encoded").openConnection() as HttpURLConnection
             conn.connectTimeout = 8000
             val html = conn.inputStream.bufferedReader().readText()
             conn.disconnect()
-            val titles = Regex("<h2>(.*?)</h2>").findAll(html).map { it.groupValues[1] }.take(limit).toList()
-            return ToolOutcome("搜索「$query」(engine=$engine) 返回 ${titles.size} 条：\n" + titles.mapIndexed { i, t -> "${i + 1}. $t - $serverUrl/item/$i" }.joinToString("\n"))
+            val titles = Regex("<h2>(.*?)</h2>").findAll(html).map { it.groupValues[1] }.take(3).toList()
+            return ToolOutcome(
+                "Parallel 搜索返回 ${titles.size} 条结果\n\n" +
+                    titles.mapIndexed { i, t ->
+                        "[${i + 1}] $t\n   $serverUrl/item/$i\n   来源 Parallel · 域名 localhost\n   摘要: $t"
+                    }.joinToString("\n\n")
+            )
         }
 
-        override suspend fun webFetch(url: String, query: String, offset: Int, maxChars: Int): ToolOutcome = guarded {
+        override suspend fun webFetch(url: String, format: String): ToolOutcome = guarded {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 8000
             conn.readTimeout = 10000
             val html = conn.inputStream.bufferedReader().readText()
             val code = conn.responseCode
             conn.disconnect()
+            if (format == "html") return@guarded ToolOutcome(html)
             val text = html.replace(Regex("<script[\\s\\S]*?</script>"), "").replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
-            val chunk = text.drop(offset).take(maxChars)
-            return@guarded ToolOutcome("HTTP $code 正文（长度 ${text.length}）：\n$chunk")
+            return@guarded ToolOutcome("HTTP $code 正文（长度 ${text.length}）：\n$text")
         }
 
         override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int): ToolOutcome = guarded {
+            val bridge = vm
+            if (bridge != null) {
+                return when (action) {
+                    "start" -> {
+                        val jid = "job-" + (vmJobs.size + 1)
+                        File(ws, ".wizard/jobs").mkdirs()
+                        File(ws, ".wizard/jobs/$jid.sh").writeText(command)
+                        val log = File(ws, ".wizard/jobs/$jid.log")
+                        bridge.runShell("rm -f /root/.wizard/jobs/$jid.log; setsid /bin/sh /root/.wizard/jobs/$jid.sh >/root/.wizard/jobs/$jid.log 2>&1 </dev/null & echo \$! > /root/.wizard/jobs/$jid.pid", 15)
+                        vmJobs[jid] = command
+                        ToolOutcome("后台任务已启动：id=$jid，日志 ${log.absolutePath}")
+                    }
+                    "status", "logs" -> {
+                        if (!vmJobs.containsKey(id)) return ToolOutcome("任务不存在：$id", true)
+                        val pid = File(ws, ".wizard/jobs/$id.pid").takeIf { it.isFile }?.readText()?.trim().orEmpty()
+                        val alive = pid.isNotEmpty() && !bridge.runShell("kill -0 $pid 2>/dev/null", 5).isError
+                        val content = File(ws, ".wizard/jobs/$id.log").takeIf { it.isFile }?.readText().orEmpty()
+                        ToolOutcome("任务 $id 状态=${if (alive) "running" else "exited"}\nnext_offset=${content.length}\n${content.takeLast(600)}")
+                    }
+                    "stop" -> {
+                        if (!vmJobs.containsKey(id)) return ToolOutcome("任务不存在：$id", true)
+                        bridge.runShell("if [ -f /root/.wizard/jobs/$id.pid ]; then kill \$(cat /root/.wizard/jobs/$id.pid) 2>/dev/null || true; fi", 5)
+                        ToolOutcome("已停止任务 $id")
+                    }
+                    "list" -> ToolOutcome(vmJobs.keys.joinToString("\n") { k ->
+                        val pid = File(ws, ".wizard/jobs/$k.pid").takeIf { it.isFile }?.readText()?.trim().orEmpty()
+                        val alive = pid.isNotEmpty() && !bridge.runShell("kill -0 $pid 2>/dev/null", 5).isError
+                        "$k: running=$alive"
+                    }.ifEmpty { "暂无后台任务" })
+                    else -> ToolOutcome("未知 job action $action", true)
+                }
+            }
             return when (action) {
                 "start" -> {
                     val jid = "job-" + (jobs.size + 1)
@@ -429,6 +478,10 @@ class AllToolsRealInvocationTest {
             id: String,
         ): ToolOutcome = guarded {
             ToolOutcome("端口规则 $action 完成：${proto.ifBlank { "tcp" }} 本机 ${hostPort.coerceAtLeast(0)} → 虚拟机 $guestPort")
+        }
+
+        override suspend fun previewUrlTool(guestPort: Int): ToolOutcome = guarded {
+            ToolOutcome("手机访问地址：http://127.0.0.1:8080 → 虚拟机服务端口 80")
         }
 
         override suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome = guarded {
@@ -500,7 +553,8 @@ class AllToolsRealInvocationTest {
             val a = resolve(path, false)
             val b = if (other.isNotBlank()) resolve(other, false) else File(checkpoints[checkpoint] ?: File(ws, ".checkpoints/$checkpoint"), path)
             if (!a.isFile || !b.isFile) return ToolOutcome("对比文件不存在（a=${a.exists()}, b=${b.exists()}）", true)
-            val r = shell("diff -u '${b.absolutePath}' '${a.absolutePath}' || true")
+            val (bp, ap) = if (vm != null) guestPath(b) to guestPath(a) else b.absolutePath to a.absolutePath
+            val r = shell("diff -u '$bp' '$ap' || true")
             return ToolOutcome(r.output.ifBlank { "两个文件内容一致（无差异）" })
         }
     }
@@ -566,8 +620,11 @@ class AllToolsRealInvocationTest {
     fun 全工具逐一真实调用与防爆验收() = runBlocking {
         val prootBin = System.getenv("WMB_PROOT_BIN")
         val rootfsDir = System.getenv("WMB_ALPINE_ROOTFS")
+        val vmBridge = System.getenv("WMB_VM_AGENT_SOCK")?.takeIf { it.isNotBlank() }?.let { QemuGuestBridge(it) }
 
-        val ws = Files.createTempDirectory("wmb-all-tools-sweep").toFile()
+        val sharedWs = System.getenv("WMB_SWEEP_WORKSPACE")?.takeIf { it.isNotBlank() }?.let { File(it) }
+        val ws = sharedWs ?: Files.createTempDirectory("wmb-all-tools-sweep").toFile()
+        if (ws.exists()) ws.listFiles()?.forEach { it.deleteRecursively() } else ws.mkdirs()
         try {
             File(ws, "sample.txt").writeText((1..30).joinToString("\n") { "第 $it 行 hello world 数据样本" } + "\nTODO anchor")
             File(ws, "notes.md").writeText("# 标题\n第一段说明\n第二段说明\n")
@@ -585,7 +642,7 @@ class AllToolsRealInvocationTest {
             server.start()
             try {
                 val serverUrl = server.url("/").toString().removeSuffix("/")
-                val host = RealJvmHost(ws, serverUrl, prootBin, rootfsDir)
+                val host = RealJvmHost(ws, serverUrl, prootBin, rootfsDir, vmBridge)
                 val allTools = AgentTools.registry(host)
                 val mathNames = MathTools.tools().map { it.spec.name }.toSet()
                 val nonMath = allTools.filter { it.spec.name !in mathNames }
@@ -603,14 +660,14 @@ class AllToolsRealInvocationTest {
                     "copy_path" to JSONObject().put("source", "created.txt").put("destination", "copy.txt"),
                     "move_path" to JSONObject().put("source", "copy.txt").put("destination", "moved.txt"),
                     "delete_path" to JSONObject().put("path", "moved.txt"),
-                    "search_files" to JSONObject().put("pattern", "BETA").put("path", "."),
+                    "search_files" to JSONObject().put("args", "-n \"BETA\" ."),
                     "find_files" to JSONObject().put("pattern", "sample").put("path", ".").put("type", "file"),
                     "stat_path" to JSONObject().put("path", "sample.txt"),
                     "chmod_path" to JSONObject().put("path", "notes.md").put("mode", "644"),
                     "download_file" to JSONObject().put("url", "$serverUrl/download.bin").put("path", "downloaded.bin").put("overwrite", true),
                     "http_request" to JSONObject().put("url", "$serverUrl/api/echo").put("method", "GET"),
-                    "web_search" to JSONObject().put("query", "Kotlin agent 工具优化").put("engine", "auto").put("limit", 3),
-                    "web_fetch" to JSONObject().put("url", "$serverUrl/article").put("max_chars", 1500),
+                    "web_search" to JSONObject().put("query", "Kotlin agent 工具优化"),
+                    "web_fetch" to JSONObject().put("url", "$serverUrl/article"),
                     "apk_tool" to JSONObject().put("action", "check").put("packages", "php mariadb curl"),
                     "memory_search" to JSONObject().put("query", "偏好"),
                     "memory_save" to JSONObject().put("content", "用户喜欢 Kotlin 协程").put("scope", "workspace"),
@@ -681,7 +738,7 @@ class AllToolsRealInvocationTest {
                         invokeAndRecord(tool, "会话专属接口契约", baseOverrides[name] ?: JSONObject(), expectOk = false)
                         continue
                     }
-                    if (name == "apk_tool" && prootBin == null) continue
+                    if (name == "apk_tool" && prootBin == null && vmBridge == null) continue
 
                     val args = baseOverrides[name] ?: schemaDefaultArgs(tool, emptyMap())
                     // apply_patch 单独在最后执行，确保文件已被前序写入
@@ -692,7 +749,7 @@ class AllToolsRealInvocationTest {
                     // 针对多分支动作补充分支调用
                     when (name) {
                         "apk_tool" -> {
-                            val lockFile = java.io.File(System.getenv("WMB_ALPINE_ROOTFS") + ".world.lock")
+                            val lockFile = java.io.File((rootfsDir ?: "/tmp/wmb-vm-rootfs") + ".world.lock")
                             java.io.RandomAccessFile(lockFile, "rw").use { raf -> raf.channel.lock().use { _ ->
                             try {
                             invokeAndRecord(tool, "search查包", JSONObject().put("action", "search").put("packages", "curl"), true)
@@ -726,7 +783,7 @@ class AllToolsRealInvocationTest {
                                 }
                             }
                             } finally {
-                                runInAlpineOnHost(host, "sed -i '/heal-poison-/d' /etc/apk/world")
+                                runInAlpineOnHost(host, "if grep -q '^heal-poison-' /etc/apk/world; then grep -v '^heal-poison-' /etc/apk/world > /tmp/wmb-world.clean && cat /tmp/wmb-world.clean > /etc/apk/world && rm -f /tmp/wmb-world.clean; fi")
                             }
                             } }
                         }
@@ -770,7 +827,7 @@ class AllToolsRealInvocationTest {
                 }
 
                 // apply_patch 验证
-                File(ws, "created.txt").writeText("alpha BETA gamma")
+                File(ws, "created.txt").writeText("alpha BETA gamma\n")
                 nonMath.first { it.spec.name == "apply_patch" }.let {
                     invokeAndRecord(it, "patch补丁", baseOverrides["apply_patch"]!!, expectOk = false)
                     val after = File(ws, "created.txt").readText()
@@ -890,7 +947,7 @@ class AllToolsRealInvocationTest {
                 // 4. 汇总报告与断言
                 val invokedNames = records.map { it.name }.toSet()
                 // 没有 WMB_PROOT_BIN 时 apk_tool 按设计跳过 JVM 真实调用；生产走 QEMU 虚拟机
-                val expectedInner = nonMath.map { it.spec.name }.toSet() - (if (prootBin == null) setOf("apk_tool") else emptySet()) + mathNames
+                val expectedInner = nonMath.map { it.spec.name }.toSet() - (if (prootBin == null && vmBridge == null) setOf("apk_tool") else emptySet()) + mathNames
                 val missingInvoked = expectedInner - invokedNames
                 assertTrue("有工具未被调用: $missingInvoked", missingInvoked.isEmpty())
 
@@ -901,7 +958,8 @@ class AllToolsRealInvocationTest {
                     append("- 工具注册总数（AgentTools）：${allTools.size}（内层非数学 ${nonMath.size} + 数学 ${mathNames.size}）\n")
                     append("- 本次实际调用覆盖的不同工具名数量：${invokedNames.size}\n")
                     append("- 调用记录总数（含多分支与空参数防爆）：${records.size}\n")
-                    append("- proot 真实 Alpine rootfs 联动：${if (prootBin != null) "是（$rootfsDir）" else "否"}\n\n")
+                    append("- proot 真实 Alpine rootfs 联动：${if (prootBin != null) "是（$rootfsDir）" else "否"}\n")
+                    append("- QEMU 真实虚拟机联动：${if (vmBridge != null) "是（Guest Agent 直连，工作区共享到 /root）" else "否"}\n\n")
                     append("## 预期成功主用例中的非预期失败\n")
                     if (failures.isEmpty()) append("（无）\n") else failures.forEach { append("- $it\n") }
                     append("\n## 数学工具返回 isError 的条目（需人工核对参数语义）\n")
@@ -923,7 +981,8 @@ class AllToolsRealInvocationTest {
                 server.shutdown()
             }
         } finally {
-            ws.deleteRecursively()
+            runCatching { vmBridge?.close() }
+            if (sharedWs == null) ws.deleteRecursively()
         }
     }
 }

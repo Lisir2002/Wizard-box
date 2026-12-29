@@ -267,6 +267,7 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var ports by remember { mutableStateOf<List<PortRule>>(emptyList()) }
+    var suppressedPorts by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var guestPortText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -278,13 +279,17 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
     val manualPorts = ports.filter { it.source == PortRuleSource.MANUAL }
 
     fun reload() {
-        scope.launch { runCatching { repo.linuxRuntime.qemu.listPorts() }.onSuccess { ports = it } }
+        scope.launch {
+            runCatching { repo.linuxRuntime.qemu.listPorts() }.onSuccess { ports = it }
+            runCatching { repo.linuxRuntime.qemu.suppressedAutoPorts() }.onSuccess { suppressedPorts = it }
+        }
     }
 
     // VM 运行中持续轮询，自动发现的新端口在 1–2 秒内显示到卡片
     LaunchedEffect(vmState) {
         while (true) {
             runCatching { repo.linuxRuntime.qemu.listPorts() }.onSuccess { ports = it }
+            runCatching { repo.linuxRuntime.qemu.suppressedAutoPorts() }.onSuccess { suppressedPorts = it }
             delay(if (vmReady) 1_500L else 3_000L)
         }
     }
@@ -311,8 +316,8 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
             Text(text = "端口映射", style = WizardType.bodyStrong, color = t.textPrimary)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "虚拟机内所有 TCP 监听端口默认自动映射到手机本机 127.0.0.1：优先同端口，宿主端口被占用时自动分配可用端口；" +
-                    "仅监听 127.0.0.1 的服务会自动经虚拟机内中继转发。新端口出现约 1–2 秒内自动生效，无需手动配置。",
+                text = "虚拟机内所有 TCP 监听端口默认自动映射到手机本机 127.0.0.1：优先同端口，80→8080、443→8443 等低端口按 +8000 映射，" +
+                    "宿主端口被占用时自动分配可用端口；仅监听 127.0.0.1 的服务会自动经虚拟机内中继转发。新端口出现约 1–2 秒内自动生效，无需手动配置。",
                 style = WizardType.caption,
                 color = t.textSecondary,
             )
@@ -339,7 +344,19 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
                                 color = t.textPrimary,
                                 modifier = Modifier.weight(1f),
                             )
+                            if (com.wizard.wmb.linux.qemu.PortRiskAdvisor.isSensitiveServicePort(rule.servicePort)) {
+                                Text(
+                                    text = "敏感端口",
+                                    style = WizardType.caption,
+                                    color = t.textPrimary,
+                                    modifier = Modifier.padding(end = WizardSpace.xs),
+                                )
+                            }
                             Text(text = "自动", style = WizardType.caption, color = t.successColor)
+                        }
+                        com.wizard.wmb.linux.qemu.PortRiskAdvisor.warningFor(rule.servicePort)?.let { warning ->
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(text = warning, style = WizardType.caption, color = t.textSecondary)
                         }
                         if (rule.hostPort != rule.servicePort) {
                             Spacer(modifier = Modifier.height(2.dp))
@@ -376,7 +393,63 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
                                 style = WizardButtonStyle.Outline,
                                 modifier = Modifier.weight(1f),
                             )
+                            WizardButton(
+                                text = "移除",
+                                onClick = {
+                                    busy = true
+                                    scope.launch {
+                                        repo.linuxRuntime.qemu.removePortForward(rule.id).fold(
+                                            onSuccess = { message = "已移除自动映射，重启后仍保持不自动映射该端口"; reload() },
+                                            onFailure = { message = "移除失败：${it.message}" },
+                                        )
+                                        busy = false
+                                    }
+                                },
+                                style = WizardButtonStyle.Outline,
+                                enabled = !busy && !transitional,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
+                    }
+                }
+            }
+
+            if (suppressedPorts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardDivider()
+                Text(
+                    text = "已隐藏的自动映射",
+                    style = WizardType.captionLarge,
+                    color = t.textPrimary,
+                )
+                suppressedPorts.sorted().forEach { port ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "端口 $port 不再自动映射",
+                            style = WizardType.caption,
+                            color = t.textSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        WizardButton(
+                            text = "恢复",
+                            onClick = {
+                                busy = true
+                                scope.launch {
+                                    runCatching {
+                                        repo.linuxRuntime.qemu.clearAutoPortSuppression(port)
+                                    }.fold(
+                                        onSuccess = { message = "已恢复端口 $port 的自动映射"; reload() },
+                                        onFailure = { message = "恢复失败：${it.message}" },
+                                    )
+                                    busy = false
+                                }
+                            },
+                            style = WizardButtonStyle.Outline,
+                            enabled = !busy && !transitional,
+                        )
                     }
                 }
             }
@@ -492,7 +565,7 @@ private fun VmPortsCard(repo: Repository, vmState: RuntimeState) {
             }
             Spacer(modifier = Modifier.height(WizardSpace.xs))
             Text(
-                text = "自动映射始终只监听本机回环地址，不会暴露到局域网；虚拟机关闭后宿主机端口随 QEMU 一起释放，重启后自动重建。",
+                text = "自动映射始终只监听手机本机 127.0.0.1，局域网和互联网无法直接访问，但手机上的其他 App 也能连接；数据库/管理端口建议不用时移除映射。虚拟机关闭后宿主机端口随 QEMU 一起释放，重启后自动重建。",
                 style = WizardType.caption,
                 color = t.textTertiary,
             )

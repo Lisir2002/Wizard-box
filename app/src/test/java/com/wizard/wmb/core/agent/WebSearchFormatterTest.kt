@@ -42,7 +42,7 @@ class WebSearchFormatterTest {
         assertTrue(text.startsWith("[1] 结果 1"))
         assertTrue(text.contains("https://example.com/1"))
         assertTrue(text.contains("省略其余"))
-        assertTrue(text.contains("max_chars=900"))
+        assertTrue(text.contains("输出预算 900"))
         assertTrue(text.contains("[2]") || text.contains("[3]") || text.contains("[4]"))
     }
 

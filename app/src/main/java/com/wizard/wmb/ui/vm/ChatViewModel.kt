@@ -670,8 +670,10 @@ class ChatViewModel(
         var consecutiveBlocked = 0
         var extraRoundHint = ""
         var streamRetryCount = 0
+        var networkRetryCount = 0
         var prematureStopCount = 0
         var serviceClaimRejects = 0
+        var manualHostClaimRejects = 0
         val lastUserText = initialHistory.lastOrNull { it.role == ChatRole.User }?.text.orEmpty()
         val isContinuationRequest = Regex(
             """^\s*(继续|请继续|接着做|接着写|继续执行|继续写|接着|继续吧|continue|go on)\s*[。！!.~～]*\s*$""",
@@ -735,41 +737,7 @@ class ChatViewModel(
         var history = initialHistory
         var round = 0
         while (true) {
-            if (round >= MAX_ROUNDS) {
-                // 触顶不再抛异常导致整轮报错中断：给出带真实进度与剩余清单的正常收尾，用户发「继续」即可无缝接上
-                val autoTodo = com.wizard.wmb.core.agent.TodoResolver.forComposer(initialHistory, true)
-                    ?: com.wizard.wmb.core.agent.TodoResolver.latest(initialHistory)
-                val pendingSummary = autoTodo?.items
-                    ?.mapIndexedNotNull { i, item -> if (item.status != "completed" && item.status != "cancelled") "${i + 1}. ${item.content}" else null }
-                    ?.joinToString("\n").orEmpty()
-                currentSegmentId = UUID.randomUUID().toString()
-                liveThinking = null
-                liveReply = StringBuilder(
-                    buildString {
-                        appendLine("已连续推进 $MAX_ROUNDS 轮工具操作，先在这里做一次进度小结（工作区里的文件与服务状态均已保留，不会丢失）。")
-                        val recentOps = toolRounds.takeLast(8).flatMap { r ->
-                            r.calls.mapIndexed { idx, c ->
-                                val res = r.results.getOrNull(idx)
-                                "- ${c.name}：" + (res?.output?.take(100)?.replace('\n', ' ') ?: "已执行")
-                            }
-                        }
-                        if (recentOps.isNotEmpty()) {
-                            appendLine()
-                            appendLine("最近完成的动作：")
-                            recentOps.forEach { appendLine(it) }
-                        }
-                        if (pendingSummary.isNotBlank()) {
-                            appendLine()
-                            appendLine("尚未完成的清单项：")
-                            appendLine(pendingSummary)
-                        }
-                        append("\n直接回复「继续」，我会从当前进度接着往下做（无需重新安装或重写已完成部分）。")
-                    }
-                )
-                liveReplyKind = ChatReplyKind.Final
-                finalizeSegment()
-                return
-            }
+            val forcedFinal = round >= MAX_ROUNDS
             round++
             if (round > 1) {
                 // 多轮工具之后上下文可能变长，每轮开始前把工具往返也纳入自动压缩
@@ -779,6 +747,7 @@ class ChatViewModel(
                 toolRounds.clear()
                 toolRounds.addAll(keptRounds)
             }
+            val blocksBeforeRound = liveBlocks.toList()
             currentSegmentId = UUID.randomUUID().toString()
             liveThinking = StringBuilder()
             liveReply = StringBuilder()
@@ -792,10 +761,14 @@ class ChatViewModel(
             val thinkingBlocks = mutableListOf<String>()
             val reasoningItems = LinkedHashMap<String, String>()
             var streamIncompleteReason: String? = null
+            var transientNetworkError: String? = null
             var streamOpsId: String? = null
             var streamOpsStartedAt = 0L
             val streamOpsItems = LinkedHashMap<String, ChatOp>()
-            val availableSpecs = repo.agentTools.map { it.spec }
+            val availableSpecs = if (forcedFinal) emptyList() else repo.agentTools.map { it.spec }
+            if (forcedFinal) {
+                extraRoundHint = "工具轮次预算已用完；基于已有结果直接给出最终答复，不要再调用工具。"
+            }
             val progress = buildProgressSummary(toolRounds)
             val scratchSnapshot = runCatching {
                 repo.scratchPromptSummary(workspaceId, conversationId)
@@ -893,12 +866,47 @@ class ChatViewModel(
 
                     AiChatEvent.Done -> Unit
 
-                    // 模型不支持多模态看图：提示文案已由客户端整理好，登记能力后直接抛给用户看
+                    // 模型不支持多模态看图：提示文案已由客户端整理好，登记能力后直接抛给用户看；
+                    // 传输层临时中断则保留已完成进度并自动重试本轮请求，避免工具跑完后整轮报错。
                     is AiChatEvent.Error -> {
-                        if (event.mediaUnsupported) VisionSupport.markUnsupported(provider.id, model)
-                        throw IllegalStateException(event.message)
+                        if (event.mediaUnsupported) {
+                            VisionSupport.markUnsupported(provider.id, model)
+                            throw IllegalStateException(event.message)
+                        }
+                        if (event.retryable && networkRetryCount < MAX_NETWORK_RETRIES) {
+                            transientNetworkError = event.message
+                        } else if (event.retryable) {
+                            throw IllegalStateException(
+                                "模型连接连续中断（${event.message}），已自动重试 $MAX_NETWORK_RETRIES 次仍未恢复。" +
+                                    "已完成的操作和结果均已保留，可发送「继续」接着处理。",
+                            )
+                        } else {
+                            throw IllegalStateException(event.message)
+                        }
                     }
                 }
+            }
+
+            if (transientNetworkError != null) {
+                networkRetryCount++
+                WizardLogger.w(
+                    TOOL_LOG_TAG,
+                    "模型请求连接中断（$transientNetworkError），自动重试第 $networkRetryCount/$MAX_NETWORK_RETRIES 次",
+                )
+                // 丢弃本次失败请求产生的半截思考/文字/工具进度，恢复本轮开始前的界面；
+                // 已完成并落库的工具轮次（toolRounds）保持不变，重试请求会带着这些结果继续。
+                liveBlocks.clear()
+                liveBlocks.addAll(blocksBeforeRound)
+                liveThinking = null
+                liveReply = null
+                liveThinkingDone = 0L
+                liveReplyStart = 0L
+                dirty = true
+                extraRoundHint = "上一次模型请求因网络连接临时中断（$transientNetworkError），未收到完整响应；" +
+                    "此前已完成的操作与工具结果均已保留，请基于当前进度继续，不要重复已完成的操作。"
+                round-- // 网络重试不占用户任务的工具轮次预算
+                delay(NETWORK_RETRY_DELAY_MS * networkRetryCount)
+                continue
             }
 
             val incompleteReason = streamIncompleteReason
@@ -948,6 +956,14 @@ class ChatViewModel(
             }
             extraRoundHint = ""
             streamRetryCount = 0
+            networkRetryCount = 0
+
+            if (forcedFinal) {
+                calls.clear()
+                liveReplyKind = ChatReplyKind.Final
+                finalizeSegment()
+                return
+            }
 
             if (calls.isEmpty()) {
                 val replyNow = liveReply?.toString().orEmpty().trim()
@@ -960,28 +976,40 @@ class ChatViewModel(
                 val explicitDoneOrQuestion = listOf("全部完成", "已完成并验证", "已完成部署", "请确认", "需要我继续", "请问", "告诉我").any { replyNow.contains(it) }
                 if (prematureStopCount < 2 && (isContinuationRequest || hasUnfinishedTodo) && cliffhanger && !explicitDoneOrQuestion) {
                     prematureStopCount++
-                    liveReplyKind = ChatReplyKind.Intermediate
-                    finalizeSegment()
-                    if (replyNow.isNotEmpty()) {
-                        history = history + ChatMessage(
-                            id = UUID.randomUUID().toString(),
-                            role = ChatRole.Assistant,
-                            text = replyNow,
-                            createdAt = System.currentTimeMillis(),
-                        )
-                    }
-                    history = history + ChatMessage(
-                        id = UUID.randomUUID().toString(),
-                        role = ChatRole.User,
-                        text = "［继续执行］你刚才没有发出任何工具调用就停在了半句计划上，任务还没有完成。请立刻调用 code_execute（内部用 write_file/edit_file/shell/apk_tool 等）直接接着执行下一步，不要只输出计划文字。",
-                        createdAt = System.currentTimeMillis() + 1L,
-                    )
-                    extraRoundHint = "立即调用工具执行你刚才说要做的下一步；严禁只写一句计划或冒号结尾的文字就结束。"
+                    resetCurrentRoundDraft(blocksBeforeRound)
+                    extraRoundHint = "任务还有未完成项，继续调用工具推进。"
                     round--
                     continue
                 }
-                // 最终答复真实性守卫：模型声称本地服务已启动/可访问时，先在容器里真实探测，
-                // 探测不通过就把虚假成功结论拦截下来并反馈给模型继续修复，避免「服务没启动却说好了」。
+                // 端口访问结论守卫：静默重写错误草稿，不向用户输出“自动校验/说明”等元话术。
+                if (com.wizard.wmb.core.agent.PortAccessClaimGuard.claimsManualHostfwd(replyNow)) {
+                    val access = runCatching {
+                        withContext(WorkspaceContext(workspaceId, conversationId)) { repo.previewVmAccess(0) }
+                    }.getOrElse { error ->
+                        ToolOutcome("port_mapping_error: " + (error.message ?: error.javaClass.simpleName), true)
+                    }
+                    val accessText = access.output
+                        .replace(Regex("""\n*\[执行引擎：[^\]]+\]\s*$"""), "")
+                        .trim()
+                    manualHostClaimRejects++
+                    WizardLogger.w(
+                        TOOL_LOG_TAG,
+                        "最终答复要求宿主机配置 hostfwd 被静默丢弃（第 " + manualHostClaimRejects + " 次）：" + accessText.take(200),
+                    )
+                    if (manualHostClaimRejects <= MAX_MANUAL_HOST_CLAIM_REJECTS) {
+                        resetCurrentRoundDraft(blocksBeforeRound)
+                        extraRoundHint = "可用端口映射（每行：手机地址 -> 虚拟机端口）：\n" + accessText.take(1200)
+                        round--
+                        continue
+                    }
+                    // 重试耗尽：只输出真实映射事实，不附加解释文案。
+                    liveReply = StringBuilder(accessText.ifEmpty { "no_port_mapping" })
+                    liveReplyKind = ChatReplyKind.Final
+                    finalizeSegment()
+                    return
+                }
+                // 最终答复真实性守卫：本地服务声称先在容器里真实探测；不通过时静默重写草稿，
+                // 不把“自动校验未通过”等告警或大段说明塞进对话正文。
                 val serviceClaim = com.wizard.wmb.core.agent.LocalServiceClaimGuard.analyze(replyNow)
                 if (serviceClaim != null) {
                     val probe = runCatching {
@@ -991,7 +1019,7 @@ class ChatViewModel(
                     }.getOrElse { error ->
                         com.wizard.wmb.core.agent.LocalServiceClaimGuard.ProbeResult(
                             ok = false,
-                            detail = "自动探测执行异常：" + (error.message ?: error.javaClass.simpleName),
+                            detail = "probe_error: " + (error.message ?: error.javaClass.simpleName),
                             rawOutput = "",
                         )
                     }
@@ -1002,43 +1030,19 @@ class ChatViewModel(
                             "最终答复服务状态校验未通过（第 " + serviceClaimRejects + " 次）：" + probe.detail,
                         )
                         if (serviceClaimRejects <= MAX_SERVICE_CLAIM_REJECTS) {
-                            val warn = "\n\n⚠️ 自动校验未通过：以下状态与你刚才的结论不符\n" + probe.detail
-                            liveReply?.append(warn)
-                            liveReplyKind = ChatReplyKind.Intermediate
-                            finalizeSegment()
-                            history = history + ChatMessage(
-                                id = UUID.randomUUID().toString(),
-                                role = ChatRole.Assistant,
-                                text = replyNow + warn,
-                                createdAt = System.currentTimeMillis(),
-                            )
-                            history = history + ChatMessage(
-                                id = UUID.randomUUID().toString(),
-                                role = ChatRole.User,
-                                text = "［应用自动校验未通过，结论被拦截］你声称本地服务已启动/可访问，但应用在容器里实际探测结果如下：\n" +
-                                    probe.detail +
-                                    "\n请立即用真实工具启动或修复服务（可用 job 启动常驻进程，再 shell 执行 curl/wget 请求本地端口验证返回码），" +
-                                    "并在工具返回真实成功后重新回答；探测通过前禁止再宣称服务已启动、运行中或可访问。",
-                                createdAt = System.currentTimeMillis() + 1L,
-                            )
-                            extraRoundHint = "必须先用工具实际启动/修复本地服务并用 shell curl/wget 验证成功，再回答；禁止未验证就输出成功表格或结论。"
+                            resetCurrentRoundDraft(blocksBeforeRound)
+                            extraRoundHint = "本地服务实际探测结果：\n" + probe.detail.take(1200)
                             round--
                             continue
                         }
-                        // 纠正后仍不通过：保留原始回复（配置说明等有效信息不能被整段丢弃），
-                        // 但紧跟着附上容器真实探测结果，明确撤销其中不成立的服务成功结论。
-                        val originalReply = replyNow.trim()
-                        val warning = "⚠️ 服务状态自动校验未通过：以上回复中关于本地服务已启动/可访问的结论不成立。\n\n" +
-                            probe.detail +
-                            "\n\n以上为容器内实际探测结果；需要继续排查或修复请回复「继续」。"
-                        liveReply = StringBuilder(
-                            if (originalReply.isEmpty()) warning else originalReply + "\n\n---\n" + warning,
-                        )
+                        liveReply = StringBuilder(probe.detail.take(1200))
                         liveReplyKind = ChatReplyKind.Final
                         finalizeSegment()
                         return
                     }
                 }
+                // 若模型在工具调用前的中间回复里已写过完整结论，最终又原样重复，折叠中间正文避免看两遍
+                trimDuplicateIntermediateReplies(replyNow)
                 // 没有工具调用，这一轮就是最终答复
                 liveReplyKind = ChatReplyKind.Final
                 finalizeSegment()
@@ -1082,6 +1086,35 @@ class ChatViewModel(
                 reasoningItemsJson = encodeRawJsonArray(reasoningItems.values.toList()),
                 thinkingBlocksJson = encodeRawJsonArray(thinkingBlocks),
             )
+            if (roundText.trim().length >= 80) {
+                val noRepeat = "上一轮调用工具前你已经写过一段结论或说明。若工具结果与预期一致，直接给出简洁的最终答复即可，不要把上一轮的完整正文再复述一遍；只补充工具带来的新信息。"
+                extraRoundHint = if (extraRoundHint.isBlank()) noRepeat else extraRoundHint + "\n" + noRepeat
+            }
+        }
+    }
+
+    /** 丢弃当前轮的半截草稿并恢复界面到本轮开始前，便于静默重试 */
+    private fun resetCurrentRoundDraft(blocksBeforeRound: List<ChatBlock>) {
+        liveBlocks.clear()
+        liveBlocks.addAll(blocksBeforeRound)
+        currentSegmentId = null
+        liveThinking = null
+        liveReply = null
+        liveThinkingDone = 0L
+        liveReplyStart = 0L
+        dirty = true
+    }
+
+    /** 折叠与最终答复内容重复的中间回复正文，仅保留一次正式回复 */
+    private fun trimDuplicateIntermediateReplies(finalReply: String) {
+        if (finalReply.trim().length < 40) return
+        for (index in liveBlocks.indices.reversed()) {
+            val block = liveBlocks[index] as? ChatBlock.Segment ?: continue
+            val reply = block.reply ?: continue
+            if (reply.kind != ChatReplyKind.Intermediate) continue
+            if (com.wizard.wmb.core.agent.ReplyDedup.isDuplicateIntermediate(reply.text, finalReply)) {
+                liveBlocks[index] = block.copy(reply = null)
+            }
         }
     }
 
@@ -1322,7 +1355,7 @@ class ChatViewModel(
 
                 suspend fun handleInner(name: String, innerArgs: JSONObject): ToolOutcome {
                     val innerTool = repo.codeModeRegistry.tool(name)
-                        ?: return ToolOutcome("没有名为 " + name + " 的工具；请先用 code_search 查找可用工具并用 code_describe 查看参数。", true)
+                        ?: return ToolOutcome("unknown_tool: " + name, true)
                     val pseudoCall = AiToolCall(id = "code_inner", name = name, arguments = innerArgs.toString())
                     val blockedInner = checkLoopProtection(name, innerArgs, callHistory) ?: loopState.check(pseudoCall, innerArgs)
                     if (blockedInner != null) {
@@ -1486,7 +1519,7 @@ class ChatViewModel(
                                             throw cancelled
                                         } catch (error: Throwable) {
                                             Log.w(TOOL_LOG_TAG, "批量内部工具 $n 执行异常", error)
-                                            ToolOutcome("工具 $n 执行失败：" + (error.message ?: "未知原因"), true)
+                                            ToolOutcome("tool_error\t$n\t" + (error.message ?: "unknown"), true)
                                         }
                                     }
                                 }
@@ -1508,7 +1541,7 @@ class ChatViewModel(
                             results[originalIndex] = outcome
                         }
                     }
-                    return results.map { it ?: ToolOutcome("工具调用无返回", true) }
+                    return results.map { it ?: ToolOutcome("tool_no_result", true) }
                 }
 
                 val stageId = args.optString("stage").trim().ifBlank { conversationId }
@@ -1539,7 +1572,7 @@ class ChatViewModel(
 
                 val tracker = CodeProgressTracker()
                 var decision = CodeSuspendDecision.CONTINUE
-                var outcome: ToolOutcome = ToolOutcome("脚本未产生结果", true)
+                var outcome: ToolOutcome = ToolOutcome("script_no_output", true)
                 while (decision == CodeSuspendDecision.CONTINUE) {
                     val execution = withContext(Dispatchers.IO) {
                         val bridge: (String, JSONObject) -> ToolOutcome = { name, innerArgs ->
@@ -1582,7 +1615,7 @@ class ChatViewModel(
 
                                 CodeSuspendDecision.ABORT -> {
                                     ledger.abort()
-                                    outcome = ToolOutcome("用户中止了本次脚本。", true)
+                                    outcome = ToolOutcome("script_aborted", true)
                                     break
                                 }
 
@@ -1700,7 +1733,7 @@ class ChatViewModel(
                 throw cancelled
             } catch (error: Throwable) {
                 Log.w(TOOL_LOG_TAG, "工具 " + call.name + " 执行异常", error)
-                ToolOutcome("工具执行失败：" + (error.message ?: "未知原因"), true)
+                ToolOutcome("tool_error: " + (error.message ?: "unknown"), true)
             }
             if (outcome.visionRefused) {
                 // 图片工具因模型不支持多模态看图而拒绝：把原因直接展示给用户，不继续后续调用
@@ -1731,9 +1764,13 @@ class ChatViewModel(
         toolCallSignature(call.name, parseArguments(call.arguments))
 
     private fun toolCallSignature(name: String, args: JSONObject): String {
-        val canonical = args.keys().asSequence().toList().sorted().joinToString("|") { key ->
-            key + "=" + args.opt(key)?.toString().orEmpty()
-        }
+        // code_execute 的 label/stage 只是展示与阶段标记，同一段脚本换个 label 仍算重复调用，避免绕过循环保护
+        val ignoredKeys = if (name == CodeModeTools.EXECUTE) setOf("label", "stage") else emptySet()
+        val canonical = args.keys().asSequence()
+            .filterNot { it in ignoredKeys }
+            .toList().sorted().joinToString("|") { key ->
+                key + "=" + args.opt(key)?.toString().orEmpty()
+            }
         return name + "|" + canonical
     }
 
@@ -1774,7 +1811,7 @@ class ChatViewModel(
     /** Code Mode 内部调用 ask_user 时弹出提问界面并等待回答 */
     private suspend fun askUserTool(args: JSONObject): ToolOutcome {
         val (questions, error) = AskUser.parseQuestions(args.optJSONArray("questions"))
-        if (questions == null) return ToolOutcome(error ?: "questions 不合法", true)
+        if (questions == null) return ToolOutcome("invalid_questions: " + (error ?: "unknown"), true)
         val deferred = CompletableDeferred<Map<Int, String>?>()
         pendingQuestion = deferred
         _uiState.value = _uiState.value.copy(pendingQuestion = questions)
@@ -2408,7 +2445,10 @@ class ChatViewModel(
         /** 一轮回答里最多允许模型来回调用工具的次数，超过后给出提示并保留过程 */
         private const val MAX_ROUNDS = 60
         private const val MAX_STREAM_RETRIES = 3
+        private const val MAX_NETWORK_RETRIES = 2
+        private const val NETWORK_RETRY_DELAY_MS = 700L
         private const val MAX_SERVICE_CLAIM_REJECTS = 1
+        private const val MAX_MANUAL_HOST_CLAIM_REJECTS = 1
 
         /** 工厂注入 Repository 与当前对话 id，不引入 DI 框架 */
         fun factory(repo: Repository, conversationId: String): ViewModelProvider.Factory =

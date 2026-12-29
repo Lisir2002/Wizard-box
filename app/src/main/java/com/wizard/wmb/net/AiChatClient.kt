@@ -62,8 +62,14 @@ sealed interface AiChatEvent {
      *
      * [mediaUnsupported] 为真表示上游明确拒绝图片内容（模型/供应商不支持多模态看图），
      * [message] 已是直接可展示给用户的完整提示；调用方不应再尝试 OCR 等降级路径。
+     * [retryable] 为真表示传输层临时中断（连接被重置/提前关闭、读写超时等），
+     * 上层可保留已完成的操作并自动重试本次模型请求。
      */
-    data class Error(val message: String, val mediaUnsupported: Boolean = false) : AiChatEvent
+    data class Error(
+        val message: String,
+        val mediaUnsupported: Boolean = false,
+        val retryable: Boolean = false,
+    ) : AiChatEvent
     /** 流未正常结束（连接提前关闭未收到结束标记，或输出达到 token 上限被截断），由上层决定自动续写 */
     data class StreamIncomplete(val reason: String) : AiChatEvent
 }
@@ -135,7 +141,7 @@ object AiChatClient {
             override fun onFailure(call: Call, e: IOException) {
                 if (!call.isCanceled()) {
                     WizardLogger.w(TAG, "对话请求失败：${provider.name}（${provider.protocol.label}），${e.javaClass.simpleName}")
-                    trySend(AiChatEvent.Error(readableReason(e, provider)))
+                    trySend(AiChatEvent.Error(readableReason(e, provider), retryable = isTransientNetworkError(e)))
                 }
                 close()
             }
@@ -218,7 +224,7 @@ object AiChatClient {
                         }
                     } catch (error: Throwable) {
                         WizardLogger.w(TAG, "读取对话响应失败：${provider.name}（${provider.protocol.label}），${error.javaClass.simpleName}")
-                        emit(AiChatEvent.Error(readableReason(error, provider)))
+                        emit(AiChatEvent.Error(readableReason(error, provider), retryable = isTransientNetworkError(error)))
                     } finally {
                         close()
                     }
@@ -1793,7 +1799,33 @@ object AiChatClient {
     private fun readableReason(error: Throwable, provider: AiProvider): String = when (error) {
         is SocketTimeoutException -> "连接或响应超时，检查网络、Base URL 或代理"
         is UnknownHostException -> "域名解析失败：" + provider.effectiveBaseUrl
-        is IOException -> error.message?.takeIf { it.isNotBlank() } ?: "网络请求失败"
+        is IOException -> {
+            val raw = error.message?.trim().orEmpty()
+            val lower = raw.lowercase()
+            when {
+                "software caused connection abort" in lower || "connection abort" in lower ->
+                    "网络连接被中途中断（连接被重置或关闭）"
+                "connection reset" in lower || "broken pipe" in lower ->
+                    "网络连接被上游重置（Connection reset）"
+                "unexpected end of stream" in lower || "unexpected end of file" in lower ->
+                    "上游连接提前关闭（响应未完整到达）"
+                raw.isBlank() -> "网络请求失败"
+                else -> raw
+            }
+        }
         else -> error.message?.takeIf { it.isNotBlank() } ?: "请求失败，请稍后重试"
+    }
+
+    /** 传输层临时故障：保留当前进度并自动重试；DNS/证书等配置类错误不盲目重试。 */
+    private fun isTransientNetworkError(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            when (current) {
+                is UnknownHostException, is javax.net.ssl.SSLException -> return false
+                is IOException -> return true
+            }
+            current = current.cause
+        }
+        return false
     }
 }

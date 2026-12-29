@@ -59,8 +59,22 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.StandardOpenOption
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+
+/** 从 vm.pid 文本解析正整数 pid；非法内容返回 null，绝不把脏文件当成可 kill 的目标。 */
+internal fun parseVmPid(text: String): Int? =
+    text.trim().toIntOrNull()?.takeIf { it > 1 && it != Int.MAX_VALUE }
+
+/** 通过 /proc/<pid>/cmdline 判断目标是否确实是 QEMU，避免 PID 复用后误杀其他进程。 */
+internal fun looksLikeQemuCmdline(cmdline: String): Boolean {
+    val normalized = cmdline.replace('\u0000', ' ').lowercase()
+    return normalized.contains("libqemu-system-aarch64") || normalized.contains("qemu-system-aarch64")
+}
 
 private class VmStartException(
     val code: RuntimeErrorCode,
@@ -96,6 +110,10 @@ class QemuVmRuntime(
 
     private val opMutex = Mutex()
     private var process: QemuProcess? = null
+    private var instanceLockChannel: FileChannel? = null
+    private var instanceLock: FileLock? = null
+    @Volatile private var backgroundPaused = false
+    @Volatile private var memoryReclaimed = false
     private var heartbeatJob: Job? = null
     private var exitWatcherJob: Job? = null
     private var restartJob: Job? = null
@@ -175,6 +193,11 @@ class QemuVmRuntime(
         val startedAt = System.currentTimeMillis()
         val requested = configProvider()
         _state.value = RuntimeState.Preparing(PreparePhase.LOCKING, "单实例检查")
+        val paths = imageManager.paths()
+        listOf(paths.runDir, paths.logsDir).forEach { it.mkdirs() }
+        acquireInstanceLock(paths)
+        // 孤儿 QEMU 可能仍占用磁盘/端口：拿到单实例锁后第一时间清理，避免后续准备步骤与旧进程冲突。
+        reapOrphanQemu(paths)
         val status = imageManager.status()
         if (!status.installed) {
             _state.value = RuntimeState.Preparing(PreparePhase.VERIFYING_IMAGES, "准备单一 rootfs 与 QEMU 系统盘")
@@ -211,13 +234,10 @@ class QemuVmRuntime(
         activeConfig = effective
         val workspaceReadyAt = System.currentTimeMillis()
 
-        val paths = imageManager.paths()
-        listOf(paths.runDir, paths.logsDir).forEach { it.mkdirs() }
         paths.qmpSocket.delete()
         paths.agentSocket.delete()
         paths.serialLog.delete()
         paths.qemuLog.delete()
-        paths.pidFile.delete()
 
         val shareRoot = shareManager.engineShareRoot(effective.workspaceMode, RuntimeEngine.QEMU_VM)
         val spec = launcher.buildSpec(effective, paths, emptyList(), shareRoot)
@@ -242,6 +262,8 @@ class QemuVmRuntime(
         }
         val spawnedAt = System.currentTimeMillis()
         process = launched
+        runCatching { paths.pidFile.writeText(launched.pid.toString()) }
+            .onFailure { WizardLogger.w("QemuVmRuntime", "写入 vm.pid 失败：${it.message}") }
         _state.value = RuntimeState.Booting(launchedAt, 0L)
         startExitWatcher(launched)
 
@@ -451,6 +473,11 @@ class QemuVmRuntime(
                 delay(HEARTBEAT_INTERVAL_MS)
                 val current = _state.value
                 if (current !is RuntimeState.Ready && current !is RuntimeState.Degraded) break
+                // 息屏低功耗暂停期间 vCPU 停止，guest 无法响应心跳；跳过探测避免误判 Degraded。
+                if (backgroundPaused) {
+                    failures = 0
+                    continue
+                }
                 val pingStarted = System.currentTimeMillis()
                 val ok = runCatching { agent.ping("hb", 4_000); true }.getOrDefault(false)
                 if (ok) {
@@ -462,6 +489,7 @@ class QemuVmRuntime(
                             imageVersion = activeImageVersion,
                             workspaceMode = activeConfig.workspaceMode,
                         )
+                        replayManualPortRules()
                         reattachSessions()
                     } else if (hasDetachedSessions()) {
                         // 上一次断线期间恢复失败的会话在后续心跳里继续重试
@@ -488,6 +516,7 @@ class QemuVmRuntime(
                             imageVersion = activeImageVersion,
                             workspaceMode = activeConfig.workspaceMode,
                         )
+                        replayManualPortRules()
                         reattachSessions()
                         WizardLogger.i("QemuVmRuntime", "Guest Agent 重连成功，恢复 Ready")
                     }
@@ -542,6 +571,10 @@ class QemuVmRuntime(
             runCatching { agent.close() }
             runCatching { qmp.close() }
             releasePortLeases()
+            deletePidFile()
+            releaseInstanceLock()
+            backgroundPaused = false
+            memoryReclaimed = false
             failActiveSessions("QEMU 进程异常退出（exit=$code）")
             handleUnexpectedExit(code, current)
         }
@@ -672,18 +705,45 @@ class QemuVmRuntime(
         scheduleAutoRestart(delayMs)
     }
 
-    private fun cleanupFailedStart() {
+    private suspend fun cleanupFailedStart() {
         heartbeatJob?.cancel()
         exitWatcherJob?.cancel()
         autoPortEngine.stop()
         val p = process
         process = null
         failActiveSessions("虚拟机启动失败")
-        scope.launch(Dispatchers.IO) {
-            runCatching { agent.close() }
-            runCatching { qmp.close() }
-            if (p != null) runCatching { launcher.stop(p, graceful = false, timeoutMs = 3_000) }
-            releasePortLeases()
+        runCatching { agent.close() }
+        runCatching { qmp.close() }
+        if (p != null) runCatching { launcher.stop(p, graceful = false, timeoutMs = 3_000) }
+        releasePortLeases()
+        deletePidFile()
+        releaseInstanceLock()
+        backgroundPaused = false
+        memoryReclaimed = false
+    }
+
+    /**
+     * 心跳/Agent 重连后重放持久化的手动端口规则：先确保 QMP 可用（必要时重连），
+     * 再按 remove→add 幂等重放，覆盖 QMP 连接曾断开或降级期间新增的手动规则。
+     */
+    private suspend fun replayManualPortRules() {
+        val manual = runCatching { portManager.list() }.getOrDefault(emptyList())
+            .filter { it.enabled && it.source == com.wizard.wmb.linux.runtime.PortRuleSource.MANUAL }
+        if (manual.isEmpty()) return
+        val qmpAlive = runCatching { qmp.queryStatus(); true }.getOrDefault(false)
+        if (!qmpAlive) {
+            val connected = runCatching { qmp.connect(imageManager.paths().qmpSocket, 3_000); true }.getOrDefault(false)
+            if (!connected) {
+                WizardLogger.w("QemuVmRuntime", "重连后 QMP 不可用，暂不能重放 ${manual.size} 条手动端口规则")
+                return
+            }
+        }
+        for (rule in manual) {
+            runCatching { qmp.removeHostForward(rule) }
+            val added = qmp.addHostForward(rule)
+            if (added.isFailure) {
+                WizardLogger.w("QemuVmRuntime", "重放手动端口失败 ${rule.id}（${rule.hostPort}→${rule.guestPort}）：${added.exceptionOrNull()?.message}")
+            }
         }
     }
 
@@ -709,6 +769,10 @@ class QemuVmRuntime(
             autoPortEngine.stop()
             if (process != null) forceKillProcess()
             failActiveSessions("虚拟机已停止")
+            deletePidFile()
+            releaseInstanceLock()
+            backgroundPaused = false
+            memoryReclaimed = false
             return@withLock Result.success(Unit)
         }
         _state.value = RuntimeState.Stopping(graceful)
@@ -739,11 +803,121 @@ class QemuVmRuntime(
         releasePortLeases()
         failActiveSessions("虚拟机已停止")
         process = null
+        deletePidFile()
+        releaseInstanceLock()
+        backgroundPaused = false
+        memoryReclaimed = false
         lastHeartbeatRttMs = null
         val now = System.currentTimeMillis()
         _state.value = RuntimeState.Stopped(now)
         policy.onStateChanged(_state.value, metricsProvider())
         Result.success(Unit)
+    }
+
+    private fun acquireInstanceLock(paths: VmPaths) {
+        releaseInstanceLock()
+        paths.runDir.mkdirs()
+        val channel = FileChannel.open(
+            File(paths.runDir, "vm.lock").toPath(),
+            StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE,
+        )
+        val lock = try {
+            channel.tryLock()
+        } catch (_: OverlappingFileLockException) {
+            null
+        } catch (t: Throwable) {
+            runCatching { channel.close() }
+            throw VmStartException(RuntimeErrorCode.QEMU_LAUNCH_FAILED, "无法检查虚拟机单实例锁：${t.message}")
+        }
+        if (lock == null) {
+            runCatching { channel.close() }
+            throw VmStartException(RuntimeErrorCode.QEMU_LAUNCH_FAILED, "另一个 Wizard MagicBox 进程正在运行虚拟机")
+        }
+        instanceLockChannel = channel
+        instanceLock = lock
+    }
+
+    private fun releaseInstanceLock() {
+        runCatching { instanceLock?.release() }
+        runCatching { instanceLockChannel?.close() }
+        instanceLock = null
+        instanceLockChannel = null
+    }
+
+    private fun deletePidFile() {
+        runCatching { imageManager.paths().pidFile.delete() }
+    }
+
+    private fun isQemuProcessAlive(pid: Int, procRoot: File = File("/proc")): Boolean {
+        val cmdline = runCatching {
+            File(procRoot, "$pid/cmdline").readBytes().toString(Charsets.UTF_8)
+        }.getOrNull() ?: return false
+        return looksLikeQemuCmdline(cmdline)
+    }
+
+    /** 清理上一次应用进程强杀遗留的 QEMU：校验 cmdline 后 TERM→KILL，绝不误杀被复用的 PID。 */
+    private suspend fun reapOrphanQemu(paths: VmPaths) {
+        val pid = runCatching { paths.pidFile.takeIf { it.isFile }?.readText().orEmpty() }
+            .getOrDefault("")
+            .let(::parseVmPid)
+        if (pid != null && pid != android.os.Process.myPid() && isQemuProcessAlive(pid)) {
+            WizardLogger.w("QemuVmRuntime", "发现上次遗留的 QEMU 进程 $pid，先终止孤儿实例再启动")
+            runCatching { android.system.Os.kill(pid, android.system.OsConstants.SIGTERM) }
+            var waited = 0L
+            while (waited < 2_000L && isQemuProcessAlive(pid)) {
+                delay(50L)
+                waited += 50L
+            }
+            if (isQemuProcessAlive(pid)) {
+                WizardLogger.w("QemuVmRuntime", "孤儿 QEMU $pid 未响应 TERM，发送 KILL")
+                runCatching { android.system.Os.kill(pid, android.system.OsConstants.SIGKILL) }
+                var killWait = 0L
+                while (killWait < 1_000L && isQemuProcessAlive(pid)) {
+                    delay(50L)
+                    killWait += 50L
+                }
+            }
+        }
+        paths.pidFile.delete()
+    }
+
+    fun hasActiveSessions(): Boolean = activeSessions.isNotEmpty()
+    fun isBackgroundPaused(): Boolean = backgroundPaused
+
+    /** 息屏且没有活跃会话时暂停 vCPU；不停止 QEMU、不释放进程。 */
+    suspend fun suspendForBackground(): Boolean {
+        if (_state.value !is RuntimeState.Ready) return false
+        if (hasActiveSessions()) return false
+        if (backgroundPaused) return true
+        return qmp.pause().onSuccess { backgroundPaused = true }.isSuccess
+    }
+
+    suspend fun resumeFromBackground(): Boolean {
+        if (!backgroundPaused) return true
+        return qmp.resume().onSuccess { backgroundPaused = false }.isSuccess
+    }
+
+    /** 宿主低内存时把 balloon 吹到较低目标；真正回收由 guest 气球驱动完成。 */
+    suspend fun reclaimMemoryForPressure(targetMb: Long): Boolean {
+        if (_state.value !is RuntimeState.Ready) return false
+        val ceiling = activeConfig.memoryMb.coerceAtLeast(512).toLong()
+        val targetBytes = targetMb.coerceIn(512L, ceiling) * 1024L * 1024L
+        val fullBytes = ceiling * 1024L * 1024L
+        if (targetBytes >= fullBytes) return false
+        return setBalloon(targetBytes).onSuccess { memoryReclaimed = true }.isSuccess
+    }
+
+    /** 有交互任务前把之前回收的 balloon 放回配置内存。 */
+    suspend fun restoreMemoryBalloon(): Boolean {
+        if (!memoryReclaimed || _state.value !is RuntimeState.Ready) return false
+        val fullBytes = activeConfig.memoryMb.coerceAtLeast(512).toLong() * 1024L * 1024L
+        return setBalloon(fullBytes).onSuccess { memoryReclaimed = false }.isSuccess
+    }
+
+    private suspend fun prepareForActivity() {
+        if (backgroundPaused) runCatching { resumeFromBackground() }
+        if (memoryReclaimed) runCatching { restoreMemoryBalloon() }
     }
 
     private suspend fun forceKillProcess() {
@@ -759,6 +933,7 @@ class QemuVmRuntime(
             if (_state.value !is RuntimeState.Ready) {
                 throw IllegalStateException("虚拟机未就绪：${stateDescription(_state.value)}")
             }
+            prepareForActivity()
             val session = startAgentExec(
                 command = request.command,
                 workspaceId = request.workspaceId,
@@ -780,6 +955,7 @@ class QemuVmRuntime(
             if (_state.value !is RuntimeState.Ready) {
                 throw IllegalStateException("虚拟机未就绪：${stateDescription(_state.value)}")
             }
+            prepareForActivity()
             val session = startAgentExec(
                 command = request.command,
                 workspaceId = request.workspaceId,
@@ -807,20 +983,24 @@ class QemuVmRuntime(
         timeoutMs: Long?,
     ): PtySession {
         require(command.isNotEmpty()) { "command 不能为空" }
-        val safeWorkspace = com.wizard.wmb.linux.WorkspaceStore.safeId(workspaceId)
-        val guestCwd = shareManager.guestCwd(activeConfig.workspaceMode, RuntimeEngine.QEMU_VM, safeWorkspace)
-        val resolvedCwd = when {
-            cwd.isNullOrBlank() -> guestCwd
-            cwd.startsWith("/") -> cwd
-            else -> "$guestCwd/$cwd"
+        val rawWorkspace = workspaceId.ifBlank { "default" }
+        val safeWorkspace = com.wizard.wmb.linux.WorkspaceStore.safeId(rawWorkspace)
+        shareManager.prepareWorkspace(safeWorkspace).getOrElse { error ->
+            throw IllegalStateException("工作区目录准备失败：" + (error.message ?: error.javaClass.simpleName))
         }
+        // 每条命令在独立 mount namespace 执行：/root = 当前工作区，/mnt/host 被隐藏，避免读到其他工作区
+        val wrappedCommand = WorkspaceIsolation.wrap(
+            command = command,
+            exportSource = shareManager.workspaceExportSource(safeWorkspace),
+            cwd = cwd,
+        )
         val argv = JSONArray()
-        command.forEach { argv.put(it) }
+        wrappedCommand.forEach { argv.put(it) }
         val envJson = JSONObject()
         env.forEach { (k, v) -> envJson.put(k, v) }
         val params = JSONObject()
             .put("argv", argv)
-            .put("cwd", resolvedCwd)
+            .put("cwd", "/root")
             .put("workspaceId", safeWorkspace)
             .put("env", envJson)
             .put("tty", tty)
@@ -994,11 +1174,32 @@ class QemuVmRuntime(
         parseService(svc)
     }
 
+    /** 被用户移除且持久抑制的自动映射服务端口，供 UI 展示“恢复自动映射”入口。 */
+    suspend fun suppressedAutoPorts(): Set<Int> = autoPortEngine.suppressedPorts()
+
+    suspend fun clearAutoPortSuppression(servicePort: Int) {
+        autoPortEngine.unsuppress(servicePort)
+        refreshAutoPortsNow()
+    }
+
+    /** 立即对账一次自动端口映射（供 port 工具与最终答复校验在服务刚启动时拿到最新规则） */
+    suspend fun refreshAutoPortsNow() {
+        val state = _state.value
+        if (state is RuntimeState.Ready || state is RuntimeState.Degraded) {
+            runCatching { autoPortEngine.reconcileOnce() }
+        }
+    }
+
     override suspend fun listPorts(): List<PortRule> = portManager.list()
 
     override suspend fun addPortForward(request: PortForwardRequest): Result<PortRule> = runCatching {
         val rule = portManager.add(request, activeConfig).getOrThrow()
-        if (_state.value is RuntimeState.Ready) {
+        if (request.source == com.wizard.wmb.linux.runtime.PortRuleSource.MANUAL) {
+            // 用户显式添加同端口手动规则意味着重新允许该端口对外映射
+            runCatching { autoPortEngine.unsuppress(rule.servicePort) }
+        }
+        val state = _state.value
+        if (state is RuntimeState.Ready || state is RuntimeState.Degraded) {
             qmp.addHostForward(rule).getOrElse { error ->
                 runCatching { portManager.remove(rule.id) }
                 throw error
@@ -1011,8 +1212,16 @@ class QemuVmRuntime(
         val rule = portManager.list().firstOrNull { it.id == id }
             ?: throw NoSuchElementException("端口规则不存在：$id")
         if (rule.source == com.wizard.wmb.linux.runtime.PortRuleSource.AUTO) {
-            // 用户在本次运行中手动移除自动映射后，不再由发现引擎立即加回
+            // 先持久化抑制，发现引擎不会再把该端口加回；抑制后并发对账也可能已移除同一规则，
+            // 因此后续删除以“最终不存在”为准，QMP 清理失败只记日志不阻断用户操作。
             autoPortEngine.suppress(rule.servicePort)
+            if (_state.value is RuntimeState.Ready || _state.value is RuntimeState.Degraded) {
+                qmp.removeHostForward(rule).onFailure {
+                    WizardLogger.w("QemuVmRuntime", "移除自动映射 QMP hostfwd 失败 ${rule.id}：${it.message}")
+                }
+            }
+            runCatching { portManager.remove(id) }
+            return@runCatching
         }
         if (_state.value is RuntimeState.Ready || _state.value is RuntimeState.Degraded) {
             qmp.removeHostForward(rule).getOrThrow()
@@ -1324,7 +1533,9 @@ ps 2>/dev/null
     companion object {
         const val BOOT_TIMEOUT_MS = 90_000L
         private const val AGENT_HELLO_PROBE_MS = 4_000L
-        const val GRACEFUL_SHUTDOWN_MS = 8_000L
+        // guest wmb-clean-shutdown 会并行停止最多 5s 的服务、等待后台 OpenRC 最多 5s，
+        // 再做两次正常 umount + sync；宿主宽限必须覆盖整段预算，避免数据库/文件系统被强杀。
+        const val GRACEFUL_SHUTDOWN_MS = 20_000L
         const val HEARTBEAT_INTERVAL_MS = 5_000L
         private val FATAL_AUTO_RESTART_CODES = setOf(
             RuntimeErrorCode.IMAGE_MISSING,
@@ -1357,7 +1568,9 @@ class QemuExecSession(
     private val onFinished: (String?) -> Unit = {},
 ) : PtySession {
     override val id: String = "qemu-" + (jobId ?: System.currentTimeMillis())
-    private val channel = Channel<ExecEvent>(Channel.UNLIMITED)
+    // 有界事件通道：消费方过慢时 pump 在 send 处挂起，反向阻塞有界 WAG 收件箱并触发 seq 缺口提示，
+    // 不让高输出任务把宿主堆撑爆。128 帧≈最多 8MB/会话。
+    private val channel = Channel<ExecEvent>(EXEC_EVENT_CAPACITY)
     override val events: Flow<ExecEvent> = channel.receiveAsFlow()
     private val exitDeferred = CompletableDeferred<ExecExit>()
 
@@ -1494,11 +1707,11 @@ class QemuExecSession(
                         }
                         if (chunk != null) {
                             if (chunk.gapBytes > 0) {
-                                channel.trySend(ExecEvent.OutputGap(if (stdout) "stdout" else "stderr", chunk.gapBytes))
+                                channel.send(ExecEvent.OutputGap(if (stdout) "stdout" else "stderr", chunk.gapBytes))
                             }
                             if (chunk.bytes.isNotEmpty()) {
-                                if (stdout) channel.trySend(ExecEvent.Stdout(chunk.bytes))
-                                else channel.trySend(ExecEvent.Stderr(chunk.bytes))
+                                if (stdout) channel.send(ExecEvent.Stdout(chunk.bytes))
+                                else channel.send(ExecEvent.Stderr(chunk.bytes))
                             }
                         }
                     }
@@ -1507,10 +1720,16 @@ class QemuExecSession(
                     is WagStreamFrame.Error -> return@collect
                 }
             }
+        } catch (tail: WagStreamTailGap) {
+            if (tail.bytes > 0) {
+                runCatching { channel.send(ExecEvent.OutputGap(if (stdout) "stdout" else "stderr", tail.bytes)) }
+            }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Throwable) {
             // 读取流失败：由同一 pump 里的 job.wait 判断是断线（可恢复）还是会话失败
+        } finally {
+            client.releaseStream(streamId)
         }
     }
 
@@ -1579,6 +1798,7 @@ class QemuExecSession(
     }
 
     companion object {
+        private const val EXEC_EVENT_CAPACITY = 128
         private const val JOB_WAIT_TIMEOUT_MS = 24L * 60 * 60 * 1000
         private const val STREAM_DRAIN_TIMEOUT_MS = 1_500L
 

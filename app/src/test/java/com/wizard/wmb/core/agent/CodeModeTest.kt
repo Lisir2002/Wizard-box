@@ -184,6 +184,76 @@ class CodeModeTest {
     }
 
     @Test
+    fun 具名函数声明与后续调用不会被外层包装剥离截断() {
+        val script = """
+            function logStep(name, result) {
+              console.log(name + ":" + result);
+              return result;
+            }
+            function main() {
+              var out = tools.read_file({path: "README.md"});
+              logStep("read", out);
+              return "done:" + out;
+            }
+            return main();
+        """.trimIndent()
+        val normalized = normalizeCodeModeScript(script)
+        assertTrue(normalized.contains("function logStep(name, result)"))
+        assertTrue(normalized.contains("return main();"))
+        val result = run(script, invoke = { _, _ -> ToolOutcome("file-ok") })
+        assertFalse(result.isError)
+        assertTrue(result.output.contains("read:file-ok"))
+        assertTrue(result.output.contains("done:file-ok"))
+    }
+
+    @Test
+    fun 自动修复缺失函数括号与对象属性逗号() {
+        val badFunction = """
+            function greet(name) {
+              return "hi " + name;
+            }
+            function broken {
+              return "!";
+            }
+            return greet("wizard") + broken();
+        """.trimIndent()
+        val fixedFn = run(badFunction)
+        assertFalse(fixedFn.output, fixedFn.isError)
+        assertTrue(fixedFn.output.contains("hi wizard!"))
+        assertTrue(fixedFn.warnings.any { it.contains("自动修复") })
+
+        val badObject = """
+            var item = {
+              name: "demo"
+              count: 2
+            };
+            return item.name + ":" + item.count;
+        """.trimIndent()
+        val fixedObj = run(badObject)
+        assertFalse(fixedObj.output, fixedObj.isError)
+        assertTrue(fixedObj.output.contains("demo:2"))
+
+        val inline = CodeScriptSupport.repairSyntaxError(
+            "var item = {name: \"demo\" count: 2};",
+            "missing } after property list (codemode.js#2)",
+            0,
+        )
+        assertNotNull(inline)
+        assertTrue(inline!!.contains("\"demo\", count:"))
+    }
+
+    @Test
+    fun async函数声明会去掉async并保留函数体() {
+        val script = "async function main() { return 42; }\nreturn main();"
+        val normalized = normalizeCodeModeScript(script)
+        assertFalse(normalized.contains("async"))
+        assertTrue(normalized.contains("function main()"))
+        val result = run(script)
+        assertFalse(result.output, result.isError)
+        assertEquals("42", result.output.trim())
+    }
+
+    @Test
     fun 沙箱隐藏Java对象并禁止导入网络与宿主能力() {
         listOf(
             "Packages", "java", "javax", "org", "com", "importPackage", "importClass",

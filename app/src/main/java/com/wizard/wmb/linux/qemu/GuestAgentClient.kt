@@ -23,20 +23,66 @@ sealed interface WagStreamFrame {
     data class Error(val message: String) : WagStreamFrame
 }
 
-class WagStreamInbox {
-    private val channel = Channel<WagStreamFrame>(Channel.UNLIMITED)
+/** 流结束时仍有因背压被丢弃的尾部数据字节；由 collector 转成 OutputGap 提示。 */
+class WagStreamTailGap(val bytes: Long) : RuntimeException("stream tail dropped $bytes bytes")
+
+/**
+ * 单条输出流的有界收件箱：满时丢弃新的 Data 帧并记录丢弃字节，后续帧的 seq 跳变会自然产生
+ * OutputGap；End/Error 总是关闭通道，保证消费者不会永久等待。上限约 128×64KB=8MB/流。
+ */
+class WagStreamInbox(maxFrames: Int = DEFAULT_MAX_FRAMES) {
+    private val channel = Channel<WagStreamFrame>(maxFrames.coerceAtLeast(8))
     val frames: Flow<WagStreamFrame> = channel.receiveAsFlow()
 
+    @Volatile var droppedFrames: Long = 0L
+        private set
+    @Volatile var droppedBytes: Long = 0L
+        private set
+
+    // 自上一次成功入队的 Data 之后丢弃的尾部字节数；若后续没有新的 Data，
+    // End 时通过 close(cause) 交给 collector 生成 OutputGap，避免静默丢失尾部输出。
+    private var pendingTailDroppedBytes: Long = 0L
+
     internal fun offer(frame: WagStreamFrame) {
-        channel.trySend(frame)
-        if (frame is WagStreamFrame.End || frame is WagStreamFrame.Error) channel.close()
+        if (channel.isClosedForSend) return
+        when (frame) {
+            is WagStreamFrame.Data -> {
+                if (channel.trySend(frame).isSuccess) {
+                    pendingTailDroppedBytes = 0L
+                } else {
+                    droppedFrames++
+                    droppedBytes += frame.bytes.size
+                    pendingTailDroppedBytes += frame.bytes.size
+                }
+            }
+            WagStreamFrame.End, is WagStreamFrame.Error -> {
+                val tail = pendingTailDroppedBytes
+                pendingTailDroppedBytes = 0L
+                if (tail > 0) {
+                    channel.close(WagStreamTailGap(tail))
+                } else {
+                    channel.trySend(frame)
+                    channel.close()
+                }
+            }
+        }
     }
 
     internal fun fail(message: String) {
         if (!channel.isClosedForSend) {
-            channel.trySend(WagStreamFrame.Error(message))
-            channel.close()
+            val tail = pendingTailDroppedBytes
+            pendingTailDroppedBytes = 0L
+            if (tail > 0) {
+                channel.close(WagStreamTailGap(tail))
+            } else {
+                channel.trySend(WagStreamFrame.Error(message))
+                channel.close()
+            }
         }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_FRAMES = 128
     }
 }
 
@@ -44,7 +90,7 @@ class WagStreamInbox {
  * WAG1 Guest Agent 正式客户端。
  *
  * 单 socket 多路复用：控制请求按 requestId 关联；STREAM_DATA / STREAM_END 按 streamId 进入
- * 背压无界的收件箱（相对内存有界于 guest 发送速度与消费者速度，后续阶段加入窗口流控）；
+ * 有界收件箱，消费过慢时丢帧并靠 seq 跳变产生 OutputGap，避免内存无限增长；
  * EVENT 进入 SharedFlow 供运行时监听。
  */
 class GuestAgentClient {
@@ -189,6 +235,11 @@ class GuestAgentClient {
     fun stream(streamId: Int): WagStreamInbox =
         streams.computeIfAbsent(streamId) { WagStreamInbox() }
 
+    /** 会话消费完某条输出流后释放收件箱；流 ID 单调递增不会再复用。 */
+    fun releaseStream(streamId: Int) {
+        if (streamId > 0) streams.remove(streamId)
+    }
+
     /** 往 guest 的标准输入流写数据（流帧，flags=STDIN）。 */
     suspend fun writeStdin(streamId: Int, bytes: ByteArray) = withContext(Dispatchers.IO) {
         var offset = 0
@@ -250,6 +301,8 @@ class GuestAgentClient {
                     }
 
                     GuestAgentProtocol.TYPE_STREAM_END -> {
+                        // End 先进入原收件箱；由 QemuExecSession 消费完毕后调用 releaseStream 移除，
+                        // 避免极短命令的 End 早于 collectStream 启动时丢失结束帧。
                         stream(header.streamId).offer(WagStreamFrame.End)
                     }
 

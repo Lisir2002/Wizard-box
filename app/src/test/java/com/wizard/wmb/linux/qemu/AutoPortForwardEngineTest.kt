@@ -117,6 +117,14 @@ private class FakePortManager : PortForwardManager {
 
     override suspend fun restoreAll(): Result<List<PortRule>> = Result.success(rules.toList())
 
+    val suppressedPorts = mutableSetOf<Int>()
+
+    override suspend fun suppressedAutoPorts(): Set<Int> = suppressedPorts.toSet()
+
+    override suspend fun setAutoPortSuppressed(servicePort: Int, suppressed: Boolean) {
+        if (suppressed) suppressedPorts.add(servicePort) else suppressedPorts.remove(servicePort)
+    }
+
     override fun previewUrl(rule: PortRule): String = "http://${rule.hostAddr}:${rule.hostPort}"
 }
 
@@ -234,6 +242,71 @@ class AutoPortForwardEngineTest {
         assertEquals(39100, backend.hostForwards.getValue(rule.id).guestPort)
         assertEquals(5000 to 39100, backend.relays.entries.single().toPair())
         assertEquals("http://127.0.0.1:5000", manager.previewUrl(rule))
+        scope.cancel()
+    }
+
+    @Test
+    fun 手动规则遇到回环监听时自动切到中继目标并保留宿主端口() = runBlocking {
+        val backend = FakeAutoPortBackend().apply { relayPort = 39100 }
+        val manager = FakePortManager()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val engine = engine(backend, manager, scope)
+        val manual = manager.add(
+            PortForwardRequest(
+                guestPort = 80,
+                proto = "tcp",
+                preferredHostPort = 41149,
+                source = PortRuleSource.MANUAL,
+            ),
+            RuntimeConfig(),
+        ).getOrThrow()
+        backend.hostForwards[manual.id] = manual
+        backend.listeners = listOf(listener(80, "loopback", "127.0.0.1"))
+
+        engine.reconcileOnce()
+        val rebound = manager.rules.single()
+        assertEquals(PortRuleSource.MANUAL, rebound.source)
+        assertEquals(80, rebound.servicePort)
+        assertEquals(41149, rebound.hostPort)
+        assertEquals(39100, rebound.guestPort)
+        assertEquals(39100, backend.hostForwards.getValue(rebound.id).guestPort)
+        assertEquals(80 to 39100, backend.relays.entries.single().toPair())
+
+        // 服务改为监听所有网卡后回到直连目标，不再需要中继
+        backend.listeners = listOf(listener(80, "wildcard", "0.0.0.0"))
+        engine.reconcileOnce()
+        val direct = manager.rules.single()
+        assertEquals(PortRuleSource.MANUAL, direct.source)
+        assertEquals(41149, direct.hostPort)
+        assertEquals(80, direct.guestPort)
+        assertEquals(80, backend.hostForwards.getValue(direct.id).guestPort)
+        assertTrue(backend.stopRelayed.contains(80))
+        scope.cancel()
+    }
+
+    @Test
+    fun 低端口80自动映射到宿主8080且冲突时退回可用端口() = runBlocking {
+        val backend = FakeAutoPortBackend()
+        val manager = FakePortManager()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val engine = engine(backend, manager, scope)
+        backend.listeners = listOf(listener(80, "wildcard", "0.0.0.0"))
+
+        engine.reconcileOnce()
+        val rule = manager.rules.single()
+        assertEquals(80, rule.servicePort)
+        assertEquals(80, rule.guestPort)
+        assertEquals(8080, rule.hostPort)
+        assertEquals("http://127.0.0.1:8080", manager.previewUrl(rule))
+        assertEquals(8080, manager.addedRequests.single().preferredHostPort)
+
+        manager.busyHostPorts.add(8080)
+        manager.rules.clear()
+        backend.hostForwards.clear()
+        engine.reconcileOnce()
+        val fallback = manager.rules.single()
+        assertEquals(80, fallback.servicePort)
+        assertEquals(40100, fallback.hostPort)
         scope.cancel()
     }
 
@@ -437,5 +510,110 @@ class AutoPortForwardEngineTest {
         file.delete()
         dir.delete()
         Unit
+    }
+
+
+    @Test
+    fun 启动恢复只保留手动规则并释放遗留下来的自动规则() = runBlocking {
+        val dir = Files.createTempDirectory("wmb-port-restore-test").toFile()
+        val file = File(dir, "port-rules.json")
+        val registry = object : PortRegistry {
+            var seq = 0
+            val leases = mutableListOf<PortLease>()
+            override suspend fun reserve(
+                engine: RuntimeEngine,
+                ownerKind: PortOwnerKind,
+                workspaceId: String,
+                proto: String,
+                preferredPort: Int?,
+                guestPort: Int?,
+            ): Result<PortLease> {
+                val port = preferredPort ?: (45000 + seq)
+                val lease = PortLease(
+                    id = "lease_" + (++seq),
+                    engine = engine,
+                    ownerKind = ownerKind,
+                    workspaceId = workspaceId,
+                    proto = proto,
+                    hostPort = port,
+                    guestPort = guestPort,
+                )
+                leases += lease
+                return Result.success(lease)
+            }
+
+            override suspend fun release(leaseId: String): Result<Unit> {
+                leases.removeAll { it.id == leaseId }
+                return Result.success(Unit)
+            }
+
+            override suspend fun list(): List<PortLease> = leases.toList()
+            override suspend fun findByHostPort(hostPort: Int, proto: String): PortLease? =
+                leases.firstOrNull { it.hostPort == hostPort && it.proto == proto }
+        }
+        val manager = PersistentPortForwardManager(file, registry)
+        manager.add(
+            PortForwardRequest(
+                guestPort = 39100,
+                proto = "tcp",
+                preferredHostPort = 5000,
+                source = PortRuleSource.AUTO,
+                servicePort = 5000,
+            ),
+            RuntimeConfig(),
+        ).getOrThrow()
+        manager.add(
+            PortForwardRequest(
+                guestPort = 39200,
+                proto = "tcp",
+                preferredHostPort = 6000,
+                source = PortRuleSource.MANUAL,
+                servicePort = 39200,
+            ),
+            RuntimeConfig(),
+        ).getOrThrow()
+        assertEquals(2, registry.leases.size)
+
+        val reloaded = PersistentPortForwardManager(file, registry)
+        val restored = reloaded.restoreAll().getOrThrow()
+        assertEquals(listOf(PortRuleSource.MANUAL), restored.map { it.source })
+        assertEquals(39200, restored.single().guestPort)
+        assertEquals(6000, restored.single().hostPort)
+        assertTrue(registry.leases.none { it.guestPort == 39100 })
+        assertEquals(listOf(PortRuleSource.MANUAL), reloaded.list().map { it.source })
+
+        reloaded.setAutoPortSuppressed(5000, true)
+        assertTrue(PersistentPortForwardManager(file, registry).suppressedAutoPorts() == setOf(5000))
+        reloaded.setAutoPortSuppressed(5000, false)
+        assertTrue(PersistentPortForwardManager(file, registry).suppressedAutoPorts().isEmpty())
+
+        file.delete()
+        File(dir, "port-suppressed.json").delete()
+        dir.delete()
+        Unit
+    }
+
+    @Test
+    fun 自动映射抑制状态在新引擎实例中仍然生效并支持恢复() = runBlocking {
+        val backend = FakeAutoPortBackend()
+        val manager = FakePortManager()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        backend.listeners = listOf(listener(4000, "wildcard", "0.0.0.0"))
+        val first = engine(backend, manager, scope)
+        first.reconcileOnce()
+        assertEquals(1, manager.rules.size)
+        first.suppress(4000)
+        first.reconcileOnce()
+        assertTrue(manager.rules.isEmpty())
+
+        val second = engine(backend, manager, scope)
+        second.reconcileOnce()
+        assertTrue(manager.rules.isEmpty())
+
+        second.unsuppress(4000)
+        second.reconcileOnce()
+        assertEquals(1, manager.rules.size)
+        assertEquals(4000, manager.rules.single().servicePort)
+        scope.cancel()
     }
 }

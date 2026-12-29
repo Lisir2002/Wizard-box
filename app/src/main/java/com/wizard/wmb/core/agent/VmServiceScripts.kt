@@ -33,7 +33,10 @@ internal object VmServiceScripts {
         val script = """
             set -u
             INIT_LOG=§INIT_LOG§
-            mkdir -p /run/mysqld /var/lib/mysql
+            mkdir -p /run/mysqld /var/lib/mysql /tmp /var/tmp
+            # rootfs 1.3.3 缺省 /tmp、/var/tmp 为 0755；mariadb-install-db 降权到 mysql 后
+            # 需要在 /var/tmp 创建 ibXXXXXX 临时文件，目录不可写会直接 Errno 13 permission denied
+            chmod 1777 /tmp /var/tmp 2>/dev/null || true
             chown -R mysql:mysql /run/mysqld /var/lib/mysql 2>/dev/null || true
             chmod 755 /run/mysqld 2>/dev/null || true
 
@@ -60,6 +63,7 @@ internal object VmServiceScripts {
             if [ "§RC" != "0" ]; then
               echo __INIT_FAILED__
               echo "INIT_EXIT=§RC"
+              echo "INIT_DIAG: §(ls -ld /var /var/tmp /var/lib/mysql 2>&1 | tr '\n' ';')"
               tail -n 40 "§INIT_LOG§" 2>/dev/null || true
               exit "§RC"
             fi

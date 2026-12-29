@@ -21,6 +21,12 @@ data class MemoryRecord(
     val scopeKey: String = "",
     val parentWorkspaceId: String = "",
     val promotedFrom: String = "",
+    val active: Boolean = true,
+    val status: String = "active",
+    val supersededBy: Long = 0L,
+    val mergedFrom: String = "",
+    val version: Int = 1,
+    val updatedAtMillis: Long = 0L,
 )
 
 /** 混合重排后的记忆结果 */
@@ -394,10 +400,41 @@ object MemoryRanking {
         val right = normalizeContent(b)
         if (left.isEmpty() || right.isEmpty()) return false
         if (contentHash(left) == contentHash(right)) return true
+        return vectorCosine(left, right) >= MemoryTierPolicy.CROSS_SCOPE_DUPLICATE_SIMILARITY
+    }
+
+    /** 两条文本的本地向量余弦相似度，范围 0..1（向量已 L2 归一化） */
+    fun vectorCosine(a: String, b: String): Double {
+        val left = normalizeContent(a)
+        val right = normalizeContent(b)
+        if (left.isEmpty() || right.isEmpty()) return 0.0
         val va = MemoryVector.embed(left)
         val vb = MemoryVector.embed(right)
         var dot = 0.0
         for (i in va.indices) dot += va[i].toDouble() * vb[i]
-        return dot >= MemoryTierPolicy.CROSS_SCOPE_DUPLICATE_SIMILARITY
+        return dot.coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * 判断两条记忆是否属于可自动合并的重复项。
+     *
+     * 纯向量阈值容易把同一主题的不同结论误合并，这里额外要求词项包含度或 Jaccard 较高，
+     * 只清理“换一种说法重复同一件事”的条目；矛盾更新必须走 update/supersede。
+     */
+    fun isNearDuplicate(a: String, b: String): Boolean {
+        val left = normalizeContent(a)
+        val right = normalizeContent(b)
+        if (left.isEmpty() || right.isEmpty()) return false
+        if (contentHash(left) == contentHash(right)) return true
+        if (left.contains(right) || right.contains(left)) return true
+        val cosine = vectorCosine(left, right)
+        if (cosine < 0.86) return false
+        val ta = termSet(left)
+        val tb = termSet(right)
+        if (ta.isEmpty() || tb.isEmpty()) return false
+        val overlap = ta.count { it in tb }
+        val containment = overlap.toDouble() / min(ta.size, tb.size).coerceAtLeast(1)
+        val jaccard = overlap.toDouble() / (ta.size + tb.size - overlap).coerceAtLeast(1)
+        return containment >= 0.75 || jaccard >= 0.78
     }
 }

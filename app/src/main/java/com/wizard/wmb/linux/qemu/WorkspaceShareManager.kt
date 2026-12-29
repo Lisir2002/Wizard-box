@@ -19,7 +19,9 @@ sealed interface ShareAccess {
  * QEMU 虚拟机工作区访问层。
  *
  * 无论历史配置里写 SHARED 还是 LOCAL，都统一使用应用私有目录
- * `files/linux/workspace-root`，经 9p 挂载给虚拟机作为 /root。
+ * `files/linux/workspace-root`，经 9p 挂载到 guest 的 `/mnt/host`。
+ * 每条命令在独立 mount namespace 里把当前工作区 bind 到 `/root` 并隐藏 `/mnt/host`
+ * （见 [WorkspaceIsolation]），所以 guest 逻辑工作目录始终是 `/root`。
  */
 interface WorkspaceShareManager {
     fun sharedRoot(): File
@@ -28,8 +30,10 @@ interface WorkspaceShareManager {
     fun engineShareRoot(mode: WorkspaceShareMode, engine: RuntimeEngine): File
     suspend fun checkAccess(mode: WorkspaceShareMode): ShareAccess
     suspend fun prepare(mode: WorkspaceShareMode): Result<Unit>
+    suspend fun prepareWorkspace(workspaceId: String): Result<Unit>
     fun guestCwd(mode: WorkspaceShareMode, engine: RuntimeEngine, workspaceId: String): String
     fun workspaceGuestPath(mode: WorkspaceShareMode, workspaceId: String): String
+    fun workspaceExportSource(workspaceId: String): String
     fun describe(mode: WorkspaceShareMode): String
 }
 
@@ -69,13 +73,21 @@ class AndroidWorkspaceShareManager(
         }
     }
 
-    override fun guestCwd(mode: WorkspaceShareMode, engine: RuntimeEngine, workspaceId: String): String =
-        if (workspaceId.ifBlank { WorkspaceDefaults.DEFAULT_ID } == WorkspaceDefaults.DEFAULT_ID) "/root"
-        else "/mnt/host/workspaces/" + store.safeWorkspaceId(workspaceId)
+    override suspend fun prepareWorkspace(workspaceId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(store.prepare(workspaceId.ifBlank { WorkspaceDefaults.DEFAULT_ID })) { "无法创建工作区目录" }
+            Unit
+        }
+    }
 
-    override fun workspaceGuestPath(mode: WorkspaceShareMode, workspaceId: String): String =
-        if (workspaceId.ifBlank { WorkspaceDefaults.DEFAULT_ID } == WorkspaceDefaults.DEFAULT_ID) "/root"
-        else "/mnt/host/workspaces/" + store.safeWorkspaceId(workspaceId)
+    /** 隔离后 guest 内逻辑工作目录统一为 /root（由每条命令的 mount namespace 绑定当前工作区） */
+    override fun guestCwd(mode: WorkspaceShareMode, engine: RuntimeEngine, workspaceId: String): String = "/root"
 
-    override fun describe(mode: WorkspaceShareMode): String = "应用私有工作区（QEMU 虚拟机 9p 挂载）"
+    override fun workspaceGuestPath(mode: WorkspaceShareMode, workspaceId: String): String = "/root"
+
+    /** 9p 共享根中当前工作区的物理目录，仅供隔离包装脚本在隐藏 /mnt/host 之前 bind 使用 */
+    override fun workspaceExportSource(workspaceId: String): String =
+        WorkspaceIsolation.exportSource(workspaceId, WorkspaceDefaults.DEFAULT_ID)
+
+    override fun describe(mode: WorkspaceShareMode): String = "应用私有工作区（QEMU 虚拟机 9p 挂载，逐命令 mount namespace 隔离）"
 }

@@ -90,15 +90,8 @@ interface ToolHost {
     suspend fun deletePath(path: String, recursive: Boolean): ToolOutcome
 
     /** 在容器内按关键字或正则搜索文件内容 */
-    suspend fun searchFiles(
-        pattern: String,
-        path: String,
-        glob: String,
-        regex: Boolean,
-        ignoreCase: Boolean,
-        includeHidden: Boolean,
-        maxResults: Int,
-    ): ToolOutcome
+    /** 使用容器内 ripgrep（rg）搜索文本内容；args 原样透传，允许 | head 截断 */
+    suspend fun searchFiles(args: String): ToolOutcome
 
     /** 在容器内按 glob 查找文件或目录，按修改时间从新到旧返回 */
     suspend fun findFiles(
@@ -151,6 +144,25 @@ interface ToolHost {
     /** 一次数据库会话内批量写入记忆审计结果，自动去重合并 */
     suspend fun memoryStoreBatch(drafts: List<MemoryDraft>): ToolOutcome
 
+    /** 记忆生命周期管理：更新、合并、取代、归档/恢复、关联查询与自动整理 */
+    suspend fun memoryManage(
+        action: String,
+        id: Long = -1L,
+        ids: String = "",
+        content: String = "",
+        kind: String = "",
+        importance: Double = Double.NaN,
+        reason: String = "",
+        limit: Int = 5,
+    ): ToolOutcome = memoryTool(action, content, "", id, limit, kind, 0.0, "")
+
+    /** 为自动记忆审计预取当前上下文的相关已有记忆，供模型判断更新/合并/取代 */
+    suspend fun memoryCandidates(query: String, limit: Int = 12): List<MemoryRecord> = emptyList()
+
+    /** 自动应用记忆审计给出的生命周期操作；工作区/对话级直接执行，全局修改进入待审批队列 */
+    suspend fun memoryApplyOperations(operations: List<MemoryOperation>): ToolOutcome =
+        ToolOutcome("当前宿主不支持自动记忆整理", true)
+
     /** 只读查询记忆库系统目录：表结构、字段、索引、向量维度与扩展版本，不接受任意 SQL */
     suspend fun memorySchemaTool(): ToolOutcome
 
@@ -189,27 +201,11 @@ interface ToolHost {
         limit: Int = 0,
     ): ToolOutcome
 
-    /** 用内置搜索引擎检索网页，支持查询规划、站点/时间过滤、深度控制与可选正文摘录 */
-    suspend fun webSearch(
-        query: String,
-        engine: String,
-        limit: Int,
-        site: String = "",
-        fetchTop: Int = 0,
-        timeRange: String = "",
-        objective: String = "",
-        queries: List<String> = emptyList(),
-        allowedSites: List<String> = emptyList(),
-        excludeSites: List<String> = emptyList(),
-        publishedAfter: String = "",
-        publishedBefore: String = "",
-        depth: String = "balanced",
-        maxChars: Int = 8_000,
-        githubType: String = "auto",
-    ): ToolOutcome
+    /** 通过公开免密钥搜索接口检索网页，返回结构化的编号结果 */
+    suspend fun webSearch(query: String): ToolOutcome
 
-    /** 抓取单个网页并提取可读正文，可按查询选片段并分段续读 */
-    suspend fun webFetch(url: String, query: String, offset: Int, maxChars: Int): ToolOutcome
+    /** 在宿主侧直接抓取单个网页：format=text 返回可读正文，format=html 返回原始 HTML */
+    suspend fun webFetch(url: String, format: String): ToolOutcome
 
     /** 管理容器内后台任务：启动、查看状态、增量读取日志、停止与列出 */
     suspend fun jobTool(
@@ -238,6 +234,9 @@ interface ToolHost {
         proto: String,
         id: String,
     ): ToolOutcome
+
+    /** 获取虚拟机服务在手机浏览器可直接打开的地址（应用自动端口映射） */
+    suspend fun previewUrlTool(guestPort: Int): ToolOutcome
 
     /** 工作目录检查点：创建快照、列出、对比与恢复 */
     suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome
@@ -318,6 +317,7 @@ object AgentTools {
         webFetch(host),
         job(host),
         port(host),
+        previewUrl(host),
         checkpoint(host),
         todo(host),
         scratch(host),
@@ -709,63 +709,26 @@ object AgentTools {
         spec = AiToolSpec(
             name = "search_files",
             title = "搜索文件内容",
-            description = "在容器内的文件内容里搜索关键字或正则表达式，返回“文件:行号:内容”，比逐个 read_file 快得多。" +
-                "默认按固定文本、忽略大小写搜索；regex=true 时按扩展正则搜索。可用 glob 限定文件（如 *.kt、**/*.json），" +
-                "默认跳过隐藏文件和 .git、node_modules 目录；只读操作，不需要审批。",
+            description = "使用 ripgrep（rg）搜索文本内容。args 会原样传给 rg，常用参数：-n、-i、-F、-e、-g '*.kt'、--hidden、--；" +
+                "不传即缺少参数。支持在末尾追加 `| head [-n N]` 截断输出，其它管道命令（grep/sort/wc 等）不支持。" +
+                "只读操作，不需要审批。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
                     "properties",
-                    JSONObject()
-                        .put(
-                            "pattern",
-                            JSONObject().put("type", "string")
-                                .put("description", "要搜索的文本或正则表达式，2000 字符以内，不能包含换行"),
-                        )
-                        .put(
-                            "path",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，搜索起始目录，相对 /root 或 /root/ 下的绝对路径，默认 /root"),
-                        )
-                        .put(
-                            "glob",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，只搜索匹配的文件，如 *.kt、*.{json,yaml}、src/**/*.ts"),
-                        )
-                        .put(
-                            "regex",
-                            JSONObject().put("type", "boolean")
-                                .put("description", "可选，true 时把 pattern 当扩展正则，默认 false 按固定文本搜索"),
-                        )
-                        .put(
-                            "ignore_case",
-                            JSONObject().put("type", "boolean")
-                                .put("description", "可选，是否忽略大小写，默认 true"),
-                        )
-                        .put(
-                            "include_hidden",
-                            JSONObject().put("type", "boolean")
-                                .put("description", "可选，是否搜索隐藏文件，默认 false"),
-                        )
-                        .put(
-                            "max_results",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，最多返回多少条匹配，默认 80，范围 1-200"),
-                        ),
+                    JSONObject().put(
+                        "args",
+                        JSONObject().put("type", "string")
+                            .put(
+                                "description",
+                                "ripgrep 参数，如 -n \"fun main\" ~/workspace/app。不填无效。" +
+                                    "常用：-i -F -e -g --hidden --。支持末尾追加 `| head [-n N]` 截断输出；其它管道命令不支持。",
+                            ),
+                    ),
                 )
-                .put("required", JSONArray().put("pattern")),
+                .put("required", JSONArray().put("args")),
         ),
-        run = { args ->
-            host.searchFiles(
-                pattern = args.optString("pattern"),
-                path = args.optString("path").ifBlank { "." },
-                glob = args.optString("glob"),
-                regex = args.optBoolean("regex", false),
-                ignoreCase = args.optBoolean("ignore_case", true),
-                includeHidden = args.optBoolean("include_hidden", false),
-                maxResults = args.optInt("max_results", 80),
-            )
-        },
+        run = { args -> host.searchFiles(args.optString("args")) },
     )
 
     private fun findFiles(host: ToolHost) = AgentTool(
@@ -1124,10 +1087,13 @@ object AgentTools {
         spec = AiToolSpec(
             name = "memory_review",
             title = "整理记忆",
-            description = "管理待审批的全局记忆提升并删除不再需要的记忆。" +
-                "action=pending 查看待审批的全局提升列表；approve 批准某条写入全局；keep_local 留在工作区；reject 丢弃；" +
-                "delete 按 id 删除当前上下文里的记忆。" +
-                "处理待审批项前先把内容展示给用户，由用户选择批准、留在工作区或丢弃，再调用对应 action。",
+            description = "管理记忆本体与待审批的全局记忆操作：" +
+                "pending 查看待审批列表；approve 批准写入全局；keep_local 留在工作区；reject 丢弃；delete 按编号删除；" +
+                "update 更新某条记忆；merge 合并多条重复记忆为精简的一条；supersede 用新结论取代多条旧记忆；" +
+                "archive 归档过时记忆；restore 恢复归档/被取代记忆；related 查看某条记忆的关联记忆与取代/合并来源；" +
+                "organize 扫描当前工作区与对话并自动合并重复项。" +
+                "处理待审批项前先把内容展示给用户，由用户选择批准、留在工作区或丢弃，再调用对应 action；" +
+                "update/merge/supersede/archive/restore/delete 需要用户确认。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -1138,51 +1104,162 @@ object AgentTools {
                             JSONObject().put("type", "string")
                                 .put(
                                     "enum",
-                                    JSONArray().put("pending").put("approve").put("keep_local").put("reject").put("delete"),
+                                    JSONArray()
+                                        .put("pending").put("approve").put("keep_local").put("reject")
+                                        .put("delete").put("update").put("merge").put("supersede")
+                                        .put("archive").put("restore").put("related").put("organize"),
                                 )
-                                .put("description", "pending 查看待审批全局提升、approve 批准写入全局、keep_local 留在工作区、reject 丢弃、delete 删除记忆"),
+                                .put("description", "pending 待审批、approve/keep_local/reject 审批决定、delete 删除、update 更新、merge 合并、supersede 取代、archive 归档、restore 恢复、related 关联、organize 整理重复"),
                         )
                         .put(
                             "id",
                             JSONObject().put("type", "integer")
-                                .put("description", "approve / keep_local / reject 时的待审批提升编号，或 delete 时的记忆编号"),
+                                .put("description", "审批编号（approve/keep_local/reject），或记忆编号（delete/update/archive/restore/related）"),
+                        )
+                        .put(
+                            "ids",
+                            JSONObject().put("type", "string")
+                                .put("description", "多个记忆编号，逗号分隔，用于 merge（至少 2 个）或 supersede（至少 1 个），例如 3,5,7"),
+                        )
+                        .put(
+                            "content",
+                            JSONObject().put("type", "string")
+                                .put("description", "update/merge/supersede 时的新内容或合并后的精简内容，4000 字以内"),
+                        )
+                        .put(
+                            "kind",
+                            JSONObject().put("type", "string")
+                                .put("description", "可选，update/merge/supersede 时的记忆类型：preference、fact、task、conclusion、experience、general"),
+                        )
+                        .put(
+                            "importance",
+                            JSONObject().put("type", "number")
+                                .put("description", "可选，update/merge/supersede 时的重要度 0.1-1.0"),
+                        )
+                        .put(
+                            "reason",
+                            JSONObject().put("type", "string")
+                                .put("description", "可选，更新/合并/取代/归档的原因"),
                         )
                         .put(
                             "limit",
                             JSONObject().put("type", "integer")
-                                .put("description", "可选，action=pending 时返回条数，默认 5，范围 1-20"),
+                                .put("description", "可选，pending/related 返回条数，默认 5，范围 1-20"),
                         ),
                 )
                 .put("required", JSONArray().put("action")),
         ),
         approvalCheck = { args ->
             val action = args.optString("action").trim().lowercase()
-            action == "delete" || action == "approve"
+            action in setOf("delete", "approve", "update", "merge", "supersede", "archive", "restore")
         },
         run = { args ->
             val action = args.optString("action").trim().lowercase()
             val rawId = args.optString("id").trim()
             val id = rawId.toLongOrNull() ?: -1L
-            val needsId = action == "approve" || action == "keep_local" || action == "reject" || action == "delete"
-            if (needsId && id <= 0L) {
-                ToolOutcome(
-                    "memory_review(action=$action) 需要提供有效的编号 id（正整数）。",
-                    true,
-                )
-            } else {
-                host.memoryTool(
-                    action = action,
-                    content = "",
-                    query = "",
-                    id = id,
-                    limit = args.optInt("limit", 5),
-                    kind = "",
-                    minScore = 0.0,
-                    scope = "",
-                )
+            val ids = parseMemoryIds(args.opt("ids"))
+            val content = args.optString("content").trim()
+            val kindRaw = args.optString("kind").trim()
+            val kind = if (kindRaw.isEmpty()) "" else MemoryRanking.normalizeKind(kindRaw, content)
+            val importance = args.optDouble("importance", Double.NaN).takeIf { !it.isNaN() }
+            val reason = args.optString("reason").trim()
+            val limit = args.optInt("limit", 5)
+            when (action) {
+                "update" -> {
+                    val error = memoryEditError(action, id, ids, content, kindRaw)
+                    if (error != null) ToolOutcome(error, true)
+                    else host.memoryManage(
+                        action = "update",
+                        id = id,
+                        content = content,
+                        kind = kind,
+                        importance = importance ?: Double.NaN,
+                        reason = reason.ifBlank { "用户/模型主动更新记忆" },
+                    )
+                }
+                "merge" -> {
+                    val error = memoryEditError(action, id, ids, content, kindRaw)
+                    if (error != null) ToolOutcome(error, true)
+                    else host.memoryManage(
+                        action = "merge",
+                        ids = ids.joinToString(","),
+                        content = content,
+                        kind = kind,
+                        importance = importance ?: Double.NaN,
+                        reason = reason.ifBlank { "合并重复记忆并精简" },
+                    )
+                }
+                "supersede" -> {
+                    val supersedeIds = ids.ifEmpty { if (id > 0L) listOf(id) else emptyList() }
+                    val error = memoryEditError(action, id, supersedeIds, content, kindRaw)
+                    if (error != null) ToolOutcome(error, true)
+                    else host.memoryManage(
+                        action = "supersede",
+                        id = supersedeIds.firstOrNull() ?: id,
+                        ids = supersedeIds.joinToString(","),
+                        content = content,
+                        kind = kind,
+                        importance = importance ?: Double.NaN,
+                        reason = reason.ifBlank { "新结论取代旧记忆" },
+                    )
+                }
+                "archive", "restore" -> {
+                    if (id <= 0L) ToolOutcome("memory_review(action=$action) 需要提供有效的记忆编号 id（正整数）。", true)
+                    else host.memoryManage(action = action, id = id, reason = reason)
+                }
+                "related" -> {
+                    if (id <= 0L) ToolOutcome("memory_review(action=related) 需要提供有效的记忆编号 id（正整数）。", true)
+                    else host.memoryManage(action = "related", id = id, limit = limit)
+                }
+                "organize" -> host.memoryManage(action = "organize", limit = limit.coerceIn(1, 20))
+                else -> {
+                    val needsId = action == "approve" || action == "keep_local" || action == "reject" || action == "delete"
+                    if (needsId && id <= 0L) {
+                        ToolOutcome("memory_review(action=$action) 需要提供有效的编号 id（正整数）。", true)
+                    } else {
+                        host.memoryTool(
+                            action = action,
+                            content = "",
+                            query = "",
+                            id = id,
+                            limit = limit,
+                            kind = "",
+                            minScore = 0.0,
+                            scope = "",
+                        )
+                    }
+                }
             }
         },
     )
+
+    private fun parseMemoryIds(raw: Any?): List<Long> {
+        val ids = mutableListOf<Long>()
+        fun add(value: Any?) {
+            when (value) {
+                is Number -> value.toLong().takeIf { it > 0L }?.let { ids += it }
+                is String -> value.split(',', '，', ' ', ';').forEach { token ->
+                    token.trim().removePrefix("#").toLongOrNull()?.takeIf { it > 0L }?.let { ids += it }
+                }
+                is JSONArray -> for (i in 0 until value.length()) add(value.opt(i))
+            }
+        }
+        add(raw)
+        return ids.distinct()
+    }
+
+    private fun memoryEditError(action: String, id: Long, ids: List<Long>, content: String, kindRaw: String): String? = when {
+        action == "update" && id <= 0L -> "memory_review(action=update) 需要提供有效的记忆编号 id（正整数）。"
+        action == "update" && content.isEmpty() -> "memory_review(action=update) 需要提供非空的 content（更新后的内容）。"
+        action == "merge" && ids.size < 2 -> "memory_review(action=merge) 需要通过 ids 提供至少 2 个待合并的记忆编号。"
+        action == "merge" && content.isEmpty() -> "memory_review(action=merge) 需要提供非空的 content（合并精简后的内容）。"
+        action == "supersede" && ids.isEmpty() -> "memory_review(action=supersede) 需要通过 ids 提供至少 1 个被取代的旧记忆编号。"
+        action == "supersede" && content.isEmpty() -> "memory_review(action=supersede) 需要提供非空的 content（取代旧结论的新内容）。"
+        content.length > 4000 -> "记忆内容过长（${content.length} 字），请压缩到 4000 字以内。"
+        kindRaw.isNotEmpty() && !MemoryRanking.isAllowedKind(kindRaw) ->
+            "memory_review 的 kind 只能是 preference、fact、task、conclusion、experience、general；当前值「$kindRaw」不合法。"
+        else -> null
+    }
 
     private fun memorySchema(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
@@ -1571,139 +1648,27 @@ object AgentTools {
         spec = AiToolSpec(
             name = "web_search",
             title = "网页搜索",
-            description = "在容器内联网搜索网页资料。engine 可选 auto（默认，按问题自动选择）、" +
-                "bing（必应网页搜索）、github（GitHub 搜索）、douyin（抖音内容搜索）。" +
-                "github 引擎支持 github_type 指定检索对象：auto（默认按查询自动判定）、repositories（仓库搜索，默认 GitHub 相关度 + 本地词面/stars/更新时间重排，查询含“高星/热门/star 最多”或 stars: 时强制 stars 降序）、" +
-                "code（代码内容搜索，需要用户先在「设置 → 网页账号」登录 GitHub；未登录或会话失效会返回结构化 login_required，此时必须如实告知用户去登录，绝不能编造结果）、" +
-                "users（用户搜索，@login 或精确登录名直查置顶、其余按 followers 降序）、repo（按 GitHub 仓库链接或 owner/repo 直查单个仓库）。" +
-                "仓库/用户搜索优先官方 REST API（未认证 10 次/分钟），失败时网页 SSR 兜底，再不行才用 Bing 站内检索兜底；结果头部会如实标注来源（GitHub REST API / GitHub 网页 / Bing）与排序方式，回答时请保留来源说明。" +
-                "支持现代搜索链路：query 写核心问题，queries 可补 1-4 条互补短查询（不填则按问题自动拆分或关键词化），objective 写研究目标用于重排与摘录；" +
-                "site / allowed_sites / exclude_sites 限定或排除域名（支持域名或域名/路径前缀），time_range 与 published_after / published_before 过滤时效，" +
-                "depth=fast/balanced/deep 控制召回广度与摘录（deep 默认附带前 2 条正文摘录）。" +
-                "返回带编号的标题、链接、来源、规范化日期、摘要与相关摘录，受 max_chars 预算约束；回答时请引用对应编号，读细节用 web_fetch。" +
-                "github 引擎会自动匹配仓库名称、描述和 README，优先走网页通道避免 API 限流；网页与公开 API 都不可用时自动回退到 Bing 的 site:github.com 站内检索，失败会返回 [错误码] 和可行动建议。直接调用本工具即可，不需要再用 shell 或 curl 调用 GitHub API。",
+            description = "通过互联网搜索获取实时信息。适用于需要最新资料或时效性信息的任务。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
                     "properties",
-                    JSONObject()
-                        .put(
-                            "query",
-                            JSONObject().put("type", "string")
-                                .put("description", "搜索问题或核心关键词，尽量简洁明确，2000 字符以内"),
-                        )
-                        .put(
-                            "engine",
-                            JSONObject().put("type", "string")
-                                .put("description", "搜索引擎：auto、bing、github 或 douyin，默认 auto"),
-                        )
-                        .put(
-                            "limit",
-                            JSONObject().put("type", "integer")
-                                .put("description", "返回结果条数，默认 5，范围 1-10"),
-                        )
-                        .put(
-                            "objective",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，研究目标或真正想回答的问题（500 字以内），用于相关性重排和摘录选择，不要只重复 query"),
-                        )
-                        .put(
-                            "queries",
-                            JSONObject().put("type", "array")
-                                .put("items", JSONObject().put("type", "string"))
-                                .put("description", "可选，1-4 条互补检索词（每条≤200字），用于对比、多角度召回或长问题拆解；原 query 始终保留"),
-                        )
-                        .put(
-                            "site",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，只搜索指定域名，例如 github.com 或 docs.python.org"),
-                        )
-                        .put(
-                            "allowed_sites",
-                            JSONObject().put("type", "array")
-                                .put("items", JSONObject().put("type", "string"))
-                                .put("description", "可选，允许的站点列表（最多 10 个），支持域名或域名/路径前缀，如 docs.python.org、github.com/openai；自动匹配子域名"),
-                        )
-                        .put(
-                            "exclude_sites",
-                            JSONObject().put("type", "array")
-                                .put("items", JSONObject().put("type", "string"))
-                                .put("description", "可选，排除的站点列表（最多 10 个），支持域名或域名/路径前缀，如 pinterest.com、example.com/spam"),
-                        )
-                        .put(
-                            "fetch_top",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，抓取前几条结果网页正文并附上相关摘录，默认 0，范围 0-3；只需要线索时保持 0"),
-                        )
-                        .put(
-                            "time_range",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，时效范围：any（默认）、hour、day、week、month、year；按发布时间过滤并提升新结果"),
-                        )
-                        .put(
-                            "published_after",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，最早发布日期 YYYY-MM-DD（含当天）"),
-                        )
-                        .put(
-                            "published_before",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，最晚发布日期 YYYY-MM-DD（含当天）"),
-                        )
-                        .put(
-                            "depth",
-                            JSONObject().put("type", "string")
-                                .put("description", "可选，搜索深度：fast（快速单查询）、balanced（默认，最多 3 路）、deep（最多 4 路、更多候选，fetch_top=0 时默认抓前 2 条摘录）"),
-                        )
-                        .put(
-                            "max_chars",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，结果正文的上下文预算，默认 8000，范围 2000-12000；预算不足时整条省略并提示，不会截断 URL"),
-                        )
-                        .put(
-                            "github_type",
-                            JSONObject().put("type", "string")
-                                .put("enum", JSONArray().put("auto").put("repositories").put("code").put("users").put("repo"))
-                                .put("description", "可选，仅 engine=github 时生效：auto（默认，按查询自动判定）、repositories 仓库、code 代码内容（需 GitHub 登录态）、users 用户、repo 单仓库直查（owner/repo 或仓库链接）；显式传入优先于自动判定"),
-                        ),
+                    JSONObject().put(
+                        "query",
+                        JSONObject().put("type", "string")
+                            .put("description", "搜索关键字。请提炼出准确、易于搜索的短语。"),
+                    ),
                 )
                 .put("required", JSONArray().put("query")),
         ),
-        run = { args ->
-            fun stringList(key: String): List<String> {
-                val array = args.optJSONArray(key) ?: return emptyList()
-                return (0 until array.length()).mapNotNull { index ->
-                    array.optString(index).trim().takeIf { it.isNotEmpty() }
-                }
-            }
-            host.webSearch(
-                query = args.optString("query"),
-                engine = args.optString("engine").ifBlank { "auto" },
-                limit = args.optInt("limit", 5),
-                site = args.optString("site"),
-                fetchTop = args.optInt("fetch_top", 0),
-                timeRange = args.optString("time_range"),
-                objective = args.optString("objective"),
-                queries = stringList("queries"),
-                allowedSites = stringList("allowed_sites"),
-                excludeSites = stringList("exclude_sites"),
-                publishedAfter = args.optString("published_after"),
-                publishedBefore = args.optString("published_before"),
-                depth = args.optString("depth").ifBlank { "balanced" },
-                maxChars = args.optInt("max_chars", 8000),
-                githubType = args.optString("github_type").ifBlank { "auto" },
-            )
-        },
+        run = { args -> host.webSearch(args.optString("query")) },
     )
 
     private fun webFetch(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
             name = "web_fetch",
-            title = "抓取网页正文",
-            description = "在容器内访问一个网页，去掉脚本、样式和导航后提取可读正文。" +
-                "可用于核对搜索结果、读技术文档或查看页面细节；传 query 时只返回与问题最相关的正文片段；" +
-                "不传 query 时返回正文的第 offset 到 offset+max_chars 段，内容较长可按 offset 继续读取。" +
-                "如果页面是动态渲染或内嵌 JSON，先保存到临时目录文件再用 extract_data 提取字段；不要用 shell 打印整页 HTML。",
+            title = "抓取网页内容",
+            description = "抓取指定 HTTP/HTTPS 网页内容。支持提取网页正文为纯文本或返回原始 HTML 结构。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -1712,22 +1677,13 @@ object AgentTools {
                         .put(
                             "url",
                             JSONObject().put("type", "string")
-                                .put("description", "要抓取的网页地址，以 http:// 或 https:// 开头"),
+                                .put("description", "需要抓取的网页完整 URL (必须以 http:// 或 https:// 开头)"),
                         )
                         .put(
-                            "query",
+                            "format",
                             JSONObject().put("type", "string")
-                                .put("description", "可选，关注的问题或关键词；填写后按相关性返回正文摘录"),
-                        )
-                        .put(
-                            "offset",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，从正文第几个字符开始读取，默认 0；继续读取时传上次返回的 next_offset"),
-                        )
-                        .put(
-                            "max_chars",
-                            JSONObject().put("type", "integer")
-                                .put("description", "可选，最多返回多少字符，默认 4000，范围 500-12000"),
+                                .put("enum", JSONArray().put("text").put("html"))
+                                .put("description", "返回格式：text（默认，去除广告/脚本/样式，仅保留正文）或 html（原始 HTML 源码）"),
                         ),
                 )
                 .put("required", JSONArray().put("url")),
@@ -1735,9 +1691,7 @@ object AgentTools {
         run = { args ->
             host.webFetch(
                 url = args.optString("url"),
-                query = args.optString("query"),
-                offset = args.optInt("offset", 0),
-                maxChars = args.optInt("max_chars", 4000),
+                format = args.optString("format").ifBlank { "text" },
             )
         },
     )
@@ -1864,6 +1818,25 @@ object AgentTools {
                 id = args.optString("id").trim(),
             )
         },
+    )
+
+    private fun previewUrl(host: ToolHost) = AgentTool(
+        spec = AiToolSpec(
+            name = "preview_url",
+            title = "手机访问地址",
+            description = "获取虚拟机服务的手机访问地址。无参数返回当前全部映射；传 guest_port 只取指定虚拟机端口，无规则时立即建立映射。返回格式为每行一项：手机地址 -> 虚拟机端口。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject().put(
+                        "guest_port",
+                        JSONObject().put("type", "integer")
+                            .put("description", "可选：虚拟机内服务监听的端口（1-65535）；省略返回全部映射地址"),
+                    ),
+                ),
+        ),
+        run = { args -> host.previewUrlTool(args.optInt("guest_port", 0)) },
     )
 
     private fun checkpoint(host: ToolHost) = AgentTool(

@@ -96,8 +96,9 @@ mkdir -p /sysroot/run/openrc /sysroot/run/lock
 printf 'host_mount=%s data_mount=%s root_bind=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' \
     "$HOST_MOUNT" "$DATA_MOUNT" "$ROOT_BIND" "$SHARE_MARK" "$DATA_MARK" > /sysroot/run/wmb-mounts
 
-# SLIRP 静态 DNS；真实网络配置由系统盘里的 wmb-guest-setup 幂等完成
-printf 'nameserver 10.0.2.3\n' > /sysroot/etc/resolv.conf
+# SLIRP 静态 DNS：内置 10.0.2.3 首选，223.5.5.5 / 8.8.8.8 兜底并允许重试轮换；
+# 真实网络配置由系统盘里的 wmb-guest-setup 幂等完成
+printf 'nameserver 10.0.2.3\nnameserver 223.5.5.5\nnameserver 8.8.8.8\noptions timeout:2 attempts:3 rotate\n' > /sysroot/etc/resolv.conf
 
 if [ ! -x /sysroot/sbin/init ]; then
     echo "WMB_BOOT_FAIL system-init-missing" > /dev/console

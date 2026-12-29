@@ -62,6 +62,8 @@ class ToolResultCache(
 
     fun put(scope: String, name: String, args: JSONObject, outcome: ToolOutcome, now: Long = System.currentTimeMillis()) {
         if (outcome.isError) return
+        // 网页搜索的空结果不进缓存，避免一次瞬时无结果在 TTL 内污染后续重试
+        if (name == "web_search" && (outcome.output.isBlank() || outcome.output.startsWith("未找到"))) return
         val kind = kindOf(name) ?: return
         synchronized(lock) {
             entries[key(scope, name, args)] = Entry(outcome, kind, now)

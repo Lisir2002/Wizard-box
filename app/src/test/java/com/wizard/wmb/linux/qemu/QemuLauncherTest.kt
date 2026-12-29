@@ -57,7 +57,7 @@ class QemuLauncherTest {
         assertTrue(argv.windowed(2, 1).any { it[0] == "-m" && it[1] == "1536" })
         assertTrue(argv.any { it == "tcg,thread=multi,tb-size=384" })
         assertTrue(argv.contains("max,pauth-impdef=on"))
-        assertTrue(argv.contains("console=ttyAMA0 rdinit=/init net.ifnames=0 mitigations=off arm64.nompam"))
+        assertTrue(argv.contains("console=ttyAMA0 rdinit=/init quiet loglevel=3 net.ifnames=0 mitigations=off arm64.nompam"))
         assertTrue(argv.any { it.contains("id=sys") && it.contains(vmPaths.systemDisk.absolutePath) })
         assertTrue(argv.any { it.contains("id=data") && it.contains(vmPaths.dataDisk.absolutePath) })
         assertTrue(argv.windowed(2, 1).any { it[0] == "-virtfs" && it[1].contains("path=${share.absolutePath}") && it[1].contains("mount_tag=hostshare") })
@@ -95,5 +95,54 @@ class QemuLauncherTest {
         assertTrue(frames[0] is WagStreamFrame.Data && (frames[0] as WagStreamFrame.Data).bytes.contentEquals(byteArrayOf(1, 2)))
         assertTrue(frames[1] is WagStreamFrame.Data && (frames[1] as WagStreamFrame.Data).bytes.contentEquals(byteArrayOf(3)))
         assertEquals(WagStreamFrame.End, frames[2])
+    }
+
+    @Test
+    fun `stream inbox reports tail dropped bytes when a full stream ends`() = runBlocking {
+        val inbox = WagStreamInbox(8)
+        repeat(8) { i ->
+            inbox.offer(WagStreamFrame.Data(byteArrayOf(1), seq = i.toLong()))
+        }
+        inbox.offer(WagStreamFrame.Data(byteArrayOf(2, 3, 4), seq = 8))
+        inbox.offer(WagStreamFrame.End)
+        val received = mutableListOf<WagStreamFrame>()
+        var tailGap = 0L
+        try {
+            inbox.frames.collect { received += it }
+        } catch (gap: WagStreamTailGap) {
+            tailGap = gap.bytes
+        }
+        assertEquals(8, received.size)
+        assertEquals(3L, tailGap)
+        assertEquals(1L, inbox.droppedFrames)
+        assertEquals(3L, inbox.droppedBytes)
+    }
+
+
+    @Test
+    fun `vm pid parsing and cmdline guard only accept qemu processes`() {
+        assertEquals(4321, parseVmPid("4321\n"))
+        assertEquals(4321, parseVmPid("  4321  "))
+        assertEquals(null, parseVmPid(""))
+        assertEquals(null, parseVmPid("not-a-pid"))
+        assertEquals(null, parseVmPid("0"))
+        assertEquals(null, parseVmPid("-12"))
+
+        assertTrue(looksLikeQemuCmdline("/data/app/bin/libqemu-system-aarch64.so -machine virt"))
+        assertTrue(looksLikeQemuCmdline("/usr/bin/qemu-system-aarch64 -machine virt"))
+        assertFalse(looksLikeQemuCmdline("/system/bin/sh -c echo"))
+        assertFalse(looksLikeQemuCmdline(""))
+    }
+
+    @Test
+    fun `port risk advisor flags database and admin ports`() {
+        assertTrue(PortRiskAdvisor.isSensitiveServicePort(3306))
+        assertTrue(PortRiskAdvisor.isSensitiveServicePort(5432))
+        assertTrue(PortRiskAdvisor.isSensitiveServicePort(6379))
+        assertTrue(PortRiskAdvisor.isSensitiveServicePort(22))
+        assertFalse(PortRiskAdvisor.isSensitiveServicePort(8080))
+        assertFalse(PortRiskAdvisor.isSensitiveServicePort(443))
+        assertTrue(PortRiskAdvisor.warningFor(3306)?.contains("数据库") == true)
+        assertEquals(null, PortRiskAdvisor.warningFor(8080))
     }
 }

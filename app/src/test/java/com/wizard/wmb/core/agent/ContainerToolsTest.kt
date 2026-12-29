@@ -144,7 +144,7 @@ class ContainerToolsTest {
             override suspend fun copyPath(source: String, destination: String, recursive: Boolean) = ToolOutcome("")
             override suspend fun movePath(source: String, destination: String) = ToolOutcome("")
             override suspend fun deletePath(path: String, recursive: Boolean) = ToolOutcome("")
-            override suspend fun searchFiles(pattern: String, path: String, glob: String, regex: Boolean, ignoreCase: Boolean, includeHidden: Boolean, maxResults: Int) = ToolOutcome("")
+            override suspend fun searchFiles(args: String) = ToolOutcome("")
             override suspend fun findFiles(pattern: String, path: String, type: String, maxDepth: Int, includeHidden: Boolean, maxResults: Int) = ToolOutcome("")
             override suspend fun statPath(path: String) = ToolOutcome("")
             override suspend fun applyPatch(patch: String) = ToolOutcome("")
@@ -162,14 +162,11 @@ class ContainerToolsTest {
             override suspend fun attachmentRead(id: String, startLine: Int, endLine: Int) = ToolOutcome("")
             override suspend fun imageSlice(id: String, region: PixelRect?, blockHeight: Int, overlapY: Int, cursor: Int, limit: Int) = ToolOutcome("")
             override suspend fun videoFrames(id: String, intervalSeconds: Int, startSeconds: Int, endSeconds: Int, cursor: Int, limit: Int) = ToolOutcome("")
-            override suspend fun webSearch(
-                query: String, engine: String, limit: Int, site: String, fetchTop: Int, timeRange: String,
-                objective: String, queries: List<String>, allowedSites: List<String>, excludeSites: List<String>,
-                publishedAfter: String, publishedBefore: String, depth: String, maxChars: Int, githubType: String,
-            ) = ToolOutcome("")
-            override suspend fun webFetch(url: String, query: String, offset: Int, maxChars: Int) = ToolOutcome("")
+            override suspend fun webSearch(query: String) = ToolOutcome("")
+            override suspend fun webFetch(url: String, format: String) = ToolOutcome("")
             override suspend fun jobTool(action: String, command: String, id: String, offset: Long, lines: Int) = ToolOutcome("")
             override suspend fun portTool(action: String, guestPort: Int, hostPort: Int, proto: String, id: String) = ToolOutcome("")
+            override suspend fun previewUrlTool(guestPort: Int) = ToolOutcome("")
             override suspend fun checkpointTool(action: String, id: String, note: String) = ToolOutcome("")
             override suspend fun todoTool(action: String, items: List<TodoItem>, explanation: String) = ToolOutcome("")
             override suspend fun workspaceStatus() = ToolOutcome("")
@@ -204,9 +201,8 @@ class ContainerToolsTest {
         val listProps = tools["list_dir"]!!.spec.parameters.getJSONObject("properties")
         listOf("recursive", "max_depth", "limit").forEach { assertTrue("list_dir 缺少参数 $it", listProps.has(it)) }
         val searchFileProps = tools["search_files"]!!.spec.parameters.getJSONObject("properties")
-        listOf("pattern", "path", "glob", "regex", "ignore_case", "include_hidden", "max_results").forEach {
-            assertTrue("search_files 缺少参数 $it", searchFileProps.has(it))
-        }
+        assertTrue("search_files 缺少参数 args", searchFileProps.has("args"))
+        assertFalse("search_files 不应再要求结构化 pattern", searchFileProps.has("pattern"))
         val findProps = tools["find_files"]!!.spec.parameters.getJSONObject("properties")
         listOf("pattern", "path", "type", "max_depth", "include_hidden", "max_results").forEach {
             assertTrue("find_files 缺少参数 $it", findProps.has(it))
@@ -222,11 +218,12 @@ class ContainerToolsTest {
         assertTrue(props.has("headers"))
         assertTrue(http.requiresApproval(JSONObject()))
         val searchProps = tools["web_search"]!!.spec.parameters.getJSONObject("properties")
-        assertTrue(searchProps.has("site"))
-        assertTrue(searchProps.has("fetch_top"))
+        assertTrue(searchProps.has("query"))
+        assertFalse("web_search 只保留 query 参数", searchProps.has("engine"))
+        assertEquals(setOf("query"), searchProps.keys().asSequence().toSet())
         val fetchTool = tools["web_fetch"]!!
         val fetchProps = fetchTool.spec.parameters.getJSONObject("properties")
-        listOf("url", "query", "offset", "max_chars").forEach { key ->
+        listOf("url", "format").forEach { key ->
             assertTrue("web_fetch 缺少参数 $key", fetchProps.has(key))
         }
         assertFalse(fetchTool.requiresApproval(JSONObject()))
@@ -276,10 +273,13 @@ class ContainerToolsTest {
         assertTrue("全局记忆保存需审批", memorySave.requiresApproval(JSONObject("{\"content\":\"x\",\"scope\":\"global\"}")))
         val memoryReview = tools["memory_review"]!!
         val memoryReviewProps = memoryReview.spec.parameters.getJSONObject("properties")
-        assertEquals(setOf("action", "id", "limit"), memoryReviewProps.keyNames())
+        assertEquals(setOf("action", "id", "ids", "content", "kind", "importance", "reason", "limit"), memoryReviewProps.keyNames())
         assertTrue("批准全局记忆需审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"approve\",\"id\":1}")))
         assertTrue("删除记忆需审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"delete\",\"id\":1}")))
         assertFalse("查看待审批免审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"pending\"}")))
+        assertTrue("更新记忆需审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"update\",\"id\":1,\"content\":\"x\"}")))
+        assertTrue("合并记忆需审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"merge\",\"ids\":\"1,2\",\"content\":\"x\"}")))
+        assertFalse("查看关联记忆免审批", memoryReview.requiresApproval(JSONObject("{\"action\":\"related\",\"id\":1}")))
         val diffFile = tools["diff_file"]!!
         val diffProps = diffFile.spec.parameters.getJSONObject("properties")
         listOf("path", "other", "checkpoint", "context", "offset", "max_lines").forEach { key ->

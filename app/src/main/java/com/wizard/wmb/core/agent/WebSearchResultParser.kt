@@ -101,7 +101,7 @@ object WebSearchResultParser {
                     }
                 }
 
-                line.startsWith("…（受 max_chars") || line.startsWith("…（已省略其余") -> Unit
+                line.startsWith("…（受 max_chars") || line.startsWith("…（受输出预算") || line.startsWith("…（已省略其余") -> Unit
 
                 else -> {
                     if (snippet.isNotEmpty()) snippet.append(' ')

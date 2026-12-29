@@ -175,8 +175,8 @@ class AgentPromptBuilderTest {
         for (i in 1 until ordered.size) {
             assertTrue(ids.indexOf(ordered[i - 1]) < ids.indexOf(ordered[i]))
         }
-        assertTrue(prompt.staticChars <= 6_000)
-        assertTrue(prompt.dynamicChars <= 5_000)
+        assertTrue("static=${prompt.staticChars} dynamic=${prompt.dynamicChars}", prompt.staticChars <= 6_000)
+        assertTrue("static=${prompt.staticChars} dynamic=${prompt.dynamicChars}", prompt.dynamicChars <= 5_000)
         assertFalse(prompt.staticText.contains("mimo-v2.6-flash"))
         assertFalse(prompt.staticText.contains("2026-12-17"))
         assertTrue(prompt.staticText.contains("目标与完成标准"))

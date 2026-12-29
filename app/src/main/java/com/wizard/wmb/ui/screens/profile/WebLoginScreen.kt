@@ -106,7 +106,7 @@ internal fun WebAccountsScreen(repo: Repository, onBack: () -> Unit) {
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "用于需要 GitHub 登录态的工具（如 web_search 的 GitHub 代码搜索）",
+                                text = "用于需要 GitHub 登录态的站点网页访问与后续工具扩展",
                                 style = WizardType.caption,
                                 color = t.textTertiary,
                             )
@@ -193,7 +193,7 @@ private val WebAccountsHelp = HelpContent(
     sections = listOf(
         HelpSection(
             heading = "用途",
-            body = "为需要登录态才能访问的工具提供 Cookie 会话，例如 web_search 的 GitHub 代码内容搜索（github_type=code）。",
+            body = "为需要登录态才能访问的站点提供 Cookie 会话；网页搜索本身使用公开免密钥通道，不要求登录。",
         ),
         HelpSection(
             heading = "安全",

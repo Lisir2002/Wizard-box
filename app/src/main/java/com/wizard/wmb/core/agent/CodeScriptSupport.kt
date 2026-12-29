@@ -269,6 +269,69 @@ internal object CodeScriptSupport {
         return if (type.isEmpty() || type == "string") key else null
     }
 
+    /**
+     * 针对模型常见 JS 笔误的保守自动修复（只在 Rhino 编译期语法错误、尚未执行任何代码时调用）：
+     * - `function foo {` / `function {` 缺少参数括号 → `function foo() {` / `function() {`；
+     * - `{ a: 1 b: 2 }` 同一行属性缺逗号，或换行后的下一行属性前少了逗号 → 补一个逗号。
+     * 其余语法错误返回 null，由调用方回显行号、源码行和修复提示交模型自行改写。
+     */
+    fun repairSyntaxError(code: String, rawErrorText: String, zeroBasedErrorLine: Int): String? {
+        val lines = code.split('\n').toMutableList()
+        if (lines.isEmpty()) return null
+        val lineIdx = zeroBasedErrorLine.coerceIn(0, lines.lastIndex)
+        var changed = false
+        when {
+            rawErrorText.contains("missing ( before function parameters") -> {
+                val line = lines[lineIdx]
+                val codeOnlyLine = codeOnlyView(line)
+                val regex = Regex("""\bfunction(?:\s+[A-Za-z_$][A-Za-z0-9_$]*)?\s*\{""")
+                val match = regex.find(line)
+                val codeMatch = regex.find(codeOnlyLine)
+                if (match != null && codeMatch != null && match.range == codeMatch.range) {
+                    val head = match.value.trimEnd().removeSuffix("{").trimEnd()
+                    val replacement = head + "() {"
+                    lines[lineIdx] = line.substring(0, match.range.first) + replacement + line.substring(match.range.last + 1)
+                    changed = true
+                }
+            }
+            rawErrorText.contains("missing } after property list") -> {
+                val line = lines[lineIdx]
+                // 同一行：属性值后直接跟下一个属性键，例如 {a: 1 b: 2} / {action: "write" items: []}
+                val inline = Regex("""(["'}\)\]]|[A-Za-z0-9_$])([ \t]+)([A-Za-z_$][A-Za-z0-9_$]*|"[^"]+"|'[^']+')(\s*:)""")
+                val match = inline.find(line)
+                if (match != null) {
+                    val g = match.groupValues
+                    lines[lineIdx] = line.substring(0, match.range.first) + g[1] + "," + g[2] + g[3] + g[4] + line.substring(match.range.last + 1)
+                    changed = true
+                } else {
+                    // 跨行：当前报错行是下一个属性键，上一非空行是缺逗号的值结尾
+                    val keyRegex = Regex("""^\s*(?:[A-Za-z_$][A-Za-z0-9_$]*|"[^"]+"|'[^']+')\s*:""")
+                    if (keyRegex.containsMatchIn(line)) {
+                        var prevIdx = lineIdx - 1
+                        while (prevIdx >= 0 && lines[prevIdx].isBlank()) prevIdx--
+                        if (prevIdx >= 0) {
+                            val prev = lines[prevIdx]
+                            val trimmed = prev.trimEnd()
+                            if (prev.contains("//").not() && trimmed.isNotEmpty()) {
+                                val last = trimmed.last()
+                                val endsValue = last.isLetterOrDigit() || last == '"' || last == '\'' ||
+                                    last == '}' || last == ']' || last == ')'
+                                val head = trimmed.trimStart()
+                                val badTail = head.endsWith("{") || head.endsWith(",") || head.endsWith("(") ||
+                                    head.endsWith("[") || head.endsWith(":") || head.endsWith("=")
+                                if (endsValue && !badTail) {
+                                    lines[prevIdx] = prev + ","
+                                    changed = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return if (changed) lines.joinToString("\n") else null
+    }
+
     /** Rhino 报错附加具体行号、出错源码行与可执行的修复提示 */
     fun formatFailureMessage(rawErrorText: String, lineNumberInWrapped: Int, lineSource: String?, scriptLines: List<String>): String {
         val userLine = (lineNumberInWrapped - 1).coerceAtLeast(1)
@@ -280,6 +343,18 @@ internal object CodeScriptSupport {
         }
         val msg = rawErrorText
         when {
+            msg.contains("missing ( before function parameters") -> {
+                sb.append("\n修复提示：function 声明缺少参数括号，必须写成 `function 名称(参数) { ... }`（匿名函数写 `function() { ... }`），不能省略 ()；也不要使用 TypeScript 泛型 <T>。")
+            }
+            msg.contains("missing } after property list") -> {
+                sb.append("\n修复提示：对象字面量缺少右花括号 }，或两个属性之间缺少逗号；请检查该行附近每个 `key: value` 之间是否有逗号、括号是否成对。")
+            }
+            msg.contains("missing ) after formal parameters") -> {
+                sb.append("\n修复提示：函数参数列表不合法；Rhino 不支持默认参数（如 a = 1）和 TypeScript 类型标注（如 a: string），请改成普通参数列表。")
+            }
+            msg.contains("missing ; before statement") -> {
+                sb.append("\n修复提示：检查该行是否有未闭合的字符串/括号，或使用了沙箱不支持的 async/await、TypeScript 语法；沙箱只支持纯同步 ES6 子集。")
+            }
             msg.contains("SyntaxError") || msg.contains("syntax error") || msg.contains("EvaluatorException") -> {
                 sb.append("\n修复提示：沙箱支持同步 ES6 JS（var/let/const、箭头函数、模板字符串均可用），但不支持 TS 类型标注（如 :string）、import/require、JSX 标签和对象里多余的注释外分隔符。请检查该行引号、反引号模板字符串与括号/逗号配对。")
             }

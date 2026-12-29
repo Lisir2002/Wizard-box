@@ -173,7 +173,7 @@ private val ChatSettingsHelp = HelpContent(
     sections = listOf(
         HelpSection(
             heading = "模型与能力",
-            body = "AI 供应商管理接口地址与模型列表；搜索服务决定联网检索使用的来源；网页账号管理 GitHub 等站点的登录态，供需要 Cookie 会话的工具使用。",
+            body = "AI 供应商管理接口地址与模型列表；搜索服务使用公开免密钥检索通道；网页账号管理 GitHub 等站点的登录态，供需要 Cookie 会话的工具使用。",
         ),
         HelpSection(
             heading = "Agent",

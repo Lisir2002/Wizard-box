@@ -1,6 +1,7 @@
 package com.wizard.wmb.core.agent
 
 import com.wizard.wmb.core.agent.multimodal.EncodedMedia
+import com.wizard.wmb.log.WizardLogger
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.javascript.BaseFunction
@@ -66,7 +67,7 @@ class CodeModeSandbox(
         invoke: (String, JSONObject) -> ToolOutcome,
     ): CodeExecutionResult {
         val started = System.currentTimeMillis()
-        val warnings = CodeModePolicy.staticHints(code)
+        val warnings = CodeModePolicy.staticHints(code).toMutableList()
         val collectedMedia = mutableListOf<EncodedMedia>()
         var visionRefused = false
 
@@ -92,7 +93,7 @@ class CodeModeSandbox(
                 visionRefused = visionRefused,
             )
 
-        val normalized = normalizeCodeModeScript(code)
+        var normalized = normalizeCodeModeScript(code)
         if (normalized.isBlank()) {
             return fail("脚本为空：请在 code 参数里提供要执行的同步 JavaScript 代码。")
         }
@@ -676,6 +677,44 @@ class CodeModeSandbox(
             // 模型习惯把沙箱助手也挂在 tools 下（tools.sleep(2000)），与全局 sleep(2000) 等价
             ScriptableObject.putProperty(toolsObj, "sleep", sleepFn)
 
+            // 先编译再执行：语法错误尚未运行任何工具，安全地尝试修复常见模型笔误（缺失函数括号、对象属性缺逗号）
+            var syntaxRepairAttempts = 0
+            while (true) {
+                val candidate = "(function(){\n" + normalized + "\n})()"
+                try {
+                    cx.compileString(candidate, "codemode.js", 1, null)
+                    break
+                } catch (error: RhinoException) {
+                    val rawMessage = (error.message ?: error.details()).orEmpty().trim()
+                    val repaired = if (syntaxRepairAttempts < 2) {
+                        CodeScriptSupport.repairSyntaxError(normalized, rawMessage, (error.lineNumber() - 2).coerceAtLeast(0))
+                    } else {
+                        null
+                    }
+                    if (repaired != null && repaired != normalized) {
+                        syntaxRepairAttempts++
+                        WizardLogger.i("CodeModeSandbox", "已自动修复脚本语法：" + rawMessage.take(120))
+                        warnings += "已自动修复常见脚本语法（" + rawMessage.substringBefore(" (codemode.js").take(80) + "），请核对修复处逻辑"
+                        normalized = repaired
+                        continue
+                    }
+                    WizardLogger.w(
+                        "CodeModeSandbox",
+                        "代码脚本语法错误：" + rawMessage.take(200) + " | " +
+                            normalized.lineSequence().take(20).joinToString("\n").take(1200),
+                    )
+                    return fail(
+                        CodeScriptSupport.formatFailureMessage(
+                            rawMessage,
+                            error.lineNumber(),
+                            error.lineSource(),
+                            normalized.split('\n'),
+                        ),
+                        toolCalls,
+                    )
+                }
+            }
+
             val wrapped = "(function(){\n" + normalized + "\n})()"
             val result = cx.evaluateString(scope, wrapped, "codemode.js", 1, null)
             val returned = when {
@@ -896,29 +935,86 @@ internal fun normalizeCodeModeScript(raw: String): String {
     return CodeScriptSupport.normalizePunctuationOutsideStrings(code.trim())
 }
 
+/**
+ * 仅剥离匿名函数/箭头函数外壳（例如模型只写了 `async () => { ... }` 没调用）。
+ * 具名 `function main() { ... }` 声明必须原样保留：旧实现会把任意以 function 开头的
+ * 脚本都当成外层包装，并用 lastIndexOf('}') 找结尾，导致「函数声明 + 后续工具调用」
+ * 的合法脚本在最后一个对象字面量处被截断，产生难以理解的 SyntaxError。
+ */
 private fun stripFunctionWrapper(raw: String): String {
     val code = raw.trim()
     val patterns = listOf(
         Regex("^\\(?\\s*async\\s*\\([^)]*\\)\\s*=>\\s*\\{"),
-        Regex("^\\(?\\s*async\\s+function\\b[^{]*\\{"),
         Regex("^\\(?\\s*async\\s+[A-Za-z_$][A-Za-z0-9_$]*\\s*=>\\s*\\{"),
         Regex("^\\(?\\s*\\([^)]*\\)\\s*=>\\s*\\{"),
-        Regex("^\\(?\\s*function\\b[^{]*\\{"),
+        Regex("^\\(?\\s*(?:async\\s+)?function\\s*\\([^)]*\\)\\s*\\{"),
+        Regex("^\\(?\\s*[A-Za-z_$][A-Za-z0-9_$]*\\s*=>\\s*\\{"),
     )
     val tailPattern = Regex("^\\s*\\)?\\s*(?:\\(\\s*\\))?\\s*;?\\s*$")
     for (pattern in patterns) {
         val match = pattern.find(code) ?: continue
         val open = match.range.last
-        val close = code.lastIndexOf('}')
-        if (close <= open) continue
+        val close = findMatchingBrace(code, open) ?: continue
         val tail = code.substring(close + 1)
-        if (tailPattern.matches(tail)) {
-            return code.substring(open + 1, close)
-        }
+        if (tailPattern.matches(tail)) return code.substring(open + 1, close)
     }
     return code
 }
 
+/** 从 openIdx 的 `{` 起按花括号深度找配对 `}`，跳过字符串、模板字符串与注释中的括号 */
+private fun findMatchingBrace(code: String, openIdx: Int): Int? {
+    if (openIdx !in code.indices || code[openIdx] != '{') return null
+    var depth = 0
+    var i = openIdx
+    var state = 0 // 0=代码 1=单引号 2=双引号 3=模板 4=行注释 5=块注释
+    while (i < code.length) {
+        val c = code[i]
+        when {
+            state == 4 -> {
+                if (c == '\n') state = 0
+                i++
+            }
+            state == 5 -> {
+                if (c == '*' && i + 1 < code.length && code[i + 1] == '/') {
+                    state = 0
+                    i += 2
+                } else i++
+            }
+            state == 1 || state == 2 || state == 3 -> {
+                if (c == '\\' && i + 1 < code.length) {
+                    i += 2
+                    continue
+                }
+                val closer = if (state == 1) '\'' else if (state == 2) '"' else '`'
+                if (c == closer) state = 0
+                i++
+            }
+            c == '\'' -> { state = 1; i++ }
+            c == '"' -> { state = 2; i++ }
+            c == '`' -> { state = 3; i++ }
+            c == '/' && i + 1 < code.length && code[i + 1] == '/' -> { state = 4; i += 2 }
+            c == '/' && i + 1 < code.length && code[i + 1] == '*' -> { state = 5; i += 2 }
+            c == '{' -> { depth++; i++ }
+            c == '}' -> {
+                depth--
+                if (depth == 0) return i
+                i++
+            }
+            else -> i++
+        }
+    }
+    return null
+}
+
+private val ASYNC_FUNCTION_AHEAD = Regex("""^[ \t]*function\b""")
+private val ASYNC_ARROW_PAREN_AHEAD = Regex("""^[ \t]*\([^)\n]*\)[ \t]*=>""")
+private val ASYNC_ARROW_PARAM_AHEAD = Regex("""^[ \t]*[A-Za-z_$][A-Za-z0-9_$]*[ \t]*=>""")
+
+/**
+ * 去掉字符串与注释之外的 `await` 关键字；同时去掉修饰 `async` 函数/箭头函数的前缀
+ * （本沙箱是同步执行，没有 Promise，async 只会让 Rhino 报 syntax error）。
+ * 不会误删对象属性名 `await:` / 属性访问 `.await`，也会保留普通变量名 async。
+ */
 private fun stripAwaitKeyword(code: String): String {
     val out = StringBuilder(code.length)
     var i = 0
@@ -948,9 +1044,18 @@ private fun stripAwaitKeyword(code: String): String {
                 var j = i
                 while (j < code.length && (code[j].isLetterOrDigit() || code[j] == '_' || code[j] == '$')) j++
                 val word = code.substring(i, j)
-                if (word == "await") {
-                    var k = j
-                    while (k < code.length && code[k].isWhitespace()) k++
+                var k = j
+                while (k < code.length && code[k].isWhitespace()) k++
+                val rest = code.substring(j)
+                val prevSignificant = out.lastOrNull { !it.isWhitespace() }
+                val nextChar = if (k < code.length) code[k] else '\u0000'
+                val isAwaitProperty = word == "await" && (nextChar == ':' || prevSignificant == '.')
+                val stripAsync = word == "async" && (
+                    ASYNC_FUNCTION_AHEAD.containsMatchIn(rest) ||
+                        ASYNC_ARROW_PAREN_AHEAD.containsMatchIn(rest) ||
+                        ASYNC_ARROW_PARAM_AHEAD.containsMatchIn(rest)
+                    )
+                if ((word == "await" && !isAwaitProperty) || stripAsync) {
                     i = k
                 } else {
                     out.append(word)

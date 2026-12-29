@@ -32,12 +32,17 @@ internal object MemoryDbProvision {
     const val SKILLS_DIR = "/var/lib/wizard/skills"
     const val LEGACY_SHM_LIB = "/usr/lib/libriolu_shm.so"
     const val SHM_LIB = "/usr/lib/libwizard_shm.so"
-    const val SCHEMA_VERSION = 5
+    const val SCHEMA_VERSION = 6
     const val BUNDLED_PG_MAJOR = 19
     const val BUNDLED_POSTGRES = "19.0-r1"
     const val BUNDLED_PGVECTOR = "0.8.7-r0"
     /** 官方软件源，镜像安装失败时兜底重试 */
     const val OFFICIAL_REPOS = "https://dl-cdn.alpinelinux.org/alpine"
+
+    /** SLIRP 内置 DNS（首选）；解析瞬时不可用时由下面两个公共 DNS 兜底 */
+    const val DNS_SLIRP = "10.0.2.3"
+    const val DNS_FALLBACK_PRIMARY = "223.5.5.5"
+    const val DNS_FALLBACK_SECONDARY = "8.8.8.8"
 
     fun markerFile(rootfsDir: File): File = File(rootfsDir, MARKER.removePrefix("/"))
 
@@ -129,15 +134,51 @@ internal object MemoryDbProvision {
     """.trimIndent()
 
     /**
+     * 幂等写入 guest 的 resolv.conf：SLIRP 内置 DNS 作为首选，公共 DNS 作为兜底，
+     * 并配置解析超时、重试与轮换，避免只写 10.0.2.3 时 SLIRP DNS 瞬时不可用导致单条
+     * nameserver 直接解析失败。guest 脚本（init / wmb-guest-setup）会写同一套清单，
+     * 宿主在 apk/联网前再覆盖一次，兼容旧 rootfs 上的单 DNS 配置。
+     */
+    fun guestDnsScript(): String = """
+        mkdir -p /etc
+        printf 'nameserver $DNS_SLIRP\nnameserver $DNS_FALLBACK_PRIMARY\nnameserver $DNS_FALLBACK_SECONDARY\noptions timeout:2 attempts:3 rotate\n' > /etc/resolv.conf
+    """.trimIndent()
+
+    /**
+     * 校验已记录的镜像标记是否仍与当前 repositories 一致：
+     * marker 首字段为镜像 BASE，repositories 非空且每条有效源都仍指向该 BASE 时才算有效。
+     * marker 缺失、repositories 被重置回官方源、或镜像源被改走时返回 false，触发重新探测。
+     */
+    fun mirrorStillValid(markerContent: String?, repositoriesContent: String?): Boolean {
+        val markerBase = markerContent?.trim()?.substringBefore(' ')?.trim().orEmpty()
+        if (markerBase.isEmpty()) return false
+        val repos = repositoriesContent?.trim().orEmpty()
+        if (repos.isEmpty()) return false
+        val lines = repos.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .toList()
+        if (lines.isEmpty()) return false
+        return lines.all { it.startsWith(markerBase) }
+    }
+
+    /**
      * 把容器内的 apk 软件源切换成可用的国内镜像。
      *
      * 逐个探测镜像上的 APKINDEX，优先阿里云、腾讯云、清华、中科大与华为云，
-     * 都不通时保留原有官方源。成功后写入标记，后续安装不再重复探测。
+     * 都不通时保留原有官方源。成功后写入标记；标记与 repositories 仍匹配时直接复用，
+     * repositories 被重置（数据盘重新播种等）后自动失效重探。
      */
     fun mirrorScript(): String = """
         set -e
-        [ -f $MIRROR_MARKER ] && exit 0
         mkdir -p /var/lib/wizard /etc/apk
+        MARKER_BASE=""
+        if [ -f $MIRROR_MARKER ]; then
+          MARKER_BASE="$(awk 'NR==1{print ${'$'}1}' $MIRROR_MARKER 2>/dev/null || true)"
+        fi
+        if [ -n "${'$'}MARKER_BASE" ] && [ -s /etc/apk/repositories ]; then
+          if grep -Fq "${'$'}MARKER_BASE" /etc/apk/repositories; then exit 0; fi
+        fi
         VER="v$(cut -d. -f1,2 /etc/alpine-release 2>/dev/null || echo 3.25)"
         case "${'$'}VER" in
           v[0-9]*.[0-9]*) ;;
@@ -405,11 +446,18 @@ ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT
 ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS scope_key TEXT NOT NULL DEFAULT 'default';
 ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS parent_workspace_id TEXT;
 ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS promoted_from TEXT NOT NULL DEFAULT '';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS superseded_by BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS merged_from TEXT NOT NULL DEFAULT '';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS change_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE wizard_memories ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
 UPDATE wizard_memories SET workspace_id = 'default' WHERE workspace_id IS NULL OR workspace_id = '';
 UPDATE wizard_memories SET scope = 'workspace' WHERE scope IS NULL OR scope = '';
 UPDATE wizard_memories SET scope_key = workspace_id WHERE scope = 'workspace' AND (scope_key IS NULL OR scope_key = '' OR scope_key = 'default');
 UPDATE wizard_memories SET parent_workspace_id = workspace_id WHERE scope = 'conversation' AND (parent_workspace_id IS NULL OR parent_workspace_id = '');
 UPDATE wizard_memories SET parent_workspace_id = NULL WHERE scope = 'workspace' AND parent_workspace_id = '';
+UPDATE wizard_memories SET status = CASE WHEN active THEN 'active' ELSE 'archived' END
+ WHERE status IS NULL OR status = '' OR (active = FALSE AND status = 'active' AND COALESCE(superseded_by, 0) = 0 AND COALESCE(change_reason, '') = '');
 CREATE INDEX IF NOT EXISTS wizard_memories_workspace_idx ON wizard_memories(workspace_id);
 CREATE INDEX IF NOT EXISTS wizard_memories_scope_idx ON wizard_memories(scope, scope_key, active);
 UPDATE wizard_memories SET content_hash = encode(sha256(convert_to(regexp_replace(lower(btrim(content, E' \t\r\n')), '\s+', ' ', 'g'), 'UTF8')), 'hex') WHERE content_hash = '';
@@ -418,6 +466,7 @@ CREATE INDEX wizard_memories_embedding_idx
   ON wizard_memories USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 128);
 CREATE INDEX IF NOT EXISTS wizard_memories_kind_idx ON wizard_memories(kind);
 CREATE INDEX IF NOT EXISTS wizard_memories_hash_idx ON wizard_memories(content_hash);
+CREATE INDEX IF NOT EXISTS wizard_memories_status_idx ON wizard_memories(status, scope, scope_key);
 CREATE TABLE IF NOT EXISTS wizard_memory_promotions (
   id BIGSERIAL PRIMARY KEY,
   content TEXT NOT NULL,
@@ -432,6 +481,10 @@ CREATE TABLE IF NOT EXISTS wizard_memory_promotions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   decided_at TIMESTAMPTZ
 );
+ALTER TABLE wizard_memory_promotions ADD COLUMN IF NOT EXISTS operation TEXT NOT NULL DEFAULT 'add';
+ALTER TABLE wizard_memory_promotions ADD COLUMN IF NOT EXISTS target_memory_id BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE wizard_memory_promotions ADD COLUMN IF NOT EXISTS merged_ids TEXT NOT NULL DEFAULT '';
+ALTER TABLE wizard_memory_promotions ADD COLUMN IF NOT EXISTS change_reason TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS wizard_memory_promotions_status_idx ON wizard_memory_promotions(status, created_at);
 SQL
         mkdir -p /var/lib/wizard

@@ -16,14 +16,15 @@ HOST_NAME="$(cat /etc/hostname 2>/dev/null | tr -d '\r\n')"
 [ -n "$HOST_NAME" ] || HOST_NAME=wizard-vm
 hostname "$HOST_NAME" 2>/dev/null || echo "$HOST_NAME" > /proc/sys/kernel/hostname 2>/dev/null || true
 
-# SLIRP 固定地址：guest 10.0.2.15/24，网关/宿主 10.0.2.2，DNS 10.0.2.3
+# SLIRP 固定地址：guest 10.0.2.15/24，网关/宿主 10.0.2.2；DNS 内置首选 + 公共兜底
 ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null
 ip link set eth0 up 2>/dev/null || ifconfig eth0 up 2>/dev/null
 ip addr replace 10.0.2.15/24 dev eth0 2>/dev/null || {
     ip addr add 10.0.2.15/24 dev eth0 2>/dev/null || ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up 2>/dev/null
 }
 ip route replace default via 10.0.2.2 dev eth0 2>/dev/null || route add default gw 10.0.2.2 2>/dev/null || true
-printf 'nameserver 10.0.2.3\n' > /etc/resolv.conf
+# 多 nameserver 兜底：SLIRP 内置 DNS 瞬时不可用时由公共 DNS 承接，配置重试与轮换避免瞬时解析失败
+printf 'nameserver 10.0.2.3\nnameserver 223.5.5.5\nnameserver 8.8.8.8\noptions timeout:2 attempts:3 rotate\n' > /etc/resolv.conf
 
 is_mounted() {
     awk -v mp="$1" '$2 == mp { found = 1 } END { exit(found ? 0 : 1) }' /proc/mounts

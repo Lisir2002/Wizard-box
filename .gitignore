@@ -38,3 +38,6 @@ app/src/main/assets/qemu/
 # Python 字节码缓存
 __pycache__/
 *.pyc
+
+# 已取消的 3D 墨墨 v3 设计实验中间产物（体积大，不入库）
+design/mascot/momo3d/design_v3/

@@ -18,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import com.wizard.wmb.core.model.AiProtocol
@@ -782,6 +783,51 @@ class AiChatClientTest {
             assertTrue("应发出 StreamIncomplete：" + events, events.any { it is AiChatEvent.StreamIncomplete && it.reason.contains("length") })
             assertFalse("半截参数工具调用不得下发执行", events.any { it is AiChatEvent.ToolCall })
             assertFalse(events.any { it is AiChatEvent.Done })
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun 上游响应体中途断开时错误标记为可重试() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"正在输出\"}}]}\n\n")
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+        )
+        server.start()
+        try {
+            val provider = AiProvider(id = "s-abort", name = "test", baseUrl = server.url("/v1").toString(), protocol = AiProtocol.OpenAi)
+            val events = AiChatClient.stream(provider, "m", listOf(userMessage("继续"))).toList()
+            val error = events.filterIsInstance<AiChatEvent.Error>().lastOrNull()
+            assertTrue("应发出错误事件：" + events, error != null)
+            assertTrue("连接中断应可自动重试：" + error, error!!.retryable)
+            assertFalse("网络中断不应提示为多模态不支持：" + error, error.mediaUnsupported)
+            assertFalse(events.any { it is AiChatEvent.Done })
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun HTTP鉴权错误不标记为可重试() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("{\"error\":{\"message\":\"invalid api key\"}}"),
+        )
+        server.start()
+        try {
+            val provider = AiProvider(id = "s-auth", name = "test", baseUrl = server.url("/v1").toString(), protocol = AiProtocol.OpenAi)
+            val events = AiChatClient.stream(provider, "m", listOf(userMessage("你好"))).toList()
+            val error = events.filterIsInstance<AiChatEvent.Error>().lastOrNull()
+            assertTrue("应发出错误事件：" + events, error != null)
+            assertFalse("密钥错误不应自动重试：" + error, error!!.retryable)
+            assertTrue("错误信息应包含状态码：" + error.message, error.message.contains("401"))
         } finally {
             server.shutdown()
         }

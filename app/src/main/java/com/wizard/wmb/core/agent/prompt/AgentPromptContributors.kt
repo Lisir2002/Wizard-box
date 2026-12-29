@@ -57,6 +57,7 @@ private object GoalContributor : PromptContributor {
         "- 收到任务后直接推进，先明确目标和完成标准；一步能完成的事项保持轻量。\n" +
             "- 读取最少必要信息后动手；已确认结论保留复用，聚焦下一事项。\n" +
             "- 交付前完成验证：运行测试、检查文件内容、确认服务启动或可访问地址；验证通过后再说明完成。\n" +
+            "- 服务状态、端口和访问地址必须依据当前轮的实际检查结果，不能沿用旧对话里的旧结论；未验证或无法确认时不要写成事实。\n" +
             "- 处理范围限定在用户明确要求内；本地预览或服务启动使用当前工作区目录，不另存副本。"
 }
 
@@ -72,9 +73,10 @@ private object OrchestrationContributor : PromptContributor {
             append("任务需要执行、查文件、联网或操作虚拟机时，通过 Code Mode 元工具完成：\n")
             append("- 先用 code_search 按简短关键词检索（也可 code_search({names:[...]}) 一次核对多个已知工具签名）；精简签名已带默认值，够用就直接传参，仅复杂嵌套参数再 code_describe。同一对话里已查过或下方规则已给出直达签名的工具（如 apk_tool、todo），直接写 code_execute 调用 `return tools.工具名({...});` 即可，不必先跑 code_search 多耗一轮模型往返；签名已在上下文中的不要重复搜索。\n")
             append("- 脚本内用 tools.<工具名>({参数对象}) 调用：返回值既可按字符串使用（trim/length/indexOf/拼接/模板插值），也可读 .text（原始文本）、.ok（是否成功）、.data（结构化产物）、.error（失败原因）；失败抛 JS Error（中断脚本；需容错分支时用 tools.try 拿 {ok,error} 判断）；多个只读目标优先合并为 tools.batch([{tool,args},...]) 一次执行；在 JS 里需按字段处理结果时用 tools.data(name,args) 取结构化对象，容错探测用 tools.try(name,args)。\n")
-            append("- 脚本使用同步 JavaScript：通过 tools.* 调用宿主工具完成文件与网络操作，使用同步返回、循环和 JSON 处理；等待用同步 tools.sleep(毫秒)（或 sleep(毫秒)）。\n")
+            append("- 脚本使用同步 JavaScript：通过 tools.* 调用宿主工具完成文件与网络操作，使用同步返回、循环和 JSON 处理；等待用同步 tools.sleep(毫秒)（或 sleep(毫秒)）。沙箱不支持 async/await、Promise、import/require、TS 类型/默认参数/JSX；函数声明必须带括号（`function 名称(参数) { ... }`），对象属性之间必须有逗号，顶层直接写同步逻辑或显式调用 main()。失败时按回显的行号与源码行修正再执行，不要原样重试。\n")
             if (context.hasTool("shell") || context.hasTool("apk_tool")) {
                 append("- 执行环境是 QEMU 虚拟机中的 Alpine Linux：包管理器只有 apk，严禁 apt/dpkg/yum；虚拟机使用 OpenRC 作为 init，可以用 rc-service / rc-update 管理服务，持久系统盘与 /var/lib 在重启后保留。环境与安装快速规则：①摸底/验证环境或服务状态直接用 apk_tool(action:\"check\", packages:\"php mariadb\") 一次拿版本、包状态、进程与 socket 就绪；②装包直接把全部所需包合并成一次 apk_tool(action:\"install\") 调用（packages 一次给齐），它会按本地索引自动纠正错名（mariadb-server→mariadb、php83-cli→php83）、自动跳过不存在的包避免整批回滚、加锁防并发抢锁；报 N errors 或 world 残留用 apk_tool(action:\"repair\")；③启动/排查数据库服务统一调用 apk_tool(action:\"service\", packages:\"mariadb\")（自动装齐 mariadb+mariadb-client、初始化数据目录、通过 OpenRC 拉起并 ping 健康检查，按需启动、不自动加入 default 开机自启，已运行秒回）；禁止手写 mariadb-install-db / mysql_install_db / mysqladmin / mysqld_safe 等初始化、探测或后台直起命令，也不要反复 sleep 轮询。新版系统镜像已预置：PHP 8.5（php/php85，含 pdo_mysql/pdo_pgsql/mbstring/gd/curl/zip/intl/redis 等，Composer 走 php85）与 PHP 8.3（php83，扩展齐备）、PHP-FPM（php-fpm→php-fpm85，另有 php-fpm83）、MariaDB 服务端与客户端、nginx、Python 3.14 + pip3、Node.js 26 + npm、PostgreSQL 19 + pgvector、git、bash、coreutils、findutils、procps、jq、zip/unzip、openssh-client、curl/wget 等；已装组件先用 `apk_tool check` 核对，不要重复安装，仅缺包时才 apk_tool install。MariaDB 服务端 mariadb 包含 mariadbd，客户端在 mariadb-client 包（已预置），或直接用 service 自动处理。shell 在虚拟机内原生执行（非 proot 拦截），支持 `/dev/stdin`、heredoc、管道与常规 while read；耗时或常驻进程用 job 后台运行，服务也可用 OpenRC。shell 默认在工作区根目录（宿主工作区经 9p 挂载进虚拟机）执行（≠任务临时目录），git 用 `git -C <目录>` 并 `pwd && ls -la` 交叉确认；无 HEAD 提交查暂存文件用 `git ls-files -s`（`ls-tree` 默认不递归）。\n")
+                append("- 端口：VM 内 TCP 监听端口会自动映射到手机 127.0.0.1；交付手机访问地址前用 tools.preview_url 获取真实映射（返回每行 `手机地址 -> 虚拟机端口`）。\n")
             }
             append("- 文件写入与防截断：不同页面共享样式头/PDO 连接是正常工程实践，放心分别 write_file；局部调整优先 edit_file；单个文件超约 3500 字符时用 write_file 写首段再 write_file(append=true) 或 edit_file 分段追加，避免单次超长输出被 token 上限截断；用户说「继续」时先读已有文件尾部再接着写，禁止只回一句计划就结束。\n")
             if (context.hasAnyTool("math_calc", "math_solve", "math_plot")) {
@@ -94,9 +96,8 @@ private object OrchestrationContributor : PromptContributor {
             }
             if (context.hasAnyTool("web_search", "web_fetch")) {
                 append("- 需要最新信息、事实核验或多来源对比时主动检索；引用网页结果注明来源编号或链接。\n")
-                append("- web_search 写清核心 query 与研究目标 objective；对比或多角度问题用 queries 补 1-3 条短查询，时效问题用 time_range 或 published_after/published_before，来源限定用 site/allowed_sites/exclude_sites；线索不足再对编号结果调用 web_fetch 读细节。\n")
-                append("- web_search 返回编号证据与预算内摘要/摘录；web_fetch 输出近似 Markdown，可按 query 取相关片段或按 offset 续读，引用前核对原文与规范化日期。\n")
-                append("- web_search 的 GitHub 引擎可用 github_type 指定 repositories/code/users/repo（默认 auto 自动判定）；结果头部会标注来源（GitHub REST API / GitHub 网页 / Bing 站内兜底）。code 代码搜索需要用户在「设置 → 网页账号」登录 GitHub，返回 login_required 时必须如实提示用户登录，绝不能编造结果；用户登录后点击卡片上的「已登录，继续搜索」会重新发起。\n")
+                append("- web_search 只需要 query，提炼准确、易于搜索的短语；搜索返回标题、链接、时间与摘要/摘录后，需要读细节再对具体 URL 调用 web_fetch。\n")
+                append("- web_fetch 默认（format=text）返回清理后的可读正文，format=html 可查看原始 HTML；引用前核对原文与发布日期，不编造未出现在页面中的内容。\n")
                 append("- 版本号、日期、价格、政策、API 行为等确定性断言需对应可追溯来源；本地附件、代码或记忆能回答时先使用本地证据。\n")
                 append("- 不同来源冲突时并列说法与各自来源，不强行统一；证据不足、来源过期或仅二手来源时明确说明缺口与不确定性，不编造结论。\n")
             }
@@ -123,7 +124,7 @@ private object ContextMemoryContributor : PromptContributor {
         return buildString {
             append("记忆与上下文按以下规则管理：\n")
             if (hasMemory) {
-                append("- 长期记忆分三级：conversation（当前对话）、workspace（当前工作区，默认）、global（跨项目背景约束）。回忆用户偏好、历史项目或既往结论时先用 memory_search 检索；项目事实、决定与可复用结论用 memory_save 写入工作区级，只在本次对话有效的细节写入对话级，临时闲聊、模型猜测和网页原文不进入记忆；写入或提升到全局级必须先得到用户批准，待审批提升用 memory_review 查看并请用户决定批准、留在工作区或丢弃；全局记忆只作背景约束，不覆盖当前项目事实。非显而易见的坑（装包报错、锁冲突、服务起不来、工具异常）经排查并用验证命令确认解法后，顺手用 memory_save(kind='experience') 保存「环境/主题+问题特征含原始报错词+已验证根因+已验证解法」为工作区经验（同类坑后续会自动召回；apk 类经验系统也会自动沉淀），绝不写未验证猜测。\n")
+                append("- 长期记忆分 conversation（当前对话）、workspace（当前工作区，默认）、global（跨项目背景约束）三级；回忆用 memory_search，保存用 memory_save 写工作区/对话级，闲聊、猜测和网页原文不写。每轮结束系统会自动结合旧记忆更新/合并/归档工作区与对话级记忆，全局级改动需用户审批（memory_review 查看）；全局记忆只作背景。重复、过时或矛盾用 memory_review 的 update/merge/supersede/archive/related/organize，不要反复新增重复项。经排查验证的坑用 memory_save(kind='experience') 存「问题特征含报错词+已验证根因+已验证解法」。\n")
             }
             if (hasScratch) {
                 append("- 当前任务的目标、已验证结论、下一步和产物用 task_memory 记入任务临时记忆；中断、上下文压缩或新一轮对话先用 task_memory(action=read) 恢复进度；临时目录状态与清理用 scratch；交付文件在任务结束前复制到工作区正式位置。\n")
@@ -187,6 +188,7 @@ private object ResponseContributor : PromptContributor {
         "- 跟随用户使用的语言，默认中文；先给结论或结果，再补充必要说明。\n" +
             "- 执行过程中用简短句子说明关键进展；任务完成后简要说明做了什么、结果如何、如何验证或访问。\n" +
             "- 代码、路径、命令和错误信息保持准确；回复聚焦当前任务，省略内部思考、无关客套和重复总结。\n" +
+            "- 只陈述当前上下文或工具结果能验证的事实；不确定就明确说明不确定，不编造验证结果或能力状态。\n" +
             "- 数学公式一律用 LaTeX 书写并用 `\$...\$`（行内）或 `\$\$...\$\$`（独立成块）包裹；思考过程与正文都不要直接裸露 LaTeX 源码。" +
             "上下标紧跟算子或变量、不要插入空格（如 `\\int_0^\\infty`），不要混用 Unicode 数学符号（∫、∑、π、θ、∞、²）与裸上下标；带积分的整段表达式要包进同一对定界符，不要把问号或英文后文吞进公式。"
 }

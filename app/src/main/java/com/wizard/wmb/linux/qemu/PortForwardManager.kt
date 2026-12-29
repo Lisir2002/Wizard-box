@@ -16,12 +16,51 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
+/**
+ * 宿主侧首选端口策略：
+ * - 1024 及以上优先保持与服务同端口；
+ * - 80/443 等特权端口 Android 应用无权绑定，按 +8000 规则映射（80→8080、443→8443），
+ *   让“80 映射到本机 8080”成为稳定可预期的行为；若该端口仍被占用，由 PortRegistry 自动分配。
+ */
+object PortHostPortPolicy {
+    fun preferredHostPort(servicePort: Int): Int? = when {
+        servicePort in 1024..65535 -> servicePort
+        servicePort in 1..1023 -> (servicePort + 8000).takeIf { it in 1024..65535 }
+        else -> null
+    }
+}
+
+/** 自动端口风险提示：这些数据库/管理端口被映射到手机回环后，手机上的其他 App 也能访问。 */
+object PortRiskAdvisor {
+    private val SENSITIVE_PORTS = setOf(
+        22, 2375, 2376, 3306, 5432, 6379, 9200, 9300, 10250, 11211, 27017,
+    )
+
+    fun isSensitiveServicePort(servicePort: Int): Boolean = servicePort in SENSITIVE_PORTS
+
+    fun warningFor(servicePort: Int): String? =
+        if (isSensitiveServicePort(servicePort)) {
+            "数据库/管理端口：自动映射后手机上的其他 App 也能连接，建议不用时移除映射"
+        } else {
+            null
+        }
+}
+
 interface PortForwardManager {
     suspend fun list(): List<PortRule>
     suspend fun add(request: PortForwardRequest, runtimeConfig: RuntimeConfig): Result<PortRule>
     suspend fun remove(id: String): Result<Unit>
+
+    /**
+     * 启动恢复：AUTO 规则属于由 Guest 实际监听推导出的派生状态，不再从磁盘复活；
+     * 只恢复 MANUAL 规则并释放遗留 AUTO 租约，避免旧端口在自动引擎清理前短暂转发。
+     */
     suspend fun restoreAll(): Result<List<PortRule>>
     fun previewUrl(rule: PortRule): String
+
+    /** 被用户手动移除、需要跨重启保持抑制的自动映射服务端口。 */
+    suspend fun suppressedAutoPorts(): Set<Int> = emptySet()
+    suspend fun setAutoPortSuppressed(servicePort: Int, suppressed: Boolean) {}
 }
 
 class PersistentPortForwardManager(
@@ -30,6 +69,7 @@ class PersistentPortForwardManager(
 ) : PortForwardManager {
     private val mutex = Mutex()
     private val sequence = AtomicLong(System.currentTimeMillis())
+    private val suppressedFile = File(rulesFile.parentFile, "port-suppressed.json")
 
     override suspend fun list(): List<PortRule> = mutex.withLock { loadLocked() }
 
@@ -58,7 +98,7 @@ class PersistentPortForwardManager(
                     ownerKind = PortOwnerKind.QEMU_HOSTFWD,
                     workspaceId = request.workspaceId,
                     proto = proto,
-                    preferredPort = request.preferredHostPort,
+                    preferredPort = request.preferredHostPort ?: PortHostPortPolicy.preferredHostPort(servicePort),
                     guestPort = guestPort,
                 ).getOrElse { return@withLock Result.failure(it) }
                 val rule = PortRule(
@@ -93,8 +133,18 @@ class PersistentPortForwardManager(
     override suspend fun restoreAll(): Result<List<PortRule>> = withContext(Dispatchers.IO) {
         mutex.withLock {
             runCatching {
+                val persisted = loadLocked()
                 val restored = mutableListOf<PortRule>()
-                for (rule in loadLocked()) {
+                for (rule in persisted) {
+                    if (rule.source == PortRuleSource.AUTO) {
+                        // AUTO 是派生状态：释放旧租约、不写回磁盘，由自动发现引擎按实际监听重建。
+                        registry.findByHostPort(rule.hostPort, rule.proto)?.let { lease ->
+                            if (lease.ownerKind == PortOwnerKind.QEMU_HOSTFWD) {
+                                runCatching { registry.release(lease.id) }
+                            }
+                        }
+                        continue
+                    }
                     if (!rule.enabled) {
                         restored += rule
                         continue
@@ -119,6 +169,46 @@ class PersistentPortForwardManager(
                 }
                 saveLocked(restored)
                 restored
+            }
+        }
+    }
+
+    override suspend fun suppressedAutoPorts(): Set<Int> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            runCatching {
+                if (!suppressedFile.isFile) return@runCatching emptySet()
+                val array = JSONArray(suppressedFile.readText())
+                buildSet {
+                    for (i in 0 until array.length()) {
+                        val port = array.optInt(i, 0)
+                        if (port in 1..65535) add(port)
+                    }
+                }
+            }.getOrDefault(emptySet())
+        }
+    }
+
+    override suspend fun setAutoPortSuppressed(servicePort: Int, suppressed: Boolean) {
+        if (servicePort !in 1..65535) return
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+            val ports = runCatching {
+                if (!suppressedFile.isFile) emptySet()
+                else {
+                    val array = JSONArray(suppressedFile.readText())
+                    buildSet {
+                        for (i in 0 until array.length()) {
+                            val p = array.optInt(i, 0)
+                            if (p in 1..65535) add(p)
+                        }
+                    }
+                }
+            }.getOrDefault(emptySet()).toMutableSet()
+            if (suppressed) ports.add(servicePort) else ports.remove(servicePort)
+                runCatching {
+                    suppressedFile.parentFile?.mkdirs()
+                    suppressedFile.writeText(JSONArray(ports.sorted()).toString())
+                }
             }
         }
     }
