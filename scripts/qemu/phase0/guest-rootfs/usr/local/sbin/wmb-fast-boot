@@ -1,0 +1,67 @@
+#!/bin/sh
+# Wizard MagicBox QEMU guest 最小快启（幂等）。
+# 负责 SLIRP 静态网络、/data 挂载标记、数据盘 bind 布局，然后直接拉起 Guest Agent；
+# 只有 Agent 真正打开 virtio-serial 端口后才打印 READY，完整 OpenRC 服务转后台补全，
+# 完成后写 /run/openrc-bg.done，服务命令通过 wmb-wait-openrc / rc-service 包装等待它。
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+
+mkdir -p /run /run/openrc /run/lock /var/log /var/lib/misc /tmp /var/tmp
+# 清理上一次启动可能残留的完成标记，避免本轮服务命令误以为 OpenRC 已完成。
+rm -f /run/openrc-bg.done /run/openrc-bg.done.tmp /run/wmb-fast-boot.log
+
+LAYOUT_OK=0
+if /usr/local/sbin/wmb-guest-setup >/run/wmb-fast-boot.log 2>&1; then
+    # 只有本轮布局脚本明确输出 data-layout-ok 且没有 bind failed 时才声明 boot=fast；
+    # 宿主仍会用 /proc/mounts 复核，这里只保证诊断日志不撒谎。
+    if grep -q '^data-layout-ok$' /run/wmb-data-layout.log 2>/dev/null &&
+        ! grep -q '^bind failed' /run/wmb-data-layout.log 2>/dev/null; then
+        LAYOUT_OK=1
+    fi
+fi
+
+# 直接拉起 Guest Agent 并记录 pid，交接给 OpenRC 时不会重复启动
+: > /var/log/wmb-agent.log
+/usr/local/bin/wmb-agent -http 127.0.0.1:18080 >>/var/log/wmb-agent.log 2>&1 &
+AGENT_PID=$!
+echo "$AGENT_PID" > /run/wmb-agent.pid
+
+# 等 agent 打开 virtio-serial 端口（/proc/<pid>/fd 出现 vport），最多 3 秒
+AGENT_READY=0
+i=0
+while [ "$i" -lt 300 ]; do
+    if [ -d "/proc/$AGENT_PID/fd" ] && ls -l "/proc/$AGENT_PID/fd" 2>/dev/null | grep -q 'vport'; then
+        AGENT_READY=1
+        break
+    fi
+    sleep 0.01
+    i=$((i + 1))
+done
+
+MOUNTS=$(cat /run/wmb-mounts 2>/dev/null)
+RELEASE=$(grep -m1 '^image=' /etc/wizard-vm-release 2>/dev/null | cut -d= -f2)
+FAST=""
+[ "$LAYOUT_OK" = "1" ] && FAST=" boot=fast"
+LINE="$MOUNTS kernel=$(uname -r) image=${RELEASE:-unknown}${FAST} agent_ready=$AGENT_READY"
+if [ "$AGENT_READY" = "1" ]; then
+    echo "WMB_PHASE1_READY $LINE" > /dev/console 2>/dev/null || true
+    # 兼容仍只识别 Phase 0 标记的旧探针
+    echo "WMB_PHASE0_READY $LINE" > /dev/console 2>/dev/null || true
+else
+    echo "WMB_PHASE1_AGENT_NOT_READY $LINE" > /dev/console 2>/dev/null || true
+fi
+
+# OpenRC 完整服务后台补全；失败只写日志，不影响虚拟机就绪。
+# 完成（无论成功失败）都写 /run/openrc-bg.done，服务命令即可继续，不会被一直挂住。
+(
+    rc=0
+    /sbin/openrc sysinit >>/run/openrc-bg.log 2>&1 || rc=$?
+    /sbin/openrc boot >>/run/openrc-bg.log 2>&1 || rc=$?
+    /sbin/openrc default >>/run/openrc-bg.log 2>&1 || rc=$?
+    echo "openrc-bg-exit=$rc" >>/run/openrc-bg.log
+    printf '%s\n' "$rc" >/run/openrc-bg.done.tmp 2>/dev/null || true
+    mv /run/openrc-bg.done.tmp /run/openrc-bg.done 2>/dev/null || true
+) </dev/null &
+echo "openrc-bg started" >>/run/openrc-bg.log 2>/dev/null || true
+
+exit 0

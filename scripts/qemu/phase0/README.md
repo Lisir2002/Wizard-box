@@ -79,3 +79,11 @@ Phase 0 探针已验证通过，Phase 1 把同一套系统链路升级为常驻�
 - 所有工具结果末尾附加 `[执行引擎：qemu-vm（虚拟机模式）]` 或 `[执行引擎：proot-rs（极速模式）]`；`job status/logs/list` 同样显示任务所在引擎。虚拟机内 MariaDB 服务通过 `rc-service mariadb start` 启动并加入 OpenRC default 运行级，数据目录首次启动自动初始化并轮询 `mariadb-admin ping`。
 - 仍未在本步骤覆盖：交互式终端切换引擎、端口转发/预览工具入口、QEMU 宿主重连后的 `job.attach` 流恢复；这些留待 Phase 2A 后续步骤。
 
+
+## 2026-12-29：QEMU 系统层缺口收口
+
+- **快启与关机链**：`guest-rootfs/etc/inittab` 同步执行 `wmb-fast-boot`（`wmb-guest-setup` → 数据盘布局校验 → 直接拉起 `wmb-agent` → 等 `vport` fd 就绪后打印 READY），完整 OpenRC 转后台补全并写 `/run/openrc-bg.done`；`/usr/local/sbin/wmb-wait-openrc` 与 `rc-service` 包装器保证服务命令不与后台 OpenRC 抢状态。`wmb-clean-shutdown` 在优雅关机前等待后台补全、并行停止已启动服务、逐个同步卸载数据盘 bind 与 `/data`，失败输出 `WMB_SHUTDOWN_DIRTY`，成功输出 `WMB_SHUTDOWN_CLEAN`；宿主优雅关机等待预算提升到 20 秒。`build-system-image.sh` / `Dockerfile` / `build-rootfs.sh` 统一校验这些脚本并移除重复的 `wmb-guest`/`wmb-agent` default runlevel（避免后台 OpenRC 二次拉起 agent）。
+- **VM 生命周期**：宿主通过 `vm.lock` 单实例锁互斥启动，拿到锁即按 `vm.pid` + `/proc/<pid>/cmdline` 校验并清理上次强杀遗留的孤儿 QEMU；新增息屏无活跃会话时 balloon 目标压低到 768MB + QMP pause、亮屏/交互前 resume 与 balloon 恢复；WakeLock 改为 10 分钟租约 + 5 分钟续期，后台暂停期间跳过心跳避免误判 Degraded。
+- **WAG 背压与 relay**：宿主 `WagStreamInbox` / `QemuExecSession` 事件通道均有界（128 帧），满载丢帧记录字节并由后续 seq 跳变或流结束时 `WagStreamTailGap` 转成 `OutputGap`；`releaseStream` 在流消费结束后清理。Go Guest Agent 增加并发请求门控（64，超限 `AGENT_BUSY`）、单 relay 并发上限（128）、完整 TCP 半关闭双向转发（移除 2 秒强制关闭），stdin EOF 独立于有界数据队列不会丢失。
+- **端口派生状态**：`PersistentPortForwardManager.restoreAll()` 只恢复 MANUAL 规则并释放/丢弃遗留 AUTO 规则，AUTO 由自动发现引擎按 Guest 实际监听重建；用户移除自动映射后的抑制状态持久化到 `port-suppressed.json`，端口卡片可查看并一键恢复隐藏端口；心跳/Degraded 恢复后按 `qemu.queryStatus()` 检查并必要时重连 QMP，再幂等重放手动规则；数据库/管理端口显示敏感提示。
+- **initramfs 与启动参数**：`init` 只挂载一次 `/proc /sys /dev`，在 `switch_root` 前 `mount --move` 到真实根（失败回退独立挂载）；内核命令行增加 `quiet loglevel=3` 降低串口开销；`build-kernel.sh` 默认使用全部 CPU 并以 `gzip -1` 压缩内核以加快 guest 解压；`rootfs.yml` 的 initramfs 改为从当前分支源码构建。

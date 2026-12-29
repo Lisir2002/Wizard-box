@@ -53,7 +53,7 @@ jobs:
           platforms: arm64
 
       - name: 安装镜像构建工具
-        run: sudo apt-get update && sudo apt-get install -y e2fsprogs gzip
+        run: sudo apt-get update && sudo apt-get install -y e2fsprogs gzip cpio
 
       - name: 构建 rootfs 包
         env:
@@ -67,12 +67,16 @@ jobs:
 
       - name: 准备 QEMU 内核与 initramfs
         run: |
+          # 内核当前仍使用已验证的 Phase 0 固定基线；initramfs 从当前 main 的 init 脚本直接构建，
+          # 确保挂载去重等 initramfs 修复随 rootfs 发布可复现，不再依赖旧的远端 initramfs。
           curl -fL --retry 3 -o dist/vmlinuz \
             https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/vmlinuz
-          curl -fL --retry 3 -o dist/initramfs.cpio \
-            https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.2.0/initramfs.cpio
           echo "53f822dc351163cb7390fcee702a6f89edcac0d26a6224f9d861592eeea4873c  dist/vmlinuz" | sha256sum -c -
-          echo "c85c7f5e90e7efe663430d991787b0a72d8947fe1877e2319da4117188523910  dist/initramfs.cpio" | sha256sum -c -
+          WORK="$RUNNER_TEMP/wmb-initramfs" OUT_DIR="$RUNNER_TEMP/wmb-initramfs-out" \
+            bash scripts/qemu/phase0/build-initramfs.sh
+          cp "$RUNNER_TEMP/wmb-initramfs-out/initramfs.cpio.gz" dist/initramfs.cpio
+          gzip -t dist/initramfs.cpio
+          ls -lh dist/vmlinuz dist/initramfs.cpio
 
       - name: 上传构建产物
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

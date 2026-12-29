@@ -97,7 +97,9 @@ cp -a "$SCRIPT_DIR/../qemu/phase0/guest-rootfs/." "$BUILD_CTX/vm-guest/"
     -trimpath -ldflags='-s -w' -o "$BUILD_CTX/vm-guest/usr/local/bin/wmb-agent" main.go
 )
 chmod 0755 "$BUILD_CTX/vm-guest/usr/local/bin/wmb-agent"
-chmod 0755 "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-guest-setup" "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-data-layout"
+chmod 0755 "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-guest-setup" "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-data-layout" \
+    "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-fast-boot" "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-clean-shutdown" \
+    "$BUILD_CTX/vm-guest/usr/local/sbin/wmb-wait-openrc" "$BUILD_CTX/vm-guest/usr/local/sbin/rc-service"
 cleanup() {
   if [ -n "$CONTAINER_ID" ]; then
     docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
@@ -195,12 +197,34 @@ for required in \
   sbin/mke2fs \
   usr/local/bin/wmb-agent \
   usr/local/sbin/wmb-guest-setup \
-  usr/local/sbin/wmb-data-layout; do
+  usr/local/sbin/wmb-data-layout \
+  usr/local/sbin/wmb-fast-boot \
+  usr/local/sbin/wmb-clean-shutdown \
+  usr/local/sbin/wmb-wait-openrc \
+  usr/local/sbin/rc-service \
+  etc/inittab; do
   if [ ! -e "$ROOTFS/$required" ]; then
     echo "rootfs 缺少必要组件：/$required" >&2
     exit 1
   fi
 done
+
+for exec_file in \
+  usr/local/sbin/wmb-guest-setup \
+  usr/local/sbin/wmb-data-layout \
+  usr/local/sbin/wmb-fast-boot \
+  usr/local/sbin/wmb-clean-shutdown \
+  usr/local/sbin/wmb-wait-openrc \
+  usr/local/sbin/rc-service; do
+  if [ ! -x "$ROOTFS/$exec_file" ]; then
+    echo "guest 脚本缺少可执行权限：/$exec_file" >&2
+    exit 1
+  fi
+done
+if ! grep -q 'wmb-fast-boot' "$ROOTFS/etc/inittab"; then
+  echo "rootfs /etc/inittab 未接入 wmb-fast-boot" >&2
+  exit 1
+fi
 
 if command -v file >/dev/null 2>&1; then
   for binary in bin/busybox usr/bin/curl usr/bin/python3 usr/bin/php85 usr/bin/php83 usr/bin/mariadbd usr/bin/node usr/sbin/nginx usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so usr/bin/vim usr/bin/htop usr/bin/nmap usr/bin/tcpdump usr/bin/rg usr/bin/fd usr/bin/bsdtar usr/bin/xmlstarlet usr/local/bin/wmb-agent; do

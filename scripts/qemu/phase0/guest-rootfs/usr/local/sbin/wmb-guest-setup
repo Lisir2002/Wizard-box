@@ -5,7 +5,16 @@
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root
 
-mkdir -p /run /run/openrc /run/lock /var/log /var/lib/misc /tmp
+mkdir -p /run /run/openrc /run/lock /var/log /var/lib/misc /tmp /var/tmp
+# Alpine/export 出来的 /tmp 与 /var/tmp 缺省是 0755 root:root，而降权用户（如 mysql）
+# 需要 1777 才能创建临时文件；这里在 guest 早期直接修正，不依赖 OpenRC bootmisc。
+chmod 1777 /tmp /var/tmp 2>/dev/null || true
+
+# 快启会早于 OpenRC hostname 服务拉起 agent，提前把 /etc/hostname 写入内核，
+# 避免初始命令里 hostname 返回 (none) 或退出码 1。
+HOST_NAME="$(cat /etc/hostname 2>/dev/null | tr -d '\r\n')"
+[ -n "$HOST_NAME" ] || HOST_NAME=wizard-vm
+hostname "$HOST_NAME" 2>/dev/null || echo "$HOST_NAME" > /proc/sys/kernel/hostname 2>/dev/null || true
 
 # SLIRP 固定地址：guest 10.0.2.15/24，网关/宿主 10.0.2.2，DNS 10.0.2.3
 ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null
@@ -26,12 +35,17 @@ if is_mounted /data; then DATA_MOUNT=ok; else DATA_MOUNT=absent; fi
 # 数据盘布局标记；仅首次缺省时写入，不覆盖更高版本元数据。
 # .wmb-data 是 Phase 0/1 initramfs 与 Guest Agent 检查的挂载标记，.wmb-vm-data.json
 # 记录数据布局版本；两者在首次挂盘时一并补齐，避免新模板出现 data_mark=fail。
+LAYOUT_RC=0
 if [ "$DATA_MOUNT" = "ok" ]; then
     [ -f /data/.wmb-data ] || printf 'phase1\n' > /data/.wmb-data
     [ -f /data/.wmb-vm-data.json ] || printf '{"format":1,"createdBy":"wmb-guest"}\n' > /data/.wmb-vm-data.json
     if [ -x /usr/local/sbin/wmb-data-layout ]; then
-        /usr/local/sbin/wmb-data-layout >/run/wmb-data-layout.log 2>&1 || \
-            echo "wmb-data-layout failed: $?" >> /run/wmb-data-layout.log
+        if /usr/local/sbin/wmb-data-layout >/run/wmb-data-layout.log 2>&1; then
+            LAYOUT_RC=0
+        else
+            LAYOUT_RC=$?
+            echo "wmb-data-layout failed: $LAYOUT_RC" >> /run/wmb-data-layout.log
+        fi
     fi
 fi
 if [ -f /data/.wmb-data ] || [ -f /data/.wmb-vm-data.json ]; then DATA_MARK=ok; else DATA_MARK=fail; fi
@@ -42,3 +56,6 @@ fi
 
 printf 'host_mount=%s data_mount=%s root_bind=%s share_mark=%s data_mark=%s ip=10.0.2.15\n' \
     "$HOST_MOUNT" "$DATA_MOUNT" "$ROOT_BIND" "$SHARE_MARK" "$DATA_MARK" > /run/wmb-mounts
+
+# 数据盘布局失败时返回非零，让快启脚本如实标记 boot 状态；宿主仍会用 /proc/mounts 复核并兜底修复。
+exit "$LAYOUT_RC"

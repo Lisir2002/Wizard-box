@@ -100,9 +100,14 @@ RUN set -eux; \
     ln -sf /etc/init.d/hostname /etc/runlevels/boot/hostname; \
     ln -sf /etc/init.d/sysctl /etc/runlevels/boot/sysctl; \
     ln -sf /etc/init.d/seedrng /etc/runlevels/boot/seedrng; \
-    ln -sf /etc/init.d/wmb-guest /etc/runlevels/default/wmb-guest; \
-    ln -sf /etc/init.d/wmb-agent /etc/runlevels/default/wmb-agent; \
-    chmod 0755 /usr/local/sbin/wmb-guest-setup /usr/local/sbin/wmb-data-layout /etc/init.d/wmb-guest /etc/init.d/wmb-agent /usr/local/bin/wmb-agent; \
-    mkdir -p /var/lib/wizard; \
+    test -x /usr/local/sbin/wmb-fast-boot; \
+    test -x /usr/local/sbin/wmb-clean-shutdown; \
+    test -x /usr/local/sbin/wmb-wait-openrc; \
+    test -x /usr/local/sbin/rc-service; \
+    test -f /etc/inittab; \
+    grep -q wmb-fast-boot /etc/inittab; \
+    chmod 0755 /usr/local/sbin/wmb-guest-setup /usr/local/sbin/wmb-data-layout /usr/local/sbin/wmb-fast-boot /usr/local/sbin/wmb-clean-shutdown /usr/local/sbin/wmb-wait-openrc /usr/local/sbin/rc-service /etc/init.d/wmb-guest /etc/init.d/wmb-agent /usr/local/bin/wmb-agent; \
+    mkdir -p /var/lib/wizard /tmp /var/tmp; \
     chmod 0755 /var/lib/wizard; \
+    chmod 1777 /tmp /var/tmp; \
     printf 'rootfs=%s\nalpine=3.25.1\narch=aarch64\npostgresql=19.0-r1\npgvector=0.8.7-r0\npython3=3.14.11-r0\nphp=8.5.14-r0\nphp83=8.3.38-r0\ncomposer=2.11.4-r0\nmariadb=11.8.10-r0\nnginx=1.30.9-r0\nnode=26.15.1-r0\nnpm=12.2.3-r0\n' "$ROOTFS_VERSION" > /etc/wizard-build-info

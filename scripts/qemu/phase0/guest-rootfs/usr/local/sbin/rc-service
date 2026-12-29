@@ -1,0 +1,8 @@
+#!/bin/sh
+# rc-service 透明等待包装：快启后 OpenRC 仍在后台补全时，先等它完成再执行服务操作，
+# 避免 apk_tool service / 终端里第一条 rc-service 与后台 OpenRC 抢状态。
+if [ -x /usr/local/sbin/wmb-wait-openrc ] && [ ! -f /run/openrc-bg.done ]; then
+    WMB_WAIT="${WMB_OPENRC_WAIT_SECS:-20}"
+    /usr/local/sbin/wmb-wait-openrc "$WMB_WAIT" >/dev/null 2>&1 || true
+fi
+exec /sbin/rc-service "$@"

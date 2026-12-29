@@ -32,27 +32,29 @@ import (
 )
 
 const (
-	magic             = "WAG1"
-	protoVer          = 1
-	typeHello         = 1
-	typeHelloAck      = 2
-	typeRequest       = 3
-	typeResponse      = 4
-	typeStreamData    = 5
-	typeStreamEnd     = 6
-	typeEvent         = 7
-	typePing          = 8
-	typePong          = 9
-	flagStdin         = 0x0001
-	maxControlPayload = 1 << 20
-	maxStreamPayload  = 64 * 1024
-	ringSize          = 256 * 1024
-	agentVersion      = "phase1"
-	imageVersion      = "phase1-1"
-	defaultPathEnv    = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-	tiocGPTN          = 0x80045430
-	tiocSPTLCK        = 0x40045431
-	tiocSWINSZ        = 0x5414
+	maxConcurrentRequests = 64
+	maxRelayConnections   = 128
+	magic                 = "WAG1"
+	protoVer              = 1
+	typeHello             = 1
+	typeHelloAck          = 2
+	typeRequest           = 3
+	typeResponse          = 4
+	typeStreamData        = 5
+	typeStreamEnd         = 6
+	typeEvent             = 7
+	typePing              = 8
+	typePong              = 9
+	flagStdin             = 0x0001
+	maxControlPayload     = 1 << 20
+	maxStreamPayload      = 64 * 1024
+	ringSize              = 256 * 1024
+	agentVersion          = "phase1"
+	imageVersion          = "phase1-1"
+	defaultPathEnv        = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	tiocGPTN              = 0x80045430
+	tiocSPTLCK            = 0x40045431
+	tiocSWINSZ            = 0x5414
 )
 
 type header struct {
@@ -328,6 +330,8 @@ type job struct {
 	stdin      io.WriteCloser
 	master     *os.File
 	streamIn   chan stdinEvent
+	stdinEOF   chan struct{}
+	eofOnce    sync.Once
 	stdoutRing *ringBuf
 	stderrRing *ringBuf
 
@@ -507,17 +511,34 @@ func finalizeJob(j *job, exitCode int) {
 
 type stdinEvent struct {
 	data []byte
-	eof  bool
 }
 
 func (j *job) stdinLoop() {
-	for ev := range j.streamIn {
-		if ev.eof {
-			j.closeStdin()
+	defer j.closeStdin()
+	for {
+		select {
+		case ev, ok := <-j.streamIn:
+			if !ok {
+				return
+			}
+			if len(ev.data) > 0 {
+				_ = j.writeStdin(ev.data)
+			}
+		case <-j.stdinEOF:
+			// EOF 独立于有界数据队列，绝不会因队列满而丢失；
+			// 先把已入队的数据写完，再关闭 stdin 传递半关闭。
+			for {
+				select {
+				case ev := <-j.streamIn:
+					if len(ev.data) > 0 {
+						_ = j.writeStdin(ev.data)
+					}
+				default:
+					return
+				}
+			}
+		case <-j.done:
 			return
-		}
-		if len(ev.data) > 0 {
-			_ = j.writeStdin(ev.data)
 		}
 	}
 }
@@ -589,6 +610,7 @@ func startJob(p execStartParams) (map[string]any, error) {
 		startedAtMs: time.Now().UnixMilli(),
 		seqs:        map[uint32]uint32{},
 		streamIn:    make(chan stdinEvent, 256),
+		stdinEOF:    make(chan struct{}),
 		stdoutRing:  newRingBuf(),
 		stderrRing:  newRingBuf(),
 		done:        make(chan struct{}),
@@ -996,9 +1018,9 @@ func handleRequest(reqID uint32, payload []byte) []byte {
 		return okResult(map[string]any{"listening": isListening(p.Port, p.Proto)})
 	case "net.listeners":
 		return okResult(map[string]any{
-			"listeners":      collectListeners(),
-			"internalPorts":  internalTCPPorts(),
-			"relayPorts":     relayListenPorts(),
+			"listeners":     collectListeners(),
+			"internalPorts": internalTCPPorts(),
+			"relayPorts":    relayListenPorts(),
 		})
 	case "net.relay":
 		var p struct {
@@ -1382,6 +1404,7 @@ func rcServicePath() string {
 }
 
 func listServices() []map[string]any {
+	waitOpenRCBackground()
 	names := map[string]bool{}
 	if rc := rcServicePath(); rc != "" {
 		if out, err := exec.Command(rc, "--list").Output(); err == nil {
@@ -1433,6 +1456,15 @@ func serviceInfo(name string) map[string]any {
 	return map[string]any{"name": name, "running": running, "autoStart": autoStart, "detail": ""}
 }
 
+func waitOpenRCBackground() {
+	if pathExists("/run/openrc-bg.done") {
+		return
+	}
+	if pathExists("/usr/local/sbin/wmb-wait-openrc") {
+		_ = exec.Command("/usr/local/sbin/wmb-wait-openrc", "20").Run()
+	}
+}
+
 func serviceAction(name, action string) error {
 	act := strings.ToLower(action)
 	switch act {
@@ -1440,6 +1472,7 @@ func serviceAction(name, action string) error {
 	default:
 		return fmt.Errorf("unsupported action %s", action)
 	}
+	waitOpenRCBackground()
 	if rc := rcServicePath(); rc != "" {
 		out, err := exec.Command(rc, name, act).CombinedOutput()
 		if err != nil {
@@ -1768,6 +1801,7 @@ type tcpRelay struct {
 	listener   net.Listener
 	closed     chan struct{}
 	closeOnce  sync.Once
+	conns      chan struct{}
 }
 
 func (r *tcpRelay) close() {
@@ -1828,7 +1862,13 @@ func ensureRelay(targetPort int) (map[string]any, error) {
 	if ln == nil {
 		return nil, errors.New("no free relay port in 39100-39999")
 	}
-	r := &tcpRelay{TargetPort: targetPort, ListenPort: listenPort, listener: ln, closed: make(chan struct{})}
+	r := &tcpRelay{
+		TargetPort: targetPort,
+		ListenPort: listenPort,
+		listener:   ln,
+		closed:     make(chan struct{}),
+		conns:      make(chan struct{}, maxRelayConnections),
+	}
 	relayByTarget[targetPort] = r
 	go r.serve()
 	return map[string]any{
@@ -1852,10 +1892,21 @@ func (r *tcpRelay) serve() {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		go r.pipe(conn)
+		select {
+		case r.conns <- struct{}{}:
+			go func() {
+				defer func() { <-r.conns }()
+				r.pipe(conn)
+			}()
+		default:
+			// 单 relay 并发上限：超过后直接拒绝新连接，防止异常客户端拖垮 guest。
+			_ = conn.Close()
+		}
 	}
 }
 
+// pipe 双向转发并完整传递 TCP 半关闭：单侧写完后只 CloseWrite，
+// 另一方向继续把长响应写完，不再像旧实现那样 2 秒后强制关闭两端。
 func (r *tcpRelay) pipe(client net.Conn) {
 	defer client.Close()
 	upstream, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", r.TargetPort), 3*time.Second)
@@ -1863,26 +1914,31 @@ func (r *tcpRelay) pipe(client net.Conn) {
 		return
 	}
 	defer upstream.Close()
-	done := make(chan struct{}, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
-		_, _ = io.Copy(upstream, client)
+		defer wg.Done()
+		if _, err := io.Copy(upstream, client); err != nil {
+			_ = upstream.Close()
+			_ = client.Close()
+			return
+		}
 		if tcp, ok := upstream.(*net.TCPConn); ok {
 			_ = tcp.CloseWrite()
 		}
-		done <- struct{}{}
 	}()
 	go func() {
-		_, _ = io.Copy(client, upstream)
+		defer wg.Done()
+		if _, err := io.Copy(client, upstream); err != nil {
+			_ = client.Close()
+			_ = upstream.Close()
+			return
+		}
 		if tcp, ok := client.(*net.TCPConn); ok {
 			_ = tcp.CloseWrite()
 		}
-		done <- struct{}{}
 	}()
-	<-done
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-	}
+	wg.Wait()
 }
 
 func stopRelay(targetPort int) {
@@ -2025,6 +2081,8 @@ func main() {
 	}
 }
 
+var requestGate = make(chan struct{}, maxConcurrentRequests)
+
 func serve(f *os.File) {
 	connMu.Lock()
 	currentConn = f
@@ -2057,10 +2115,16 @@ func serve(f *os.File) {
 		case typeRequest:
 			reqID := h.RequestID
 			body := payload
-			go func() {
-				resp := handleRequest(reqID, body)
-				_ = sendFrame(typeResponse, 0, reqID, 0, 0, resp)
-			}()
+			select {
+			case requestGate <- struct{}{}:
+				go func() {
+					defer func() { <-requestGate }()
+					resp := handleRequest(reqID, body)
+					_ = sendFrame(typeResponse, 0, reqID, 0, 0, resp)
+				}()
+			default:
+				_ = sendFrame(typeResponse, 0, reqID, 0, 0, errResult("AGENT_BUSY", "too many concurrent requests"))
+			}
 		case typeStreamData:
 			if h.Flags&flagStdin != 0 {
 				streamID := h.StreamID
@@ -2075,7 +2139,11 @@ func serve(f *os.File) {
 				}
 				jobsMu.Unlock()
 				if target != nil {
-					target.streamIn <- stdinEvent{data: data}
+					select {
+					case target.streamIn <- stdinEvent{data: data}:
+					default:
+						logf("stdin queue full for job %s, dropping input chunk", target.id)
+					}
 				}
 			}
 		case typeStreamEnd:
@@ -2090,7 +2158,7 @@ func serve(f *os.File) {
 				}
 				jobsMu.Unlock()
 				if target != nil {
-					target.streamIn <- stdinEvent{eof: true}
+					target.eofOnce.Do(func() { close(target.stdinEOF) })
 				}
 			}
 		default:

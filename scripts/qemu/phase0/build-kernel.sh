@@ -30,6 +30,7 @@ cd "$LINUX_SRC"
 make LLVM=1 ARCH=arm64 defconfig
 ./scripts/kconfig/merge_config.sh -m .config "$SCRIPT_DIR/qemu_kernel.config"
 make LLVM=1 ARCH=arm64 olddefconfig
-make LLVM=1 ARCH=arm64 -j"${JOBS:-2}" Image
-gzip -9 -c arch/arm64/boot/Image > "$OUT_DIR/vmlinuz"
+make LLVM=1 ARCH=arm64 -j"${JOBS:-$(nproc 2>/dev/null || echo 2)}" Image
+# gzip -1 解压速度远快于 -9，内核映像仅增大很小比例，直接缩短 guest 启动阶段。
+gzip -1 -c arch/arm64/boot/Image > "$OUT_DIR/vmlinuz"
 echo "内核产物：$OUT_DIR/vmlinuz"

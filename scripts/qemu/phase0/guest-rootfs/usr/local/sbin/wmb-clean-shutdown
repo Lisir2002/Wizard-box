@@ -1,0 +1,67 @@
+#!/bin/sh
+# Wizard MagicBox guest 干净关机：
+# 1. 若后台 OpenRC 仍在补全，先短暂等待，避免边启动边停止；
+# 2. 并行停止当前已启动的 OpenRC 服务（覆盖用户自行启用的 Redis/队列等，而非硬编码列表）；
+# 3. 逐个同步数据盘 bind 挂载与 /data，失败时记录脏关机并在串口留证，不再静默 umount -l。
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+
+is_mounted() {
+    awk -v mp="$1" '$2 == mp { found = 1 } END { exit(found ? 0 : 1) }' /proc/mounts 2>/dev/null
+}
+
+if [ ! -f /run/openrc-bg.done ] && [ -x /usr/local/sbin/wmb-wait-openrc ]; then
+    /usr/local/sbin/wmb-wait-openrc 5 >/dev/null 2>&1 || true
+fi
+
+sync
+STOP_TIMEOUT="${WMB_SHUTDOWN_STOP_TIMEOUT:-5}"
+PIDS=""
+if [ -x /sbin/rc-service ]; then
+    for f in /etc/init.d/*; do
+        [ -x "$f" ] || continue
+        svc="${f##*/}"
+        case "$svc" in
+            wmb-agent|wmb-guest) continue ;;
+        esac
+        if /sbin/rc-service "$svc" status >/dev/null 2>&1; then
+            (timeout "$STOP_TIMEOUT" /sbin/rc-service "$svc" stop >/dev/null 2>&1) &
+            PIDS="$PIDS $!"
+        fi
+    done
+fi
+for pid in $PIDS; do
+    wait "$pid" 2>/dev/null || true
+done
+
+FAILED=""
+# 先卸载数据盘上的 bind 挂载（顺序从业务目录到根 /data）。
+for mp in \
+    /var/lib/wizard /var/lib/mysql /var/lib/postgresql /var/www \
+    /etc/nginx /etc/php83 /etc/php85 /etc/mysql /var/cache/apk /etc/apk/world; do
+    is_mounted "$mp" || continue
+    if ! umount "$mp" 2>/dev/null; then
+        sync
+        umount "$mp" 2>/dev/null || FAILED="$FAILED $mp"
+    fi
+done
+if is_mounted /data; then
+    if ! umount /data 2>/dev/null; then
+        sync
+        umount /data 2>/dev/null || FAILED="$FAILED /data"
+    fi
+fi
+sync
+
+if [ -n "$FAILED" ]; then
+    echo "WMB_SHUTDOWN_DIRTY mounts=$FAILED" > /dev/console 2>/dev/null || true
+    echo "WMB_SHUTDOWN_DIRTY mounts=$FAILED" > /run/wmb-shutdown-dirty 2>/dev/null || true
+else
+    echo "WMB_SHUTDOWN_CLEAN" > /dev/console 2>/dev/null || true
+fi
+
+if [ "$1" = "--reboot" ]; then
+    reboot -f
+else
+    poweroff -f
+fi

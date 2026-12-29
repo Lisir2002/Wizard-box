@@ -1,0 +1,14 @@
+#!/bin/sh
+# 等待后台 OpenRC 补全完成（wmb-fast-boot 写完 /run/openrc-bg.done）。
+# 用法：wmb-wait-openrc [timeout_secs]，默认 20 秒；超时返回 1，调用方自行决定是否继续。
+MAX="${1:-20}"
+case "$MAX" in
+    ''|*[!0-9]*) MAX=20 ;;
+esac
+i=0
+limit=$((MAX * 10))
+while [ ! -f /run/openrc-bg.done ] && [ "$i" -lt "$limit" ]; do
+    sleep 0.1
+    i=$((i + 1))
+done
+[ -f /run/openrc-bg.done ]

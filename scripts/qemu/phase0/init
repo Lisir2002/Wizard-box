@@ -10,7 +10,7 @@ mkdir -p /proc /sys /dev /sysroot /dev/virtio-ports /run
 mount -t proc proc /proc 2>/dev/null
 mount -t sysfs sysfs /sys 2>/dev/null
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
-mkdir -p /dev/pts /dev/virtio-ports
+mkdir -p /dev/pts
 mount -t devpts devpts /dev/pts 2>/dev/null
 [ -e /dev/ptmx ] || ln -sf pts/ptmx /dev/ptmx
 
@@ -38,22 +38,17 @@ if ! mount -t ext4 -o rw "$SYSTEM_DEV" /sysroot 2>/dev/null; then
     exec /bin/sh
 fi
 
-mkdir -p /sysroot/proc /sysroot/sys /sysroot/dev /sysroot/dev/pts /sysroot/dev/virtio-ports \
+mkdir -p /sysroot/proc /sysroot/sys /sysroot/dev \
     /sysroot/run /sysroot/data /sysroot/mnt/host /sysroot/root /sysroot/tmp /sysroot/var/log
-mount -t proc proc /sysroot/proc 2>/dev/null
-mount -t sysfs sysfs /sysroot/sys 2>/dev/null
-mount -t devtmpfs devtmpfs /sysroot/dev 2>/dev/null
-mount -t devpts devpts /sysroot/dev/pts 2>/dev/null
-[ -e /sysroot/dev/ptmx ] || ln -sf pts/ptmx /sysroot/dev/ptmx
 
 # virtio-serial 端口在无 udev 环境下由 devtmpfs 生成 /dev/vportXpY，
 # 按 sysfs name 建出协议约定的 /dev/virtio-ports/org.wizard.agent 链接。
-for d in /sysroot/sys/class/virtio-ports/*; do
+for d in /sys/class/virtio-ports/*; do
     [ -d "$d" ] || continue
     n=$(cat "$d/name" 2>/dev/null)
     b=$(basename "$d")
-    if [ "$n" = "org.wizard.agent" ] && [ -e "/sysroot/dev/$b" ]; then
-        ln -sf "/dev/$b" /sysroot/dev/virtio-ports/org.wizard.agent
+    if [ "$n" = "org.wizard.agent" ] && [ -e "/dev/$b" ]; then
+        ln -sf "/dev/$b" /dev/virtio-ports/org.wizard.agent
     fi
 done
 
@@ -108,5 +103,32 @@ if [ ! -x /sysroot/sbin/init ]; then
     echo "WMB_BOOT_FAIL system-init-missing" > /dev/console
     exec /bin/sh
 fi
+
+# 把已经挂好的 proc/sys/dev 子树移动到真实根：避免同一文件系统重复挂载，
+# 也保证 switch_root 后 /proc、/sys、/dev（含 devpts 与 virtio 端口链接）完整可见。
+# 精简环境不支持 mount --move 时回退到独立挂载，以可启动性优先。
+for fs in proc sys dev; do
+    if mount --move "/$fs" "/sysroot/$fs" 2>/dev/null; then
+        continue
+    fi
+    case "$fs" in
+        proc) mount -t proc proc /sysroot/proc 2>/dev/null ;;
+        sys) mount -t sysfs sysfs /sysroot/sys 2>/dev/null ;;
+        dev)
+            mount -t devtmpfs devtmpfs /sysroot/dev 2>/dev/null
+            mkdir -p /sysroot/dev/pts /sysroot/dev/virtio-ports
+            mount -t devpts devpts /sysroot/dev/pts 2>/dev/null
+            [ -e /sysroot/dev/ptmx ] || ln -sf pts/ptmx /sysroot/dev/ptmx
+            for d in /sysroot/sys/class/virtio-ports/*; do
+                [ -d "$d" ] || continue
+                n=$(cat "$d/name" 2>/dev/null)
+                b=$(basename "$d")
+                if [ "$n" = "org.wizard.agent" ] && [ -e "/sysroot/dev/$b" ]; then
+                    ln -sf "/dev/$b" /sysroot/dev/virtio-ports/org.wizard.agent
+                fi
+            done
+            ;;
+    esac
+done
 
 exec switch_root /sysroot /sbin/init

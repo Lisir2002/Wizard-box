@@ -71,7 +71,16 @@ GO_BIN="${GO_BIN:-$(command -v go || true)}"
 cp -a "$SCRIPT_DIR/guest-rootfs/." "$ROOT/"
 install -m 0755 "$WORK/wmb-agent" "$ROOT/usr/local/bin/wmb-agent"
 chmod 0755 "$ROOT/usr/local/sbin/wmb-guest-setup" \
+  "$ROOT/usr/local/sbin/wmb-data-layout" \
+  "$ROOT/usr/local/sbin/wmb-fast-boot" \
+  "$ROOT/usr/local/sbin/wmb-clean-shutdown" \
+  "$ROOT/usr/local/sbin/wmb-wait-openrc" \
+  "$ROOT/usr/local/sbin/rc-service" \
   "$ROOT/etc/init.d/wmb-guest" "$ROOT/etc/init.d/wmb-agent"
+test -f "$ROOT/etc/inittab" && grep -q wmb-fast-boot "$ROOT/etc/inittab" || {
+  echo "system 镜像缺少接入 wmb-fast-boot 的 /etc/inittab" >&2
+  exit 1
+}
 printf 'image=%s\nalpine=%s\nagent=1\ndataFormat=1\n' "$IMAGE_VERSION" "$ALPINE_VERSION" > "$ROOT/etc/wizard-vm-release"
 
 # OpenRC runlevels：保留最小启动链；网络与挂载标记由 wmb-guest 幂等完成。
@@ -88,8 +97,11 @@ enable_service() {
 }
 for svc in devfs dmesg procfs sysfs; do enable_service sysinit "$svc"; done
 for svc in bootmisc hostname sysctl seedrng; do enable_service boot "$svc"; done
-enable_service default wmb-guest
-enable_service default wmb-agent
+# 快启由 /etc/inittab 的 wmb-fast-boot 同步拉起 agent，并把 OpenRC 放后台补全；
+# 不再把 wmb-guest / wmb-agent 放进 default runlevel，避免后台 OpenRC 重复启动。
+for old_svc in wmb-guest wmb-agent; do
+  rm -f "$ROOT/etc/runlevels/default/$old_svc" "$ROOT/etc/runlevels/boot/$old_svc" "$ROOT/etc/runlevels/sysinit/$old_svc"
+done
 
 rm -f "$IMG"
 # -d 直接把目录树写入 ext4；未写入块保持稀疏，后续由宿主稀疏复制到 App 私有目录。
