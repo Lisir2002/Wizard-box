@@ -78,11 +78,31 @@ data class AdbDeviceInfo(
     }.trim()
 }
 
+/** 截图命令的文本回执：退出码、写入字节数与 adb 错误摘要。 */
+data class ScreenCaptureStatus(
+    val exitCode: Int?,
+    val bytes: Long,
+    val error: String,
+)
+
 object AdbProtocol {
     /** 这些命令中的主机与端口必须由受控解析产生，避免模型/用户输入拼进 shell。 */
     private val SAFE_HOST = Regex("^[A-Za-z0-9._:%\\[\\]-]+$")
     private val SAFE_SERIAL = Regex("^[A-Za-z0-9._:%\\[\\]-]+$")
     private val PAIR_CODE = Regex("^\\d{6}$")
+    private val SAFE_GUEST_PATH = Regex("^/[A-Za-z0-9._/-]+$")
+    private val SAFE_IME_COMPONENT = Regex("^[A-Za-z0-9._/-]+$")
+    private val SAFE_TOKEN = Regex("^[A-Za-z0-9_-]{8,128}$")
+    private val SAFE_BASE64 = Regex("^[A-Za-z0-9+/=]+$")
+
+    /** 单引号包裹一个 shell 参数；用于把固定脚本或受控文本安全传给 guest/device shell。 */
+    fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    /** 通过 guest 内的 adb 执行一段 Android 设备侧 shell 脚本（脚本整体作为单参数传给 `adb shell`）。 */
+    fun shellScriptCommand(serial: String, script: String): String {
+        require(safeSerial(serial)) { "非法的 adb 设备序列号" }
+        return GUEST_PRELUDE + "adb -s $serial shell " + shellQuote(script)
+    }
 
     fun safeHost(host: String): Boolean = host.isNotBlank() && host.length <= 64 && SAFE_HOST.matches(host)
     fun safeSerial(serial: String): Boolean = serial.isNotBlank() && serial.length <= 64 && SAFE_SERIAL.matches(serial)
@@ -154,6 +174,149 @@ object AdbProtocol {
         // 固定脚本，不含用户输入；按单引号包裹传给 guest adb shell
         return shellCommand("-s $serial shell '" + INFO_SHELL_COMMAND + "'")
     }
+
+    /**
+     * 通过 guest adb 抓取当前屏幕 PNG 到 guest 文件（host 通过 9p 工作区读取并转码，不经过文本输出）。
+     * 脚本不包含模型输入，只包含受控的 serial 与 guestPath。
+     */
+    fun screenCaptureCommand(serial: String, guestPath: String): String {
+        require(safeSerial(serial)) { "非法的 adb 设备序列号" }
+        require(SAFE_GUEST_PATH.matches(guestPath) && !guestPath.contains("..")) { "非法的截图缓存路径" }
+        val q = shellQuote(guestPath)
+        val dir = shellQuote(guestPath.substringBeforeLast('/', ""))
+        return GUEST_PRELUDE +
+            "mkdir -p $dir; rm -f $q; " +
+            "err=\$( (adb -s $serial exec-out screencap -p > $q) 2>&1 ); rc=\$?; " +
+            "sz=\$(wc -c < $q 2>/dev/null || echo 0); " +
+            "printf 'SCREEN_RC=%s\\nSCREEN_BYTES=%s\\n' \"\$rc\" \"\$sz\"; " +
+            "if [ -n \"\$err\" ]; then printf 'SCREEN_ERR=%s\\n' \"\$(printf '%s' \"\$err\" | tr '\\n' ' ' | cut -c1-240)\"; fi; true"
+    }
+
+    fun parseScreenCaptureOutput(output: String): ScreenCaptureStatus {
+        val rc = Regex("""(?:^|\n)SCREEN_RC=(-?\d+)""").find(output)?.groupValues?.get(1)?.toIntOrNull()
+        val bytes = Regex("""(?:^|\n)SCREEN_BYTES=(\d+)""").find(output)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val err = Regex("""(?:^|\n)SCREEN_ERR=(.*)""").find(output)?.groupValues?.get(1)?.trim().orEmpty()
+        return ScreenCaptureStatus(rc, bytes, err)
+    }
+
+    fun isPng(bytes: ByteArray?): Boolean {
+        if (bytes == null || bytes.size < 8) return false
+        val sig = intArrayOf(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        return sig.indices.all { bytes[it].toInt() and 0xFF == sig[it] }
+    }
+
+    fun tapCommand(serial: String, x: Int, y: Int): String {
+        require(x >= 0 && y >= 0) { "坐标不能为负数" }
+        return shellScriptCommand(serial, "input tap $x $y")
+    }
+
+    fun swipeCommand(serial: String, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): String {
+        require(x1 >= 0 && y1 >= 0 && x2 >= 0 && y2 >= 0) { "坐标不能为负数" }
+        require(durationMs in 50..5000) { "滑动时长必须在 50..5000 ms" }
+        return shellScriptCommand(serial, "input swipe $x1 $y1 $x2 $y2 $durationMs")
+    }
+
+    fun longPressCommand(serial: String, x: Int, y: Int, durationMs: Int = 700): String {
+        require(x >= 0 && y >= 0) { "坐标不能为负数" }
+        require(durationMs in 300..3000) { "长按时长必须在 300..3000 ms" }
+        return shellScriptCommand(serial, "input swipe $x $y $x $y $durationMs")
+    }
+
+    fun keyEventCommand(serial: String, keyCode: Int): String {
+        require(keyCode in 1..300) { "按键码不合法" }
+        return shellScriptCommand(serial, "input keyevent $keyCode")
+    }
+
+    /** 直接文本输入：仅支持可打印 ASCII，空格转为 input 命令约定的 `%s`。 */
+    fun inputTextCommand(serial: String, text: String): String {
+        require(text.isNotEmpty() && text.all { it.code in 0x20..0x7E } && !text.contains("%s")) {
+            "direct 输入仅支持可打印 ASCII，且不能包含 %s"
+        }
+        val script = "input text " + shellQuote(text.replace(" ", "%s"))
+        return shellScriptCommand(serial, script)
+    }
+
+    const val UI_DUMP_SCRIPT: String =
+        "rm -f /data/local/tmp/wmb_ui.xml; " +
+            "uiautomator dump --compressed /data/local/tmp/wmb_ui.xml >/dev/null 2>&1; " +
+            "cat /data/local/tmp/wmb_ui.xml 2>/dev/null; " +
+            "rm -f /data/local/tmp/wmb_ui.xml"
+
+    fun uiDumpCommand(serial: String): String = shellScriptCommand(serial, UI_DUMP_SCRIPT)
+
+    /** 从 adb 输出里截出 XML 文档；没有完整 hierarchy 时返回 null。 */
+    fun extractUiXml(output: String): String? {
+        val start = output.indexOf("<hierarchy")
+        if (start < 0) return null
+        val end = output.indexOf("</hierarchy>", start)
+        if (end < 0) return null
+        return output.substring(start, end + "</hierarchy>".length)
+    }
+
+    // ---- 内置 Wizard 自动化输入法 ----
+
+    const val WIZARD_IME_PACKAGE = "com.wizard.wmb"
+    const val WIZARD_IME_COMPONENT = "com.wizard.wmb/com.wizard.wmb.linux.adb.WizardInputMethodService"
+    const val WIZARD_IME_RECEIVER_COMPONENT = "com.wizard.wmb/.linux.adb.WizardImeCommandReceiver"
+    const val ACTION_IME_INPUT = "com.wizard.wmb.action.IME_INPUT"
+
+    fun isWizardImeComponent(raw: String?): Boolean =
+        raw.orEmpty().contains(WIZARD_IME_PACKAGE) && raw.orEmpty().contains("WizardInputMethodService")
+
+    fun currentImeCommand(serial: String): String =
+        shellScriptCommand(serial, "settings get secure default_input_method")
+
+    fun parseCurrentIme(output: String): String? {
+        val line = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: return null
+        if (line.equals("null", ignoreCase = true)) return null
+        val m = Regex("""[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+""").find(line) ?: return null
+        return m.value
+    }
+
+    fun parseImeList(output: String): List<String> =
+        output.lineSequence().mapNotNull { parseCurrentIme(it) }.distinct().toList()
+
+    fun imeListCommand(serial: String): String = shellScriptCommand(serial, "ime list -a -s")
+
+    fun imeEnableCommand(serial: String): String =
+        shellScriptCommand(serial, "ime enable $WIZARD_IME_COMPONENT")
+
+    fun imeDisableCommand(serial: String): String =
+        shellScriptCommand(serial, "ime disable $WIZARD_IME_COMPONENT")
+
+    fun imeSetCommand(serial: String, component: String = WIZARD_IME_COMPONENT): String {
+        require(SAFE_IME_COMPONENT.matches(component)) { "非法的输入法组件名" }
+        return shellScriptCommand(serial, "ime set $component")
+    }
+
+    /**
+     * 通过显式广播把文本/清空标志/编辑器动作交给内置输入法接收器。
+     * token 为当前会话随机值，接收器校验不通过会拒绝执行。
+     */
+    fun imeInputBroadcastCommand(
+        serial: String,
+        token: String,
+        textBase64: String,
+        editorActionCode: Int? = null,
+        clear: Boolean = false,
+    ): String {
+        require(SAFE_TOKEN.matches(token)) { "非法的输入法会话令牌" }
+        require(textBase64.isEmpty() || SAFE_BASE64.matches(textBase64)) { "非法的输入法文本编码" }
+        require(editorActionCode == null || editorActionCode in 0..20) { "非法的编辑器动作" }
+        val script = buildString {
+            append("am broadcast -a ").append(ACTION_IME_INPUT)
+            append(" -n ").append(WIZARD_IME_RECEIVER_COMPONENT)
+            append(" --es token ").append(token)
+            if (textBase64.isNotEmpty()) append(" --es b64 ").append(textBase64)
+            if (editorActionCode != null) append(" --ei action ").append(editorActionCode)
+            if (clear) append(" --ez clear true")
+        }
+        return shellScriptCommand(serial, script)
+    }
+
+    /** 解析 `am broadcast` 结果：内置接收器成功时 resultCode=1。 */
+    fun parseBroadcastResult(output: String): Boolean =
+        Regex("""result=(-?\d+)""").find(output)?.groupValues?.get(1)?.toIntOrNull() == 1
 
     fun parseDevices(output: String): List<AdbDeviceEntry> {
         val result = ArrayList<AdbDeviceEntry>()

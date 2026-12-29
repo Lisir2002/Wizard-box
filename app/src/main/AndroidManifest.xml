@@ -84,6 +84,38 @@
             </intent-filter>
         </receiver>
 
+        <!-- 内置自动化输入法：仅在用户授权“可操作屏幕”的会话期间临时切换，用于 Unicode 文本输入 -->
+        <service
+            android:name=".linux.adb.WizardInputMethodService"
+            android:exported="true"
+            android:label="@string/wizard_ime_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/wizard_input_method" />
+        </service>
+
+        <!-- 接收本机 adb shell 的输入广播：导出目标，但必须携带当前会话随机 token 才会执行 -->
+        <receiver
+            android:name=".linux.adb.WizardImeCommandReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.wizard.wmb.action.IME_INPUT" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 屏幕自动化通知栏「停止屏幕会话」动作（仅应用内显式 PendingIntent 可触发） -->
+        <receiver
+            android:name=".linux.adb.AdbScreenStopReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.wizard.wmb.action.ADB_SCREEN_STOP" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

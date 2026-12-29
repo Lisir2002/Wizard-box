@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wizard MagicBox</string>
+    <string name="wizard_ime_label">Wizard 自动化输入</string>
 </resources>

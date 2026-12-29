@@ -64,7 +64,11 @@ object ImageBudget {
     }
 }
 
-/** 工具结果图片的保留计划：所有工具返回的图像都保留，不再因张数上限省略 */
+/**
+ * 工具结果图片的保留计划：普通图像全部保留，不做张数截断；
+ * 带 [EncodedMedia.ephemeralKey] 的临时画面帧（如 ADB 屏幕流）只保留每个键最新一次工具结果里的帧，
+ * 之前轮次的旧帧计入 [omittedByResult]，避免多步自动化后旧截图越堆越多撑爆上下文。
+ */
 data class ToolMediaPlan(
     val keptByResult: Map<String, List<EncodedMedia>>,
     val omittedByResult: Map<String, Int>,
@@ -74,18 +78,37 @@ data class ToolMediaPlan(
     fun omittedFor(callId: String): Int = omittedByResult[callId] ?: 0
 }
 
-/** 工具结果图片保留：所有 sendableAsImage 的图像都进入多模态上下文，不做张数截断 */
+/** 工具结果图片保留：普通图像全部进入多模态上下文；临时屏幕帧每个分组键只保留最新一次结果 */
 object ToolMediaBudget {
 
     fun plan(rounds: List<AiToolRound>): ToolMediaPlan {
-        val kept = linkedMapOf<String, List<EncodedMedia>>()
-        for (round in rounds) {
-            for (result in round.results) {
-                val images = result.media.filter { it.sendableAsImage }
-                if (images.isEmpty()) continue
-                kept[result.callId] = kept[result.callId].orEmpty() + images
+        val results = rounds.flatMap { it.results }
+        // 同一临时键在时间顺序上最后一次出现的 tool callId
+        val latestCallByKey = HashMap<String, String>()
+        for (result in results) {
+            for (image in result.media) {
+                if (image.sendableAsImage && image.ephemeralKey.isNotEmpty()) {
+                    latestCallByKey[image.ephemeralKey] = result.callId
+                }
             }
         }
-        return ToolMediaPlan(kept, emptyMap())
+        val kept = linkedMapOf<String, List<EncodedMedia>>()
+        val omitted = linkedMapOf<String, Int>()
+        for (result in results) {
+            val images = ArrayList<EncodedMedia>()
+            var dropped = 0
+            for (image in result.media) {
+                if (!image.sendableAsImage) continue
+                val key = image.ephemeralKey
+                if (key.isNotEmpty() && latestCallByKey[key] != result.callId) {
+                    dropped++
+                    continue
+                }
+                images += image
+            }
+            if (images.isNotEmpty()) kept[result.callId] = kept[result.callId].orEmpty() + images
+            if (dropped > 0) omitted[result.callId] = (omitted[result.callId] ?: 0) + dropped
+        }
+        return ToolMediaPlan(kept, omitted)
     }
 }

@@ -560,8 +560,9 @@ class ChatViewModel(
         return true
     }
 
-    /** 停止生成：取消请求，已流出的部分保留并标记「已停止」 */
+    /** 停止生成：取消请求，已流出的部分保留并标记「已停止」；同时撤销当前对话的屏幕会话授权 */
     fun stop() {
+        repo.adbDeviceManager.stopScreenForConversation(conversationId)
         if (!_uiState.value.generating) return
         job?.cancel(CancellationException("用户已停止生成"))
     }

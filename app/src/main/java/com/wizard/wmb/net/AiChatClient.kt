@@ -356,7 +356,7 @@ object AiChatClient {
         return TurnImagePlan(history, tool)
     }
 
-    /** 工具结果文本；图片因单轮预算被省略时在文本尾部列出具体缺失块，不让模型误以为已经看过 */
+    /** 工具结果文本；图片被省略时在文本尾部说明原因，不让模型误以为已经看过 */
     private fun resultOutput(result: AiToolResult?, plan: ToolMediaPlan): String {
         val base = result?.output ?: "工具没有返回结果"
         if (result == null) return base
@@ -365,10 +365,21 @@ object AiChatClient {
         val keptIds = plan.keptFor(result.callId).map { it.id }.toSet()
         val dropped = images.filter { it.id !in keptIds }
         if (dropped.isEmpty()) return base
-        val labels = droppedLabel(dropped)
-        return base +
-            "\n（此结果另有 " + dropped.size +
-            " 张图像未附带在当前上下文：" + labels + "；未附图片当前不可见，请重新调用 image_slice 或 video_frames 按对应块/帧重取后再阅读。）"
+        val persistentDropped = dropped.filter { it.ephemeralKey.isEmpty() }
+        val ephemeralDropped = dropped.filter { it.ephemeralKey.isNotEmpty() }
+        return buildString {
+            append(base)
+            if (persistentDropped.isNotEmpty()) {
+                val labels = droppedLabel(persistentDropped)
+                append("\n（此结果另有 ").append(persistentDropped.size)
+                append(" 张图像未附带在当前上下文：").append(labels)
+                append("；未附图片当前不可见，请重新调用 image_slice 或 video_frames 按对应块/帧重取后再阅读。）")
+            }
+            if (ephemeralDropped.isNotEmpty()) {
+                append("\n（已自动略去 ").append(ephemeralDropped.size)
+                append(" 张较早的屏幕画面帧，仅保留最新一次看屏结果；无需重取旧帧，需要最新画面请重新调用 device(action=\"screen\")。）")
+            }
+        }
     }
 
     /** 切片在回执与图注中的简短标签，例如“第 3/23 块”；非切片退回 id */

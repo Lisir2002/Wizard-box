@@ -5091,6 +5091,9 @@ class AgentToolHost(
     override suspend fun deviceTool(action: String): ToolOutcome =
         adb?.deviceTool(action) ?: ToolOutcome("设备控制尚未初始化。", true)
 
+    override suspend fun deviceTool(args: JSONObject): ToolOutcome =
+        adb?.deviceTool(args) ?: ToolOutcome("设备控制尚未初始化。", true)
+
     override suspend fun previewUrlTool(guestPort: Int): ToolOutcome {
         if (guestPort != 0 && guestPort !in 1..65535) {
             return ToolOutcome("invalid_guest_port", true)

@@ -170,6 +170,44 @@ class MultimodalProtocolTest {
         assertEquals(0, plan.omittedFor("c1"))
     }
 
+    @Test
+    fun `临时屏幕帧只保留最新一次结果并自动略去旧帧`() {
+        val oldRound = AiToolRound(
+            calls = listOf(AiToolCall("c1", "code_execute", "{}")),
+            results = listOf(
+                AiToolResult(
+                    "c1",
+                    "code_execute",
+                    "旧屏幕帧",
+                    media = listOf(
+                        media("old-1").copy(ephemeralKey = "adb-screen:chat-a"),
+                        media("old-2").copy(ephemeralKey = "adb-screen:chat-a"),
+                    ),
+                ),
+            ),
+        )
+        val newRound = AiToolRound(
+            calls = listOf(AiToolCall("c2", "code_execute", "{}")),
+            results = listOf(
+                AiToolResult(
+                    "c2",
+                    "code_execute",
+                    "新屏幕帧与普通图",
+                    media = listOf(
+                        media("new-1").copy(ephemeralKey = "adb-screen:chat-a"),
+                        media("normal-1"),
+                        media("other-chat").copy(ephemeralKey = "adb-screen:chat-b"),
+                    ),
+                ),
+            ),
+        )
+        val plan = ToolMediaBudget.plan(listOf(oldRound, newRound))
+        assertTrue(plan.keptFor("c1").isEmpty())
+        assertEquals(2, plan.omittedFor("c1"))
+        assertEquals(listOf("new-1", "normal-1", "other-chat"), plan.keptFor("c2").map { it.id })
+        assertEquals(0, plan.omittedFor("c2"))
+    }
+
     // —— 错误分类 ——
 
     @Test

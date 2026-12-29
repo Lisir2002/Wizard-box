@@ -79,7 +79,7 @@ private object OrchestrationContributor : PromptContributor {
                 append("- 端口：VM 内 TCP 监听端口会自动映射到手机 127.0.0.1；交付手机访问地址前用 tools.preview_url 获取真实映射（返回每行 `手机地址 -> 虚拟机端口`）。\n")
             }
             if (context.hasTool("device")) {
-                append("- 查看本机设备连接状态或设备信息时调用 tools.device({action:\"status\"} 或 {action:\"info\"})；它只读，不会自己配对或连接。设备控制默认关闭，若返回未开启，请让用户打开「设置 → 设备控制」开启「启用设备控制」开关；若提示 Linux 环境需要升级或安装，请让用户在该页完成升级后再试；若未连接，请让用户在系统无线调试中完成配对码配对；回复中不要声称已连接或编造设备信息。截图与操作手机能力属于后续阶段。\n")
+                append("- 本机设备屏幕查看与操作统一用 device 工具：status/info 查看连接与设备信息（只读，不会自己配对或连接）；screen 看屏幕画面流（frames=1~4 可看动效，interval_ms 为帧间隔）；ui 取当前界面 UI 树（bounds 即屏幕像素坐标，节点带编号）；tap/swipe/long_press/key/input_text 操作屏幕，release 结束屏幕会话。首次调用 screen/ui 或操作动作时会由你向用户发起授权确认（仅查看/可操作 + 画面流采样方式：按需取帧/常驻低频/混合采样），你只需发起调用并等待结果，不要自己在回复里询问权限，也不要编造用户已同意。用户只授予「仅查看」时禁止尝试点击/输入，只能继续 screen/ui 或向用户说明需要可操作权限；授权只在当前对话内有效，用户可随时停止，停止生成、断开连接、关闭设备控制开关或重启应用即失效。工具返回未开启/未连接/Linux 环境需升级时，引导用户到「设置 → 设备控制」完成开关、环境升级或本机无线调试配对码配对。input_text 默认 method=auto：ASCII 走直接输入，中文等任意文本走内置输入法；可用 node 先点击输入框、replace=true 清空原内容、editor_action=search/send/done 等提交；直接输入失败就改用 ime。坐标统一用屏幕像素，若按返回图片像素估算须用结果给出的换算公式；每次点击/滑动/按键/输入后 UI 树会失效，需重新 action=ui 再按 node 操作。画面全黑可能是目标应用启用 FLAG_SECURE；禁止编造屏幕内容或设备状态。\n")
             }
             append("- 文件写入与防截断：不同页面共享样式头/PDO 连接是正常工程实践，放心分别 write_file；局部调整优先 edit_file；单个文件超约 3500 字符时用 write_file 写首段再 write_file(append=true) 或 edit_file 分段追加，避免单次超长输出被 token 上限截断；用户说「继续」时先读已有文件尾部再接着写，禁止只回一句计划就结束。\n")
             if (context.hasAnyTool("math_calc", "math_solve", "math_plot")) {

@@ -238,9 +238,16 @@ interface ToolHost {
     /** 获取虚拟机服务在手机浏览器可直接打开的地址（应用自动端口映射） */
     suspend fun previewUrlTool(guestPort: Int): ToolOutcome
 
-    /** 本机无线调试设备只读查询：查看真实连接状态与设备信息 */
+    /** 本机无线调试设备查询：查看真实连接状态与设备信息 */
     suspend fun deviceTool(action: String): ToolOutcome =
         ToolOutcome("当前宿主不支持设备控制工具。", true)
+
+    /**
+     * 本机设备屏幕自动化入口：除 action 外还携带坐标、文本、采样帧数等参数。
+     * 默认回退到旧的 [deviceTool] 重载，保证未实现屏幕能力的测试替身仍可运行。
+     */
+    suspend fun deviceTool(args: JSONObject): ToolOutcome =
+        deviceTool(args.optString("action", "status"))
 
     /** 工作目录检查点：创建快照、列出、对比与恢复 */
     suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome
@@ -1828,23 +1835,53 @@ object AgentTools {
     private fun device(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
             name = "device",
-            title = "本机设备信息",
-            description = "只读查询本机 Android 设备的无线调试连接状态与设备信息（第一阶段，不含截图和操作）。" +
-                "action=status 返回是否已连接、设备名称与连接说明；action=info 返回型号、Android 版本、SDK、ABI、分辨率/DPI、电量与电池温度。" +
-                "连接由用户在「设置 → 设备控制」中开启系统无线调试并完成配对码配对，只支持本机，不支持局域网其他设备；未连接时会返回明确的操作指引。",
+            title = "本机设备查看与操作",
+            description = "查看或操作本机 Android 设备屏幕（需用户在「设置 → 设备控制」开启总开关并连接本机无线调试，只支持本机）。" +
+                "action=status/info 查询连接状态与设备信息；screen 获取屏幕画面流（frames=1~4 可实时短序列，interval_ms 控制帧间隔）；" +
+                "ui 获取当前界面 UI 树（bounds 为屏幕像素坐标，节点带编号可在操作时传 node）；" +
+                "tap/swipe/long_press/key/input_text 操作屏幕；release 结束屏幕会话。" +
+                "首次使用 screen/ui 需要用户确认「仅查看」或「可操作」权限与画面流采样方式（按需取帧/常驻低频/混合采样）；" +
+                "操作类动作需要「可操作」权限，若用户只授予仅查看会返回未执行，不要擅自重试，需重新征得用户同意。" +
+                "授权仅在当前对话内有效，用户停止、停止生成、断开连接、关闭设备控制开关或重启应用即失效。" +
+                "input_text 的 method=auto 对 ASCII 直接输入、中文等任意文本走内置输入法；replace=true 覆盖原内容；editor_action 可执行搜索/发送/完成等动作；" +
+                "传 node 可先点击输入框。坐标统一使用屏幕像素；若按返回图片像素估算，请使用结果中的坐标换算公式。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
                     "properties",
-                    JSONObject().put(
-                        "action",
-                        JSONObject().put("type", "string")
-                            .put("enum", JSONArray().put("status").put("info"))
-                            .put("description", "status 查看真实连接状态；info 读取设备信息，默认 status"),
-                    ),
+                    JSONObject()
+                        .put(
+                            "action",
+                            JSONObject().put("type", "string")
+                                .put(
+                                    "enum",
+                                    JSONArray().put("status").put("info").put("screen").put("ui").put("tap").put("swipe")
+                                        .put("long_press").put("key").put("input_text").put("release"),
+                                )
+                                .put(
+                                    "description",
+                                    "status 连接状态；info 设备信息；screen 看屏幕画面；ui 获取 UI 树；tap 点击；swipe 滑动；" +
+                                        "long_press 长按；key 按键；input_text 输入文本；release 结束屏幕会话。默认 status",
+                                ),
+                        )
+                        .put("frames", JSONObject().put("type", "integer").put("description", "screen：1~4 帧，默认 1。按需/混合模式 >1 为实时短序列；常驻低频模式返回最近缓存帧"))
+                        .put("interval_ms", JSONObject().put("type", "integer").put("description", "screen：短序列帧间隔 150~1500ms，默认 350"))
+                        .put("x", JSONObject().put("type", "integer").put("description", "tap/long_press：屏幕像素横坐标；也可用 node 代替 x/y"))
+                        .put("y", JSONObject().put("type", "integer").put("description", "tap/long_press：屏幕像素纵坐标"))
+                        .put("x1", JSONObject().put("type", "integer").put("description", "swipe 起点横坐标"))
+                        .put("y1", JSONObject().put("type", "integer").put("description", "swipe 起点纵坐标"))
+                        .put("x2", JSONObject().put("type", "integer").put("description", "swipe 终点横坐标"))
+                        .put("y2", JSONObject().put("type", "integer").put("description", "swipe 终点纵坐标"))
+                        .put("duration_ms", JSONObject().put("type", "integer").put("description", "swipe 50~5000ms 默认 300；long_press 300~3000ms 默认 700"))
+                        .put("node", JSONObject().put("type", "integer").put("description", "UI 树节点编号：tap/long_press 取其中心点击；input_text 先点它聚焦输入框"))
+                        .put("key", JSONObject().put("type", "string").put("description", "key：按键名，如 back/home/recents/enter/delete/tab/space/escape/search/menu/volume_up/volume_down"))
+                        .put("text", JSONObject().put("type", "string").put("description", "input_text：要输入的文本（最多 2000 字符）"))
+                        .put("method", JSONObject().put("type", "string").put("enum", JSONArray().put("auto").put("direct").put("ime")).put("description", "input_text：auto 默认；direct 仅可打印 ASCII 不切换输入法；ime 使用内置输入法支持任意文本/覆盖/编辑器动作"))
+                        .put("replace", JSONObject().put("type", "boolean").put("description", "input_text：true 时先清空输入框原内容（走输入法）"))
+                        .put("editor_action", JSONObject().put("type", "string").put("enum", JSONArray().put("go").put("search").put("send").put("next").put("done").put("previous")).put("description", "input_text：输入后执行输入法编辑器动作（如搜索/发送/完成）")),
                 ),
         ),
-        run = { args -> host.deviceTool(args.optString("action", "status")) },
+        run = { args -> host.deviceTool(args) },
     )
 
     private fun previewUrl(host: ToolHost) = AgentTool(

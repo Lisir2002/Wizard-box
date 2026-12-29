@@ -28,8 +28,11 @@ import androidx.compose.ui.unit.dp
 import com.wizard.wmb.data.Repository
 import com.wizard.wmb.linux.adb.AdbDeviceInfo
 import com.wizard.wmb.linux.adb.AdbDeviceState
+import com.wizard.wmb.linux.adb.AdbScreenState
 import com.wizard.wmb.linux.RootfsState
 import com.wizard.wmb.linux.adb.AdbProtocol
+import com.wizard.wmb.linux.adb.ScreenAccessMode
+import com.wizard.wmb.linux.adb.ScreenStreamMode
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
 import com.wizard.wmb.ui.components.SectionTitle
@@ -48,13 +51,14 @@ import com.wizard.wmb.ui.theme.warningColor
 import kotlinx.coroutines.launch
 
 /**
- * 设备控制：第一阶段只做本机无线调试的配对、连接与设备信息查看。
- * 截图、UI 树与点击输入属于后续阶段，这里不提供入口。
+ * 设备控制：本机无线调试的配对、连接、设备信息，以及模型屏幕自动化会话的权限状态与停止入口。
+ * 模型查看屏幕（画面流、UI 树）与操作屏幕（点击、滑动、按键、输入文本）首次需要用户在聊天页确认权限档与采样方式。
  */
 @Composable
 internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
     val manager = repo.adbDeviceManager
     val state by manager.state.collectAsState()
+    val screenState by manager.screenState.collectAsState()
     val rootfsState by repo.linuxRuntime.state.collectAsState()
     val scope = rememberCoroutineScope()
     val t = LocalTokens.current
@@ -98,7 +102,7 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
         WizardCard(modifier = Modifier.fillMaxWidth()) {
             WizardSwitchRow(
                 title = "启用设备控制",
-                subtitle = "开启后才能配对连接本机无线调试，并允许模型通过 device 工具只读查看设备信息；关闭会断开当前连接并停止发现。",
+                subtitle = "开启后才能配对连接本机无线调试，并允许模型查看或操作屏幕；关闭会断开当前连接、结束屏幕会话并停止发现。",
                 checked = state.enabled,
                 onCheckedChange = { manager.setEnabled(it) },
             )
@@ -111,7 +115,7 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
                     Text("设备控制已关闭", style = WizardType.bodyStrong, color = t.textPrimary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        "开关关闭时不会发现无线调试服务、不会连接设备，模型也无法读取设备状态；已保存的配对授权仍保留，重新开启后可直接连接。",
+                        "开关关闭时不会发现无线调试服务、不会连接设备，模型也无法查看或操作屏幕；已保存的配对授权仍保留，重新开启后可直接连接。",
                         style = WizardType.footnote,
                         color = t.textTertiary,
                     )
@@ -134,6 +138,26 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
                 onRefreshInfo = { scope.launch { manager.refreshInfo() } },
                 onDisconnect = { scope.launch { manager.disconnect() } },
             )
+
+            if (state.connected || screenState.activeMode != ScreenAccessMode.NONE || screenState.request != null) {
+                Spacer(modifier = Modifier.height(WizardSpace.lg))
+                SectionTitle(text = "屏幕自动化会话")
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                ScreenSessionCard(
+                    state = screenState,
+                    connected = state.connected,
+                    onStop = { manager.revokeScreenAccess("用户停止了屏幕会话") },
+                    onDowngrade = { manager.downgradeActiveScreenToView() },
+                    onRejectRequest = { requestId ->
+                        manager.respondScreenAccess(
+                            requestId = requestId,
+                            allow = false,
+                            mode = ScreenAccessMode.NONE,
+                            streamMode = ScreenStreamMode.ON_DEMAND,
+                        )
+                    },
+                )
+            }
 
             if (state.connected) {
                 Spacer(modifier = Modifier.height(WizardSpace.lg))
@@ -313,6 +337,90 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
                 )
             },
         )
+    }
+}
+
+@Composable
+private fun ScreenSessionCard(
+    state: AdbScreenState,
+    connected: Boolean,
+    onStop: () -> Unit,
+    onDowngrade: () -> Unit,
+    onRejectRequest: (Long) -> Unit,
+) {
+    val t = LocalTokens.current
+    WizardCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
+            val request = state.request
+            if (request != null) {
+                Text("等待用户确认", style = WizardType.bodyStrong, color = t.textPrimary)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "模型请求${if (request.requiredMode == ScreenAccessMode.CONTROL) "操作" else "查看"}屏幕（动作：${request.action}）。" +
+                        "请在聊天页确认弹窗中选择「仅查看 / 允许操作」与画面流采样方式；也可以在这里拒绝本次请求。",
+                    style = WizardType.footnote,
+                    color = t.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(WizardSpace.sm))
+                WizardButton(
+                    text = "拒绝本次请求",
+                    style = WizardButtonStyle.Outline,
+                    onClick = { onRejectRequest(request.id) },
+                    enabled = true,
+                )
+                if (state.activeMode != ScreenAccessMode.NONE) {
+                    Spacer(modifier = Modifier.height(WizardSpace.sm))
+                    WizardDivider()
+                    Spacer(modifier = Modifier.height(WizardSpace.sm))
+                }
+            }
+            if (state.activeMode != ScreenAccessMode.NONE) {
+                if (request == null) {
+                    Text("屏幕会话进行中", style = WizardType.bodyStrong, color = t.textPrimary)
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                InfoRow("权限档", if (state.activeMode == ScreenAccessMode.CONTROL) "可操作（画面流 + UI 树 + 点击/滑动/按键/输入）" else "仅查看（画面流 + UI 树，不可操作）")
+                InfoRow("采样方式", "${state.streamMode.label} · ${state.streamMode.summary}")
+                InfoRow(
+                    "运行状态",
+                    buildString {
+                        append(if (state.imeActive) "内置输入法输入中" else "采样中")
+                        append("，已获取 ${state.frameCount} 帧；仅当前对话有效")
+                    },
+                )
+                if (!state.lastError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("最近异常：${state.lastError}", style = WizardType.caption, color = t.dangerColor)
+                }
+                Spacer(modifier = Modifier.height(WizardSpace.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(WizardSpace.sm)) {
+                    if (state.activeMode == ScreenAccessMode.CONTROL) {
+                        WizardButton(
+                            text = "降级为仅查看",
+                            style = WizardButtonStyle.Secondary,
+                            onClick = onDowngrade,
+                        )
+                    }
+                    WizardButton(
+                        text = "停止屏幕会话",
+                        style = WizardButtonStyle.Outline,
+                        onClick = onStop,
+                    )
+                }
+            } else if (request == null) {
+                Text("尚未授权屏幕访问", style = WizardType.bodyStrong, color = t.textPrimary)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (connected) {
+                        "当模型调用 device 的 screen / ui / tap 等动作时，会在聊天页向你确认权限档（仅查看 / 可操作）与画面流采样方式。授权只对当前对话有效，可随时在这里或通知栏停止。"
+                    } else {
+                        "设备连接后，模型才能请求查看或操作屏幕；首次请求会在聊天页弹窗由你选择权限档与采样方式。"
+                    },
+                    style = WizardType.footnote,
+                    color = t.textTertiary,
+                )
+            }
+        }
     }
 }
 
@@ -540,8 +648,16 @@ private val DeviceControlHelp = HelpContent(
     title = "设备控制",
     sections = listOf(
         HelpSection(
-            heading = "第一阶段：连接与设备信息",
-            body = "本页只负责把当前手机的系统无线调试连接到应用内的 QEMU Linux 环境，让模型通过只读 device 工具查看连接状态与设备信息。截图、界面树与点击输入属于后续阶段。",
+            heading = "连接、设备信息与屏幕自动化",
+            body = "本页把当前手机的系统无线调试连接到应用内的 QEMU Linux 环境。模型通过 device 工具可以：status / info 查看连接与设备信息；screen 查看屏幕画面流（支持一次 1~4 帧短序列）；ui 读取当前界面 UI 树（bounds 为屏幕像素坐标，可按节点编号操作）；tap / swipe / long_press / key / input_text 操作屏幕；release 结束屏幕会话。截图与界面树不写入相册或聊天历史。",
+        ),
+        HelpSection(
+            heading = "屏幕授权与双档权限",
+            body = "模型第一次查看或操作屏幕时会在聊天页弹窗由你确认：仅查看档允许获取画面流与 UI 树；可操作档额外允许点击、滑动、长按、按键与输入文本（中文等任意文本使用应用内置输入法，不依赖第三方输入法）。在已有仅查看权限下尝试操作会再次请求升级确认。授权只在当前对话内有效，可随时从聊天顶部横幅、本页或通知栏停止；停止生成、断开连接、关闭设备控制开关或重启应用后自动失效。",
+        ),
+        HelpSection(
+            heading = "画面流采样方式",
+            body = "确认授权时可选择：按需取帧（模型看屏时才抓帧，最省电）；常驻低频（约每秒采样一帧并缓存最近几帧，模型随时取最新画面）；混合采样（后台低频缓存，同时支持模型按需取实时短序列）。",
         ),
         HelpSection(
             heading = "只连接本机",
@@ -549,11 +665,15 @@ private val DeviceControlHelp = HelpContent(
         ),
         HelpSection(
             heading = "总开关与环境要求",
-            body = "设备控制默认关闭，需在本页手动开启「启用设备控制」。开启后页面会先检查 Linux 环境是否内置 adb；旧环境会直接显示升级入口，不会把 shell 报错抛给用户。关闭开关会断开连接并停止服务发现，但保留已保存的配对授权。",
+            body = "设备控制默认关闭，需在本页手动开启「启用设备控制」。开启后页面会先检查 Linux 环境是否内置 adb；旧环境会直接显示升级入口，不会把 shell 报错抛给用户。关闭开关会断开连接、结束屏幕会话并停止服务发现，但保留已保存的配对授权。",
         ),
         HelpSection(
             heading = "配对与通知栏输入",
             body = "Android 11 及以上支持无线调试配对。在系统无线调试页打开配对码对话框后，可以直接在通知栏的配对通知里输入 6 位配对码完成配对（需通知权限）；也可以回到本页输入。配对一次后密钥保存在应用私有数据盘，重启手机或切换网络后系统通常会关闭无线调试，重新开启后应用可自动重连；清除授权会删除本机 ADB 密钥并要求重新配对。",
+        ),
+        HelpSection(
+            heading = "截屏与操作限制",
+            body = "若页面启用了 FLAG_SECURE（禁止截屏），获取到的画面可能全黑；部分页面禁止 uiautomator 导出 UI 树或持续动画，此时可改用屏幕画面查看。操作前建议先看屏或取 UI 树确认目标位置；每次操作后旧 UI 树会失效，需要重新获取。",
         ),
     ),
 )

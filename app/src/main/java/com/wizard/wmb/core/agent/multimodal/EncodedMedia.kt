@@ -86,6 +86,11 @@ data class EncodedMedia(
     val totalFrames: Int = 0,
     /** 视频帧对应的源视频时间戳（毫秒）；非视频帧为 0 */
     val videoTimestampMs: Long = 0L,
+    /**
+     * 临时媒体分组键：同一次回答里同一键的旧图会在后续工具轮次中自动丢弃，只保留最新一份。
+     * 用于 ADB 屏幕画面流等持续产生的实时帧，避免旧截图堆积撑爆上下文；空字符串表示普通媒体。
+     */
+    val ephemeralKey: String = "",
 ) {
     /** 是否可作为图像多模态内容发送 */
     val sendableAsImage: Boolean get() = kind == MediaKind.IMAGE

@@ -90,12 +90,15 @@ import com.wizard.wmb.core.model.ChatRole
 import com.wizard.wmb.core.model.activeAiChat
 import com.wizard.wmb.data.Repository
 import com.wizard.wmb.core.agent.TodoResolver
+import com.wizard.wmb.linux.adb.ScreenAccessMode
 import com.wizard.wmb.ui.chat.AskUserDialog
 import com.wizard.wmb.ui.chat.FormulaPreviewRequest
 import com.wizard.wmb.ui.chat.FormulaPreviewScreen
 import com.wizard.wmb.ui.math.MathCanvasScreen
 import com.wizard.wmb.ui.chat.LocalFormulaPreview
 import com.wizard.wmb.ui.chat.AssistantTimeline
+import com.wizard.wmb.ui.chat.ScreenAccessBanner
+import com.wizard.wmb.ui.chat.ScreenAccessDialog
 import com.wizard.wmb.ui.chat.SuspendTaskDialog
 import com.wizard.wmb.ui.chat.TodoDock
 import com.wizard.wmb.ui.chat.ThinkingPreviewScreen
@@ -143,6 +146,7 @@ fun ChatScreen(
     val state by vm.uiState.collectAsState()
     val incoming by repo.lastIncomingAttachment.collectAsState()
     val webAccountStates by repo.webAccountStates.collectAsState()
+    val screenState by repo.adbDeviceManager.screenState.collectAsState()
     var pendingImport by remember { mutableStateOf<AttachmentRecord?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -282,6 +286,15 @@ fun ChatScreen(
                     onBack = onBack,
                     help = ChatHelp,
                 )
+                if (screenState.activeMode != ScreenAccessMode.NONE) {
+                    ScreenAccessBanner(
+                        state = screenState,
+                        onStop = { repo.adbDeviceManager.revokeScreenAccess("用户停止了屏幕会话") },
+                        modifier = Modifier
+                            .padding(horizontal = ScreenPadding)
+                            .padding(bottom = 4.dp),
+                    )
+                }
                 state.error?.let { error ->
                     Row(
                         modifier = Modifier
@@ -438,6 +451,14 @@ fun ChatScreen(
                         questions = questions,
                         onSubmit = { answers -> vm.answerQuestion(answers) },
                         onCancel = { vm.cancelQuestion() },
+                    )
+                }
+                screenState.request?.let { request ->
+                    ScreenAccessDialog(
+                        request = request,
+                        onDecision = { allow, mode, streamMode ->
+                            repo.adbDeviceManager.respondScreenAccess(request.id, allow, mode, streamMode)
+                        },
                     )
                 }
                 state.pendingSuspend?.let { evidence ->
