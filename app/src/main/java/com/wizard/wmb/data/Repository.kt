@@ -41,6 +41,7 @@ import com.wizard.wmb.core.model.VpnStatus
 import com.wizard.wmb.core.tunnel.TunnelStateHolder
 import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
 import com.wizard.wmb.linux.adb.AdbDeviceManager
+import com.wizard.wmb.ui.overlay.ChatOverlayController
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.web.WebAccountManager
@@ -189,6 +190,12 @@ class Repository(
 
     /** 本机无线调试连接管理：设备控制页与只读 device 工具共用 */
     val adbDeviceManager = AdbDeviceManager(appContext, linuxRuntime)
+
+    /** 进程级实时对话摘要：ChatViewModel 写入，悬浮小窗与通知栏降级共用 */
+    val chatLiveFeed = ChatLiveFeed()
+
+    /** 对话悬浮小窗控制器：管理显示生命周期并作为 ADB 采屏/触控隔离 gate 注入设备管理器 */
+    val chatOverlayController = ChatOverlayController(appContext, adbDeviceManager, chatLiveFeed)
 
     /** 工具宿主：工具调用与后台记忆审计共用同一个实例，数据库访问统一串行 */
     private val toolHost = AgentToolHost(

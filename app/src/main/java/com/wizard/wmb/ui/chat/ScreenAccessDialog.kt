@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +33,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wizard.wmb.linux.adb.AdbScreenState
 import com.wizard.wmb.linux.adb.ScreenAccessMode
 import com.wizard.wmb.linux.adb.ScreenAccessRequest
 import com.wizard.wmb.linux.adb.ScreenStreamMode
+import com.wizard.wmb.system.ChatOverlayPermission
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
@@ -123,7 +128,7 @@ internal fun ScreenAccessDialog(
                             )
                         }
                         Text(
-                            text = "授权仅在当前对话内有效，可随时在聊天顶部、设备控制页或通知栏停止；停止生成、断开连接、关闭设备控制开关或重启应用后自动失效。",
+                            text = "授权仅在当前对话内有效，可随时在聊天顶部、设备控制页或通知栏停止；停止生成、断开连接、关闭设备控制开关或重启应用后自动失效。退出应用后可在对话悬浮小窗继续查看对话流，需在「权限管理」中允许悬浮显示。",
                             style = WizardType.caption,
                             color = t.textTertiary,
                         )
@@ -219,6 +224,18 @@ internal fun ScreenAccessBanner(
     modifier: Modifier = Modifier,
 ) {
     val t = LocalTokens.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var overlayGranted by remember { mutableStateOf(ChatOverlayPermission.isGranted(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                overlayGranted = ChatOverlayPermission.isGranted(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val modeLabel = when (state.activeMode) {
         ScreenAccessMode.CONTROL -> "可操作"
         ScreenAccessMode.VIEW -> "仅查看"
@@ -259,6 +276,24 @@ internal fun ScreenAccessBanner(
                         color = t.textTertiary,
                     )
                 }
+                Text(
+                    text = if (overlayGranted) {
+                        "悬浮小窗已开启，退出应用后自动显示对话流"
+                    } else {
+                        "开启悬浮小窗，退出应用后继续查看对话流"
+                    },
+                    style = WizardType.caption,
+                    color = if (overlayGranted) t.textTertiary else t.textSecondary,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .then(
+                            if (overlayGranted) Modifier else Modifier.clickable {
+                                runCatching { context.startActivity(ChatOverlayPermission.requestIntent(context)) }
+                            },
+                        )
+                        .padding(vertical = 2.dp),
+                )
             }
             Text(
                 text = "停止",

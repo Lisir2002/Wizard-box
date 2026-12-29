@@ -24,7 +24,7 @@ internal class AdbScreenNotifier(context: Context) {
     private val notificationManager: NotificationManager? =
         appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
 
-    fun update(state: AdbScreenState) {
+    fun update(state: AdbScreenState, liveLine: String? = null) {
         val active = state.activeMode != ScreenAccessMode.NONE
         val pending = state.request != null
         if (!active && !pending) {
@@ -38,14 +38,23 @@ internal class AdbScreenNotifier(context: Context) {
             ScreenAccessMode.VIEW -> "仅查看"
             ScreenAccessMode.NONE -> "等待确认"
         }
+        val progress = liveLine?.trim()?.takeIf { it.isNotEmpty() }?.take(96)
         val text = if (state.request != null && !active) {
             "等待确认：${state.request.title}（${state.request.action}）→ 打开应用查看确认弹窗"
         } else {
             buildString {
                 append("屏幕会话进行中：").append(modeLabel).append(" · ").append(state.streamMode.label)
                 if (state.imeActive) append(" · 输入法输入中")
+                if (progress != null) {
+                    append("\n实时进度：").append(progress).append("（悬浮小窗不可用，退到后台时仅显示进度）")
+                }
                 append("\n仅当前对话有效，点「停止」可随时结束")
             }
+        }
+        val contentText = if (active && state.request == null && progress != null) {
+            "实时进度：$progress"
+        } else {
+            text.lineSequence().firstOrNull().orEmpty()
         }
         val stopIntent = Intent(appContext, AdbScreenStopReceiver::class.java)
             .setAction(ACTION_STOP)
@@ -67,7 +76,7 @@ internal class AdbScreenNotifier(context: Context) {
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             .setLargeIcon(Icon.createWithResource(appContext, R.drawable.ic_momo_avatar))
             .setContentTitle("Wizard 屏幕自动化")
-            .setContentText(text.lineSequence().firstOrNull().orEmpty())
+            .setContentText(contentText)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(openPending)
             .setOnlyAlertOnce(true)

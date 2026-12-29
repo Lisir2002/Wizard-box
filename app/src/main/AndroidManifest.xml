@@ -14,6 +14,9 @@
     <!-- 应用内更新：下载好的安装包由系统安装器接管 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- 对话悬浮小窗（可选特殊权限）：仅屏幕自动化会话期间在应用退到后台时显示只读对话卡片 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- 分应用代理需要列出全部已装应用，含没有启动图标的组件；app 工具也用于列出可启动应用并打开外部应用 -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -73,6 +76,17 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="linux_vm_keepalive" />
+        </service>
+
+        <!-- 对话悬浮小窗承载服务：屏幕会话激活后预启动待命，退后台时显示 TYPE_APPLICATION_OVERLAY 窗口 -->
+        <service
+            android:name=".ui.overlay.ChatOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="chat_overlay" />
         </service>
 
         <!-- 接收通知栏 RemoteInput 返回的无线调试配对码（仅应用内显式 PendingIntent 可触发） -->

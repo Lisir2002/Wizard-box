@@ -121,6 +121,43 @@ class AdbPairingPersistenceTest {
     }
 
     @Test
+    fun 中继上游失败识别与旧会话端点新鲜度() {
+        assertTrue(
+            AdbReconnectPolicy.isRelayUpstreamFailure(
+                "failed to connect to 10.0.2.2:41000: Connection refused",
+            ),
+        )
+        assertTrue(
+            AdbReconnectPolicy.isRelayUpstreamFailure(
+                "failed to connect to 10.0.2.2:45679",
+            ),
+        )
+        assertTrue(
+            AdbReconnectPolicy.isRelayUpstreamFailure("cannot connect to 10.0.2.2:45679: Connection refused"),
+        )
+        assertFalse(
+            AdbReconnectPolicy.isRelayUpstreamFailure(
+                "failed to authenticate to 10.0.2.2:41000",
+            ),
+        )
+        assertFalse(AdbReconnectPolicy.isRelayUpstreamFailure("unknown host service"))
+        assertTrue(AdbReconnectPolicy.isEndpointFresh(true, endpointEpoch = 3L, currentEpoch = 3L))
+        assertFalse(AdbReconnectPolicy.isEndpointFresh(true, endpointEpoch = 2L, currentEpoch = 3L))
+        assertFalse(AdbReconnectPolicy.isEndpointFresh(true, endpointEpoch = 0L, currentEpoch = 3L))
+        assertFalse(AdbReconnectPolicy.isEndpointFresh(false, endpointEpoch = 3L, currentEpoch = 3L))
+    }
+
+    @Test
+    fun 连接失败文案正确插值与旧端点自愈接线() {
+        val source = File(repoRoot(), "app/src/main/java/com/wizard/wmb/linux/adb/AdbDeviceManager.kt").readText()
+        assertFalse("不得残留未加花括号的模板", source.contains("连接 \$target.label 失败"))
+        assertTrue(source.contains("连接 \${target.label} 失败"))
+        assertTrue(source.contains("AdbReconnectPolicy.isRelayUpstreamFailure"))
+        assertTrue(source.contains("connectEndpoint = null"))
+        assertTrue(source.contains("refreshDiscovery()"))
+    }
+
+    @Test
     fun 宿主密钥备份原子写入读取与清除() {
         val dir = File.createTempFile("wmb-adb-backup-", "").let { f ->
             f.delete()

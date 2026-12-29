@@ -8,6 +8,9 @@ import com.wizard.wmb.core.agent.ToolOutcome
 import com.wizard.wmb.core.agent.multimodal.AndroidImageEncoder
 import com.wizard.wmb.core.agent.multimodal.EncodedMedia
 import com.wizard.wmb.core.agent.multimodal.MediaTier
+import com.wizard.wmb.core.overlay.ChatOverlayGate
+import com.wizard.wmb.core.overlay.ChatOverlayIsolation
+import com.wizard.wmb.core.overlay.NoOpChatOverlayGate
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
 import com.wizard.wmb.log.WizardLogger
@@ -128,6 +131,19 @@ class AdbDeviceManager(
         },
     )
 
+    /** 每一轮 NSD 发现会话的编号；用于识别跨会话遗留的旧调试端点。 */
+    @Volatile
+    private var discoveryEpoch: Long = 1L
+
+    /** 当前 connectEndpoint 所属的发现会话编号；0 表示没有可信端点。 */
+    @Volatile
+    private var connectEndpointEpoch: Long = 0L
+
+    /** 重新发现期间的闸门：避免 finishAction 立刻重启发现导致旧端口再次被解析。 */
+    @Volatile
+    private var discoveryRefreshPending: Boolean = false
+    private var discoveryRefreshJob: Job? = null
+
     // ---- 屏幕查看 / 操作会话（当前对话内有效，全部仅存内存） ----
 
     private val encoder = AndroidImageEncoder()
@@ -148,6 +164,14 @@ class AdbDeviceManager(
 
     @Volatile
     private var backgroundJob: Job? = null
+
+    /** 对话悬浮小窗隔离 gate：默认直通实现，由 ChatOverlayController 在进程内注入。 */
+    @Volatile
+    var overlayGate: ChatOverlayGate = NoOpChatOverlayGate
+
+    /** 悬浮小窗不可用时向屏幕会话通知提供的降级进度行（null 表示清除）。 */
+    @Volatile
+    private var screenLiveLine: String? = null
 
     @Volatile
     private var imeSessionActive: Boolean = false
@@ -317,10 +341,25 @@ class AdbDeviceManager(
     /** 重新开始 NSD 发现，用于用户刚打开无线调试或配对对话框后刷新端点。 */
     fun restartDiscovery() {
         if (!supported || !_state.value.enabled) return
+        refreshDiscovery()
+    }
+
+    /**
+     * 停止当前 NSD 发现，丢弃旧会话端点，稍等系统服务重新广播后再开始发现。
+     * 期间 updateDiscovery() 不重启，避免自动重连立刻复用过期端口。
+     */
+    private fun refreshDiscovery(delayMs: Long = 350L) {
+        discoveryRefreshPending = true
+        discoveryEpoch += 1L
+        connectEndpointEpoch = 0L
+        _state.update { it.copy(connectEndpoint = null) }
         discovery.stop()
-        scope.launch {
-            delay(350)
+        discoveryRefreshJob?.cancel()
+        discoveryRefreshJob = scope.launch {
+            if (delayMs > 0) delay(delayMs)
+            discoveryRefreshPending = false
             updateDiscovery()
+            if (autoReconnectWanted()) scheduleAutoReconnect()
             wakeAutoReconnect()
         }
     }
@@ -379,10 +418,13 @@ class AdbDeviceManager(
     }
 
     private fun onDiscoveryChanged(pairing: AdbEndpoint?, connect: AdbEndpoint?) {
+        // 重新发现期间忽略旧会话残留的 connect 回调，只接受新一轮 start 后的解析结果。
+        val acceptConnect = !discoveryRefreshPending
+        connectEndpointEpoch = if (connect != null && acceptConnect) discoveryEpoch else 0L
         _state.update {
             it.copy(
                 pairingEndpoint = pairing,
-                connectEndpoint = connect,
+                connectEndpoint = if (acceptConnect) connect else null,
                 localIpv4 = discovery.localIpv4Addresses().firstOrNull() ?: it.localIpv4,
             )
         }
@@ -428,8 +470,17 @@ class AdbDeviceManager(
     }
 
     private fun updateDiscovery() {
+        if (discoveryRefreshPending) return
         if (shouldKeepDiscovery()) discovery.start() else discovery.stop()
     }
+
+    /** 端点是否属于当前发现会话；旧会话/空会话的端点需要先重新发现。 */
+    private fun hasFreshConnectEndpoint(endpoint: AdbEndpoint?): Boolean =
+        AdbReconnectPolicy.isEndpointFresh(
+            endpointPresent = endpoint != null,
+            endpointEpoch = connectEndpointEpoch,
+            currentEpoch = discoveryEpoch,
+        )
 
     private fun stopAutoReconnect() {
         autoReconnectWake?.complete(Unit)
@@ -499,6 +550,11 @@ class AdbDeviceManager(
                 val endpoint = _state.value.connectEndpoint
                 if (endpoint == null) {
                     updateDiscovery()
+                    return@withLock AutoReconnectAttempt.Wait
+                }
+                if (!hasFreshConnectEndpoint(endpoint)) {
+                    // 旧会话遗留端点：先重新发现再重连，避免死循环撞过期端口。
+                    refreshDiscovery()
                     return@withLock AutoReconnectAttempt.Wait
                 }
                 connectTargetLocked(nsdTarget(endpoint))
@@ -875,14 +931,14 @@ class AdbDeviceManager(
                     )
                 }
                 // 配对服务关闭后，连接服务通常已由系统广播；稍等 NSD 回调拿到最新端口
-                var connectEndpoint = _state.value.connectEndpoint
+                var connectEndpoint = _state.value.connectEndpoint?.takeIf { hasFreshConnectEndpoint(it) }
                 var connectPort = manualConnectPort
                 var waited = 0
                 while (connectEndpoint == null && connectPort == null && waited < 12_000) {
                     delay(300)
                     waited += 300
                     if (!isActive(activeGen)) return
-                    connectEndpoint = _state.value.connectEndpoint
+                    connectEndpoint = _state.value.connectEndpoint?.takeIf { hasFreshConnectEndpoint(it) }
                 }
                 if (!isActive(activeGen)) return
                 val connectTarget = when {
@@ -927,9 +983,20 @@ class AdbDeviceManager(
                     }
                     return
                 }
+                val discovered = _state.value.connectEndpoint
+                if (manualConnectPort == null && discovered != null && !hasFreshConnectEndpoint(discovered)) {
+                    refreshDiscovery()
+                    _state.update {
+                        it.copy(
+                            error = "检测到调试端口来自旧会话，正在重新发现最新端口，请稍候再试。",
+                            message = null,
+                        )
+                    }
+                    return
+                }
                 val target = when {
                     manualConnectPort != null -> manualTarget(manualConnectPort)
-                    _state.value.connectEndpoint != null -> nsdTarget(_state.value.connectEndpoint!!)
+                    discovered != null -> nsdTarget(discovered)
                     else -> {
                         _state.update {
                             it.copy(
@@ -994,12 +1061,18 @@ class AdbDeviceManager(
             serial = null
             if (AdbProtocol.connectAuthRejected(output)) {
                 invalidatePairedLocked(
-                    "连接 $target.label 失败：手机拒绝了本机保存的 ADB 密钥，配对授权可能已失效，请重新配对一次（之后重启应用会自动重连）",
+                    "连接 ${target.label} 失败：手机拒绝了本机保存的 ADB 密钥，配对授权可能已失效，请重新配对一次（之后重启应用会自动重连）",
                 )
             } else {
+                val staleRelay = AdbReconnectPolicy.isRelayUpstreamFailure(output)
+                if (staleRelay) {
+                    // 中继连不上上游端口（无线调试端口变化而 NSD 缓存过期）：丢弃旧端点并重新发现。
+                    refreshDiscovery()
+                }
                 _state.update {
                     it.copy(
-                        error = "连接 $target.label 失败：${output.ifBlank { "退出码 ${connect.exitCode}" }}",
+                        error = "连接 ${target.label} 失败：${output.ifBlank { "退出码 ${connect.exitCode}" }}" +
+                            if (staleRelay) "（调试端口可能已变化，正在重新发现最新端口）" else "",
                     )
                 }
             }
@@ -1046,7 +1119,7 @@ class AdbDeviceManager(
                         error = if (entry == null && looksOk) {
                             "已建立调试端口中继，但 guest adb 尚未识别到设备（$output）；请点“刷新状态”或重新连接"
                         } else {
-                            "连接 $target.label 失败：${output.ifBlank { entry?.state ?: "adb 未识别到设备" }}"
+                            "连接 ${target.label} 失败：${output.ifBlank { entry?.state ?: "adb 未识别到设备" }}"
                         },
                     )
                 }
@@ -1363,7 +1436,15 @@ class AdbDeviceManager(
             )
             transform(base)
         }
-        screenNotifier.update(_screenState.value)
+        screenNotifier.update(_screenState.value, screenLiveLine)
+    }
+
+    /** 悬浮小窗不可用时，由 ChatOverlayController 设置通知栏降级进度行；传 null 清除。 */
+    fun setScreenLiveLine(line: String?) {
+        val next = line?.trim()?.takeIf { it.isNotEmpty() }
+        if (screenLiveLine == next) return
+        screenLiveLine = next
+        screenNotifier.update(_screenState.value, screenLiveLine)
     }
 
     private fun refreshScreenState() {
@@ -1537,7 +1618,7 @@ class AdbDeviceManager(
             "scroll" -> scrollTool(args, grant)
             "long_press" -> longPressTool(args, grant)
             "key" -> keyTool(args, grant)
-            "input_text" -> inputTextTool(args, grant)
+            "input_text" -> ChatOverlayIsolation.withTouchPassThrough(overlayGate) { inputTextTool(args, grant) }
             else -> ToolOutcome("不支持的 device action：$act", true)
         }
     }
@@ -1726,7 +1807,7 @@ class AdbDeviceManager(
      * 获取 UI 树：完整（非压缩）uiautomator dump 优先，失败后依次压缩回退与延迟重试。
      * 每次尝试都从原始输出提取 hierarchy XML，并在解析成功且节点非空时结束。
      */
-    private suspend fun dumpUiTree(grant: ScreenGrant, serialAt: String): UiDumpOutcome {
+    private suspend fun dumpUiTree(grant: ScreenGrant, serialAt: String): UiDumpOutcome = ChatOverlayIsolation.withCaptureHidden(overlayGate) {
         val failures = ArrayList<String>()
         var attempts = 0
         var best: UiSnapshot? = null
@@ -1742,7 +1823,7 @@ class AdbDeviceManager(
                 val snap = UiHierarchyParser.parse(xml)
                 if (snap != null && snap.nodes.isNotEmpty()) {
                     if (!UiHierarchyParser.isSparse(snap)) {
-                        return UiDumpOutcome(snap, strategy.label, failures, attempts)
+                        return@withCaptureHidden UiDumpOutcome(snap, strategy.label, failures, attempts)
                     }
                     // 节点过稀时不立即放弃：换策略重试几次，择优返回并配合截图视觉回退
                     if (best == null || snap.nodes.size > best!!.nodes.size) {
@@ -1762,8 +1843,8 @@ class AdbDeviceManager(
                 failures += "${strategy.label}：$diag"
             }
         }
-        if (best != null) return UiDumpOutcome(best, bestStrategy, failures, attempts)
-        return UiDumpOutcome(null, null, failures, attempts)
+        if (best != null) UiDumpOutcome(best, bestStrategy, failures, attempts)
+        else UiDumpOutcome(null, null, failures, attempts)
     }
 
     private fun storeUiSnapshot(grant: ScreenGrant, snapshot: UiSnapshot) {
@@ -2265,7 +2346,7 @@ class AdbDeviceManager(
     private suspend fun runControlCommand(grant: ScreenGrant, command: String, successText: String): ToolOutcome {
         if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，未执行操作。", true)
         val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
-        val r = runAdbIn(grant.workspaceId, grant.conversationId, command, 12_000)
+        val r = ChatOverlayIsolation.withTouchPassThrough(overlayGate) { runAdbIn(grant.workspaceId, grant.conversationId, command, 12_000) }
         val out = cleanOutput(r.output)
         if (commandFailed(r.exitCode, out)) {
             return ToolOutcome("操作失败：${out.ifBlank { "退出码 ${r.exitCode}" }}", true)
@@ -2425,44 +2506,46 @@ class AdbDeviceManager(
         }
     }
 
-    private suspend fun captureFrameLocked(grant: ScreenGrant): FrameResult = withContext(Dispatchers.IO) {
-        val s = _state.value
-        val activeSerial = serial
-        if (!s.enabled || !s.connected || activeSerial == null) {
-            return@withContext FrameResult.Error("设备连接已断开，请重新连接后再试。")
-        }
-        val seq = frameSeq.incrementAndGet()
-        val relative = ".wizard-cache/adb-screen/frame_$seq.png"
-        val guestPath = "/root/$relative"
-        val hostFile = File(runtime.workDir(grant.workspaceId), relative)
-        hostFile.parentFile?.mkdirs()
-        val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.screenCaptureCommand(activeSerial, guestPath), 15_000)
-        val status = AdbProtocol.parseScreenCaptureOutput(r.output)
-        val out = cleanOutput(r.output)
-        try {
-            if (r.exitCode != 0 || (status.exitCode != null && status.exitCode != 0)) {
-                val detail = status.error.ifBlank { out.ifBlank { "退出码 ${status.exitCode ?: r.exitCode}" } }
-                return@withContext FrameResult.Error("截屏失败：$detail")
+    private suspend fun captureFrameLocked(grant: ScreenGrant): FrameResult = ChatOverlayIsolation.withCaptureHidden(overlayGate) {
+        withContext(Dispatchers.IO) {
+            val s = _state.value
+            val activeSerial = serial
+            if (!s.enabled || !s.connected || activeSerial == null) {
+                return@withContext FrameResult.Error("设备连接已断开，请重新连接后再试。")
             }
-            if (!hostFile.isFile && status.bytes > 0) {
-                // 9p 写入回执可能有极短延迟
-                delay(60)
+            val seq = frameSeq.incrementAndGet()
+            val relative = ".wizard-cache/adb-screen/frame_$seq.png"
+            val guestPath = "/root/$relative"
+            val hostFile = File(runtime.workDir(grant.workspaceId), relative)
+            hostFile.parentFile?.mkdirs()
+            val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.screenCaptureCommand(activeSerial, guestPath), 15_000)
+            val status = AdbProtocol.parseScreenCaptureOutput(r.output)
+            val out = cleanOutput(r.output)
+            try {
+                if (r.exitCode != 0 || (status.exitCode != null && status.exitCode != 0)) {
+                    val detail = status.error.ifBlank { out.ifBlank { "退出码 ${status.exitCode ?: r.exitCode}" } }
+                    return@withContext FrameResult.Error("截屏失败：$detail")
+                }
+                if (!hostFile.isFile && status.bytes > 0) {
+                    // 9p 写入回执可能有极短延迟
+                    delay(60)
+                }
+                if (!hostFile.isFile) {
+                    return@withContext FrameResult.Error("截屏命令已执行，但工作区没有生成截图文件（工作区挂载可能异常）")
+                }
+                if (!isPngFile(hostFile)) {
+                    val hint = status.error.ifBlank { out.take(180) }.ifBlank { "写入 ${hostFile.length()} 字节，不是 PNG 图像" }
+                    return@withContext FrameResult.Error("截屏失败：未获得有效 PNG 图像（$hint）")
+                }
+                val encoded = encoder.encodeStoredFile(hostFile, "adb_screen_${grant.conversationId}_$seq", "screen_$seq.png", MediaTier.ORIGINAL)
+                    ?: return@withContext FrameResult.Error("截图文件无法解码为有效图像")
+                val media = encoded.copy(ephemeralKey = "adb-screen:${grant.conversationId}")
+                val sourceWidth = encoded.mapping?.sourceWidth ?: encoded.width
+                val sourceHeight = encoded.mapping?.sourceHeight ?: encoded.height
+                FrameResult.Ok(CapturedFrame(media, System.currentTimeMillis(), sourceWidth, sourceHeight))
+            } finally {
+                runCatching { hostFile.delete() }
             }
-            if (!hostFile.isFile) {
-                return@withContext FrameResult.Error("截屏命令已执行，但工作区没有生成截图文件（工作区挂载可能异常）")
-            }
-            if (!isPngFile(hostFile)) {
-                val hint = status.error.ifBlank { out.take(180) }.ifBlank { "写入 ${hostFile.length()} 字节，不是 PNG 图像" }
-                return@withContext FrameResult.Error("截屏失败：未获得有效 PNG 图像（$hint）")
-            }
-            val encoded = encoder.encodeStoredFile(hostFile, "adb_screen_${grant.conversationId}_$seq", "screen_$seq.png", MediaTier.ORIGINAL)
-                ?: return@withContext FrameResult.Error("截图文件无法解码为有效图像")
-            val media = encoded.copy(ephemeralKey = "adb-screen:${grant.conversationId}")
-            val sourceWidth = encoded.mapping?.sourceWidth ?: encoded.width
-            val sourceHeight = encoded.mapping?.sourceHeight ?: encoded.height
-            FrameResult.Ok(CapturedFrame(media, System.currentTimeMillis(), sourceWidth, sourceHeight))
-        } finally {
-            runCatching { hostFile.delete() }
         }
     }
 
@@ -2526,6 +2609,12 @@ class AdbDeviceManager(
                 }
                 val snap = _state.value
                 if (!stillActive || !snap.enabled || !snap.connected) break
+                if (ChatOverlayIsolation.shouldPauseBackgroundSampling(overlayGate)) {
+                    // 悬浮小窗正在显示时暂停后台常驻抓帧，避免频繁隐藏/恢复小窗造成闪烁；
+                    // 模型按需调用 screen 仍会通过 withCaptureHidden 隐藏小窗后抓帧。
+                    delay(BACKGROUND_SAMPLE_INTERVAL_MS)
+                    continue
+                }
                 val result = grabFrame(grant)
                 if (result is FrameResult.Error) {
                     if (result.message.startsWith("屏幕授权已结束") || result.message.startsWith("设备连接已断开")) break

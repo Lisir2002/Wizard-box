@@ -22,6 +22,7 @@ enum class PermissionId {
     ForegroundService,
     Notifications,
     InstallPackages,
+    Overlay,
     PackageVisibility,
     VpnServiceBinding,
 }
@@ -68,7 +69,7 @@ data class PermissionItem(
  * - 必须权限、可选权限、其他权限均在 [snapshot] 中按分级返回，界面不再自己拼权限列表；
  * - [actionFor] 给出系统申请入口（运行期权限 / 特殊权限 Activity），业务代码只按 id 调用；
  * - [settingsIntent] 提供可选权限被拒绝后的系统设置兜底；
- * - 应用只声明 8 个实际使用到的权限与服务绑定权限，不申请存储、定位、相机、通讯录等权限。
+ * - 应用只声明实际使用到的权限与服务绑定权限，不申请存储、定位、相机、通讯录等权限。
  */
 object AppPermissions {
 
@@ -85,6 +86,7 @@ object AppPermissions {
         Manifest.permission.WAKE_LOCK,
         Manifest.permission.REQUEST_INSTALL_PACKAGES,
         Manifest.permission.QUERY_ALL_PACKAGES,
+        Manifest.permission.SYSTEM_ALERT_WINDOW,
     )
 
     fun state(context: Context, id: PermissionId): PermissionState = when (id) {
@@ -111,6 +113,8 @@ object AppPermissions {
         }
         PermissionId.InstallPackages ->
             if (context.packageManager.canRequestPackageInstalls()) PermissionState.Granted else PermissionState.Missing
+        PermissionId.Overlay ->
+            if (ChatOverlayPermission.isGranted(context)) PermissionState.Granted else PermissionState.Missing
         PermissionId.PackageVisibility -> when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> PermissionState.Granted
             ContextCompat.checkSelfPermission(context, Manifest.permission.QUERY_ALL_PACKAGES) == PackageManager.PERMISSION_GRANTED ->
@@ -135,6 +139,11 @@ object AppPermissions {
                     Uri.parse("package:${context.packageName}"),
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
+        } else {
+            null
+        }
+        PermissionId.Overlay -> if (state(context, id) == PermissionState.Missing) {
+            PermissionAction.Activity(ChatOverlayPermission.requestIntent(context))
         } else {
             null
         }
@@ -205,6 +214,17 @@ object AppPermissions {
                 settingsFallback = true,
             ),
             PermissionItem(
+                id = PermissionId.Overlay,
+                tier = PermissionTier.Optional,
+                title = "悬浮对话小窗",
+                description = "在屏幕自动化会话进行中退出应用时，用悬浮小窗继续查看对话流与工具进度；只在屏幕会话期间显示，不读取其他应用内容。拒绝后不影响屏幕会话，仅退化为通知栏进度。",
+                actionLabel = "允许悬浮显示",
+                state = state(context, PermissionId.Overlay),
+                action = actionFor(context, PermissionId.Overlay),
+                manifestPermissions = listOf(Manifest.permission.SYSTEM_ALERT_WINDOW),
+                settingsFallback = true,
+            ),
+            PermissionItem(
                 id = PermissionId.PackageVisibility,
                 tier = PermissionTier.Other,
                 title = "应用列表可见性",
@@ -264,6 +284,7 @@ object AppPermissions {
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}"),
             )
+            PermissionId.Overlay -> ChatOverlayPermission.requestIntent(context)
             else -> null
         }
         if (primary != null && primary.resolveActivity(context.packageManager) != null) return primary

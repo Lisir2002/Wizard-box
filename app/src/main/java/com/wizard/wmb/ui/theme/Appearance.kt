@@ -45,7 +45,7 @@ private const val KEY_PALETTE = "palette"
 private const val KEY_FONT = "font"
 private const val KEY_SCALE = "scale"
 
-private fun readAppearance(context: Context): Appearance {
+internal fun readAppearance(context: Context): Appearance {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val mode = prefs.getString(KEY_MODE, ThemeMode.System.name)
         ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }

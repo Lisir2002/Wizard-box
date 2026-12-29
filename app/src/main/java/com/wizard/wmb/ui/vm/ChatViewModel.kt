@@ -70,6 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -409,6 +410,17 @@ class ChatViewModel(
             // 避免普通打开对话也刷新列表预览与更新时间、打乱会话顺序
             viewModelScope.launch(Dispatchers.IO) {
                 persistMessagesNow(initialStoredMessages)
+            }
+        }
+        if (!builtIn) {
+            // 悬浮小窗与通知栏降级共用：跟随 ViewModel 生命周期持续输出轻量摘要，
+            // 不依赖 Compose 是否重组或 Activity 是否可见
+            viewModelScope.launch {
+                combine(_uiState, repo.conversations) { state, list ->
+                    state to list.firstOrNull { it.id == conversationId }?.title.orEmpty()
+                }.collect { (state, title) ->
+                    repo.chatLiveFeed.publish(ChatLivePresenter.build(conversationId, title, state))
+                }
             }
         }
     }
@@ -2335,6 +2347,7 @@ class ChatViewModel(
             persistMessagesNow(msgs)
         }
         cleared = true
+        if (!builtIn) repo.chatLiveFeed.clear(conversationId)
         super.onCleared()
     }
 

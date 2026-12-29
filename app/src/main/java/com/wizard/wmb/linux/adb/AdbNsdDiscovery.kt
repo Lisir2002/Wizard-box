@@ -29,26 +29,36 @@ class AdbNsdDiscovery(
     private val thread = HandlerThread("wmb-adb-nsd").apply { start() }
     private val handler = Handler(thread.looper)
 
+    @Volatile
     private var started = false
     private var pairing: AdbEndpoint? = null
     private var connect: AdbEndpoint? = null
     private var lock: WifiManager.MulticastLock? = null
     private var resolving = false
-    private val resolveQueue = ArrayDeque<Pair<String, NsdServiceInfo>>()
+    @Volatile
+    private var generation = 0
+    private val resolveQueue = ArrayDeque<ResolveItem>()
     private val sessions = mutableListOf<Session>()
 
-    private inner class Session(val type: String) : NsdManager.DiscoveryListener {
+    private data class ResolveItem(val type: String, val info: NsdServiceInfo, val attempt: Int = 0)
+
+    private inner class Session(val type: String, val epoch: Int) : NsdManager.DiscoveryListener {
+        private fun active(): Boolean = started && epoch == generation
+
         override fun onDiscoveryStarted(regType: String) {
+            if (!active()) return
             WizardLogger.i("AdbNsd", "开始发现 $regType")
         }
 
         override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-            enqueueResolve(type, serviceInfo)
+            if (!active()) return
+            enqueueResolve(ResolveItem(type, serviceInfo))
         }
 
         override fun onServiceLost(serviceInfo: NsdServiceInfo) {
             val lostName = serviceInfo.serviceName
             handler.post {
+                if (!active()) return@post
                 when (type) {
                     TYPE_PAIRING -> if (pairing != null && lostName == pairingName) { pairing = null; pairingName = ""; publish() }
                     TYPE_CONNECT -> if (connect != null && lostName == connectName) { connect = null; connectName = ""; publish() }
@@ -57,15 +67,18 @@ class AdbNsdDiscovery(
         }
 
         override fun onDiscoveryStopped(serviceType: String) {
+            if (!active()) return
             WizardLogger.i("AdbNsd", "停止发现 $serviceType")
         }
 
         override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+            if (!active()) return
             WizardLogger.w("AdbNsd", "启动 NSD 发现失败 $serviceType code=$errorCode")
             onError("系统服务发现启动失败（$errorCode），可手动填写端口")
         }
 
         override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+            if (!active()) return
             WizardLogger.w("AdbNsd", "停止 NSD 发现失败 $serviceType code=$errorCode")
         }
     }
@@ -82,6 +95,7 @@ class AdbNsdDiscovery(
                 return@post
             }
             started = true
+            generation++
             pairing = null
             connect = null
             pairingName = ""
@@ -97,8 +111,9 @@ class AdbNsdDiscovery(
             } catch (_: Exception) {
             }
             sessions.clear()
+            val epoch = generation
             for (type in listOf(TYPE_PAIRING, TYPE_CONNECT)) {
-                val session = Session(type)
+                val session = Session(type, epoch)
                 sessions += session
                 try {
                     manager.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, session)
@@ -115,6 +130,7 @@ class AdbNsdDiscovery(
         handler.post {
             if (!started) return@post
             started = false
+            generation++
             val manager = nsd
             for (s in sessions.toList()) {
                 try { manager?.stopServiceDiscovery(s) } catch (_: Exception) {}
@@ -131,8 +147,9 @@ class AdbNsdDiscovery(
         }
     }
 
-    private fun enqueueResolve(type: String, info: NsdServiceInfo) {
-        resolveQueue.addLast(type to info)
+    private fun enqueueResolve(item: ResolveItem) {
+        if (!started) return
+        resolveQueue.addLast(item)
         drainResolveQueue()
     }
 
@@ -145,16 +162,32 @@ class AdbNsdDiscovery(
             resolving = false
             return
         }
+        val epoch = generation
         try {
-            manager.resolveService(next.second, object : NsdManager.ResolveListener {
+            manager.resolveService(next.info, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    if (epoch != generation) {
+                        resolving = false
+                        drainResolveQueue()
+                        return
+                    }
                     resolving = false
+                    // 服务刚变化时单次 resolve 失败很常见：短暂退避后重试，最多 2 次；
+                    // 自动重连拿到新端口前不必等下一次 NSD found 广播。
+                    if (next.attempt < MAX_RESOLVE_RETRIES) {
+                        val retry = ResolveItem(next.type, next.info, next.attempt + 1)
+                        handler.postDelayed({
+                            if (started && epoch == generation) enqueueResolve(retry)
+                        }, RESOLVE_RETRY_DELAY_MS)
+                    }
                     drainResolveQueue()
                 }
 
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                     resolving = false
-                    handleResolved(next.first, serviceInfo)
+                    if (started && epoch == generation) {
+                        handleResolved(next.type, serviceInfo)
+                    }
                     drainResolveQueue()
                 }
             })
@@ -269,5 +302,7 @@ class AdbNsdDiscovery(
     companion object {
         const val TYPE_PAIRING = "_adb-tls-pairing._tcp."
         const val TYPE_CONNECT = "_adb-tls-connect._tcp."
+        private const val MAX_RESOLVE_RETRIES = 2
+        private const val RESOLVE_RETRY_DELAY_MS = 450L
     }
 }

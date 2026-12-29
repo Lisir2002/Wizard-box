@@ -60,6 +60,9 @@ object UiHierarchyParser {
 
     private data class RawNode(val depth: Int, val attrs: Map<String, String>)
 
+    /** 本应用包名：悬浮小窗等自身窗口节点不进入 UI 树，避免模型把悬浮窗内容当成目标界面。 */
+    const val SELF_PACKAGE = "com.wizard.wmb"
+
     fun parse(xml: String, maxNodes: Int = DEFAULT_MAX_NODES): UiSnapshot? {
         if (xml.isBlank()) return null
         val start = xml.indexOf("<hierarchy")
@@ -122,6 +125,8 @@ object UiHierarchyParser {
         val meaningful = ArrayList<UiNode>(rawNodes.size)
         for (raw in rawNodes) {
             val attrs = raw.attrs
+            val packageName = attrs["package"].orEmpty()
+            if (packageName == SELF_PACKAGE) continue
             val bounds = parseBounds(attrs["bounds"]) ?: continue
             if (bounds.isEmpty) continue
             val className = attrs["class"].orEmpty()
@@ -152,7 +157,7 @@ object UiHierarchyParser {
                 text = safeText,
                 contentDesc = contentDesc,
                 resourceId = resourceId,
-                packageName = attrs["package"].orEmpty(),
+                packageName = packageName,
                 bounds = bounds,
                 clickable = clickable,
                 longClickable = longClickable,

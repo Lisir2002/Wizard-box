@@ -274,4 +274,33 @@ class AdbScreenProtocolTest {
         )!!
         assertTrue(UiHierarchyParser.isSparse(sparse))
     }
+
+    @Test
+    fun `UI 树过滤本应用悬浮窗并保持索引连续`() {
+        val xml = """
+            <hierarchy rotation="0">
+              <node index="0" text="微信" resource-id="com.tencent.mm:id/title" class="android.widget.TextView" package="com.tencent.mm" content-desc="" clickable="false" bounds="[0,100][1080,220]" />
+              <node index="1" text="聊天" resource-id="com.tencent.mm:id/chat" class="android.widget.FrameLayout" package="com.tencent.mm" content-desc="" clickable="true" bounds="[0,220][1080,1200]" />
+              <node index="2" text="悬浮小窗副本" resource-id="com.wizard.wmb:id/overlay" class="android.widget.TextView" package="com.wizard.wmb" content-desc="" clickable="true" bounds="[80,400][900,800]" />
+              <node index="3" text="发送" resource-id="com.tencent.mm:id/send" class="android.widget.Button" package="com.tencent.mm" content-desc="发送消息" clickable="true" bounds="[900,2000][1060,2160]" />
+            </hierarchy>
+        """.trimIndent()
+        val snap = UiHierarchyParser.parse(xml)!!
+        assertEquals(3, snap.nodes.size)
+        assertTrue(snap.nodes.none { it.packageName == UiHierarchyParser.SELF_PACKAGE })
+        assertEquals(listOf(0, 1, 2), snap.nodes.map { it.index })
+        assertEquals("微信", snap.nodes[0].text)
+        assertEquals("发送", snap.nodes[2].text)
+        val found = UiHierarchyParser.lookup(snap, "悬浮小窗副本")
+        assertTrue(found is UiLookupResult.NotFound)
+
+        val onlySelf = """
+            <hierarchy rotation="0">
+              <node index="0" text="悬浮小窗" class="android.widget.TextView" package="com.wizard.wmb" clickable="true" bounds="[0,0][300,200]" />
+            </hierarchy>
+        """.trimIndent()
+        val selfSnap = UiHierarchyParser.parse(onlySelf)
+        assertNotNull(selfSnap)
+        assertTrue(selfSnap!!.nodes.isEmpty())
+    }
 }

@@ -89,7 +89,9 @@ internal fun PermissionsScreen(onBack: () -> Unit) {
                     color = LocalTokens.current.textSecondary,
                 )
                 Text(
-                    text = "必须权限 3 项 · 可选权限 2 项 · 其他系统权限 2 项",
+                    text = "必须权限 ${items.count { it.tier == PermissionTier.Required }} 项 · " +
+                        "可选权限 ${items.count { it.tier == PermissionTier.Optional }} 项 · " +
+                        "其他系统权限 ${items.count { it.tier == PermissionTier.Other }} 项",
                     style = WizardType.caption,
                     color = LocalTokens.current.textTertiary,
                 )
@@ -218,7 +220,7 @@ private val PermissionsHelp = HelpContent(
         ),
         HelpSection(
             heading = "可选权限",
-            body = "通知用于在通知栏显示连接状态；安装应用更新仅在应用内下载更新后交给系统安装器时使用。两项都可以拒绝，不影响核心功能。",
+            body = "通知用于在通知栏显示连接状态；安装应用更新仅在应用内下载更新后交给系统安装器时使用；悬浮对话小窗用于在屏幕自动化会话期间退出应用后继续查看对话流与工具进度，只在屏幕会话期间出现，不读取其他应用内容。三项都可以拒绝，不影响核心功能。",
         ),
         HelpSection(
             heading = "其他权限",
