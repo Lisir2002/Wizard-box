@@ -162,6 +162,9 @@ object AdbProtocol {
      */
     const val GUEST_PRELUDE: String =
         "mkdir -p /root/.adb && chmod 700 /root/.adb 2>/dev/null; " +
+            "if [ -d /data/private/adb ] && ! grep -q ' /root/.adb ' /proc/mounts 2>/dev/null; then " +
+            "[ -s /data/private/adb/adbkey ] || cp -an /root/.adb/adbkey /data/private/adb/ 2>/dev/null || true; " +
+            "mount -o bind /data/private/adb /root/.adb 2>/dev/null || true; fi; " +
             "if [ -d /root/.android ] && [ ! -L /root/.android ]; then " +
             "cp -an /root/.android/. /root/.adb/ 2>/dev/null || true; rm -rf /root/.android; fi; " +
             "[ -e /root/.android ] || ln -s /root/.adb /root/.android; " +
@@ -202,7 +205,60 @@ object AdbProtocol {
     fun killServerCommand(): String = shellCommand("kill-server")
 
     fun forgetKeysCommand(): String =
-        "rm -f /root/.adb/adbkey /root/.adb/adbkey.pub /root/.adb/adb_usb.ini /root/.android/adbkey /root/.android/adbkey.pub"
+        GUEST_PRELUDE +
+            "rm -f /root/.adb/adbkey /root/.adb/adbkey.pub /root/.adb/adbkey.wmb_tmp /root/.adb/adb_usb.ini " +
+            "/root/.android/adbkey /root/.android/adbkey.pub; sync 2>/dev/null || true; true"
+
+    /** 读取 guest 内已持久化的 adb 私钥（Base64 传输，仅用于宿主私有备份，不打印/不落日志）。 */
+    fun adbKeyExportCommand(): String =
+        GUEST_PRELUDE +
+            "f=/root/.adb/adbkey; " +
+            "if [ -s \"\$f\" ]; then echo __WMB_ADBKEY_BEGIN__; base64 \"\$f\"; echo; echo __WMB_ADBKEY_END__; " +
+            "else echo __WMB_ADBKEY_MISSING__; fi; sync 2>/dev/null || true; true"
+
+    /** 把当前 ADB 密钥写入数据盘并落盘，避免应用进程被杀导致刚配对的密钥未刷盘。 */
+    fun adbKeySyncCommand(): String = GUEST_PRELUDE + "sync 2>/dev/null || true; true"
+
+    /** 把宿主私有备份的 ADB 私钥恢复到 guest 的持久化密钥目录并落盘。 */
+    fun adbKeyRestoreCommand(base64Key: String): String {
+        val clean = base64Key.filterNot { it.isWhitespace() }
+        require(clean.isNotEmpty() && clean.length <= 64_000 && SAFE_BASE64.matches(clean)) { "非法的 ADB 密钥数据" }
+        return GUEST_PRELUDE +
+            "umask 077; " +
+            "printf '%s' " + shellQuote(clean) + " | base64 -d > /root/.adb/adbkey.wmb_tmp && " +
+            "chmod 600 /root/.adb/adbkey.wmb_tmp && mv -f /root/.adb/adbkey.wmb_tmp /root/.adb/adbkey && " +
+            "rm -f /root/.adb/adbkey.pub && sync 2>/dev/null; " +
+            "if [ -s /root/.adb/adbkey ]; then echo __WMB_ADBKEY_RESTORED__; " +
+            "else rm -f /root/.adb/adbkey.wmb_tmp; echo __WMB_ADBKEY_RESTORE_FAILED__; exit 1; fi"
+    }
+
+    /**
+     * 从 adbKeyExportCommand 的输出里解析出 adb 私钥原始字节。
+     * 密钥必须包含 PRIVATE KEY 头且长度合法，避免把错误输出或截断内容当成有效密钥备份。
+     */
+    fun parseExportedAdbKey(output: String): ByteArray? {
+        val begin = "__WMB_ADBKEY_BEGIN__"
+        val end = "__WMB_ADBKEY_END__"
+        val start = output.indexOf(begin)
+        if (start < 0) return null
+        val bodyStart = start + begin.length
+        val stop = output.indexOf(end, bodyStart)
+        if (stop < 0) return null
+        val base64 = output.substring(bodyStart, stop).filterNot { it.isWhitespace() }
+        if (base64.isEmpty() || base64.length > 64_000 || !SAFE_BASE64.matches(base64)) return null
+        val bytes = runCatching { java.util.Base64.getDecoder().decode(base64) }.getOrNull() ?: return null
+        if (bytes.size < 200 || bytes.size > 32_768) return null
+        val text = String(bytes, Charsets.US_ASCII)
+        if (!text.contains("PRIVATE KEY")) return null
+        return bytes
+    }
+
+    /** adb connect 输出是否明确表示手机拒绝了本机密钥（配对授权已失效，重试无法恢复）。 */
+    fun connectAuthRejected(output: String): Boolean {
+        val s = output.lowercase()
+        return s.contains("failed to authenticate") || s.contains("authentication failed") ||
+            s.contains("unauthorized")
+    }
 
     const val INFO_SHELL_COMMAND: String =
         "echo __WMB_PROPS__; getprop; " +

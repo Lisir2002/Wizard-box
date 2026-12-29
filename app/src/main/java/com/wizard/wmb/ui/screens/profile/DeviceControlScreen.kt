@@ -66,6 +66,7 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
     var pairPort by rememberSaveable { mutableStateOf("") }
     var connectPort by rememberSaveable { mutableStateOf("") }
     var confirmForget by remember { mutableStateOf(false) }
+    var showPairing by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(manager) {
         manager.onPageOpened()
@@ -172,9 +173,9 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
                     Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
                         Text(
                             text = if (state.connectEndpoint != null) {
-                                "已发现本机无线调试端口：${state.connectEndpoint!!.address}"
+                                "已发现本机无线调试端口：${state.connectEndpoint!!.address}，正在自动重连。"
                             } else {
-                                "已配对过本机，但暂未发现调试端口。请确认系统无线调试已开启，并保持本页停留 1–2 秒。"
+                                "已保存配对授权，应用启动后会自动发现并重连；当前暂未发现调试端口。请确认系统「无线调试」已开启，应用会自动重试，无需重新输入配对码。"
                             },
                             style = WizardType.footnote,
                             color = t.textSecondary,
@@ -206,11 +207,18 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
                                 enabled = !state.busy,
                             )
                         }
+                        Spacer(modifier = Modifier.height(WizardSpace.sm))
+                        WizardButton(
+                            text = if (showPairing) "收起配对码配对" else "重新配对（仅密钥失效时）",
+                            style = WizardButtonStyle.Outline,
+                            onClick = { showPairing = !showPairing },
+                            enabled = !state.busy,
+                        )
                     }
                 }
             }
 
-            if (!state.connected) {
+            if (!state.connected && (!state.paired || showPairing)) {
                 Spacer(modifier = Modifier.height(WizardSpace.lg))
                 SectionTitle(text = "配对码配对")
                 Spacer(modifier = Modifier.height(WizardSpace.xs))
@@ -290,7 +298,7 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
         WizardCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
                 Text(
-                    "本机 ADB 密钥保存在应用私有数据盘中，不离开应用目录。配对一次后无需重复输入配对码；重启手机或切换网络后，系统通常会自动关闭无线调试，重新开启后本应用会自动尝试重连。",
+                    "本机 ADB 密钥保存在应用私有数据盘，并在应用私有目录保留一份备份，不离开应用目录。配对一次后无需重复输入配对码；重启应用会自动发现并重连已配对设备。仅在清除授权、在手机无线调试页取消本机配对或系统撤销调试授权时，才需要重新配对。",
                     style = WizardType.footnote,
                     color = t.textTertiary,
                 )
@@ -523,6 +531,7 @@ private fun ConnectionCard(
                     text = when {
                         state.connected -> "已连接"
                         state.busy -> state.action ?: "处理中…"
+                        state.paired -> "已配对，等待自动重连"
                         else -> "未连接"
                     },
                     style = WizardType.bodyStrong,
@@ -539,6 +548,8 @@ private fun ConnectionCard(
             Text(
                 text = if (state.connected) {
                     "仅连接当前手机的本机无线调试服务；模型可通过 device 工具读取连接状态与设备信息。"
+                } else if (state.paired) {
+                    "已保存本机配对授权，应用启动或页面重新打开时会自动发现并重连；请确认系统「无线调试」已开启，无需重新配对。"
                 } else {
                     "只支持本机无线调试（Android 11+），不会连接局域网中的其他设备。请先在系统「开发者选项 → 无线调试」中开启并配对。"
                 },
@@ -653,7 +664,7 @@ private val DeviceControlHelp = HelpContent(
         ),
         HelpSection(
             heading = "屏幕授权与双档权限",
-            body = "模型第一次查看或操作屏幕时会在聊天页弹窗由你确认：仅查看档允许获取画面流与 UI 树；可操作档额外允许点击、滑动、长按、按键与输入文本（中文等任意文本使用应用内置输入法，不依赖第三方输入法）。在已有仅查看权限下尝试操作会再次请求升级确认。授权只在当前对话内有效，可随时从聊天顶部横幅、本页或通知栏停止；停止生成、断开连接、关闭设备控制开关或重启应用后自动失效。",
+            body = "模型第一次查看或操作屏幕时会在聊天页弹窗由你确认：仅查看档允许获取画面流与 UI 树；可操作档额外允许点击、滑动、长按、按键与输入文本（中文等任意文本使用应用内置输入法，不依赖第三方输入法）。在已有仅查看权限下尝试操作会再次请求升级确认。屏幕授权只在当前对话内有效，可随时从聊天顶部横幅、本页或通知栏停止；停止生成、断开连接、关闭设备控制开关或重启应用后屏幕授权自动失效（无线调试的设备配对授权仍然保留并会自动重连）。",
         ),
         HelpSection(
             heading = "画面流采样方式",
@@ -669,7 +680,7 @@ private val DeviceControlHelp = HelpContent(
         ),
         HelpSection(
             heading = "配对与通知栏输入",
-            body = "Android 11 及以上支持无线调试配对。在系统无线调试页打开配对码对话框后，可以直接在通知栏的配对通知里输入 6 位配对码完成配对（需通知权限）；也可以回到本页输入。配对一次后密钥保存在应用私有数据盘，重启手机或切换网络后系统通常会关闭无线调试，重新开启后应用可自动重连；清除授权会删除本机 ADB 密钥并要求重新配对。",
+            body = "Android 11 及以上支持无线调试配对。在系统无线调试页打开配对码对话框后，可以直接在通知栏的配对通知里输入 6 位配对码完成配对（需通知权限）；也可以回到本页输入。配对一次后密钥保存在应用私有数据盘，同时在应用私有目录保留备份，应用进程重启后会自动发现并重连，不需要再次输入配对码；只有在手机端取消本机配对、系统撤销调试授权或在本页清除授权时才需要重新配对。",
         ),
         HelpSection(
             heading = "截屏与操作限制",

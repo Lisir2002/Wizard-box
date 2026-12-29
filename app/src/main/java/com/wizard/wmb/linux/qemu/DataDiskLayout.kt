@@ -145,7 +145,7 @@ while read -r _dev mp _rest; do
   seen="${'$'}seen${'$'}mp "
 done < /proc/mounts
 missing=""
-for mp in /var/lib/wizard /var/lib/mysql /var/lib/postgresql /var/www /etc/nginx /etc/php83 /etc/php85; do
+for mp in /var/lib/wizard /root/.adb /var/lib/mysql /var/lib/postgresql /var/www /etc/nginx /etc/php83 /etc/php85; do
   if [ ! -d "${'$'}mp" ]; then
     missing="${'$'}missing ${'$'}mp"
   else
