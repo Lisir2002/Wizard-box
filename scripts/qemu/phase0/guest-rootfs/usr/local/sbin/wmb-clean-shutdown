@@ -37,7 +37,7 @@ done
 FAILED=""
 # 先卸载数据盘上的 bind 挂载（顺序从业务目录到根 /data）。
 for mp in \
-    /var/lib/wizard /var/lib/mysql /var/lib/postgresql /var/www \
+    /root/.adb /var/lib/wizard /var/lib/mysql /var/lib/postgresql /var/www \
     /etc/nginx /etc/php83 /etc/php85 /etc/mysql /var/cache/apk /etc/apk/world; do
     is_mounted "$mp" || continue
     if ! umount "$mp" 2>/dev/null; then

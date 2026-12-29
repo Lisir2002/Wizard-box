@@ -44,6 +44,9 @@ class WizardApp : Application() {
         // 应用进程启动后自动拉起 QEMU 虚拟机：系统镜像已安装时后台开机并初始化内置记忆库；
         // 未安装时只刷新状态，等待用户在「Linux 环境」页点击下载。
         runCatching { container.repository.linuxRuntime.onAppStarted() }
+        // 设备控制已开启且配对过时，后台沿用已保存密钥自动发现并重连无线调试，不弹配对码、
+        // 不要求用户每次重启应用都重新配对。
+        runCatching { container.repository.adbDeviceManager.onAppStarted() }
         // 回到前台时刷新后台任务保活状态（QEMU 单一引擎下该入口为兼容保留的空操作）
         registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: android.app.Activity) {

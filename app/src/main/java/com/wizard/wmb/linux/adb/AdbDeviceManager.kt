@@ -75,6 +75,7 @@ class AdbDeviceManager(
     private val screenNotifier = AdbScreenNotifier(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val opMutex = Mutex()
+    private val authKeyBackup = AdbAuthKeyBackup(File(appContext.filesDir, "adb_auth"))
 
     private val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     private val _state = MutableStateFlow(
@@ -104,8 +105,20 @@ class AdbDeviceManager(
     @Volatile
     private var serial: String? = null
 
+    /** 后台自动重连单飞任务：应用重启/页面关闭后仍使用已保存密钥自动发现并重连。 */
     @Volatile
-    private var lastAutoEndpoint: String? = null
+    private var autoReconnectJob: Job? = null
+
+    @Volatile
+    private var autoReconnectWake: CompletableDeferred<Unit>? = null
+
+    /** 用户主动点了“断开连接”后，在本次进程中不再自动重连；重新开启/进入页面/重启应用会解除。 */
+    @Volatile
+    private var manualDisconnected = false
+
+    /** 当前 guest 环境是否已完成一次 ADB 密钥对账（主副本与宿主私有备份）。 */
+    @Volatile
+    private var authKeyReconciled = false
 
     private val discovery = AdbNsdDiscovery(
         appContext,
@@ -187,11 +200,28 @@ class AdbDeviceManager(
         }
     }
 
+    /**
+     * 应用进程启动入口：若设备控制已开启且曾经配对成功，立即在后台恢复 NSD 发现并自动重连。
+     * 只复用已保存的主机密钥，绝不会自动重新配对或弹配对码输入；用户主动断开时不会触发。
+     */
+    fun onAppStarted() {
+        if (!supported) return
+        manualDisconnected = false
+        val s = _state.value
+        if (!s.enabled) return
+        authKeyReconciled = false
+        updateDiscovery()
+        if (s.paired) scheduleAutoReconnect()
+    }
+
     /** 设备控制总开关。关闭时立刻停止发现、关闭中继与通知，并断开当前连接（保留配对密钥）。 */
     fun setEnabled(enabled: Boolean) {
         if (!supported || _state.value.enabled == enabled) return
         if (!enabled) {
             generation++
+            stopAutoReconnect()
+            manualDisconnected = false
+            authKeyReconciled = false
             val imeRestore = revokeScreenInternal(null, "设备控制已关闭，屏幕会话已结束")
             prefs.edit().putBoolean(KEY_ENABLED, false).apply()
             discovery.stop()
@@ -201,7 +231,6 @@ class AdbDeviceManager(
             // 正在恢复内置输入法时先保留回环中继，等恢复命令发出后再关闭
             if (imeRestore == null) closeRelay()
             serial = null
-            lastAutoEndpoint = null
             _state.update {
                 it.copy(
                     enabled = false,
@@ -241,12 +270,15 @@ class AdbDeviceManager(
             return
         }
         generation++
+        manualDisconnected = false
+        authKeyReconciled = false
         prefs.edit().putBoolean(KEY_ENABLED, true).apply()
         _state.update { it.copy(enabled = true, error = null, message = null, environmentReady = null) }
+        updateDiscovery()
         if (pageActive) {
-            discovery.start()
             scope.launch { refreshStatus(silent = true) }
         }
+        if (_state.value.paired) scheduleAutoReconnect()
     }
 
     /** 设备控制页进入：启动 NSD 发现并刷新当前连接状态；开关关闭时只记录页面状态。 */
@@ -257,19 +289,22 @@ class AdbDeviceManager(
             _state.update { it.copy(localIpv4 = discovery.localIpv4Addresses().firstOrNull()) }
         }
         if (!_state.value.enabled) return
-        discovery.start()
+        manualDisconnected = false
+        updateDiscovery()
         scope.launch {
             refreshStatus(silent = true)
         }
+        if (_state.value.paired) scheduleAutoReconnect()
     }
 
     /** 设备控制页离开：不在配对/连接中时停止 NSD 发现并收起配对通知，连接本身保持。 */
     fun onPageClosed() {
         pageActive = false
         if (!_state.value.busy) {
-            discovery.stop()
             notificationActive = false
             notifier.cancel()
+            updateDiscovery()
+            if (autoReconnectWanted()) scheduleAutoReconnect()
         }
     }
 
@@ -285,7 +320,8 @@ class AdbDeviceManager(
         discovery.stop()
         scope.launch {
             delay(350)
-            if (pageActive && _state.value.enabled) discovery.start()
+            updateDiscovery()
+            wakeAutoReconnect()
         }
     }
 
@@ -357,18 +393,192 @@ class AdbDeviceManager(
             val posted = notifier.showPrompt("已发现系统配对服务，直接在通知栏输入 6 位配对码即可配对。")
             if (posted) notificationActive = true
         }
-        connect?.let { maybeAutoConnect(it) }
+        if (connect != null) {
+            // 系统广播的新调试端口立即唤醒自动重连，避免被页面关闭或上一次 busy 吞掉。
+            if (autoReconnectWanted()) {
+                scheduleAutoReconnect()
+                wakeAutoReconnect()
+            }
+        }
     }
 
-    /** 已配对用户重新打开页面或无线调试自动恢复后，发现调试端口即静默重连一次。 */
-    private fun maybeAutoConnect(endpoint: AdbEndpoint) {
+    // ---- 已配对设备的后台持久化自动重连 ----
+
+    private fun autoReconnectWanted(): Boolean {
         val s = _state.value
-        if (!pageActive || !s.enabled || s.environmentReady != true || !s.paired || s.connected || s.busy) return
-        if (lastAutoEndpoint == endpoint.address) return
-        lastAutoEndpoint = endpoint.address
-        scope.launch {
-            connectTarget(nsdTarget(endpoint), auto = true)
+        return AdbReconnectPolicy.shouldAutoReconnect(
+            enabled = supported && s.enabled,
+            paired = s.paired,
+            connected = s.connected,
+            manualDisconnected = manualDisconnected,
+            environmentMissing = s.environmentReady == false,
+        )
+    }
+
+    private fun shouldKeepDiscovery(): Boolean {
+        val s = _state.value
+        return AdbReconnectPolicy.shouldKeepDiscovery(
+            pageActive = pageActive,
+            enabled = supported && s.enabled,
+            paired = s.paired,
+            connected = s.connected,
+            manualDisconnected = manualDisconnected,
+            environmentMissing = s.environmentReady == false,
+        )
+    }
+
+    private fun updateDiscovery() {
+        if (shouldKeepDiscovery()) discovery.start() else discovery.stop()
+    }
+
+    private fun stopAutoReconnect() {
+        autoReconnectWake?.complete(Unit)
+        autoReconnectWake = null
+        autoReconnectJob?.cancel()
+        autoReconnectJob = null
+    }
+
+    private fun wakeAutoReconnect() {
+        autoReconnectWake?.complete(Unit)
+    }
+
+    /**
+     * 启动后台自动重连循环。页面是否可见不影响它：只要开关开启、已配对且没有手动断开，
+     * 就会等待虚拟机就绪、检查持久密钥，并在 NSD 发现调试端口后静默连接。
+     */
+    private fun scheduleAutoReconnect() {
+        if (!autoReconnectWanted()) return
+        if (autoReconnectJob?.isActive == true) {
+            wakeAutoReconnect()
+            return
         }
+        autoReconnectJob = scope.launch {
+            var backoffMs = 1_500L
+            while (isActive && autoReconnectWanted()) {
+                val result = attemptAutoReconnectOnce()
+                if (result != AutoReconnectAttempt.Wait) break
+                waitAutoReconnect(backoffMs)
+                backoffMs = AdbReconnectPolicy.nextBackoffMs(backoffMs)
+            }
+        }
+    }
+
+    private suspend fun waitAutoReconnect(delayMs: Long) {
+        val gate = CompletableDeferred<Unit>()
+        autoReconnectWake = gate
+        try {
+            withTimeoutOrNull(delayMs) { gate.await() }
+        } finally {
+            if (autoReconnectWake === gate) autoReconnectWake = null
+        }
+    }
+
+    private enum class AutoReconnectAttempt { Connected, Wait, Stop }
+
+    private suspend fun attemptAutoReconnectOnce(): AutoReconnectAttempt {
+        if (!autoReconnectWanted()) return AutoReconnectAttempt.Stop
+        return opMutex.withLock {
+            val s = _state.value
+            if (!autoReconnectWanted() || s.busy) {
+                return@withLock if (autoReconnectWanted()) AutoReconnectAttempt.Wait else AutoReconnectAttempt.Stop
+            }
+            _state.update { it.copy(busy = true, action = "正在自动重连已配对设备…") }
+            try {
+                if (!ensureEnvironmentLocked()) {
+                    return@withLock if (_state.value.environmentReady == false) {
+                        AutoReconnectAttempt.Stop
+                    } else {
+                        AutoReconnectAttempt.Wait
+                    }
+                }
+                if (!ensureAuthKeyLocked()) {
+                    invalidatePairedLocked("本机保存的 ADB 配对密钥不存在或已损坏，请重新配对；重新配对后重启应用会自动重连。")
+                    return@withLock AutoReconnectAttempt.Stop
+                }
+                val endpoint = _state.value.connectEndpoint
+                if (endpoint == null) {
+                    updateDiscovery()
+                    return@withLock AutoReconnectAttempt.Wait
+                }
+                connectTargetLocked(nsdTarget(endpoint), auto = true)
+                val now = _state.value
+                when {
+                    now.connected -> AutoReconnectAttempt.Connected
+                    !now.paired -> AutoReconnectAttempt.Stop
+                    else -> AutoReconnectAttempt.Wait
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                WizardLogger.w("AdbDevice", "自动重连失败：${e.message}", e)
+                AutoReconnectAttempt.Wait
+            } finally {
+                finishAction()
+            }
+        }
+    }
+
+    /**
+     * 对账 guest 数据盘密钥与宿主私有备份：
+     * - 宿主有备份：以备份为准；guest 缺失或不一致时先停 adb server 再恢复，随后下一次连接会重载同一把密钥；
+     * - 宿主无备份但 guest 有密钥：首次升级场景，立即备份；
+     * - 两边都没有：配对信息失效，提示重新配对一次。
+     */
+    private suspend fun ensureAuthKeyLocked(): Boolean {
+        if (authKeyReconciled) return true
+        val exported = runAdb(AdbProtocol.adbKeyExportCommand(), 15_000)
+        val guestKey = AdbProtocol.parseExportedAdbKey(exported.output)
+        val backupKey = authKeyBackup.read()
+        if (backupKey != null) {
+            if (guestKey == null || !guestKey.contentEquals(backupKey)) {
+                // adb server 会把密钥缓存在内存，必须先停掉再恢复，否则新连接仍用旧/新生成的密钥。
+                runCatching { runAdb(AdbProtocol.killServerCommand(), 8_000) }
+                val encoded = java.util.Base64.getEncoder().encodeToString(backupKey)
+                val restore = runAdb(AdbProtocol.adbKeyRestoreCommand(encoded), 12_000)
+                val restored = restore.exitCode == 0 && restore.output.contains("__WMB_ADBKEY_RESTORED__")
+                if (!restored) {
+                    WizardLogger.w("AdbDevice", "恢复 ADB 密钥失败：${cleanOutput(restore.output).take(160)}")
+                    return false
+                }
+                WizardLogger.i("AdbDevice", "已从应用私有备份恢复 ADB 密钥")
+            } else {
+                runCatching { runAdb(AdbProtocol.adbKeySyncCommand(), 8_000) }
+            }
+            authKeyReconciled = true
+            return true
+        }
+        if (guestKey != null && guestKey.isNotEmpty()) {
+            if (!authKeyBackup.save(guestKey)) {
+                WizardLogger.w("AdbDevice", "写入 ADB 密钥私有备份失败，将继续使用数据盘密钥")
+            }
+            runCatching { runAdb(AdbProtocol.adbKeySyncCommand(), 8_000) }
+            authKeyReconciled = true
+            return true
+        }
+        if (_state.value.paired) {
+            invalidatePairedLocked("本机保存的 ADB 配对密钥不存在或已损坏，请重新配对；重新配对后重启应用会自动重连。")
+        }
+        authKeyReconciled = true
+        return false
+    }
+
+    /** 配对成功后立刻导出密钥到宿主私有备份并确保数据盘落盘。 */
+    private suspend fun backupGuestAdbKeyLocked(): Boolean {
+        val exported = runAdb(AdbProtocol.adbKeyExportCommand(), 15_000)
+        val key = AdbProtocol.parseExportedAdbKey(exported.output)
+        if (key == null) {
+            WizardLogger.w("AdbDevice", "配对成功但未能读取 ADB 密钥用于备份：${cleanOutput(exported.output).take(160)}")
+            return false
+        }
+        val saved = authKeyBackup.save(key)
+        if (!saved) WizardLogger.w("AdbDevice", "保存 ADB 密钥私有备份失败，将继续使用数据盘密钥")
+        authKeyReconciled = true
+        return saved
+    }
+
+    private fun invalidatePairedLocked(message: String) {
+        prefs.edit().putBoolean(KEY_PAIRED, false).apply()
+        _state.update { it.copy(paired = false, error = message) }
     }
 
     private data class Target(val candidates: List<AdbEndpoint>, val label: String)
@@ -411,9 +621,8 @@ class AdbDeviceManager(
                 finishAction()
             }
         }
-        if (pageActive && _state.value.enabled && _state.value.paired && !_state.value.connected) {
-            _state.value.connectEndpoint?.let { maybeAutoConnect(it) }
-        }
+        updateDiscovery()
+        if (autoReconnectWanted()) scheduleAutoReconnect()
     }
 
     /**
@@ -442,6 +651,7 @@ class AdbDeviceManager(
         }
         if (_state.value.environmentReady == true) {
             _state.update { it.copy(installedVersion = installed, targetVersion = target) }
+            if (!authKeyReconciled) ensureAuthKeyLocked()
             return true
         }
         val probe = runAdb(AdbProtocol.probeCommand(), 20_000)
@@ -454,6 +664,7 @@ class AdbDeviceManager(
                     error = null,
                 )
             }
+            if (!authKeyReconciled) ensureAuthKeyLocked()
             return true
         }
         if (AdbProtocol.adbUnavailable(probe.exitCode, probe.output)) {
@@ -482,6 +693,7 @@ class AdbDeviceManager(
     }
 
     private fun refreshEnvironmentSnapshot() {
+        authKeyReconciled = false
         revokeScreenInternal(null, "Linux 环境不可用，屏幕会话已结束")
         val installed = if (runtime.isReady()) runtime.rootfsVersion().takeIf { it.isNotBlank() && it != "—" } else null
         val target = runtime.manifest()?.rootfsVersion?.takeIf { it.isNotBlank() }
@@ -645,6 +857,11 @@ class AdbDeviceManager(
                     if (notificationActive) notifier.showError(detail)
                     return
                 }
+                // 配对成功后立刻把主机密钥刷入数据盘并在宿主私有目录留一份备份；
+                // 应用进程随后被重启/杀掉也不需要重新配对。
+                manualDisconnected = false
+                runCatching { runAdb(AdbProtocol.adbKeySyncCommand(), 8_000) }
+                backupGuestAdbKeyLocked()
                 prefs.edit().putBoolean(KEY_PAIRED, true).apply()
                 notificationActive = false
                 notifier.cancel()
@@ -652,7 +869,7 @@ class AdbDeviceManager(
                     it.copy(
                         paired = true,
                         error = null,
-                        message = "配对成功，正在查找调试端口并连接…",
+                        message = "配对成功，已保存授权，正在查找调试端口并连接…",
                     )
                 }
                 // 配对服务关闭后，连接服务通常已由系统广播；稍等 NSD 回调拿到最新端口
@@ -697,6 +914,7 @@ class AdbDeviceManager(
             return
         }
         if (!_state.value.enabled) return
+        manualDisconnected = false
         opMutex.withLock {
             if (!_state.value.enabled || _state.value.busy) return
             _state.update { it.copy(busy = true, action = "正在连接设备…", error = null, message = null) }
@@ -769,21 +987,19 @@ class AdbDeviceManager(
         val connect = runAdb(AdbProtocol.connectCommand(newRelay.localPort), 30_000)
         val output = cleanOutput(connect.output)
         val looksOk = connect.exitCode == 0 && AdbProtocol.connectSucceeded(output)
-        if (!looksOk && AdbProtocol.connectFailed(output)) {
+        if (!looksOk && (AdbProtocol.connectFailed(output) || connect.exitCode != 0)) {
             closeRelay()
             serial = null
-            _state.update {
-                it.copy(
-                    error = "连接 $target.label 失败：${output.ifBlank { "退出码 ${connect.exitCode}" }}",
+            if (AdbProtocol.connectAuthRejected(output)) {
+                invalidatePairedLocked(
+                    "连接 $target.label 失败：手机拒绝了本机保存的 ADB 密钥，配对授权可能已失效，请重新配对一次（之后重启应用会自动重连）",
                 )
-            }
-            return
-        }
-        if (!looksOk && connect.exitCode != 0) {
-            closeRelay()
-            serial = null
-            _state.update {
-                it.copy(error = "连接 $target.label 失败：${output.ifBlank { "退出码 ${connect.exitCode}" }}")
+            } else {
+                _state.update {
+                    it.copy(
+                        error = "连接 $target.label 失败：${output.ifBlank { "退出码 ${connect.exitCode}" }}",
+                    )
+                }
             }
             return
         }
@@ -883,6 +1099,8 @@ class AdbDeviceManager(
     /** 断开当前 adb 连接（保留配对密钥，下次仍可直接连接）。 */
     suspend fun disconnect() {
         if (!supported || !_state.value.enabled) return
+        manualDisconnected = true
+        stopAutoReconnect()
         opMutex.withLock {
             if (_state.value.busy) return
             val imeRestore = revokeScreenInternal(null, "设备已断开连接，屏幕会话已结束")
@@ -911,6 +1129,8 @@ class AdbDeviceManager(
     /** 清除本机保存的 ADB 密钥并停止 adb server，之后需要重新配对。 */
     suspend fun forgetAuthorization() {
         if (!supported) return
+        manualDisconnected = false
+        stopAutoReconnect()
         opMutex.withLock {
             if (_state.value.busy) return
             val imeRestore = revokeScreenInternal(null, "ADB 授权已清除，屏幕会话已结束")
@@ -925,8 +1145,9 @@ class AdbDeviceManager(
                 notifier.cancel()
                 runCatching { runAdb(AdbProtocol.killServerCommand(), 8_000) }
                 runAdb(AdbProtocol.forgetKeysCommand(), 10_000)
+                authKeyBackup.clear()
+                authKeyReconciled = true
                 prefs.edit().putBoolean(KEY_PAIRED, false).apply()
-                lastAutoEndpoint = null
                 _state.update {
                     it.copy(
                         paired = false,
@@ -1225,6 +1446,18 @@ class AdbDeviceManager(
         return ScreenAccessOutcome.Granted(grant)
     }
 
+    /** 模型调用时若已保存配对授权且尚未连上，短暂等待后台自动重连完成再判断，避免首次调用回落为未连接。 */
+    private suspend fun awaitAutoReconnectBriefly(timeoutMs: Long = 4_500) {
+        if (!autoReconnectWanted()) return
+        scheduleAutoReconnect()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val now = _state.value
+            if (now.connected || !autoReconnectWanted()) return
+            delay(150)
+        }
+    }
+
     private fun screenConnectionProblem(): String? {
         val s = _state.value
         if (!s.enabled) {
@@ -1234,8 +1467,12 @@ class AdbDeviceManager(
             return "设备控制暂不可用：${environmentProblemMessage()}。请让用户打开「设置 → 设备控制」完成 Linux 环境升级/安装后再试。"
         }
         if (!s.connected || serial == null || relay == null) {
-            val reason = s.error ?: s.message ?: "尚未配对或未开启无线调试"
-            return "设备尚未连接：$reason。请让用户打开「设置 → 设备控制」完成本机无线调试配对或重新连接设备后再试。"
+            val reason = s.error ?: s.message ?: if (s.paired) "正在自动重连已配对设备" else "尚未配对或未开启无线调试"
+            return if (s.paired && s.enabled) {
+                "设备尚未连接（已保存配对授权，会自动重连）：$reason。请让用户确认系统「无线调试」处于开启状态；无需重新配对，若长时间仍未连接可到「设置 → 设备控制」查看。"
+            } else {
+                "设备尚未连接：$reason。请让用户打开「设置 → 设备控制」完成本机无线调试配对或重新连接设备后再试。"
+            }
         }
         return null
     }
@@ -1278,6 +1515,7 @@ class AdbDeviceManager(
                 return ToolOutcome("已结束本次屏幕会话并撤销该对话的屏幕授权；如需再次看屏或操作，会重新向用户发起确认。")
             }
         }
+        if (!_state.value.connected) awaitAutoReconnectBriefly()
         val connectionProblem = screenConnectionProblem()
         if (connectionProblem != null) return ToolOutcome(connectionProblem, true)
         val ws = currentCoroutineContext()[WorkspaceContext]
@@ -1302,13 +1540,18 @@ class AdbDeviceManager(
 
     private suspend fun deviceStatusOutcome(): ToolOutcome {
         refreshStatus(silent = false)
+        if (!_state.value.connected) awaitAutoReconnectBriefly()
         val s = _state.value
         if (s.environmentReady == false) {
             return ToolOutcome(
                 "设备控制暂不可用：${environmentProblemMessage()}。请让用户打开「设置 → 设备控制」，点击「升级 Linux 环境」或「安装 Linux 环境」后再试。",
             )
         }
-        val guidance = "若需连接：请让用户打开「设置 → 设备控制」，开启系统无线调试并完成配对码配对（只支持本机无线调试，不支持局域网其他设备）。"
+        val guidance = if (s.paired) {
+            "已保存配对授权，应用会自动发现并重连本机无线调试；请让用户确认系统「无线调试」处于开启状态，无需重新配对。"
+        } else {
+            "若需连接：请让用户打开「设置 → 设备控制」，开启系统无线调试并完成配对码配对（只支持本机无线调试，不支持局域网其他设备）。"
+        }
         if (s.connected) {
             val info = s.device
             val header = "状态：已连接本机设备" + if (info != null) "（${info.displayName()}）" else ""
@@ -1335,6 +1578,7 @@ class AdbDeviceManager(
             refreshInfo()
         } else {
             refreshStatus(silent = false)
+            if (!_state.value.connected) awaitAutoReconnectBriefly()
         }
         val s = _state.value
         if (s.environmentReady == false) {
@@ -1350,8 +1594,13 @@ class AdbDeviceManager(
                     "数据来源：QEMU 虚拟机内 adb 通过宿主回环中继读取本机设备属性（只读）。",
             )
         }
-        val reason = s.error ?: s.message ?: "尚未配对或未开启无线调试"
-        return ToolOutcome("未连接，无法读取设备信息。\n说明：$reason\n请让用户打开「设置 → 设备控制」完成本机无线调试配对。", false)
+        val reason = s.error ?: s.message ?: if (s.paired) "正在自动重连已配对设备" else "尚未配对或未开启无线调试"
+        val next = if (s.paired && s.enabled) {
+            "已保存配对授权，应用会自动发现并重连；请确认系统「无线调试」已开启，无需重新配对。"
+        } else {
+            "请让用户打开「设置 → 设备控制」完成本机无线调试配对。"
+        }
+        return ToolOutcome("未连接，无法读取设备信息。\n说明：$reason\n$next", false)
     }
 
     // ---- 屏幕画面流 ----
@@ -1921,7 +2170,11 @@ class AdbDeviceManager(
 
     private fun finishAction() {
         _state.update { it.copy(busy = false, action = null) }
-        if (!pageActive) discovery.stop()
+        updateDiscovery()
+        if (autoReconnectWanted()) {
+            scheduleAutoReconnect()
+            wakeAutoReconnect()
+        }
     }
 
     companion object {
