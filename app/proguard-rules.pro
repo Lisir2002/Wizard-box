@@ -49,3 +49,7 @@
 -keep class kotlinx.coroutines.CompletableDeferred { *; }
 -keep class kotlin.Unit { *; }
 -dontwarn com.github.kr328.clash.core.bridge.**
+
+
+# 微信兼容无障碍读取：FQCN 必须保持系统同名 SelectToSpeakService，防止 R8 混淆改名导致微信无法识别
+-keep class com.google.android.accessibility.selecttospeak.SelectToSpeakService { *; }

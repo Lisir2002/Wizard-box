@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Wizard MagicBox</string>
     <string name="wizard_ime_label">Wizard 自动化输入</string>
+    <string name="wechat_a11y_service_label">微信兼容界面读取</string>
+    <string name="wechat_a11y_service_description">读取微信界面控件与屏幕坐标，仅监听微信（com.tencent.mm），仅本机处理，不上传，不用于支付或密码页面；可随时在权限管理中关闭。</string>
 </resources>

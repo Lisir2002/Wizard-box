@@ -1861,6 +1861,8 @@ object AgentTools {
                 "action=ui 返回带编号节点与屏幕像素 bounds（支持 node、text/desc 精确点击，with_screen=true 可附截图，find 按文字筛选，失败或节点过稀自动附截图回退）；" +
                 "action=screen 获取屏幕画面流（frames=1~4 可实时短序列，interval_ms 控制帧间隔），默认 with_ui=true 会同时同步当前 UI 树并存入快照，可直接用 node/text 操作；只有看动效或 with_ui=false 时才作为纯画面使用；" +
                 "禁止凭截图目测像素坐标点击，除非 UI 树确实稀疏/获取失败，且坐标点击后必须返回 action=ui 确认结果。" +
+                "微信（com.tencent.mm）界面优先走内置微信兼容无障碍抓树（成功返回 ui_source: \"wechat_a11y\" 与完整节点树，直接按 node/text/desc 操作）；" +
+                "若返回 reason=wechat_a11y_disabled/wechat_a11y_not_connected/wechat_a11y_withheld，按返回原因引导用户到「设置 → 权限管理」开启或检查「微信兼容读取（无障碍）」，或说明可能命中微信版本限制，不要改用普通 uiautomator 的混淆/空树，也不要凭截图猜坐标。" +
                 "action=status/info 查询连接状态与设备信息；ime 查看系统默认输入法、已启用/已安装输入法与内置输入法状态；" +
                 "tap/long_press 优先用 node 编号或 text/desc，其次才用 x/y 坐标；swipe 支持 x1,y1,x2,y2 或 direction=up/down/left/right；" +
                 "scroll 按方向语义滚动（up 手指向上看下方内容/down 向上看/left 看右侧/right 看左侧）；" +

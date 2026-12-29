@@ -126,6 +126,12 @@ data class AdbImeInfo(
     }.trim()
 }
 
+/** 系统无障碍设置读取结果（enabled_accessibility_services / accessibility_enabled）。 */
+data class AdbAccessibilitySettings(
+    val enabledServices: String?,
+    val accessibilityEnabled: Boolean,
+)
+
 object AdbProtocol {
     /** 这些命令中的主机与端口必须由受控解析产生，避免模型/用户输入拼进 shell。 */
     private val SAFE_HOST = Regex("^[A-Za-z0-9._:%\\[\\]-]+$")
@@ -493,6 +499,88 @@ object AdbProtocol {
     /** 解析 `am broadcast` 结果：内置接收器成功时 resultCode=1。 */
     fun parseBroadcastResult(output: String): Boolean =
         Regex("""result=(-?\d+)""").find(output)?.groupValues?.get(1)?.toIntOrNull() == 1
+
+    const val A11Y_SERVICES_MARKER = "__WMB_A11Y_SERVICES__"
+    const val A11Y_ENABLED_MARKER = "__WMB_A11Y_ENABLED__"
+
+    private fun accessibilitySettingsScript(
+        putServices: String?,
+        accessibilityEnabled: Boolean?,
+    ): String = buildString {
+        if (putServices != null) {
+            append("settings put secure enabled_accessibility_services ")
+            append(shellQuote(putServices))
+            append("; ")
+        }
+        if (accessibilityEnabled != null) {
+            append("settings put secure accessibility_enabled ")
+            append(if (accessibilityEnabled) "1" else "0")
+            append("; ")
+        }
+        append("echo ").append(A11Y_SERVICES_MARKER).append("; ")
+        append("settings get secure enabled_accessibility_services; ")
+        append("echo ").append(A11Y_ENABLED_MARKER).append("; ")
+        append("settings get secure accessibility_enabled")
+    }
+
+    fun accessibilitySettingsReadCommand(serial: String): String =
+        shellScriptCommand(serial, accessibilitySettingsScript(null, null))
+
+    /** 写入 enabled_accessibility_services；[accessibilityEnabled] 为 null 时不触碰该键，避免误关其他服务。 */
+    fun accessibilitySettingsWriteCommand(
+        serial: String,
+        enabledServices: String,
+        accessibilityEnabled: Boolean?,
+    ): String = shellScriptCommand(serial, accessibilitySettingsScript(enabledServices, accessibilityEnabled))
+
+    fun parseAccessibilitySettingsOutput(output: String): AdbAccessibilitySettings? {
+        val servicesIdx = output.indexOf(A11Y_SERVICES_MARKER)
+        val enabledIdx = output.indexOf(A11Y_ENABLED_MARKER)
+        if (servicesIdx < 0 || enabledIdx < 0 || enabledIdx <= servicesIdx) return null
+        fun firstValue(block: String): String? = block.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { line ->
+                line.isNotEmpty() &&
+                    !line.startsWith("* daemon") &&
+                    !line.startsWith("adb server version")
+            }
+        val servicesBlock = output.substring(servicesIdx + A11Y_SERVICES_MARKER.length, enabledIdx)
+        val enabledBlock = output.substring(enabledIdx + A11Y_ENABLED_MARKER.length)
+        val enabledRaw = firstValue(enabledBlock) ?: return null
+        val accessibilityEnabled = when (enabledRaw) {
+            "1" -> true
+            "0" -> false
+            else -> return null
+        }
+        val servicesRaw = firstValue(servicesBlock)
+        val enabledServices = servicesRaw?.takeUnless { it.isEmpty() || it.equals("null", ignoreCase = true) }
+        return AdbAccessibilitySettings(enabledServices, accessibilityEnabled)
+    }
+
+    const val FOREGROUND_PACKAGE_SCRIPT: String =
+        "dumpsys window 2>/dev/null | grep -e mCurrentFocus -e mFocusedApp | head -5; " +
+            "dumpsys activity activities 2>/dev/null | grep -e topResumedActivity -e mResumedActivity | head -5"
+
+    fun foregroundPackageCommand(serial: String): String =
+        shellScriptCommand(serial, FOREGROUND_PACKAGE_SCRIPT)
+
+    /** 从 dumpsys window/activity 的焦点/顶层 Activity 行解析前台包名；解析失败返回 null。 */
+    fun parseForegroundPackage(output: String): String? {
+        val pattern = Regex("""([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/""")
+        for (rawLine in output.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val relevant = line.contains("mCurrentFocus") ||
+                line.contains("mFocusedApp") ||
+                line.contains("topResumedActivity") ||
+                line.contains("mResumedActivity") ||
+                line.contains("mFocusedWindow")
+            if (!relevant) continue
+            val match = pattern.find(line) ?: continue
+            return match.groupValues[1]
+        }
+        return null
+    }
 
     fun parseDevices(output: String): List<AdbDeviceEntry> {
         val result = ArrayList<AdbDeviceEntry>()

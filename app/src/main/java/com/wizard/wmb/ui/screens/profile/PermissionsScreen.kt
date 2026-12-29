@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.launch
+import com.wizard.wmb.data.Repository
+import com.wizard.wmb.linux.adb.WechatA11yBridge
+import com.wizard.wmb.linux.adb.WechatA11ySettings
+import com.wizard.wmb.linux.adb.WechatA11yToggleResult
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.system.AppPermissions
 import com.wizard.wmb.system.PermissionId
@@ -41,6 +49,7 @@ import com.wizard.wmb.ui.components.SectionTitle
 import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
+import com.wizard.wmb.ui.components.WizardSwitch
 import com.wizard.wmb.ui.components.rememberPermissionRequester
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardSpace
@@ -51,11 +60,20 @@ import com.wizard.wmb.ui.theme.WizardType
  * 通知与安装更新走真实系统申请入口；从系统设置返回时通过生命周期自动刷新状态。
  */
 @Composable
-internal fun PermissionsScreen(onBack: () -> Unit) {
+internal fun PermissionsScreen(repo: Repository, onBack: () -> Unit) {
     val context = LocalContext.current
     var items by remember { mutableStateOf(AppPermissions.snapshot(context)) }
+    var wechatA11yEnabled by remember { mutableStateOf(WechatA11ySettings.isEnabledInSystem(context)) }
+    val wechatA11yConnected by WechatA11yBridge.connected.collectAsState()
+    val wechatA11yOn = wechatA11yEnabled || wechatA11yConnected
+    var wechatA11yBusy by remember { mutableStateOf(false) }
+    var wechatA11yMessage by remember { mutableStateOf<String?>(null) }
+    var wechatA11yError by remember { mutableStateOf<String?>(null) }
+    var showWechatA11yConfirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val refresh = {
         items = AppPermissions.snapshot(context)
+        wechatA11yEnabled = WechatA11ySettings.isEnabledInSystem(context)
         WizardLogger.currentStore()?.refreshDir()
     }
     val requester = rememberPermissionRequester { refresh() }
@@ -73,6 +91,39 @@ internal fun PermissionsScreen(onBack: () -> Unit) {
                 AppPermissions.settingsIntent(context, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }.onFailure { WizardLogger.e("Permission", "无法打开系统设置页", it) }
+    }
+    val openAccessibilitySettings: () -> Unit = {
+        runCatching { context.startActivity(WechatA11ySettings.accessibilitySettingsIntent()) }
+            .onFailure { WizardLogger.e("Permission", "无法打开系统无障碍设置页", it) }
+        Unit
+    }
+    val applyWechatA11y: (Boolean) -> Unit = { enable ->
+        if (!wechatA11yBusy) {
+            wechatA11yBusy = true
+            wechatA11yMessage = null
+            wechatA11yError = null
+            scope.launch {
+                val result = runCatching { repo.adbDeviceManager.setWechatA11yEnabled(enable) }
+                    .getOrElse { e ->
+                        WechatA11yToggleResult.Error(
+                            code = "unexpected",
+                            message = "操作失败：${e.message ?: "未知错误"}；请前往系统 设置 → 无障碍 → 已下载的服务 → 微信兼容界面读取 手动设置。",
+                        )
+                    }
+                when (result) {
+                    is WechatA11yToggleResult.Success -> {
+                        wechatA11yMessage = result.message
+                        // 成功结果已由 ADB 回读校验，直接同步到开关，避免系统 provider 短暂延迟导致误显示为未开启
+                        wechatA11yEnabled = result.enabled
+                    }
+                    is WechatA11yToggleResult.Error -> {
+                        wechatA11yError = result.message
+                        wechatA11yEnabled = WechatA11ySettings.isEnabledInSystem(context)
+                    }
+                }
+                wechatA11yBusy = false
+            }
+        }
     }
 
     ProfileSubPage(title = ProfilePage.Permissions.title, onBack = onBack, help = PermissionsHelp) {
@@ -94,6 +145,87 @@ internal fun PermissionsScreen(onBack: () -> Unit) {
                         "其他系统权限 ${items.count { it.tier == PermissionTier.Other }} 项",
                     style = WizardType.caption,
                     color = LocalTokens.current.textTertiary,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(WizardSpace.lg))
+        SectionTitle(text = "微信兼容界面读取（无障碍）")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "敏感无障碍权限 · 仅监听微信 com.tencent.mm · 默认关闭",
+            style = WizardType.caption,
+            color = LocalTokens.current.textTertiary,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        Spacer(modifier = Modifier.height(WizardSpace.xs + 2.dp))
+        val tA11y = LocalTokens.current
+        WizardCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "微信兼容读取（无障碍）",
+                            style = WizardType.bodyStrong.copy(fontSize = 15.sp, lineHeight = 21.sp),
+                            color = tA11y.textPrimary,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        val stateText = when {
+                            wechatA11yConnected -> "已开启 · 服务已连接"
+                            wechatA11yOn -> "已开启 · 等待系统绑定服务"
+                            else -> "未开启"
+                        }
+                        Text(
+                            text = stateText,
+                            style = WizardType.caption,
+                            color = when {
+                                wechatA11yConnected -> tA11y.status.success
+                                wechatA11yOn -> tA11y.textSecondary
+                                else -> tA11y.textTertiary
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    WizardSwitch(
+                        checked = wechatA11yOn,
+                        enabled = !wechatA11yBusy,
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                if (!wechatA11yOn) showWechatA11yConfirm = true
+                            } else {
+                                applyWechatA11y(false)
+                            }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "用途：读取微信界面控件与屏幕坐标，避免截图估算；仅监听微信 com.tencent.mm，仅本机处理，不上传，不用于支付或密码页面。服务类名使用系统同名 SelectToSpeakService 以兼容微信节点访问；属于敏感无障碍权限，可随时关闭。开启/关闭通过本机 ADB 修改系统无障碍列表，只增删本应用组件，不会删除其他无障碍服务。",
+                    style = WizardType.captionLarge.copy(lineHeight = 19.sp),
+                    color = tA11y.textSecondary,
+                )
+                if (wechatA11yBusy) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "正在通过本机 ADB 更新系统无障碍设置…",
+                        style = WizardType.caption,
+                        color = tA11y.textSecondary,
+                    )
+                }
+                wechatA11yMessage?.let { msg ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(text = msg, style = WizardType.caption, color = tA11y.status.success)
+                }
+                wechatA11yError?.let { err ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(text = err, style = WizardType.caption, color = tA11y.status.danger)
+                }
+                Spacer(Modifier.height(10.dp))
+                WizardButton(
+                    text = "前往系统无障碍设置",
+                    onClick = openAccessibilitySettings,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = WizardButtonStyle.Outline,
                 )
             }
         }
@@ -122,6 +254,49 @@ internal fun PermissionsScreen(onBack: () -> Unit) {
             }
         }
         Spacer(modifier = Modifier.height(WizardSpace.lg))
+    }
+
+    if (showWechatA11yConfirm) {
+        val tDialog = LocalTokens.current
+        AlertDialog(
+            onDismissRequest = { showWechatA11yConfirm = false },
+            containerColor = tDialog.bgSurface,
+            title = {
+                Text(
+                    "开启微信兼容读取（无障碍）？",
+                    style = WizardType.bodyStrong,
+                    color = tDialog.textPrimary,
+                )
+            },
+            text = {
+                Text(
+                    "开启后，Wizard MagicBox 会通过本机 ADB 将内置的微信兼容无障碍服务写入系统无障碍列表，不会删除或覆盖其他已开启的无障碍服务。\n\n" +
+                        "• 用途：读取微信界面控件与屏幕坐标，避免截图估算；\n" +
+                        "• 范围：仅监听微信 com.tencent.mm，仅本机处理、不上传，不用于支付/密码页面；\n" +
+                        "• 兼容方式：服务类名使用系统同名 SelectToSpeakService 以兼容微信节点访问；\n" +
+                        "• 风险提示：属于敏感无障碍权限，能够读取界面文本，可随时在本页关闭或前往系统设置关闭。",
+                    style = WizardType.footnote,
+                    color = tDialog.textSecondary,
+                )
+            },
+            confirmButton = {
+                WizardButton(
+                    text = "同意并开启",
+                    style = WizardButtonStyle.Primary,
+                    onClick = {
+                        showWechatA11yConfirm = false
+                        applyWechatA11y(true)
+                    },
+                )
+            },
+            dismissButton = {
+                WizardButton(
+                    text = "取消",
+                    style = WizardButtonStyle.Outline,
+                    onClick = { showWechatA11yConfirm = false },
+                )
+            },
+        )
     }
 }
 
@@ -225,6 +400,10 @@ private val PermissionsHelp = HelpContent(
         HelpSection(
             heading = "其他权限",
             body = "应用列表可见性用于分应用代理勾选应用；VPN 服务绑定防止其他应用控制隧道。两者是系统级声明，不弹窗也不收集信息。",
+        ),
+        HelpSection(
+            heading = "微信兼容读取（无障碍）",
+            body = "可选敏感权限，默认关闭，需用户主动确认后才通过本机 ADB 写入系统无障碍列表。仅监听微信 com.tencent.mm，用于读取微信界面节点与坐标，避免截图估算；仅本机处理、不上传、不用于支付或密码页面。服务类名使用系统同名 SelectToSpeakService 以兼容微信节点访问；关闭时只移除本应用组件并解绑服务，保留其他无障碍服务。",
         ),
         HelpSection(
             heading = "隐私保护",

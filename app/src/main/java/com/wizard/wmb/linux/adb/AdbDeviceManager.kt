@@ -1722,6 +1722,111 @@ class AdbDeviceManager(
         return ToolOutcome(info.render())
     }
 
+    /**
+     * 权限管理「微信兼容读取（无障碍）」开关：通过 App 自己的本机 ADB 桥读写 secure settings。
+     * 只追加/移除本应用组件，完整保留其他无障碍服务；关闭时仅在剩余列表为空才关闭 accessibility_enabled，
+     * 并调用 disableSelf 解绑服务。任何步骤失败都返回带原因与手动设置路径的结构化错误。
+     */
+    suspend fun setWechatA11yEnabled(enable: Boolean): WechatA11yToggleResult = withContext(Dispatchers.IO) {
+        val manualHint = "请前往系统 设置 → 无障碍 → 已下载的服务 → 微信兼容界面读取 手动开启/关闭。"
+        val s = _state.value
+        if (!s.supported) {
+            return@withContext WechatA11yToggleResult.Error(
+                "unsupported",
+                "当前系统不支持本机无线调试（需要 Android 11 及以上）；$manualHint",
+            )
+        }
+        if (!s.enabled) {
+            return@withContext WechatA11yToggleResult.Error(
+                "device_control_disabled",
+                "设备控制未开启：请先到 设置 → 设备控制 开启总开关并连接本机无线调试；$manualHint",
+            )
+        }
+        if (!s.connected) {
+            runCatching {
+                refreshStatus(silent = true)
+                awaitAutoReconnectBriefly()
+            }
+        }
+        val activeSerial = serial
+        val currentState = _state.value
+        if (!currentState.connected || activeSerial == null) {
+            val detail = currentState.error ?: currentState.message
+            return@withContext WechatA11yToggleResult.Error(
+                "adb_not_connected",
+                "ADB 未连接${detail?.let { "（$it）" } ?: ""}：请先到 设置 → 设备控制 连接本机无线调试后再试；$manualHint",
+            )
+        }
+        val read = runAdb(AdbProtocol.accessibilitySettingsReadCommand(activeSerial), 10_000)
+        val readText = cleanOutput(read.output)
+        if (commandFailed(read.exitCode, readText)) {
+            return@withContext WechatA11yToggleResult.Error(
+                "adb_read_failed",
+                "读取系统无障碍设置失败：${readText.take(180).ifBlank { "退出码 ${read.exitCode}" }}；$manualHint",
+            )
+        }
+        val current = AdbProtocol.parseAccessibilitySettingsOutput(read.output)
+            ?: return@withContext WechatA11yToggleResult.Error(
+                "adb_read_failed",
+                "读取系统无障碍设置返回格式异常，可能被 ROM 限制；$manualHint",
+            )
+        if (enable) {
+            val next = WechatA11ySettings.mergeEnabledServices(current.enabledServices)
+            val write = runAdb(
+                AdbProtocol.accessibilitySettingsWriteCommand(activeSerial, next, accessibilityEnabled = true),
+                10_000,
+            )
+            val writeText = cleanOutput(write.output)
+            if (commandFailed(write.exitCode, writeText)) {
+                return@withContext WechatA11yToggleResult.Error(
+                    "write_rejected",
+                    "写入系统无障碍设置失败（可能被 ROM 拒绝）：${writeText.take(180).ifBlank { "退出码 ${write.exitCode}" }}；$manualHint",
+                )
+            }
+            val verified = AdbProtocol.parseAccessibilitySettingsOutput(write.output)
+            if (verified == null || !WechatA11ySettings.isOwnComponentEnabled(verified.enabledServices) || !verified.accessibilityEnabled) {
+                return@withContext WechatA11yToggleResult.Error(
+                    "write_not_effective",
+                    "系统未接受微信兼容读取设置（已尝试通过 ADB 写入但校验未生效）；$manualHint",
+                )
+            }
+            WechatA11yToggleResult.Success(
+                enabled = true,
+                enabledServices = verified.enabledServices.orEmpty(),
+                accessibilityEnabled = true,
+                message = "已开启微信兼容读取；系统绑定无障碍服务可能需要几秒，请保持微信在前台。",
+            )
+        } else {
+            val remaining = WechatA11ySettings.removeOwnComponent(current.enabledServices)
+            val accessibilityEnabled = WechatA11ySettings.accessibilityEnabledAfterDisable(remaining)
+            val write = runAdb(
+                AdbProtocol.accessibilitySettingsWriteCommand(activeSerial, remaining, accessibilityEnabled),
+                10_000,
+            )
+            val writeText = cleanOutput(write.output)
+            if (commandFailed(write.exitCode, writeText)) {
+                return@withContext WechatA11yToggleResult.Error(
+                    "write_rejected",
+                    "移除系统无障碍设置失败（可能被 ROM 拒绝）：${writeText.take(180).ifBlank { "退出码 ${write.exitCode}" }}；$manualHint",
+                )
+            }
+            val verified = AdbProtocol.parseAccessibilitySettingsOutput(write.output)
+            if (verified == null || WechatA11ySettings.isOwnComponentEnabled(verified.enabledServices)) {
+                return@withContext WechatA11yToggleResult.Error(
+                    "write_not_effective",
+                    "系统未接受关闭微信兼容读取的请求（校验仍存在本应用组件）；$manualHint",
+                )
+            }
+            WechatA11yBridge.disableSelf()
+            WechatA11yToggleResult.Success(
+                enabled = false,
+                enabledServices = verified.enabledServices.orEmpty(),
+                accessibilityEnabled = verified.accessibilityEnabled,
+                message = "已关闭微信兼容读取并解绑无障碍服务；其他无障碍服务保持不变。",
+            )
+        }
+    }
+
     // ---- 屏幕画面流 ----
 
     private suspend fun screenTool(args: JSONObject, grant: ScreenGrant): ToolOutcome {
@@ -1816,6 +1921,9 @@ class AdbDeviceManager(
                 } else {
                     sb.append("已同步当前界面 UI 树（有效节点 ${snap.totalMeaningful} 个）。")
                 }
+                if (dump.source != null) {
+                    sb.append("ui_source: \"${dump.source}\"。")
+                }
                 if (dump.failures.isNotEmpty()) {
                     sb.append("；此前尝试诊断：").append(dump.failures.joinToString("；").take(380))
                 }
@@ -1830,8 +1938,13 @@ class AdbDeviceManager(
                 val detail = dump?.failures?.joinToString("；")?.take(380)?.ifBlank { null }
                     ?: "uiautomator 未返回界面树"
                 val attempts = dump?.attempts ?: 0
-                sb.append("未能同步当前界面 UI 树：$detail（已尝试 $attempts 次 dump，含完整/压缩轮换与退避重试）。")
-                sb.append("截图仅作辅助，不能靠目测坐标盲目点击；优先寻找可用文字/desc 节点，或稍后重试 device(action=\"ui\")；坐标点击后需返回 ui 确认结果。\n")
+                if (dump?.failureReason != null) {
+                    sb.append("未能同步微信界面 UI 树：$detail；reason=${dump?.failureReason}。")
+                    sb.append("未使用普通 uiautomator 假树，截图仅作辅助，不能靠目测坐标盲目点击；请按 reason 到 设置→权限管理 检查「微信兼容读取（无障碍）」，或稍后重试 device(action=\"ui\")。\n")
+                } else {
+                    sb.append("未能同步当前界面 UI 树：$detail（已尝试 $attempts 次 dump，含完整/压缩轮换与退避重试）。")
+                    sb.append("截图仅作辅助，不能靠目测坐标盲目点击；优先寻找可用文字/desc 节点，或稍后重试 device(action=\"ui\")；坐标点击后需返回 ui 确认结果。\n")
+                }
             }
         } else {
             sb.append("本次 with_ui=false 未同步 UI 树；仅用于观察画面/动效，交互操作前请先调用 device(action=\"ui\") 获取节点。\n")
@@ -1845,6 +1958,8 @@ class AdbDeviceManager(
         val strategy: String?,
         val failures: List<String>,
         val attempts: Int,
+        val source: String? = null,
+        val failureReason: String? = null,
     )
 
     /**
@@ -1852,6 +1967,12 @@ class AdbDeviceManager(
      * 每次尝试都从原始输出提取 hierarchy XML，并在解析成功且节点非空时结束。
      */
     private suspend fun dumpUiTree(grant: ScreenGrant, serialAt: String): UiDumpOutcome = ChatOverlayIsolation.withCaptureHidden(overlayGate) {
+        // 微信：必须先判断前台包名，再决定来源。微信且服务可用时直接走内置无障碍，跳过 uiautomator；
+        // 微信但服务未启用/未连接/限制时返回结构化 reason，绝不回退到普通 ADB dump 的混淆/空树。
+        val foregroundPackage = detectForegroundPackage(grant, serialAt)
+        if (WechatA11ySettings.selectUiTreePath(foregroundPackage) == UiTreePath.WECHAT_A11Y) {
+            return@withCaptureHidden dumpWechatA11yUiTree()
+        }
         val failures = ArrayList<String>()
         var attempts = 0
         var best: UiSnapshot? = null
@@ -1866,7 +1987,7 @@ class AdbDeviceManager(
                 val snap = UiHierarchyParser.parse(xml)
                 if (snap != null && snap.nodes.isNotEmpty()) {
                     if (!UiHierarchyParser.isSparse(snap)) {
-                        return@withCaptureHidden UiDumpOutcome(snap, strategy.label, failures, attempts)
+                        return@withCaptureHidden UiDumpOutcome(snap, strategy.label, failures, attempts, source = WechatA11ySettings.SOURCE_ADB_DUMP)
                     }
                     // 节点过稀时不立即放弃：换策略重试几次，择优返回并配合截图视觉回退
                     if (best == null || snap.nodes.size > best!!.nodes.size) {
@@ -1884,8 +2005,62 @@ class AdbDeviceManager(
                 failures += "${strategy.label}：$diag"
             }
         }
-        if (best != null) UiDumpOutcome(best, bestStrategy, failures, attempts)
-        else UiDumpOutcome(null, null, failures, attempts)
+        if (best != null) UiDumpOutcome(best, bestStrategy, failures, attempts, source = WechatA11ySettings.SOURCE_ADB_DUMP)
+        else UiDumpOutcome(null, null, failures, attempts, source = WechatA11ySettings.SOURCE_ADB_DUMP)
+    }
+
+    private suspend fun detectForegroundPackage(grant: ScreenGrant, serialAt: String): String? = runCatching {
+        val r = runAdbIn(
+            grant.workspaceId,
+            grant.conversationId,
+            AdbProtocol.foregroundPackageCommand(serialAt),
+            5_000,
+        )
+        if (commandFailed(r.exitCode, cleanOutput(r.output))) {
+            null
+        } else {
+            AdbProtocol.parseForegroundPackage(r.output)
+        }
+    }.onFailure {
+        WizardLogger.w("AdbDevice", "检测前台包名失败：${it.message}", it)
+    }.getOrNull()
+
+    private fun dumpWechatA11yUiTree(): UiDumpOutcome {
+        val status = WechatA11ySettings.status(appContext)
+        WechatA11ySettings.failureReason(status)?.let { reason ->
+            val message = when (reason) {
+                WechatA11ySettings.REASON_DISABLED ->
+                    "微信界面读取受限：请在 设置→权限管理 开启「微信兼容读取（无障碍）」。reason=wechat_a11y_disabled"
+                WechatA11ySettings.REASON_NOT_CONNECTED ->
+                    "微信兼容读取已开启但无障碍服务尚未连接：请确认微信在前台并稍等几秒后重试，或到 设置→权限管理 关闭后重新开启。reason=wechat_a11y_not_connected"
+                else -> "微信界面读取受限。reason=$reason"
+            }
+            return UiDumpOutcome(
+                snapshot = null,
+                strategy = null,
+                failures = listOf(message),
+                attempts = 0,
+                source = WechatA11ySettings.SOURCE_WECHAT_A11Y,
+                failureReason = reason,
+            )
+        }
+        return when (val capture = WechatA11yBridge.captureUiTree()) {
+            is WechatA11yCapture.Success -> UiDumpOutcome(
+                snapshot = capture.snapshot,
+                strategy = "微信兼容无障碍",
+                failures = emptyList(),
+                attempts = 1,
+                source = WechatA11ySettings.SOURCE_WECHAT_A11Y,
+            )
+            is WechatA11yCapture.Failure -> UiDumpOutcome(
+                snapshot = null,
+                strategy = null,
+                failures = listOf(capture.message),
+                attempts = 1,
+                source = WechatA11ySettings.SOURCE_WECHAT_A11Y,
+                failureReason = capture.reason,
+            )
+        }
     }
 
     private fun storeUiSnapshot(grant: ScreenGrant, snapshot: UiSnapshot) {
@@ -1906,6 +2081,26 @@ class AdbDeviceManager(
         val snapshot = dump.snapshot
         if (snapshot == null) {
             val detail = dump.failures.joinToString("；").take(380).ifBlank { "uiautomator 未返回界面树" }
+            val wechatReason = dump.failureReason
+            if (wechatReason != null) {
+                // 微信场景不拿 uiautomator 的混淆/空树当结果，也不自动给截图让模型猜坐标；
+                // 直接返回结构化 reason 与可操作提示。
+                val hint = when (wechatReason) {
+                    WechatA11ySettings.REASON_DISABLED ->
+                        "微信界面读取受限：请在 设置→权限管理 开启「微信兼容读取（无障碍）」"
+                    WechatA11ySettings.REASON_NOT_CONNECTED ->
+                        "微信兼容读取已开启但服务尚未连接：请确认微信在前台稍候，或到 设置→权限管理 关闭后重新开启"
+                    WechatA11ySettings.REASON_WITHHELD ->
+                        "微信界面读取受限（withheld/空树），可能命中微信版本限制"
+                    else -> detail
+                }
+                return ToolOutcome(
+                    "微信界面读取失败：$hint（reason=$wechatReason）。\n" +
+                        "已跳过普通 uiautomator dump，避免把微信混淆/空树当真实结果；不要凭截图目测坐标。" +
+                        "请按上述提示处理后在微信前台重新调用 device(action=\"ui\") 获取完整节点树，再使用 node/text/desc 操作。",
+                    true,
+                )
+            }
             // 失败视觉回退：自动抓一帧当前画面，模型可结合截图判断界面
             return when (val frame = grabFrame(grant)) {
                 is FrameResult.Ok -> {
@@ -1944,8 +2139,15 @@ class AdbDeviceManager(
             if (dump.attempts > 1) sb.append("（第 ${dump.attempts} 次尝试成功）")
             sb.append("。")
         }
+        if (dump.source != null) {
+            sb.append("ui_source: \"${dump.source}\"。")
+        }
         if (dump.failures.isNotEmpty()) {
             sb.append("\n此前尝试诊断：").append(dump.failures.joinToString("；").take(380))
+        }
+        if (dump.source == WechatA11ySettings.SOURCE_WECHAT_A11Y) {
+            sb.append("\n微信界面已通过内置微信兼容无障碍服务读取（ui_source: \"wechat_a11y\"），节点树完整且 bounds 为真实屏幕像素；")
+            sb.append("可直接按 node 编号或 tap(text/desc) 操作，不要凭截图估算坐标。\n")
         }
         sb.append("\n下面 bounds 即屏幕像素坐标；操作类动作可传 node 编号，也可用 tap(text=\"…\") 或 tap(desc=\"…\") 按界面文字/描述点击，scroll(direction=up/down/left/right) 语义滚动。\n")
         if (findQuery.isNotEmpty()) {

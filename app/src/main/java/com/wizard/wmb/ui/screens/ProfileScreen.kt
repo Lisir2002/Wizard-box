@@ -95,7 +95,7 @@ fun ProfileScreen(
             )
             SettingPage.Update -> UpdateScreen(repo = repo, onBack = { page = null })
             SettingPage.Device -> DeviceControlScreen(repo = repo, onBack = { page = null })
-            SettingPage.Permissions -> PermissionsScreen(onBack = { page = null })
+            SettingPage.Permissions -> PermissionsScreen(repo = repo, onBack = { page = null })
             SettingPage.Logs -> LogsScreen(onBack = { page = null })
             SettingPage.About -> AboutScreen(
                 onBack = { page = null },

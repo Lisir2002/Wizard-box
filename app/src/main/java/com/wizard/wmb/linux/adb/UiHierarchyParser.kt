@@ -31,6 +31,8 @@ data class UiNode(
     val selected: Boolean,
     val password: Boolean,
     val editable: Boolean,
+    /** 子节点在 [UiSnapshot.nodes] 中的下标（由扁平节点深度栈推导，便于无障碍取树与解析器共用结构）。 */
+    val children: List<Int> = emptyList(),
 )
 
 data class UiSnapshot(
@@ -172,6 +174,29 @@ object UiHierarchyParser {
                 editable = editable,
             )
         }
+        if (meaningful.isEmpty()) {
+            return UiSnapshot(
+                rotation = rotation,
+                nodes = emptyList(),
+                totalMeaningful = 0,
+                rawNodeCount = rawNodes.size,
+                truncated = false,
+            )
+        }
+        return buildSnapshot(rotation, meaningful, rawNodes.size, maxNodes)
+    }
+
+    /**
+     * 去重、按关键节点优先级截断并重编号。`uiautomator dump` 解析与内置无障碍取树共用该路径，
+     * 保证两条来源的节点字段、去重与截断行为一致。
+     */
+    internal fun buildSnapshot(
+        rotation: Int,
+        meaningful: List<UiNode>,
+        rawNodeCount: Int,
+        maxNodes: Int = DEFAULT_MAX_NODES,
+    ): UiSnapshot? {
+        if (meaningful.isEmpty()) return null
         // 去重：部分应用（如微信/Compose 页面）会输出多个相同 bounds 与文本的重复层级节点；
         // 同 bounds + 同文本/描述只保留一个，优先保留可交互（clickable/editable 等）的节点。
         val deduped = ArrayList<UiNode>(meaningful.size)
@@ -200,14 +225,28 @@ object UiHierarchyParser {
         } else {
             deduped
         }
-        val indexed = nodes.mapIndexed { i, n -> n.copy(index = i) }
+        val indexed = attachChildren(nodes.mapIndexed { i, n -> n.copy(index = i) })
         return UiSnapshot(
             rotation = rotation,
             nodes = indexed,
             totalMeaningful = deduped.size,
-            rawNodeCount = rawNodes.size,
+            rawNodeCount = rawNodeCount,
             truncated = deduped.size > indexed.size,
         )
+    }
+
+    /** 依据扁平节点的 depth 恢复 children 下标列表，供需要遍历/核对层级的调用方使用。 */
+    private fun attachChildren(nodes: List<UiNode>): List<UiNode> {
+        if (nodes.isEmpty()) return nodes
+        val childLists = Array(nodes.size) { ArrayList<Int>() }
+        val stack = ArrayDeque<Int>()
+        for (i in nodes.indices) {
+            val depth = nodes[i].depth
+            while (stack.isNotEmpty() && nodes[stack.last()].depth >= depth) stack.removeLast()
+            if (stack.isNotEmpty()) childLists[stack.last()].add(i)
+            stack.addLast(i)
+        }
+        return nodes.mapIndexed { i, n -> n.copy(children = childLists[i]) }
     }
 
     /** 截断时保留节点的优先级：文字/描述与可点击/可编辑节点优先，纯布局容器最低。 */
