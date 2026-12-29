@@ -87,7 +87,7 @@ object LocalServiceClaimGuard {
         """(?:127\.0\.0\.1|localhost|0\.0\.0\.0|端口\s*[:：]?)\s*:?\s*(\d{2,5})|:(\d{4,5})\b""",
     )
 
-    private val PHP_SIGNAL = Regex("""(?i)(php\d*|php-fpm|网站|网页|web\s*服务|本地服务|首页|8080|http://)""")
+    private val PHP_SIGNAL = Regex("""(?i)(php\d*|php-fpm|nginx|apache|网站|网页|站点|web\s*服务|本地服务|首页|8080|http://)""")
 
     /** 只在弱成功词时跳过配置说明的控制模式 */
     private val WEAK_ONLY_CLAIM = Regex("""^(状态[:：]\s*(?:✅|正常)|已就绪|无需重启|无需启动|正常监听)$""")
@@ -95,6 +95,24 @@ object LocalServiceClaimGuard {
     /** 虚拟机/容器自身服务不是本地 Web 服务，除非同句明确出现 PHP/数据库/URL 等线索 */
     private val NON_WEB_SERVICE_CONTEXT = Regex(
         """(?i)(容器服务|虚拟机服务|qemu\s*服务|linux\s*服务|系统服务|wmb-agent|agent\s*服务)""",
+    )
+
+    /**
+     * 手机系统/硬件与网络功能的状态结论（蓝牙、Wi-Fi、ADB、VPN 等）不是本地 Web 服务声明。
+     * 只有同句明确出现 PHP/数据库/URL 等 Web 线索时才仍按服务声明处理。
+     */
+    private val DEVICE_NON_WEB_CONTEXT = Regex(
+        """(?i)(蓝牙|bluetooth|wi-?fi|wlan|无线调试|无线网络|无线连接|adb|usb\s*调试|开发者选项|设备控制|nfc|定位|gps|热点|移动数据|蜂窝|飞行模式|电池|电量|充电|屏幕|亮度|音量|震动|铃声|传感器|摄像头|麦克风|指纹|人脸|锁屏|桌面|输入法|通知栏|vpn|代理|隧道|clash|mihomo|内核|节点|订阅|登录状态|流量)""",
+    )
+
+    /** 仅用于整段回复主语的窄集合：明确是手机系统/网络功能，不用「内核、节点、代理、屏幕」等易与 Web 服务描述重叠的词 */
+    private val DEVICE_TOPIC_ONLY = Regex(
+        """(?i)(蓝牙|bluetooth|wi-?fi|wlan|无线调试|无线网络|无线连接|adb|usb\s*调试|开发者选项|设备控制|nfc|\bgps\b|定位服务|位置信息|个人热点|移动数据|蜂窝|飞行模式|电池|电量|充电|震动|铃声|传感器|摄像头|麦克风|指纹|人脸识别|锁屏|输入法|vpn|clash|mihomo)""",
+    )
+
+    /** 整段回复出现这些线索时仍按本地 Web/数据库服务声明正常校验，不因设备词早退 */
+    private val EXPLICIT_LOCAL_WEB_SIGNAL = Regex(
+        """(?i)(php\d*|php-fpm|mariadb|mysqld|mysql|nginx|apache|web\s*服务|本地服务|后台服务|服务器|网站|网页|站点|接口|\bapi\b|端口|localhost|127\.0\.0\.1|0\.0\.0\.0|https?://|数据库)""",
     )
 
     private val MARIADB_SIGNAL = Regex("""(?i)(mariadb|mysqld|mysql|数据库)""")
@@ -145,6 +163,15 @@ object LocalServiceClaimGuard {
     fun analyze(reply: String): ServiceClaim? {
         val text = reply.trim()
         if (text.isEmpty()) return null
+        // 整段回复只围绕蓝牙/Wi-Fi/ADB/VPN 等设备或网络功能展开时，普通「服务正常」不是本地 Web 服务声明；
+        // 避免分句把「当前蓝牙状态：正常，服务运行中」拆开后漏掉上下文造成误判。
+        // 用窄主语集合 + 排除一切明确 Web/数据库线索，避免漏掉「服务已启动，内核正常」或「Nginx 反向代理服务」这类真声明。
+        if (DEVICE_TOPIC_ONLY.containsMatchIn(text) &&
+            !URL_REGEX.containsMatchIn(text) &&
+            !EXPLICIT_LOCAL_WEB_SIGNAL.containsMatchIn(text)
+        ) {
+            return null
+        }
 
         val allSignals = mutableListOf<String>()
         val allUrls = LinkedHashSet<String>()
@@ -173,6 +200,9 @@ object LocalServiceClaimGuard {
             val unitMaria = MARIADB_SIGNAL.containsMatchIn(unit)
             val unitHttp = PHP_SIGNAL.containsMatchIn(unit) || unitUrls.isNotEmpty() ||
                 unitPorts.any { it != 3306 && it != 5432 }
+            if (DEVICE_NON_WEB_CONTEXT.containsMatchIn(unit) &&
+                !unitMaria && unitUrls.isEmpty() && !PHP_SIGNAL.containsMatchIn(unit)
+            ) continue
             if (NON_WEB_SERVICE_CONTEXT.containsMatchIn(unit) && !unitMaria && !unitHttp) continue
 
             // 配置清单（配置文件/目录/端口映射）里仅有「状态正常/已就绪/正常监听」等弱词时不当作运行结论；
@@ -368,5 +398,19 @@ object LocalServiceClaimGuard {
         }
         if (details.isEmpty()) details += "probe_items=0"
         return ProbeResult(ok = ok, detail = details.joinToString("\n"), rawOutput = clean)
+    }
+
+    /** 重试耗尽后给用户看的简短结论：把内部 KEY=值 探测诊断转成自然语言，不直接暴露机器输出。 */
+    fun userSafeFailureSummary(detail: String): String {
+        val mariaFailed = detail.contains("mariadb_") &&
+            (detail.contains("missing") || detail.contains("=fail"))
+        val httpFailed = (detail.contains("http ") && detail.contains("=fail")) ||
+            detail.contains("http_discover=not_found")
+        return when {
+            mariaFailed && httpFailed -> "实际检查未通过：数据库与本地 Web 服务暂不可用，请检查服务是否已启动。"
+            mariaFailed -> "实际检查未通过：MariaDB 暂不可用，请检查数据库进程与连接状态。"
+            httpFailed -> "实际检查未通过：未探测到可访问的本地 Web 服务，请检查服务是否已启动并监听端口。"
+            else -> "实际检查未通过：本地服务暂不可用，请检查服务状态后重试。"
+        }
     }
 }

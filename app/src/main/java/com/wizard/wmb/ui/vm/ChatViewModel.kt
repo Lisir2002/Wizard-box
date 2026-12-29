@@ -1035,7 +1035,9 @@ class ChatViewModel(
                             round--
                             continue
                         }
-                        liveReply = StringBuilder(probe.detail.take(1200))
+                        liveReply = StringBuilder(
+                            com.wizard.wmb.core.agent.LocalServiceClaimGuard.userSafeFailureSummary(probe.detail),
+                        )
                         liveReplyKind = ChatReplyKind.Final
                         finalizeSegment()
                         return

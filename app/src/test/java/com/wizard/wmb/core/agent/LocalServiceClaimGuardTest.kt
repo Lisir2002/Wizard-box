@@ -292,4 +292,34 @@ class LocalServiceClaimGuardTest {
         assertTrue(explicit.urls.any { it.contains("127.0.0.1:8080") })
         assertFalse(explicit.checkMariadb)
     }
+    @Test
+    fun `蓝牙无线调试VPN等设备状态结论不按本地Web服务探测`() {
+        assertNull(LocalServiceClaimGuard.analyze("当前蓝牙状态：正常，蓝牙服务运行中，已开启。"))
+        assertNull(LocalServiceClaimGuard.analyze("当前蓝牙状态：正常，已开启，服务运行中。"))
+        assertNull(LocalServiceClaimGuard.analyze("蓝牙服务状态：正常，已连接设备 1 个。"))
+        // 涉及 Web/数据库/端口或内核等易重叠描述时不能因设备词早退
+        assertNotNull(LocalServiceClaimGuard.analyze("服务已启动，容器内核正常。"))
+        assertNotNull(LocalServiceClaimGuard.analyze("Nginx 反向代理服务运行正常。"))
+        assertNull(LocalServiceClaimGuard.analyze("Wi-Fi 服务运行正常，无线调试服务已启动。"))
+        assertNull(LocalServiceClaimGuard.analyze("ADB 服务状态正常，设备控制服务运行中。"))
+        assertNull(LocalServiceClaimGuard.analyze("VPN 服务运行中，代理隧道正常，节点已连接。"))
+        // 带明确 Web 线索时仍按本地 Web 服务声明校验，不因出现设备词而放过
+        assertNotNull(LocalServiceClaimGuard.analyze("VPN 服务正常，同时本地 PHP 网站已启动，访问 http://127.0.0.1:8080/ 即可。"))
+        // 原有通用服务声明仍保持触发
+        assertNotNull(LocalServiceClaimGuard.analyze("服务一切正常"))
+        assertNotNull(LocalServiceClaimGuard.analyze("服务已重启完成，现在可以访问了"))
+    }
+
+    @Test
+    fun `守卫兜底文案不直接暴露机器诊断行`() {
+        val raw = "http_discover=not_found failed_ports=39100,5037\nweb_process=missing"
+        val summary = LocalServiceClaimGuard.userSafeFailureSummary(raw)
+        assertFalse(summary.contains("http_discover"))
+        assertFalse(summary.contains("web_process"))
+        assertFalse(summary.contains("failed_ports"))
+        assertTrue(summary.contains("Web 服务"))
+        val db = LocalServiceClaimGuard.userSafeFailureSummary("mariadb_process=missing mariadb_ping=fail\nweb_process=missing")
+        assertTrue(db.contains("MariaDB"))
+        assertFalse(db.contains("mariadb_process"))
+    }
 }
