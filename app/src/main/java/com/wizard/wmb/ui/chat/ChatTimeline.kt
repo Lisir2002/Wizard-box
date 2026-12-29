@@ -587,6 +587,9 @@ private fun intermediateStyle(): TextStyle {
  * 展开后最多显示 7 行，超出可上下滑动：流式输出时自动跟随到底部，
  * 用户上滑打断后 5 秒没有操作就恢复跟随。
  */
+internal fun thinkingHeaderTitle(streaming: Boolean, text: String): String =
+    if (streaming && text.isBlank()) "等待模型响应" else "思考过程"
+
 @Composable
 private fun ThinkingBlock(
     stateKey: String,
@@ -598,6 +601,7 @@ private fun ThinkingBlock(
 ) {
     val t = LocalTokens.current
     val expanded = toggles[stateKey] ?: defaultExpanded
+    val waitingFirstToken = streaming && thinking.text.isBlank()
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
         animationSpec = tween(160, easing = FastOutSlowInEasing),
@@ -616,14 +620,14 @@ private fun ThinkingBlock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = WizardIcons.bulb,
+                imageVector = if (waitingFirstToken) WizardIcons.spark else WizardIcons.bulb,
                 contentDescription = null,
                 tint = t.textTertiary,
                 modifier = Modifier.size(15.dp),
             )
             Spacer(modifier = Modifier.width(7.dp))
             Text(
-                text = "思考过程",
+                text = thinkingHeaderTitle(streaming, thinking.text),
                 style = WizardType.captionLarge,
                 color = t.textSecondary,
             )
@@ -691,7 +695,7 @@ private fun ThinkingBlock(
             } else if (streaming) {
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "正在思考…",
+                    text = if (waitingFirstToken) "正在等待模型响应…" else "正在思考…",
                     style = thinkingTextStyle(),
                     color = thinkingTextColor(),
                     modifier = Modifier.padding(start = 11.dp),

@@ -877,7 +877,7 @@ class ChatViewModel(
                             transientNetworkError = event.message
                         } else if (event.retryable) {
                             throw IllegalStateException(
-                                "模型连接连续中断（${event.message}），已自动重试 $MAX_NETWORK_RETRIES 次仍未恢复。" +
+                                "模型请求连续失败（${event.message}），已自动重试 $MAX_NETWORK_RETRIES 次仍未恢复。" +
                                     "已完成的操作和结果均已保留，可发送「继续」接着处理。",
                             )
                         } else {
@@ -891,7 +891,7 @@ class ChatViewModel(
                 networkRetryCount++
                 WizardLogger.w(
                     TOOL_LOG_TAG,
-                    "模型请求连接中断（$transientNetworkError），自动重试第 $networkRetryCount/$MAX_NETWORK_RETRIES 次",
+                    "模型请求未完成（$transientNetworkError），自动重试第 $networkRetryCount/$MAX_NETWORK_RETRIES 次",
                 )
                 // 丢弃本次失败请求产生的半截思考/文字/工具进度，恢复本轮开始前的界面；
                 // 已完成并落库的工具轮次（toolRounds）保持不变，重试请求会带着这些结果继续。
@@ -902,7 +902,7 @@ class ChatViewModel(
                 liveThinkingDone = 0L
                 liveReplyStart = 0L
                 dirty = true
-                extraRoundHint = "上一次模型请求因网络连接临时中断（$transientNetworkError），未收到完整响应；" +
+                extraRoundHint = "上一次模型请求未收到有效响应（$transientNetworkError）；" +
                     "此前已完成的操作与工具结果均已保留，请基于当前进度继续，不要重复已完成的操作。"
                 round-- // 网络重试不占用户任务的工具轮次预算
                 delay(NETWORK_RETRY_DELAY_MS * networkRetryCount)

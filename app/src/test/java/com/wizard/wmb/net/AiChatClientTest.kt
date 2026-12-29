@@ -891,4 +891,81 @@ class AiChatClientTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun 模型首包超时会返回可重试错误并取消请求() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.start()
+        try {
+            val provider = AiProvider(
+                id = "first-timeout",
+                name = "超时测试",
+                apiKey = "k",
+                baseUrl = server.url("/v1").toString().trimEnd('/'),
+            )
+            val started = System.currentTimeMillis()
+            val events = AiChatClient.stream(
+                provider,
+                "mimo-v2.6-flash",
+                AiTurn(history = listOf(userMessage("你好")), systemPrompt = "规则"),
+                firstEventTimeoutMs = 400L,
+            ).toList()
+            val elapsed = System.currentTimeMillis() - started
+            val error = events.filterIsInstance<AiChatEvent.Error>().singleOrNull()
+            assertTrue("应发出超时错误：" + events, error != null)
+            assertTrue("首包超时应可自动重试：" + error, error!!.retryable)
+            assertTrue("错误信息应说明响应超时：" + error.message, error.message.contains("响应超时"))
+            assertFalse("超时不应标记为多模态不支持", error.mediaUnsupported)
+            assertFalse("超时不应发出完成事件", events.any { it is AiChatEvent.Done })
+            assertTrue("首包看门狗应及时触发，实际 " + elapsed + "ms", elapsed < 3000)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun 首包在超时前到达时正常完成不触发看门狗() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"现在时间\"}}]}\n\n" +
+                        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+                        "data: [DONE]\n\n",
+                ),
+        )
+        server.start()
+        try {
+            val provider = AiProvider(
+                id = "first-ok",
+                name = "正常测试",
+                apiKey = "k",
+                baseUrl = server.url("/v1").toString().trimEnd('/'),
+            )
+            val events = AiChatClient.stream(
+                provider,
+                "mimo-v2.6-flash",
+                AiTurn(history = listOf(userMessage("时间")), systemPrompt = "规则"),
+                firstEventTimeoutMs = 2000L,
+            ).toList()
+            assertTrue(events.filterIsInstance<AiChatEvent.Text>().joinToString("") { it.delta }.contains("现在时间"))
+            assertTrue(events.any { it is AiChatEvent.Done })
+            assertFalse(events.any { it is AiChatEvent.Error })
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun 推理模型使用低档思考预算避免简单问题长时间等待() {
+        val turn = AiTurn(history = listOf(userMessage("现在几点")))
+        val openAi = AiChatClient.buildOpenAiBody("o3-mini", turn)
+        assertEquals("low", openAi.getString("reasoning_effort"))
+        val responses = AiChatClient.buildResponsesBody("gpt-5", turn)
+        assertEquals("low", responses.getJSONObject("reasoning").getString("effort"))
+        val anthropic = AiChatClient.buildAnthropicBody("claude-sonnet-4-20250514", turn)
+        assertEquals(1024, anthropic.getJSONObject("thinking").getInt("budget_tokens"))
+    }
 }

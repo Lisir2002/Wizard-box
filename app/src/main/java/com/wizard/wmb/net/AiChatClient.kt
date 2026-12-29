@@ -21,8 +21,10 @@ import com.wizard.wmb.core.model.ChatMessage
 import com.wizard.wmb.core.model.ChatRole
 import com.wizard.wmb.log.WizardLogger
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -38,6 +40,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 一次流式对话里收到的增量：思考、正文、工具调用、结束或错误 */
 sealed interface AiChatEvent {
@@ -87,14 +90,17 @@ sealed interface AiChatEvent {
  * OpenAI 分片在 delta.tool_calls，Anthropic 在 content_block 的 input_json_delta，
  * Response API 在 response.function_call_arguments.delta，Gemini 直接给完整参数。
  *
- * 思考通常来自模型自身能力：OpenAI 推理模型带 reasoning_effort，
+ * 思考通常来自模型自身能力：OpenAI 推理模型带低档 reasoning_effort，
  * Anthropic 与 Gemini 开启对应的思考参数，模型不支持时不带这些字段，避免直接 400。
- * 取消收集会同时取消底层请求，用户点停止能立刻断开连接。
+ * 首包等待设有看门狗，超时会取消请求并发出可重试错误；取消收集会同时取消底层请求。
  */
 object AiChatClient {
 
     private const val TAG = "AiChat"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+    /** 首个有效响应事件（思考、正文或工具调用）的最长等待时间；给慢推理模型留余量，只拦截真正卡死的连接 */
+    internal const val FIRST_EVENT_TIMEOUT_MS = 45_000L
 
     /** 流式响应两次数据之间允许的最长空闲时间，超时按读取失败处理 */
     private val client = OkHttpClient.Builder()
@@ -128,6 +134,7 @@ object AiChatClient {
         provider: AiProvider,
         model: String,
         turn: AiTurn,
+        firstEventTimeoutMs: Long = FIRST_EVENT_TIMEOUT_MS,
     ): Flow<AiChatEvent> = callbackFlow {
         val request = try {
             buildRequest(provider, model, turn)
@@ -136,11 +143,45 @@ object AiChatClient {
             close()
             return@callbackFlow
         }
+        val requestStartedAt = System.currentTimeMillis()
+        WizardLogger.i(
+            TAG,
+            "发起模型请求：${provider.name} / $model（${provider.protocol.label}），首包超时 ${firstEventTimeoutMs} ms",
+        )
+        val firstEventSeen = AtomicBoolean(false)
+        val timedOut = AtomicBoolean(false)
+        fun markFirstEvent(kind: String) {
+            if (firstEventSeen.compareAndSet(false, true)) {
+                WizardLogger.i(TAG, "收到首个模型响应事件：$kind，首包耗时 ${System.currentTimeMillis() - requestStartedAt} ms")
+            }
+        }
         val call = client.newCall(request)
+        val watchdog = launch {
+            if (firstEventTimeoutMs <= 0L) return@launch
+            delay(firstEventTimeoutMs)
+            if (firstEventSeen.compareAndSet(false, true) && timedOut.compareAndSet(false, true)) {
+                val seconds = (firstEventTimeoutMs / 1000L).coerceAtLeast(1L)
+                WizardLogger.w(
+                    TAG,
+                    "模型 ${firstEventTimeoutMs}ms 内未返回任何响应事件，取消本次请求并交由上层重试",
+                )
+                trySend(
+                    AiChatEvent.Error(
+                        "模型响应超时（${seconds} 秒内没有返回任何内容）",
+                        retryable = true,
+                    ),
+                )
+                close()
+                call.cancel()
+            }
+        }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (!call.isCanceled()) {
-                    WizardLogger.w(TAG, "对话请求失败：${provider.name}（${provider.protocol.label}），${e.javaClass.simpleName}")
+                if (!call.isCanceled() && !timedOut.get()) {
+                    WizardLogger.w(
+                        TAG,
+                        "对话请求失败：${provider.name}（${provider.protocol.label}），${e.javaClass.simpleName}，耗时 ${System.currentTimeMillis() - requestStartedAt} ms",
+                    )
                     trySend(AiChatEvent.Error(readableReason(e, provider), retryable = isTransientNetworkError(e)))
                 }
                 close()
@@ -148,9 +189,14 @@ object AiChatClient {
 
             override fun onResponse(call: Call, response: Response) {
                 response.use { resp ->
+                    WizardLogger.i(
+                        TAG,
+                        "收到响应头：${provider.name}（${provider.protocol.label}），HTTP ${resp.code}，耗时 ${System.currentTimeMillis() - requestStartedAt} ms",
+                    )
                     var errorSent = false
                     val turnHasImages = includesImages(turn)
                     val calls = ToolCallCollector { progress ->
+                        markFirstEvent("ToolCallProgress")
                         trySend(
                             AiChatEvent.ToolCallProgress(
                                 key = progress.key,
@@ -162,6 +208,7 @@ object AiChatClient {
                         )
                     }
                     fun emit(event: AiChatEvent) {
+                        markFirstEvent(event.javaClass.simpleName)
                         // 流式错误事件只带消息文本：这里统一识别“模型不支持图片”并转成用户提示，其他错误原样透传
                         val outgoing = if (event is AiChatEvent.Error) normalizeError(event, provider, model) else event
                         if (outgoing is AiChatEvent.Error) errorSent = true
@@ -220,6 +267,7 @@ object AiChatClient {
                         if (!errorSent) {
                             // 带图请求被上游正常受理，说明当前模型确实支持视觉：解除之前的不支持标记
                             if (turnHasImages) VisionSupport.markSupported(provider.id, model)
+                            WizardLogger.i(TAG, "模型响应完成，总耗时 ${System.currentTimeMillis() - requestStartedAt} ms")
                             emit(AiChatEvent.Done)
                         }
                     } catch (error: Throwable) {
@@ -231,7 +279,10 @@ object AiChatClient {
                 }
             }
         })
-        awaitClose { call.cancel() }
+        awaitClose {
+            watchdog.cancel()
+            call.cancel()
+        }
     }
 
     // —— 请求构建 ——
@@ -597,7 +648,7 @@ object AiChatClient {
                     },
                 )
             }
-            if (isOpenAiReasoningModel(model)) put("reasoning_effort", "high")
+            if (isOpenAiReasoningModel(model)) put("reasoning_effort", "low")
         }
     }
 
@@ -758,7 +809,7 @@ object AiChatClient {
                 put(
                     "reasoning",
                     JSONObject().apply {
-                        put("effort", "high")
+                        put("effort", "low")
                         put("summary", "auto")
                     },
                 )
@@ -899,7 +950,7 @@ object AiChatClient {
                     "thinking",
                     JSONObject().apply {
                         put("type", "enabled")
-                        put("budget_tokens", 2048)
+                        put("budget_tokens", 1024)
                     },
                 )
             }
