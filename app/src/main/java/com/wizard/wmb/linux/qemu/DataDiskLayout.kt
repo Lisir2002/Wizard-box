@@ -58,6 +58,8 @@ bind_dir() {
 }
 
 bind_dir /data/private/wizard /var/lib/wizard 1 || exit 46
+bind_dir /data/private/adb /root/.adb 0
+chmod 700 /root/.adb /data/private/adb 2>/dev/null || true
 bind_dir /data/db/mysql /var/lib/mysql 1 || exit 47
 bind_dir /data/db/postgresql /var/lib/postgresql 1 || exit 48
 bind_dir /data/sites /var/www 1 || exit 49

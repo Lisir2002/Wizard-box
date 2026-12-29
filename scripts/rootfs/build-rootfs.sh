@@ -174,6 +174,7 @@ for required in \
   usr/bin/node \
   usr/bin/npm \
   usr/bin/git \
+  usr/bin/adb \
   usr/bin/jq \
   usr/bin/zip \
   usr/bin/unzip \
@@ -227,7 +228,7 @@ if ! grep -q 'wmb-fast-boot' "$ROOTFS/etc/inittab"; then
 fi
 
 if command -v file >/dev/null 2>&1; then
-  for binary in bin/busybox usr/bin/curl usr/bin/python3 usr/bin/php85 usr/bin/php83 usr/bin/mariadbd usr/bin/node usr/sbin/nginx usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so usr/bin/vim usr/bin/htop usr/bin/nmap usr/bin/tcpdump usr/bin/rg usr/bin/fd usr/bin/bsdtar usr/bin/xmlstarlet usr/local/bin/wmb-agent; do
+  for binary in bin/busybox usr/bin/adb usr/bin/curl usr/bin/python3 usr/bin/php85 usr/bin/php83 usr/bin/mariadbd usr/bin/node usr/sbin/nginx usr/libexec/postgresql/postgres usr/lib/postgresql19/vector.so usr/bin/vim usr/bin/htop usr/bin/nmap usr/bin/tcpdump usr/bin/rg usr/bin/fd usr/bin/bsdtar usr/bin/xmlstarlet usr/local/bin/wmb-agent; do
     if ! file -L -b "$ROOTFS/$binary" | grep -q "$FILE_ARCH_PATTERN"; then
       echo "组件架构不符合 $ARCH：/$binary（$(file -L -b "$ROOTFS/$binary")）" >&2
       exit 1

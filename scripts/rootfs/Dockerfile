@@ -44,6 +44,7 @@ RUN set -eux; \
     test -x /bin/ls; \
     test -x /bin/ps; \
     test -x /usr/bin/git; \
+    test -x /usr/bin/adb; \
     test -x /usr/bin/jq; \
     test -x /usr/bin/zip; \
     test -x /usr/bin/unzip; \
@@ -76,6 +77,7 @@ RUN set -eux; \
     npm --version | grep -q '^12\.2\.3$'; \
     bash --version | grep -q '5\.3\.9'; \
     git --version | grep -q '2\.56\.1'; \
+    adb --version | grep -q '37\.0\.0'; \
     jq --version | grep -q '1\.8\.2'; \
     vim --version | grep -q 'VIM - Vi IMproved 9\.2'; \
     htop --version | grep -q '3\.5\.3'; \
