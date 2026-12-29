@@ -1444,7 +1444,8 @@ class AdbDeviceManager(
         val next = line?.trim()?.takeIf { it.isNotEmpty() }
         if (screenLiveLine == next) return
         screenLiveLine = next
-        screenNotifier.update(_screenState.value, screenLiveLine)
+        runCatching { screenNotifier.update(_screenState.value, screenLiveLine) }
+            .onFailure { WizardLogger.w("AdbDevice", "更新屏幕会话通知进度失败：${it.message}", it) }
     }
 
     private fun refreshScreenState() {

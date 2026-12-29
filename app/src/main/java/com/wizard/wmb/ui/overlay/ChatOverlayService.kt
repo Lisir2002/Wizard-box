@@ -46,6 +46,7 @@ import com.wizard.wmb.MainActivity
 import com.wizard.wmb.R
 import com.wizard.wmb.WizardApp
 import com.wizard.wmb.log.WizardLogger
+import com.wizard.wmb.ui.theme.Appearance
 import com.wizard.wmb.ui.theme.LocalAppFont
 import com.wizard.wmb.ui.theme.LocalFontScale
 import com.wizard.wmb.ui.theme.LocalTokens
@@ -53,6 +54,7 @@ import com.wizard.wmb.ui.theme.ThemeMode
 import com.wizard.wmb.ui.theme.WizardTheme
 import com.wizard.wmb.ui.theme.readAppearance
 import com.wizard.wmb.ui.theme.tokens
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,7 +74,10 @@ import kotlin.coroutines.resume
  */
 class ChatOverlayService : Service(), ChatOverlayHost {
     private lateinit var controller: ChatOverlayController
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val coroutineErrorHandler = CoroutineExceptionHandler { _, t ->
+        WizardLogger.e(TAG, "悬浮小窗服务协程未捕获异常", t)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + coroutineErrorHandler)
     private val windowManager: WindowManager by lazy { getSystemService(WindowManager::class.java) }
     private var notificationJob: Job? = null
     private var foregroundStarted = false
@@ -93,11 +98,15 @@ class ChatOverlayService : Service(), ChatOverlayHost {
 
     override fun onCreate() {
         super.onCreate()
+        WizardLogger.i(TAG, "悬浮小窗服务创建")
         controller = (application as WizardApp).container.repository.chatOverlayController
-        ensureNotificationChannel()
+        runCatching { ensureNotificationChannel() }
+            .onFailure { WizardLogger.e(TAG, "创建悬浮小窗通知渠道失败", it) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action ?: "null"
+        WizardLogger.i(TAG, "收到服务启动命令 action=$action startId=$startId")
         when (intent?.action) {
             ACTION_DISMISS -> {
                 controller.closeOverlay()
@@ -109,25 +118,40 @@ class ChatOverlayService : Service(), ChatOverlayHost {
                 return START_NOT_STICKY
             }
             else -> {
-                val promoted = runCatching { promoteToForeground() }
-                    .onFailure { WizardLogger.w(TAG, "悬浮小窗前台服务启动失败：${it.message}") }
-                    .isSuccess
-                if (!promoted) {
+                val promotion = runCatching { promoteToForeground() }
+                val failure = promotion.exceptionOrNull()
+                if (failure != null) {
+                    val reason = failure.message ?: failure.javaClass.simpleName
+                    WizardLogger.e(TAG, "悬浮小窗前台服务提升失败：$reason", failure)
+                    runCatching { controller.onServiceStartFailed(this, reason, failure) }
+                        .onFailure { WizardLogger.e(TAG, "回报服务启动失败状态异常", it) }
                     stopSelf(startId)
                     return START_NOT_STICKY
                 }
-                attachHostIfNeeded()
+                val attach = runCatching { attachHostIfNeeded() }
+                attach.exceptionOrNull()?.let { t ->
+                    val reason = t.message ?: t.javaClass.simpleName
+                    WizardLogger.e(TAG, "绑定悬浮小窗宿主失败：$reason", t)
+                    runCatching { controller.onServiceStartFailed(this, reason, t) }
+                        .onFailure { WizardLogger.e(TAG, "回报宿主绑定失败状态异常", it) }
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 return START_NOT_STICKY
             }
         }
     }
 
     override fun onDestroy() {
+        WizardLogger.i(TAG, "悬浮小窗服务销毁（hostAttached=$hostAttached, foreground=$foregroundStarted）")
         notificationJob?.cancel()
         notificationJob = null
-        detachHost()
+        hostAttached = false
+        runCatching { controller.onServiceDestroyed(this) }
+            .onFailure { WizardLogger.e(TAG, "通知控制器服务销毁失败", it) }
         scope.cancel()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            .onFailure { WizardLogger.w(TAG, "停止前台通知失败：${it.message}", it) }
         foregroundStarted = false
         super.onDestroy()
     }
@@ -155,6 +179,7 @@ class ChatOverlayService : Service(), ChatOverlayHost {
             startForeground(NOTIFICATION_ID, notification)
         }
         foregroundStarted = true
+        WizardLogger.i(TAG, "悬浮小窗前台服务已就绪")
     }
 
     private fun attachHostIfNeeded() {
@@ -247,119 +272,156 @@ class ChatOverlayService : Service(), ChatOverlayHost {
             setCollapsedInternal(collapsed)
             return@withContext
         }
-        currentCollapsed = collapsed
-        captureHidden = false
-        touchBlocked = false
-        val bounds = screenBounds()
-        val safe = safeInsets()
-        val margin = dp(MARGIN_DP)
-        val width = estimateWidth(collapsed)
-        val height = estimateHeight(collapsed)
-        val x = ChatOverlayPolicy.snappedX(edge, width, bounds.width(), margin)
-        val minY = margin + safe.top
-        val maxY = (bounds.height() - height - margin - safe.bottom).coerceAtLeast(minY)
-        val y = minY + ((maxY - minY) * yRatio.coerceIn(0f, 1f)).toInt()
-        val params = WindowManager.LayoutParams(
-            if (collapsed) WindowManager.LayoutParams.WRAP_CONTENT else dp(CARD_WIDTH_DP),
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            this.x = x
-            this.y = y
-        }
-        val owner = OverlayLifecycleOwner()
-        owner.create()
-        val container = DraggableOverlayContainer(this@ChatOverlayService)
-        container.dragEnabled = true
-        container.onDragStart = {
-            val p = layoutParams
-            if (p != null) {
-                dragX = p.x.toFloat()
-                dragY = p.y.toFloat()
+        var owner: OverlayLifecycleOwner? = null
+        var container: DraggableOverlayContainer? = null
+        var windowAdded = false
+        try {
+            currentCollapsed = collapsed
+            captureHidden = false
+            touchBlocked = false
+            val bounds = screenBounds()
+            val safe = safeInsets()
+            val margin = dp(MARGIN_DP)
+            val width = estimateWidth(collapsed)
+            val height = estimateHeight(collapsed)
+            val x = ChatOverlayPolicy.snappedX(edge, width, bounds.width(), margin)
+            val minY = margin + safe.top
+            val maxY = (bounds.height() - height - margin - safe.bottom).coerceAtLeast(minY)
+            val y = minY + ((maxY - minY) * yRatio.coerceIn(0f, 1f)).toInt()
+            val params = WindowManager.LayoutParams(
+                if (collapsed) WindowManager.LayoutParams.WRAP_CONTENT else dp(CARD_WIDTH_DP),
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                this.x = x
+                this.y = y
             }
-        }
-        container.onDragBy = { dx, dy -> moveBy(dx, dy) }
-        container.onDragEnd = { snapAndPersist() }
-        container.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
-                container.post { clampCurrentWindow(snap = false, persist = false) }
-            }
-        }
-        val composeView = ComposeView(this@ChatOverlayService).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-            )
-            setViewTreeLifecycleOwnerCompat(owner)
-            setViewTreeSavedStateRegistryOwnerCompat(owner)
-            setContent {
-                val appearance = remember { readAppearance(applicationContext) }
-                val systemDark = isSystemInDarkTheme()
-                val dark = when (appearance.mode) {
-                    ThemeMode.Dark -> true
-                    ThemeMode.Light -> false
-                    ThemeMode.System -> systemDark
+            val createdOwner = OverlayLifecycleOwner()
+            owner = createdOwner
+            createdOwner.create()
+            val createdContainer = DraggableOverlayContainer(this@ChatOverlayService)
+            container = createdContainer
+            // AndroidComposeView.onAttachedToWindow 会通过 WindowRecomposer 从窗口根 View 向上查找
+            // ViewTreeLifecycleOwner / ViewTreeSavedStateRegistryOwner；必须设在 WindowManager 添加的根容器上。
+            createdContainer.setViewTreeLifecycleOwnerCompat(createdOwner)
+            createdContainer.setViewTreeSavedStateRegistryOwnerCompat(createdOwner)
+            createdContainer.dragEnabled = true
+            createdContainer.onDragStart = {
+                val p = layoutParams
+                if (p != null) {
+                    dragX = p.x.toFloat()
+                    dragY = p.y.toFloat()
                 }
-                val tokens = remember(appearance.palette, dark) { appearance.palette.tokens(dark) }
-                WizardTheme {
-                    val density = LocalDensity.current
-                    CompositionLocalProvider(
-                        LocalDensity provides Density(density = density.density, fontScale = 1f),
-                        LocalTokens provides tokens,
-                        LocalAppFont provides appearance.fontId,
-                        LocalFontScale provides appearance.scale,
-                    ) {
-                        val ui by controller.uiState.collectAsState()
-                        if (ui.collapsed) {
-                            ChatOverlayPill(
-                                snapshot = ui.snapshot,
-                                onClick = { controller.toggleCollapse() },
-                            )
-                        } else {
-                            ChatOverlayCard(
-                                snapshot = ui.snapshot,
-                                screenMode = ui.screenMode,
-                                capturing = ui.capturing,
-                                onReturn = { controller.returnToApp() },
-                                onCollapse = { controller.toggleCollapse() },
-                                onStopScreen = { controller.stopScreenSession() },
-                                onClose = { controller.closeOverlay() },
-                            )
+            }
+            createdContainer.onDragBy = { dx, dy -> moveBy(dx, dy) }
+            createdContainer.onDragEnd = { snapAndPersist() }
+            createdContainer.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+                    createdContainer.post { clampCurrentWindow(snap = false, persist = false) }
+                }
+            }
+            val composeView = ComposeView(this@ChatOverlayService).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                )
+                setViewTreeLifecycleOwnerCompat(createdOwner)
+                setViewTreeSavedStateRegistryOwnerCompat(createdOwner)
+                setContent {
+                    val appearance = remember {
+                        runCatching { readAppearance(applicationContext) }
+                            .getOrElse { Appearance() }
+                    }
+                    val systemDark = isSystemInDarkTheme()
+                    val dark = when (appearance.mode) {
+                        ThemeMode.Dark -> true
+                        ThemeMode.Light -> false
+                        ThemeMode.System -> systemDark
+                    }
+                    val tokens = remember(appearance.palette, dark) { appearance.palette.tokens(dark) }
+                    WizardTheme {
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(
+                            LocalDensity provides Density(density = density.density, fontScale = 1f),
+                            LocalTokens provides tokens,
+                            LocalAppFont provides appearance.fontId,
+                            LocalFontScale provides appearance.scale,
+                        ) {
+                            val ui by controller.uiState.collectAsState()
+                            if (ui.collapsed) {
+                                ChatOverlayPill(
+                                    snapshot = ui.snapshot,
+                                    onClick = { controller.toggleCollapse() },
+                                )
+                            } else {
+                                ChatOverlayCard(
+                                    snapshot = ui.snapshot,
+                                    screenMode = ui.screenMode,
+                                    capturing = ui.capturing,
+                                    onReturn = { controller.returnToApp() },
+                                    onCollapse = { controller.toggleCollapse() },
+                                    onStopScreen = { controller.stopScreenSession() },
+                                    onClose = { controller.closeOverlay() },
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        container.addView(composeView)
-        rootContainer = container
-        lifecycleOwner = owner
-        layoutParams = params
-        val added = runCatching { windowManager.addView(container, params) }.isSuccess
-        if (!added) {
+            createdContainer.addView(composeView)
+            layoutParams = params
+            val added = runCatching { windowManager.addView(createdContainer, params) }
+            val addError = added.exceptionOrNull()
+            if (addError != null) {
+                throw addError
+            }
+            windowAdded = true
+            rootContainer = createdContainer
+            lifecycleOwner = createdOwner
+            container = null
+            owner = null
+            WizardLogger.i(TAG, "悬浮小窗窗口已添加到 WindowManager")
+            createdContainer.post { clampCurrentWindow(snap = false, persist = false) }
+        } catch (t: Throwable) {
+            WizardLogger.e(TAG, "创建悬浮小窗窗口失败，已清理资源并保留前台服务", t)
+            val failedContainer = container
+            if (failedContainer != null) {
+                if (windowAdded) {
+                    runCatching { windowManager.removeViewImmediate(failedContainer) }
+                        .onFailure { WizardLogger.w(TAG, "清理悬浮窗根容器失败：${it.message}", it) }
+                } else {
+                    runCatching { failedContainer.removeAllViews() }
+                }
+            }
             rootContainer = null
-            lifecycleOwner = null
             layoutParams = null
-            owner.destroy()
-            throw IllegalStateException("WindowManager.addView 失败")
+            captureHidden = false
+            touchBlocked = false
+            runCatching { owner?.destroy() }
+                .onFailure { WizardLogger.w(TAG, "销毁悬浮窗生命周期宿主失败：${it.message}", it) }
+            lifecycleOwner = null
+            throw t
         }
-        container.post { clampCurrentWindow(snap = false, persist = false) }
     }
 
     override suspend fun hideWindow() = withContext(Dispatchers.Main.immediate) {
         val container = rootContainer ?: return@withContext
+        val owner = lifecycleOwner
         rootContainer = null
         layoutParams = null
         captureHidden = false
         touchBlocked = false
         runCatching { windowManager.removeViewImmediate(container) }
-            .onFailure { WizardLogger.w(TAG, "移除悬浮小窗失败：${it.message}") }
-        lifecycleOwner?.destroy()
+            .onFailure { WizardLogger.w(TAG, "移除悬浮小窗失败：${it.message}", it) }
+        runCatching { owner?.destroy() }
+            .onFailure { WizardLogger.w(TAG, "销毁悬浮窗生命周期宿主失败：${it.message}", it) }
         lifecycleOwner = null
+        WizardLogger.i(TAG, "悬浮小窗窗口已移除")
     }
 
     override suspend fun setCollapsed(collapsed: Boolean) = withContext(Dispatchers.Main.immediate) {
@@ -395,7 +457,7 @@ class ChatOverlayService : Service(), ChatOverlayHost {
             params.alpha = 1f
         }
         runCatching { windowManager.updateViewLayout(container, params) }
-            .onFailure { WizardLogger.w(TAG, "切换悬浮小窗采屏隐藏失败：${it.message}") }
+            .onFailure { WizardLogger.w(TAG, "切换悬浮小窗采屏隐藏失败：${it.message}", it) }
         if (hidden) {
             // 等两帧窗口合成，确保截屏与 UI dump 看不到小窗残留
             repeat(HIDE_WAIT_FRAMES) { awaitFrame() }
@@ -412,7 +474,7 @@ class ChatOverlayService : Service(), ChatOverlayHost {
             params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         runCatching { windowManager.updateViewLayout(container, params) }
-            .onFailure { WizardLogger.w(TAG, "切换悬浮小窗触控穿透失败：${it.message}") }
+            .onFailure { WizardLogger.w(TAG, "切换悬浮小窗触控穿透失败：${it.message}", it) }
     }
 
     // ---- 拖动、贴边与安全区 ----
@@ -527,13 +589,11 @@ class ChatOverlayService : Service(), ChatOverlayHost {
         }
     }
 
-    private fun androidx.compose.ui.platform.ComposeView.setViewTreeLifecycleOwnerCompat(owner: LifecycleOwner) {
+    private fun View.setViewTreeLifecycleOwnerCompat(owner: LifecycleOwner) {
         this.setViewTreeLifecycleOwner(owner)
     }
 
-    private fun androidx.compose.ui.platform.ComposeView.setViewTreeSavedStateRegistryOwnerCompat(
-        owner: SavedStateRegistryOwner,
-    ) {
+    private fun View.setViewTreeSavedStateRegistryOwnerCompat(owner: SavedStateRegistryOwner) {
         this.setViewTreeSavedStateRegistryOwner(owner)
     }
 
@@ -561,21 +621,32 @@ class ChatOverlayService : Service(), ChatOverlayHost {
     }
 }
 
-/** 悬浮窗自建生命周期宿主：ComposeView 在 Service 中需要 ViewTreeLifecycleOwner/SavedStateRegistryOwner。 */
+/** 悬浮窗自建生命周期宿主：挂在 WindowManager 根容器上供 WindowRecomposer 查找。 */
 private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
     private val registry = LifecycleRegistry(this)
     private val savedController = SavedStateRegistryController.create(this)
     override val lifecycle: Lifecycle get() = registry
     override val savedStateRegistry: SavedStateRegistry get() = savedController.savedStateRegistry
 
+    private val target = object : OverlayLifecycleTarget {
+        override val lifecycleState: Lifecycle.State get() = registry.currentState
+        override fun attachSavedStateRegistry() {
+            savedController.performAttach()
+        }
+        override fun restoreSavedStateRegistry() {
+            savedController.performRestore(null)
+        }
+        override fun moveLifecycleTo(state: Lifecycle.State) {
+            registry.currentState = state
+        }
+    }
+
     fun create() {
-        savedController.performAttach()
-        savedController.performRestore(null)
-        registry.currentState = Lifecycle.State.RESUMED
+        OverlayLifecycleSequencer.create(target)
     }
 
     fun destroy() {
-        registry.currentState = Lifecycle.State.DESTROYED
+        OverlayLifecycleSequencer.destroy(target)
     }
 }
 

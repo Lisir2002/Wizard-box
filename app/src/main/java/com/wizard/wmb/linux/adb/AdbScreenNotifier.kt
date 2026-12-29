@@ -32,7 +32,8 @@ internal class AdbScreenNotifier(context: Context) {
             return
         }
         if (!canPost()) return
-        ensureChannel()
+        runCatching { ensureChannel() }
+            .onFailure { WizardLogger.w("AdbScreenNotifier", "创建屏幕会话通知渠道失败：${it.message}", it); return }
         val modeLabel = when (state.activeMode) {
             ScreenAccessMode.CONTROL -> "可操作"
             ScreenAccessMode.VIEW -> "仅查看"

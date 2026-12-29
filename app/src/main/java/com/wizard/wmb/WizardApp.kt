@@ -54,7 +54,10 @@ class WizardApp : Application() {
                 runCatching { container.repository.chatOverlayController.onActivityStarted() }
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
-            override fun onActivityResumed(activity: android.app.Activity) {}
+            override fun onActivityResumed(activity: android.app.Activity) {
+                // 从系统「显示在其他应用上层」权限页返回时 onActivityStarted 不会再次触发，必须在这里刷新权限
+                runCatching { container.repository.chatOverlayController.onActivityResumed() }
+            }
             override fun onActivityPaused(activity: android.app.Activity) {}
             override fun onActivityStopped(activity: android.app.Activity) {
                 runCatching { container.repository.chatOverlayController.onActivityStopped() }
