@@ -1,8 +1,12 @@
 package com.wizard.wmb.linux.adb
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PersistableBundle
 import android.provider.Settings
 import com.wizard.wmb.core.agent.ToolOutcome
 import com.wizard.wmb.core.agent.multimodal.AndroidImageEncoder
@@ -76,6 +80,11 @@ class AdbDeviceManager(
     private val prefs = appContext.getSharedPreferences("wmb_adb_device", Context.MODE_PRIVATE)
     private val notifier = AdbPairNotifier(appContext)
     private val screenNotifier = AdbScreenNotifier(appContext)
+    private val clipboardManager: ClipboardManager?
+        get() = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    /** 仅保存最近一次由 clipboard 工具写入内容的长度/行数/哈希，用于粘贴后验证；不保存正文。 */
+    @Volatile
+    private var lastClipboardMeta: ClipboardCopyMeta? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val opMutex = Mutex()
     private val authKeyBackup = AdbAuthKeyBackup(File(appContext.filesDir, "adb_auth"))
@@ -1934,6 +1943,107 @@ class AdbDeviceManager(
         return null
     }
 
+    // ---- 模型 clipboard 工具入口 ----
+
+    /**
+     * clipboard(action=copy|clear)：原样写入/清空系统剪贴板。
+     * 支持长文本、多行、中文、emoji 与符号；不按密码/验证码/搜索等字段类型预拦截，不做敏感词过滤。
+     * 返回值、错误与日志只含长度/行数/原因，不返回或记录正文。
+     */
+    suspend fun clipboardTool(args: JSONObject): ToolOutcome {
+        val action = ClipboardToolPolicy.normalizeAction(args.optString("action", ""))
+        val text = if (args.has("text") && !args.isNull("text")) args.optString("text", "") else null
+        ClipboardToolPolicy.validationError(action, text)?.let { return ToolOutcome(it, true) }
+        return when (action) {
+            ClipboardToolPolicy.ACTION_COPY -> withContext(Dispatchers.Main.immediate) { writeSystemClipboard(text!!) }
+            ClipboardToolPolicy.ACTION_CLEAR -> withContext(Dispatchers.Main.immediate) { clearSystemClipboard() }
+            else -> ToolOutcome("不支持的 clipboard action：$action", true)
+        }
+    }
+
+    private fun writeSystemClipboard(text: String): ToolOutcome {
+        val cm = clipboardManager
+            ?: return ToolOutcome(ClipboardToolPolicy.copyFailureMessage("系统剪贴板服务不可用", text.length), true)
+        return try {
+            val clip = ClipData.newPlainText(CLIP_LABEL, text)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching {
+                    val extras = PersistableBundle()
+                    extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    clip.description.extras = extras
+                }
+            }
+            val first = runCatching { cm.setPrimaryClip(clip) }
+            if (first.isFailure) {
+                // 某些 ROM 对带 extras 的 ClipData 或后台写入敏感标记处理异常：降级为普通纯文本再试一次
+                cm.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, text))
+            }
+            lastClipboardMeta = ClipboardToolPolicy.copyMeta(text)
+            ToolOutcome(ClipboardToolPolicy.copySuccessMessage(text))
+        } catch (t: Throwable) {
+            lastClipboardMeta = null
+            ToolOutcome(
+                ClipboardToolPolicy.copyFailureMessage(ClipboardToolPolicy.copyFailureReason(t), text.length),
+                true,
+            )
+        }
+    }
+
+    private fun clearSystemClipboard(): ToolOutcome {
+        val cm = clipboardManager
+            ?: return ToolOutcome(ClipboardToolPolicy.clearFailureMessage("系统剪贴板服务不可用"), true)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val cleared = runCatching { cm.clearPrimaryClip() }
+                if (cleared.isFailure) {
+                    cm.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, ""))
+                }
+            } else {
+                cm.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, ""))
+            }
+            lastClipboardMeta = null
+            ToolOutcome(ClipboardToolPolicy.clearSuccessMessage())
+        } catch (t: Throwable) {
+            lastClipboardMeta = null
+            ToolOutcome(ClipboardToolPolicy.clearFailureMessage(ClipboardToolPolicy.clearFailureReason(t)), true)
+        }
+    }
+
+    /**
+     * 每轮对话收尾统一清空剪贴板（正常完成/停止/失败/取消/离开页面都会经过 ChatViewModel.cleanupTurnScreen）。
+     * 不读取、不保存、不恢复用户原剪贴板快照；失败只记录异常类型，不记录任何剪贴板正文。
+     */
+    fun clearClipboardForTurn() {
+        val cm = clipboardManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                cm.clearPrimaryClip()
+            } else {
+                cm.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, ""))
+            }
+        }.onFailure {
+            WizardLogger.w("AdbDevice", "轮次结束清理剪贴板失败：${ClipboardToolPolicy.clearFailureReason(it)}")
+        }
+        lastClipboardMeta = null
+    }
+
+    /** 粘贴后验证用：优先使用本轮 clipboard 工具写入的元信息；若可读则回退读取当前系统剪贴板摘要（不落盘/不输出正文）。 */
+    private fun currentClipboardMetaForVerify(): ClipboardCopyMeta? {
+        val stored = lastClipboardMeta
+        if (stored != null) {
+            val label = runCatching { clipboardManager?.primaryClipDescription?.label?.toString() }.getOrNull()
+            if (label == null || label == CLIP_LABEL) return stored
+        }
+        return runCatching {
+            val cm = clipboardManager ?: return@runCatching null
+            val clip = cm.primaryClip ?: return@runCatching null
+            if (clip.itemCount <= 0) return@runCatching null
+            val item = clip.getItemAt(0)
+            val text = item.text?.toString() ?: item.coerceToText(appContext)?.toString() ?: return@runCatching null
+            ClipboardToolPolicy.copyMeta(text)
+        }.getOrNull()
+    }
+
     // ---- 模型 device 工具入口 ----
 
     /** 兼容旧调用：只带 action 时等价于没有额外参数。 */
@@ -1941,7 +2051,8 @@ class AdbDeviceManager(
 
     /**
      * 模型 device 工具统一入口：status/info 查询连接与设备信息；screen/ui 需要「仅查看」权限；
-     * tap/swipe/long_press/key/input_text 需要「可操作」权限；未授权或需要升级时由模型向用户发起确认。
+     * tap/swipe/long_press/key/input_text/paste 需要「可操作」权限；未授权或需要升级时由模型向用户发起确认。
+     * paste 把当前系统剪贴板粘贴到当前焦点输入框，可按可用性依次尝试无障碍 ACTION_PASTE、ADB KEYCODE_PASTE(279) 与长按菜单粘贴。
      */
     suspend fun deviceTool(args: JSONObject): ToolOutcome {
         if (!supported) {
@@ -1955,7 +2066,7 @@ class AdbDeviceManager(
         val act = DeviceActionPolicy.normalize(args.optString("action", "status"))
         if (!DeviceActionPolicy.isKnown(act)) {
             return ToolOutcome(
-                "未知的 device action：$act。支持 status / info / ime / screen / ui / tap / swipe / scroll / long_press / key / input_text / release。",
+                "未知的 device action：$act。支持 status / info / ime / screen / ui / tap / swipe / scroll / long_press / key / input_text / paste / release。",
                 true,
             )
         }
@@ -1993,6 +2104,7 @@ class AdbDeviceManager(
             "long_press" -> longPressTool(args, grant)
             "key" -> keyTool(args, grant)
             "input_text" -> ChatOverlayIsolation.withTouchPassThrough(overlayGate) { inputTextTool(args, grant) }
+            "paste" -> ChatOverlayIsolation.withTouchPassThrough(overlayGate) { pasteTool(args, grant) }
             else -> ToolOutcome("不支持的 device action：$act", true)
         }
     }
@@ -2024,7 +2136,7 @@ class AdbDeviceManager(
                         append("当前屏幕会话：${screenStateNow.activeMode.name.lowercase()} · ${screenStateNow.scope.label} · ${screenStateNow.streamMode.label}")
                         append(if (screenStateNow.turnActive) "（进行中，本轮采样图像在回答结束后自动删除）。" else "（本轮已结束：采样图像已清空、后台采样已暂停，下一轮在授权仍有效时自动恢复）。")
                     } else {
-                        append("屏幕能力可用：screen / ui 查看画面与 UI 树（ui 支持 with_screen、节点过稀/失败自动附截图）；ime 查看默认输入法信息；tap / swipe / scroll / long_press / key / input_text 操作屏幕，首次调用会向用户发起权限确认。")
+                        append("屏幕能力可用：screen / ui 查看画面与 UI 树（ui 支持 with_screen、节点过稀/失败自动附截图）；ime 查看默认输入法信息；tap / swipe / scroll / long_press / key / input_text / paste 操作屏幕，首次调用会向用户发起权限确认。")
                     }
                 },
             )
@@ -2750,6 +2862,262 @@ class AdbDeviceManager(
         return imeInput(grant, rawText, replace, editorAction, "", focusPoint, defaultIme, allowDirectFallback = requestedMethod == "auto")
     }
 
+    /**
+     * device(action="paste")：把当前系统剪贴板内容粘贴到当前焦点输入框。
+     * 可选 node/text/desc/x,y 先定位并点击输入框；replace=true 先全选清空；
+     * 按可用性依次尝试：① 无障碍 ACTION_PASTE（微信复用内置无障碍桥）② ADB KEYCODE_PASTE(279)
+     * ③ 长按输入框后在 UI 树中精确查找「粘贴/Paste」节点点击；仍失败返回 paste_unavailable 并提示回退 input_text。
+     * 不按密码框/验证码框/搜索框预拦截，是否输入敏感内容由模型按行为规范决定。
+     */
+    private suspend fun pasteTool(args: JSONObject, grant: ScreenGrant): ToolOutcome {
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），未执行粘贴；请重新发起权限申请。", true)
+        val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
+        val replace = optBoolArg(args, "replace") || optBoolArg(args, "clear")
+        val actionLabel = args.optString("editor_action", "").trim().lowercase(Locale.ROOT)
+        val editorAction = if (actionLabel.isEmpty()) {
+            null
+        } else {
+            DeviceActionPolicy.parseEditorAction(actionLabel)
+                ?: return ToolOutcome(
+                    "不支持的 editor_action「$actionLabel」。可用：${DeviceActionPolicy.IME_EDITOR_ACTIONS.keys.sorted().joinToString(" / ")}。",
+                    true,
+                )
+        }
+        val verify = if (args.has("verify") && !args.isNull("verify")) optBoolArg(args, "verify") else true
+        val hasLocator = optIntArg(args, "node") != null ||
+            firstNonBlank(args, "target", "text", "desc", "description", "label") != null ||
+            (optIntArg(args, "x") != null && optIntArg(args, "y") != null)
+        var focusPoint: PointResult.Ok? = null
+        var prefix = ""
+        if (hasLocator) {
+            val p = when (val r = resolveTouchPoint(args, grant)) {
+                is PointResult.Error -> return ToolOutcome(r.message, true)
+                is PointResult.Ok -> r
+            }
+            validatePoint(p.x, p.y, grant)?.let { return ToolOutcome(it, true) }
+            val c = clampTouchPoint(grant, p.x, p.y)
+            focusPoint = PointResult.Ok(c.x, c.y, "输入框")
+            if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），未执行粘贴；请重新发起权限申请。", true)
+            val tapRes = runAdbIn(
+                grant.workspaceId,
+                grant.conversationId,
+                AdbProtocol.tapCommand(s, focusPoint.x, focusPoint.y),
+                12_000,
+            )
+            val tapOut = cleanOutput(tapRes.output)
+            if (commandFailed(tapRes.exitCode, tapOut)) {
+                return ToolOutcome("点击输入框定位失败：${tapOut.ifBlank { "退出码 ${tapRes.exitCode}" }}", true)
+            }
+            invalidateUiSnapshot(grant.conversationId)
+            delay(180)
+            prefix = "已先点击输入框聚焦；"
+        }
+        val beforeProbe = if (verify) probeFocusedEditable(grant, s) else null
+        val attempts = ArrayList<PasteAttempt>()
+        var strategy: PasteStrategy? = null
+
+        // 策略 1：Accessibility ACTION_PASTE（微信通过内置兼容无障碍桥尝试）
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束（本轮已结束、已到期或被停止），未执行粘贴；请重新发起权限申请。", true)
+        val accessibility = WechatA11yBridge.pasteFocusedEditable(replace)
+        if (accessibility.ok) {
+            val chosen = PasteStrategy.ACCESSIBILITY_PASTE
+            strategy = chosen
+            attempts += PasteAttempt(chosen, true, accessibility.reason.ifBlank { "ok" })
+        } else {
+            attempts += PasteAttempt(
+                PasteStrategy.ACCESSIBILITY_PASTE,
+                false,
+                accessibility.reason.ifBlank { "failed" },
+            )
+        }
+
+        // 策略 2：ADB KEYCODE_PASTE（279）；replace 先尝试 Ctrl+A 全选删除，不支持时尝试长按菜单全选
+        if (strategy == null) {
+            var replaceReady = true
+            if (replace) {
+                val selectRes = runAdbIn(
+                    grant.workspaceId,
+                    grant.conversationId,
+                    AdbProtocol.selectAllAndDeleteCommand(s),
+                    12_000,
+                )
+                replaceReady = AdbProtocol.parseSelectAllResult(selectRes.output)
+                if (!replaceReady) replaceReady = selectAllViaLongPressMenu(grant, s, focusPoint)
+            }
+            if (replaceReady) {
+                val pasteRes = runAdbIn(
+                    grant.workspaceId,
+                    grant.conversationId,
+                    AdbProtocol.pasteKeyCommand(s),
+                    12_000,
+                )
+                val pasteOut = cleanOutput(pasteRes.output)
+                if (!commandFailed(pasteRes.exitCode, pasteOut)) {
+                    val chosen = PasteStrategy.ADB_KEYCODE_PASTE
+                    strategy = chosen
+                    attempts += PasteAttempt(chosen, true, "keyevent ${ClipboardPastePolicy.KEYCODE_PASTE}")
+                } else {
+                    attempts += PasteAttempt(
+                        PasteStrategy.ADB_KEYCODE_PASTE,
+                        false,
+                        "keyevent_failed:" + pasteOut.take(80).ifBlank { "exit=${pasteRes.exitCode}" },
+                    )
+                }
+            } else {
+                attempts += PasteAttempt(PasteStrategy.ADB_KEYCODE_PASTE, false, "replace_unavailable")
+            }
+        }
+
+        // 策略 3：长按输入框，在 UI 树中精确查找「粘贴/Paste」节点后点击
+        if (strategy == null) {
+            var replaceReady = true
+            if (replace) replaceReady = selectAllViaLongPressMenu(grant, s, focusPoint)
+            if (replaceReady) {
+                if (longPressMenuPaste(grant, s, focusPoint)) {
+                    val chosen = PasteStrategy.LONG_PRESS_MENU_PASTE
+                    strategy = chosen
+                    attempts += PasteAttempt(chosen, true, "menu_paste")
+                } else {
+                    attempts += PasteAttempt(PasteStrategy.LONG_PRESS_MENU_PASTE, false, "menu_or_paste_node_not_found")
+                }
+            } else {
+                attempts += PasteAttempt(PasteStrategy.LONG_PRESS_MENU_PASTE, false, "replace_unavailable")
+            }
+        }
+
+        if (strategy == null) {
+            val failure = ClipboardPastePolicy.evaluate(
+                attempts = attempts,
+                strategy = null,
+                verification = null,
+                expected = null,
+                replace = replace,
+                verifyRequested = verify,
+                editorActionLabel = actionLabel.ifBlank { null },
+            )
+            return ToolOutcome(prefix + failure.message, true)
+        }
+
+        invalidateUiSnapshot(grant.conversationId)
+        delay(220)
+        val afterProbe = if (verify) probeFocusedEditable(grant, s) else null
+        val expected = currentClipboardMetaForVerify()
+        val verification = if (verify) ClipboardPastePolicy.verify(beforeProbe, afterProbe, expected, replace) else null
+
+        // 复用现有 input_text 的编辑器提交语义：通过内置输入法执行 InputConnection.performEditorAction
+        var editorError: String? = null
+        if (editorAction != null) {
+            val defaultIme = queryCurrentIme(grant, s)
+            val submit = imeInput(
+                grant = grant,
+                text = "",
+                replace = false,
+                editorAction = editorAction,
+                prefix = "",
+                focusPoint = null,
+                defaultIme = defaultIme,
+                allowDirectFallback = false,
+            )
+            if (submit.isError) {
+                editorError = submit.output.lineSequence().firstOrNull()?.trim()?.take(120)
+                    ?.takeIf { it.isNotBlank() } ?: "内置输入法提交失败"
+            }
+        }
+
+        val outcome = ClipboardPastePolicy.evaluate(
+            attempts = attempts,
+            strategy = strategy,
+            verification = verification,
+            expected = expected,
+            replace = replace,
+            verifyRequested = verify,
+            editorActionLabel = actionLabel.ifBlank { null },
+            editorActionError = editorError,
+        )
+        return ToolOutcome(prefix + outcome.message, outcome.isError)
+    }
+
+    /** 回读当前焦点/可编辑输入框节点的长度与哈希（密码节点只标记不可读，不输出正文）。 */
+    private suspend fun probeFocusedEditable(grant: ScreenGrant, serialAt: String): EditableProbe? {
+        val snapshot = dumpUiTree(grant, serialAt).snapshot ?: return null
+        val node = snapshot.nodes.firstOrNull { it.editable && it.focused }
+            ?: snapshot.nodes.firstOrNull { it.editable }
+            ?: return null
+        if (node.password) return EditableProbe(node.text.length, "", sensitive = true)
+        val text = node.text
+        return EditableProbe(text.length, ClipboardToolPolicy.copyMeta(text).sha256, sensitive = false)
+    }
+
+    /** replace 兜底：长按输入框后只在 UI 树里点击明确的「全选/Select all」菜单节点，不盲点随机项。 */
+    private suspend fun selectAllViaLongPressMenu(
+        grant: ScreenGrant,
+        serialAt: String,
+        focusPoint: PointResult.Ok?,
+    ): Boolean {
+        if (!isGrantActive(grant)) return false
+        val point = focusPoint ?: refocusEditablePoint(grant, serialAt) ?: return false
+        val longRes = runAdbIn(
+            grant.workspaceId,
+            grant.conversationId,
+            AdbProtocol.longPressCommand(serialAt, point.x, point.y, 700),
+            12_000,
+        )
+        if (commandFailed(longRes.exitCode, cleanOutput(longRes.output))) return false
+        delay(260)
+        val snapshot = dumpUiTree(grant, serialAt).snapshot
+        val node = snapshot?.let { ClipboardPastePolicy.findSelectAllMenuNode(it) }
+        if (node == null) {
+            invalidateUiSnapshot(grant.conversationId)
+            return false
+        }
+        val c = clampTouchPoint(grant, node.bounds.centerX, node.bounds.centerY)
+        val tapRes = runAdbIn(
+            grant.workspaceId,
+            grant.conversationId,
+            AdbProtocol.tapCommand(serialAt, c.x, c.y),
+            12_000,
+        )
+        invalidateUiSnapshot(grant.conversationId)
+        val ok = !commandFailed(tapRes.exitCode, cleanOutput(tapRes.output))
+        if (ok) delay(160)
+        return ok
+    }
+
+    /** 长按输入框，等待菜单后只在 UI 树里精确查找并点击「粘贴/Paste」节点。 */
+    private suspend fun longPressMenuPaste(
+        grant: ScreenGrant,
+        serialAt: String,
+        focusPoint: PointResult.Ok?,
+    ): Boolean {
+        if (!isGrantActive(grant)) return false
+        val point = focusPoint ?: refocusEditablePoint(grant, serialAt) ?: return false
+        val longRes = runAdbIn(
+            grant.workspaceId,
+            grant.conversationId,
+            AdbProtocol.longPressCommand(serialAt, point.x, point.y, 700),
+            12_000,
+        )
+        if (commandFailed(longRes.exitCode, cleanOutput(longRes.output))) return false
+        delay(280)
+        val snapshot = dumpUiTree(grant, serialAt).snapshot
+        val node = snapshot?.let { ClipboardPastePolicy.findPasteMenuNode(it) }
+        if (node == null) {
+            invalidateUiSnapshot(grant.conversationId)
+            return false
+        }
+        val c = clampTouchPoint(grant, node.bounds.centerX, node.bounds.centerY)
+        val tapRes = runAdbIn(
+            grant.workspaceId,
+            grant.conversationId,
+            AdbProtocol.tapCommand(serialAt, c.x, c.y),
+            12_000,
+        )
+        invalidateUiSnapshot(grant.conversationId)
+        val ok = !commandFailed(tapRes.exitCode, cleanOutput(tapRes.output))
+        if (ok) delay(160)
+        return ok
+    }
+
     private suspend fun queryCurrentIme(grant: ScreenGrant, serialAt: String): String? {
         val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.currentImeCommand(serialAt), 8_000)
         return AdbProtocol.parseCurrentIme(r.output)
@@ -3336,6 +3704,7 @@ class AdbDeviceManager(
     }
 
     companion object {
+        private const val CLIP_LABEL = "wizard_clipboard"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_PAIRED = "paired"
         private const val SCREEN_ACCESS_TIMEOUT_MS = 10 * 60 * 1000L

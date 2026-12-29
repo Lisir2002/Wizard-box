@@ -5124,6 +5124,9 @@ class AgentToolHost(
     override suspend fun deviceTool(args: JSONObject): ToolOutcome =
         adb?.deviceTool(args) ?: ToolOutcome("设备控制尚未初始化。", true)
 
+    override suspend fun clipboardTool(args: JSONObject): ToolOutcome =
+        adb?.clipboardTool(args) ?: ToolOutcome("系统剪贴板尚未初始化。", true)
+
     /**
      * 本机应用工具：通过 PackageManager 查询可启动应用列表，并按包名或应用名直接打开外部应用。
      * 依赖清单已声明的 QUERY_ALL_PACKAGES（AppPermissions 中归类为「其他权限」的 应用列表可见性）。

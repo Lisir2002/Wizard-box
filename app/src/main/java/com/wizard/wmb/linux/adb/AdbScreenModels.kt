@@ -276,7 +276,7 @@ object ScreenFrameFiles {
 /** 设备工具动作分类与参数纯策略。 */
 object DeviceActionPolicy {
     val VIEW_ACTIONS = setOf("screen", "ui")
-    val CONTROL_ACTIONS = setOf("tap", "swipe", "scroll", "long_press", "key", "input_text")
+    val CONTROL_ACTIONS = setOf("tap", "swipe", "scroll", "long_press", "key", "input_text", "paste")
     val SESSION_ACTIONS = setOf("release")
     /** 只读查询类动作：无需屏幕授权，也不属于屏幕画面查看。 */
     val SIMPLE_ACTIONS = setOf("status", "info", "ime")

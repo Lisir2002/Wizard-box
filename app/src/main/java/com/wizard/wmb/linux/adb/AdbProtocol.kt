@@ -330,6 +330,23 @@ object AdbProtocol {
         return shellScriptCommand(serial, "input keyevent $keyCode")
     }
 
+    /** 系统粘贴键（KEYCODE_PASTE = 279）：把当前剪贴板内容交给当前焦点输入框。 */
+    fun pasteKeyCommand(serial: String): String = keyEventCommand(serial, ClipboardPastePolicy.KEYCODE_PASTE)
+
+    /**
+     * 优先用 Android 11+ 的 `input keycombination` 执行 Ctrl+A 全选后删除；
+     * 不支持或被页面拦截时输出 WMB_SELECT_ALL_FAIL，交由长按菜单兜底。
+     */
+    fun selectAllAndDeleteCommand(serial: String): String {
+        val script = "if input keycombination ${ClipboardPastePolicy.KEYCODE_CTRL_LEFT} ${ClipboardPastePolicy.KEYCODE_A} >/dev/null 2>&1; then " +
+            "input keyevent ${ClipboardPastePolicy.KEYCODE_DEL} >/dev/null 2>&1; echo WMB_SELECT_ALL_OK; " +
+            "else echo WMB_SELECT_ALL_FAIL; fi"
+        return shellScriptCommand(serial, script)
+    }
+
+    fun parseSelectAllResult(output: String?): Boolean =
+        output.orEmpty().lineSequence().any { it.trim() == "WMB_SELECT_ALL_OK" }
+
     /** 直接文本输入：仅支持可打印 ASCII，空格转为 input 命令约定的 `%s`。 */
     fun inputTextCommand(serial: String, text: String): String {
         require(text.isNotEmpty() && text.all { it.code in 0x20..0x7E } && !text.contains("%s")) {

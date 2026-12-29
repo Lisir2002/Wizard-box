@@ -587,8 +587,12 @@ class ChatViewModel(
         job?.cancel(CancellationException("用户已停止生成"))
     }
 
-    /** 统一的轮次收尾入口：finishLive / stop / 异常 / 取消 / onCleared 都必须经过这里（幂等）。 */
+    /**
+     * 统一的轮次收尾入口：finishLive / stop / 异常 / 取消 / onCleared 都必须经过这里（幂等）。
+     * 每轮（含 token 为空但仍在收尾的离开页面路径）统一清空系统剪贴板，避免本轮复制的内容跨轮残留。
+     */
     private fun cleanupTurnScreen(reason: String) {
+        repo.adbDeviceManager.clearClipboardForTurn()
         val token = activeTurnToken ?: return
         activeTurnToken = null
         repo.adbDeviceManager.endScreenTurn(workspaceId, conversationId, token, reason)

@@ -259,6 +259,10 @@ interface ToolHost {
     suspend fun deviceTool(args: JSONObject): ToolOutcome =
         deviceTool(args.optString("action", "status"))
 
+    /** 系统剪贴板写入/清空工具：copy 写入 text，clear 清空；不返回或记录正文，轮末由 ChatViewModel 统一清空。 */
+    suspend fun clipboardTool(args: JSONObject): ToolOutcome =
+        ToolOutcome("当前宿主不支持剪贴板工具。", true)
+
     /** 本机应用工具：列出/搜索可启动应用，并按包名或应用名打开外部应用。 */
     suspend fun appTool(
         action: String,
@@ -348,6 +352,7 @@ object AgentTools {
         job(host),
         port(host),
         previewUrl(host),
+        clipboard(host),
         device(host),
         app(host),
         checkpoint(host),
@@ -1854,6 +1859,39 @@ object AgentTools {
         },
     )
 
+    private fun clipboard(host: ToolHost) = AgentTool(
+        spec = AiToolSpec(
+            name = "clipboard",
+            title = "系统剪贴板",
+            description = "写入或清空本机系统剪贴板，配合 device(action=\"paste\") 输入长文本、多行、中文、emoji、符号，或绕过输入法切换/输入失败场景。" +
+                "action=copy 需要 text：原样把正文写入剪贴板（不受 input_text 的 2000 字符上限限制，支持多行/中文/emoji/符号），只返回成功/失败与长度、行数等元信息；" +
+                "action=clear 清空剪贴板。正文不返回、不写入日志/聊天记录/记忆/错误信息，错误只报原因与长度。" +
+                "不按密码框、验证码框、搜索框等字段类型预拦截，也不做敏感词/字段黑名单；是否输入敏感内容由你按行为规范判断，工具不拒绝、不改写文本。" +
+                "不强制每次粘贴后立刻清空，可对多个输入框连续粘贴；本轮对话结束（正常完成、停止、失败、取消、离开页面）会统一清空系统剪贴板，也可手动 action=clear。" +
+                "不清空或恢复用户原有剪贴板快照（功能优先）。Android 13+ 会尽量设置 EXTRA_IS_SENSITIVE 减少预览，但不因系统/厂商限制禁用功能；后台或 OEM 限制导致失败时如实返回原因，不伪造成功。" +
+                "粘贴用法见 device(action=\"paste\")；长文本/中文/输入法异常时可优先 clipboard(copy) + device(paste)，失败再回退 device(input_text)。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "action",
+                            JSONObject().put("type", "string")
+                                .put("enum", JSONArray().put("copy").put("clear"))
+                                .put("description", "copy 写入剪贴板（需 text）；clear 清空剪贴板"),
+                        )
+                        .put(
+                            "text",
+                            JSONObject().put("type", "string")
+                                .put("description", "action=copy：要原样写入剪贴板的文本，支持长文本、多行、中文、emoji、符号；正文不会出现在返回值或日志中"),
+                        ),
+                )
+                .put("required", JSONArray().put("action")),
+        ),
+        run = { args -> host.clipboardTool(args) },
+    )
+
     private fun device(host: ToolHost) = AgentTool(
         spec = AiToolSpec(
             name = "device",
@@ -1868,14 +1906,18 @@ object AgentTools {
                 "action=status/info 查询连接状态与设备信息；ime 查看系统默认输入法、已启用/已安装输入法与内置输入法状态；" +
                 "tap/long_press 优先用 node 编号或 text/desc，其次才用 x/y 坐标；swipe 支持 x1,y1,x2,y2 或 direction=up/down/left/right；" +
                 "scroll 按方向语义滚动（up 手指向上看下方内容/down 向上看/left 看右侧/right 看左侧）；" +
-                "所有点击与滑动会自动避让屏幕边缘系统手势区（避免触发返回/回桌面）；key/input_text 操作屏幕；release 结束屏幕会话。" +
+                "所有点击与滑动会自动避让屏幕边缘系统手势区（避免触发返回/回桌面）；key/input_text/paste 操作屏幕；release 结束屏幕会话。" +
                 "首次使用 screen/ui 需要用户确认「仅查看」或「可操作」权限、画面流采样方式（按需取帧/常驻低频/混合采样）与权限生效范围（本轮对话，默认/对话页面/本工作区）；" +
                 "操作类动作需要「可操作」权限，若用户只授予仅查看会返回未执行，不要擅自重试，需重新征得用户同意。" +
                 "确认前不会抓帧、开启输入法、启动采样或发通知。每轮回答结束（正常完成、停止、失败、取消）都会自动删除本轮采样图像并暂停后台采样；本轮范围同时撤销授权并恢复输入法，对话页面/本工作区范围下一轮在授权仍有效时自动恢复。用户可随时手动停止（停止屏幕会话）、断开连接、关闭设备控制开关、切换工作区或重启应用，授权即失效；未授权/拒绝/到期/被停止时按返回原因提示用户重新发起权限申请。" +
                 "操作手机时你是用户的操作代理：支付确认前必须停手交还用户本人（不代填密码/验证码，不做人脸/指纹确认，不确认免密/自动续费/转账/红包/充值/下单付款）；对外发送（消息/评论/发帖/邮件/分享/通话）按用户需求决定是否发送并统一遵守行为规范，不擅自扩大对象或内容；验证码、人脸/指纹、支付密码、风控弹窗、登录失效交还用户，不绕过、不代填；未知场景先观察、先询问、最小权限、不对外表达、不支付、不做不可逆操作。" +
                 "input_text 的 method=auto 会结合默认输入法选择：ASCII 直接输入，中文等非 ASCII、replace、editor_action 或默认输入法为内置输入法时走内置输入法" +
                 "（自动等待输入连接、重聚焦、重试、结束后恢复原输入法，ASCII 失败自动回退直接输入）；replace=true 覆盖原内容；editor_action 可执行搜索/发送/完成等动作；" +
-                "传 node 可先点击输入框。坐标统一使用屏幕像素；若 UI 树确实不可用时才按返回图片像素估算，并使用结果中的坐标换算公式。",
+                "传 node 可先点击输入框。坐标统一使用屏幕像素；若 UI 树确实不可用时才按返回图片像素估算，并使用结果中的坐标换算公式。" +
+                "action=paste 把当前系统剪贴板内容粘贴到当前焦点输入框：可先传 node/text/desc/x,y 定位并点击输入框；replace=true 先全选/清空再粘贴（必要时长按/按键选中）；editor_action 复用 input_text 的 go/search/send/next/done/previous 提交语义；verify 默认 true 会尽量通过 UI 树/无障碍节点回读验证。" +
+                "粘贴按可用性多级尝试：① 可访问节点 Android Accessibility ACTION_PASTE（微信复用内置无障碍桥）② ADB KEYCODE_PASTE(279) ③ 长按输入框后在 UI 树精确查找「粘贴/Paste」节点点击；仍失败返回 reason=paste_unavailable 并提示回退 input_text，不盲点随机菜单。" +
+                "长文本/中文/emoji/输入法切换异常时优先 clipboard(action=\"copy\", text=...) 后 device(action=\"paste\")，连续粘贴多个输入框无需每次清空；剪贴板正文不写日志/聊天/记忆，本轮回答结束统一清空剪贴板。" +
+                "粘贴后若无法回读会如实说明“已执行粘贴动作、无法回读确认”，不虚报成功；工具层不按密码框/验证码框/搜索框预拦截，是否输入敏感内容按行为规范判断；失败可回退 input_text。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -1887,13 +1929,13 @@ object AgentTools {
                                 .put(
                                     "enum",
                                     JSONArray().put("status").put("info").put("ime").put("screen").put("ui").put("tap").put("swipe")
-                                        .put("scroll").put("long_press").put("key").put("input_text").put("release"),
+                                        .put("scroll").put("long_press").put("key").put("input_text").put("paste").put("release"),
                                 )
                                 .put(
                                     "description",
                                     "status 连接状态；info 设备信息；ime 默认输入法信息；ui 首选，获取当前界面 UI 树（看界面/找按钮优先用它，可传 node/text/desc 操作）；" +
                                         "screen 看屏幕画面并默认同步 UI 树（with_ui=true；仅看动效时可 with_ui=false，不要习惯性用它代替 ui）；" +
-                                        "tap 点击；swipe 滑动；scroll 语义滚动；long_press 长按；key 按键；input_text 输入文本；release 结束屏幕会话。默认 status",
+                                        "tap 点击；swipe 滑动；scroll 语义滚动；long_press 长按；key 按键；input_text 输入文本；paste 粘贴当前剪贴板到焦点输入框（可先 node/text/desc/x,y 定位）；release 结束屏幕会话。默认 status",
                                 ),
                         )
                         .put("frames", JSONObject().put("type", "integer").put("description", "screen：1~4 帧，默认 1。按需/混合模式 >1 为实时短序列；常驻低频模式返回最近缓存帧"))
@@ -1909,13 +1951,14 @@ object AgentTools {
                         .put("y2", JSONObject().put("type", "integer").put("description", "swipe 终点纵坐标"))
                         .put("direction", JSONObject().put("type", "string").put("enum", JSONArray().put("up").put("down").put("left").put("right")).put("description", "scroll 必填 / swipe 可选：语义化滑动方向（手指滑动方向）；自动使用安全区轨迹"))
                         .put("duration_ms", JSONObject().put("type", "integer").put("description", "swipe/scroll 50~5000ms 默认 300；long_press 300~3000ms 默认 700"))
-                        .put("node", JSONObject().put("type", "integer").put("description", "UI 树节点编号：tap/long_press 取其中心点击；input_text 先点它聚焦输入框"))
+                        .put("node", JSONObject().put("type", "integer").put("description", "UI 树节点编号：tap/long_press 取其中心点击；input_text/paste 先点它聚焦输入框"))
                         .put("desc", JSONObject().put("type", "string").put("description", "tap/long_press：按 content-desc 内容查找并点击节点（与 text 二选一）"))
                         .put("key", JSONObject().put("type", "string").put("description", "key：按键名，如 back/home/recents/enter/delete/tab/space/escape/search/menu/volume_up/volume_down"))
-                        .put("text", JSONObject().put("type", "string").put("description", "input_text：要输入的文本（最多 2000 字符）；tap/long_press：按界面文字查找并点击节点"))
+                        .put("text", JSONObject().put("type", "string").put("description", "input_text：要输入的文本（最多 2000 字符）；tap/long_press/paste：按界面文字查找并点击/聚焦节点"))
                         .put("method", JSONObject().put("type", "string").put("enum", JSONArray().put("auto").put("direct").put("ime")).put("description", "input_text：auto 默认；direct 仅可打印 ASCII 不切换输入法；ime 使用内置输入法支持任意文本/覆盖/编辑器动作"))
-                        .put("replace", JSONObject().put("type", "boolean").put("description", "input_text：true 时先清空输入框原内容（走输入法）"))
-                        .put("editor_action", JSONObject().put("type", "string").put("enum", JSONArray().put("go").put("search").put("send").put("next").put("done").put("previous")).put("description", "input_text：输入后执行输入法编辑器动作（如搜索/发送/完成）")),
+                        .put("replace", JSONObject().put("type", "boolean").put("description", "input_text：true 时先清空输入框原内容（走输入法）；paste：true 时先全选/清空再粘贴"))
+                        .put("editor_action", JSONObject().put("type", "string").put("enum", JSONArray().put("go").put("search").put("send").put("next").put("done").put("previous")).put("description", "input_text/paste：执行输入法编辑器动作（如搜索/发送/完成/下一项）；paste 复用相同提交语义"))
+                        .put("verify", JSONObject().put("type", "boolean").put("description", "paste：默认 true，粘贴后尽量通过 UI 树/无障碍节点回读验证输入框内容与长度；false 可跳过回读，但会如实标注未验证")),
                 ),
         ),
         run = { args -> host.deviceTool(args) },

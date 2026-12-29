@@ -484,6 +484,17 @@ class AllToolsRealInvocationTest {
         override suspend fun deviceTool(action: String): ToolOutcome =
             ToolOutcome("状态：未连接\n说明：全工具测试宿主未配置设备控制；真实应用在「设置 → 设备控制」配对后通过 adb 读取。")
 
+        override suspend fun clipboardTool(args: JSONObject): ToolOutcome {
+            val action = args.optString("action", "")
+            val text = if (args.has("text") && !args.isNull("text")) args.optString("text", "") else null
+            com.wizard.wmb.linux.adb.ClipboardToolPolicy.validationError(action, text)?.let { return ToolOutcome(it, true) }
+            return when (action) {
+                "copy" -> ToolOutcome(com.wizard.wmb.linux.adb.ClipboardToolPolicy.copySuccessMessage(text!!))
+                "clear" -> ToolOutcome(com.wizard.wmb.linux.adb.ClipboardToolPolicy.clearSuccessMessage())
+                else -> ToolOutcome("未知 action", true)
+            }
+        }
+
         override suspend fun appTool(action: String, query: String, packageName: String, name: String, limit: Int): ToolOutcome = guarded {
             when (action) {
                 "open" -> ToolOutcome("已打开应用（测试宿主模拟）：${packageName.ifBlank { name }}")
@@ -703,6 +714,7 @@ class AllToolsRealInvocationTest {
                     "ask_user" to JSONObject().put("question", "选哪个方案？").put("options", JSONArray().put("A").put("B")),
                     "context_compress" to JSONObject(),
                     "app" to JSONObject().put("action", "list"),
+                    "clipboard" to JSONObject().put("action", "copy").put("text", "全工具验收剪贴板文本\n第二行😀"),
                 )
 
                 // 准备 MockWebServer 响应（队列不够时由 requestHandler 兜底）
