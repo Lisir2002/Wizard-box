@@ -1,6 +1,6 @@
 # Linux 环境 rootfs 构建与维护
 
-Linux 环境使用单一 QEMU 虚拟机引擎和一份 Alpine rootfs，由项目自己构建、校验并发布，不随 APK 打包；首次使用时从 GitHub Release 下载并校验。rootfs 预置完整的开发运行时与常用命令行工具（370 个固定版本包，含 OpenRC / e2fsprogs / QEMU guest 运行时与运维诊断工具），安装后无需再为 PHP、MariaDB、nginx、PostgreSQL、Python、Node.js 或基础工具联网 `apk add`。
+Linux 环境使用单一 QEMU 虚拟机引擎和一份 Alpine rootfs，由项目自己构建、校验并发布，不随 APK 打包；首次使用时从 GitHub Release 下载并校验。rootfs 预置完整的开发运行时与常用命令行工具（427 个固定版本包，含 OpenRC / e2fsprogs / QEMU guest 运行时与运维诊断工具），安装后无需再为 PHP、MariaDB、nginx、PostgreSQL、Python、Node.js 或基础工具联网 `apk add`。
 
 ## 预置内容
 
@@ -10,6 +10,7 @@ Linux 环境使用单一 QEMU 虚拟机引擎和一份 Alpine rootfs，由项目
 | 数据库 | MariaDB 11.8.10 服务端与客户端（`mariadbd`/`mariadb`/`mariadb-admin`/`mariadb-install-db`）、PostgreSQL 19.0-r1 + pgvector 0.8.7-r0 |
 | 脚本 / JS | Python 3.14.11 + pip 26.2.1 / virtualenv / requests / PyYAML / pytest、Node.js 26.15.1 + npm 12.2.3 |
 | 命令行工具 | bash 5.3、coreutils、findutils、grep、sed、gawk、diffutils、patch、file、which、less、tree、jq、procps-ng、psmisc、util-linux、tar/gzip/bzip2/xz/zstd、zip/unzip、rsync、openssl、curl、wget、git、openssh-client、gnupg、sqlite、tmux、iproute2、bind-tools、netcat-openbsd、lsof、strace、ca-certificates、tzdata |
+| Android 设备控制 | `android-tools-adb` 37.0.0_p1-r0（`adb`，QEMU 内通过宿主回环中继连接本机无线调试；密钥持久化在 `/root/.adb`） |
 | 运维 / 编辑 / 诊断 | vim 9.2（含 `vim-common`、`xxd`）、htop 3.5.3、ncdu 1.22、nmap 7.992（含 `nmap-scripts`/`nmap-nselibs`）、tcpdump 4.99.7、ripgrep 16.0.0（`rg`）、fd 10.5.1、yq 4.54.1（`yq-go`）、xmlstarlet 1.7.0、libarchive-tools 3.8.11（`bsdtar`，RAR/7z 等格式解压）、7zip 26.06（`7z`/`7zz`） |
 | 基础层 | Alpine 3.25.1 aarch64（busybox、apk-tools 3.0.15、musl、alpine-baselayout/keys 等） |
 | QEMU guest 运行时 | OpenRC 0.64.3-r1（含各服务 openrc 钩子）、e2fsprogs 1.47.4-r0（`mke2fs`/`resize2fs`）、ifupdown-ng 0.13.0-r0、`wmb-agent`、`wmb-guest-setup`、`wmb-data-layout` 与 `/etc/init.d/wmb-guest`、`/etc/init.d/wmb-agent` |
@@ -20,7 +21,7 @@ Linux 环境使用单一 QEMU 虚拟机引擎和一份 Alpine rootfs，由项目
 
 | 路径 | 作用 |
 | --- | --- |
-| `scripts/rootfs/packages.txt` | 固定全部 Alpine 软件包与精确版本（370 个），注释行以 `#` 开头 |
+| `scripts/rootfs/packages.txt` | 固定全部 Alpine 软件包与精确版本（427 个），注释行以 `#` 开头 |
 | `scripts/rootfs/Dockerfile` | 固定基础镜像摘要，安装全部包并校验 PostgreSQL 19/pgvector、PHP 8.5/8.3 及扩展、Composer、MariaDB、nginx、Python、Node/npm 与新增运维工具 |
 | `scripts/rootfs/build-rootfs.sh` | 构建/导出 rootfs，归一化压缩包并生成 SHA-256、文件清单、清单 JSON 以及 QEMU 系统盘/数据盘镜像 |
 | `.github/workflows/rootfs.yml` | 云端构建 arm64 rootfs，发布 `rootfs-v<version>` Release |

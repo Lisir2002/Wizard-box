@@ -238,6 +238,10 @@ interface ToolHost {
     /** 获取虚拟机服务在手机浏览器可直接打开的地址（应用自动端口映射） */
     suspend fun previewUrlTool(guestPort: Int): ToolOutcome
 
+    /** 本机无线调试设备只读查询：查看真实连接状态与设备信息 */
+    suspend fun deviceTool(action: String): ToolOutcome =
+        ToolOutcome("当前宿主不支持设备控制工具。", true)
+
     /** 工作目录检查点：创建快照、列出、对比与恢复 */
     suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome
 
@@ -318,6 +322,7 @@ object AgentTools {
         job(host),
         port(host),
         previewUrl(host),
+        device(host),
         checkpoint(host),
         todo(host),
         scratch(host),
@@ -1818,6 +1823,28 @@ object AgentTools {
                 id = args.optString("id").trim(),
             )
         },
+    )
+
+    private fun device(host: ToolHost) = AgentTool(
+        spec = AiToolSpec(
+            name = "device",
+            title = "本机设备信息",
+            description = "只读查询本机 Android 设备的无线调试连接状态与设备信息（第一阶段，不含截图和操作）。" +
+                "action=status 返回是否已连接、设备名称与连接说明；action=info 返回型号、Android 版本、SDK、ABI、分辨率/DPI、电量与电池温度。" +
+                "连接由用户在「设置 → 设备控制」中开启系统无线调试并完成配对码配对，只支持本机，不支持局域网其他设备；未连接时会返回明确的操作指引。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject().put(
+                        "action",
+                        JSONObject().put("type", "string")
+                            .put("enum", JSONArray().put("status").put("info"))
+                            .put("description", "status 查看真实连接状态；info 读取设备信息，默认 status"),
+                    ),
+                ),
+        ),
+        run = { args -> host.deviceTool(args.optString("action", "status")) },
     )
 
     private fun previewUrl(host: ToolHost) = AgentTool(

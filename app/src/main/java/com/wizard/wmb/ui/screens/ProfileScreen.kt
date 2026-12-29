@@ -38,6 +38,7 @@ import com.wizard.wmb.ui.screens.profile.ComponentsScreen
 import com.wizard.wmb.ui.screens.profile.LogsScreen
 import com.wizard.wmb.ui.screens.profile.PermissionsScreen
 import com.wizard.wmb.ui.screens.profile.UpdateScreen
+import com.wizard.wmb.ui.screens.profile.DeviceControlScreen
 import com.wizard.wmb.system.AppPermissions
 import androidx.compose.ui.platform.LocalContext
 import com.wizard.wmb.ui.theme.AppFont
@@ -50,7 +51,7 @@ import com.wizard.wmb.ui.theme.successColor
 import com.wizard.wmb.ui.theme.warningColor
 import com.wizard.wmb.ui.vm.ProfileViewModel
 
-private enum class SettingPage { Components, Appearance, Update, Permissions, Logs, About }
+private enum class SettingPage { Components, Appearance, Update, Device, Permissions, Logs, About }
 
 /**
  * 设置：应用级配置与资源维护。
@@ -67,6 +68,7 @@ fun ProfileScreen(
 ) {
     val vm: ProfileViewModel = viewModel(factory = ProfileViewModel.factory(repo))
     val state by vm.uiState.collectAsState()
+    val adbState by repo.adbDeviceManager.state.collectAsState()
     val appUpdate = state.appUpdate
     val appReleases = state.appReleases
     val fontPacks = state.fontPacks
@@ -92,6 +94,7 @@ fun ProfileScreen(
                 onBack = { page = null },
             )
             SettingPage.Update -> UpdateScreen(repo = repo, onBack = { page = null })
+            SettingPage.Device -> DeviceControlScreen(repo = repo, onBack = { page = null })
             SettingPage.Permissions -> PermissionsScreen(onBack = { page = null })
             SettingPage.Logs -> LogsScreen(onBack = { page = null })
             SettingPage.About -> AboutScreen(
@@ -141,6 +144,18 @@ fun ProfileScreen(
                         subtitle = "内核与 Linux 环境的安装、更新与下载镜像",
                         value = "运行组件",
                         onClick = { page = SettingPage.Components.name },
+                    )
+                    WizardDivider()
+                    WizardNavRow(
+                        title = "设备控制",
+                        subtitle = "本机无线调试连接与设备信息（供模型只读查看）",
+                        value = when {
+                            adbState.connected -> "已连接"
+                            adbState.busy -> "处理中"
+                            else -> "未连接"
+                        },
+                        valueColor = if (adbState.connected) t.successColor else t.textTertiary,
+                        onClick = { page = SettingPage.Device.name },
                     )
                     WizardDivider()
                     WizardNavRow(

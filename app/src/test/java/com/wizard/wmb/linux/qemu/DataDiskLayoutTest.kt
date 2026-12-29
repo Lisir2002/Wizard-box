@@ -31,6 +31,13 @@ class DataDiskLayoutTest {
     }
 
     @Test
+    fun adb密钥目录绑定到数据盘() {
+        val script = DataDiskLayout.SCRIPT
+        assertTrue("adb 密钥应持久化到 /data/private/adb", script.contains("bind_dir /data/private/adb /root/.adb 0"))
+        assertTrue("adb 目录权限应为 700", script.contains("chmod 700 /root/.adb /data/private/adb"))
+    }
+
+    @Test
     fun 布局脚本通过sh语法检查() {
         listOf(DataDiskLayout.SCRIPT, DataDiskLayout.VERIFY_SCRIPT).forEachIndexed { idx, script ->
             val file = File.createTempFile("wmb-layout-$idx-", ".sh")

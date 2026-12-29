@@ -109,6 +109,7 @@ import com.wizard.wmb.core.agent.ParallelWebSearchClient
 import com.wizard.wmb.core.agent.RgSearchParse
 import com.wizard.wmb.core.agent.RgSearchSupport
 import com.wizard.wmb.linux.MemoryDbProvision
+import com.wizard.wmb.linux.adb.AdbDeviceManager
 import com.wizard.wmb.linux.qemu.PortHostPortPolicy
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.model.WorkspaceDefaults
@@ -176,6 +177,8 @@ class AgentToolHost(
     private val shadowRefs: suspend (conversationId: String) -> List<ShadowRef> = { emptyList() },
     /** 多站点网页账号会话：加密 Cookie 容器与登录守卫 */
     private val webAccounts: WebAccountManager,
+    /** 本机无线调试设备管理：只读 device 工具复用同一连接状态 */
+    private val adb: AdbDeviceManager? = null,
 ) : ToolHost {
 
     /** 唯一 Linux 宿主：保持旧字段名，内部是 QEMU 单一引擎的 LinuxRuntimeHost */
@@ -5084,6 +5087,9 @@ class AgentToolHost(
         }
         return withEngineFooter(outcome, RuntimeEngine.QEMU_VM)
     }
+
+    override suspend fun deviceTool(action: String): ToolOutcome =
+        adb?.deviceTool(action) ?: ToolOutcome("设备控制尚未初始化。", true)
 
     override suspend fun previewUrlTool(guestPort: Int): ToolOutcome {
         if (guestPort != 0 && guestPort !in 1..65535) {

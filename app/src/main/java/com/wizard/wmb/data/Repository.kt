@@ -40,6 +40,7 @@ import com.wizard.wmb.core.model.UserSummary
 import com.wizard.wmb.core.model.VpnStatus
 import com.wizard.wmb.core.tunnel.TunnelStateHolder
 import com.wizard.wmb.linux.runtime.LinuxRuntimeHost
+import com.wizard.wmb.linux.adb.AdbDeviceManager
 import com.wizard.wmb.linux.WorkspaceContext
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.core.web.WebAccountManager
@@ -186,6 +187,9 @@ class Repository(
     /** 退出站点登录：清除加密 Cookie、私有 Cookie 文件与 WebView Cookie */
     suspend fun logoutWebAccount(siteId: String) = toolHost.logoutWebAccount(siteId)
 
+    /** 本机无线调试连接管理：设备控制页与只读 device 工具共用 */
+    val adbDeviceManager = AdbDeviceManager(appContext, linuxRuntime)
+
     /** 工具宿主：工具调用与后台记忆审计共用同一个实例，数据库访问统一串行 */
     private val toolHost = AgentToolHost(
         linuxRuntime,
@@ -196,6 +200,7 @@ class Repository(
             }
         },
         webAccounts = webAccounts,
+        adb = adbDeviceManager,
     )
 
     /** 最近一次外部分享进入收件箱的附件，供聊天界面观察并展示附件卡片 */

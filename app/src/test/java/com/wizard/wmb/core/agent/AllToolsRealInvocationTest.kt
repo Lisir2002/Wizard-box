@@ -480,6 +480,9 @@ class AllToolsRealInvocationTest {
             ToolOutcome("端口规则 $action 完成：${proto.ifBlank { "tcp" }} 本机 ${hostPort.coerceAtLeast(0)} → 虚拟机 $guestPort")
         }
 
+
+        override suspend fun deviceTool(action: String): ToolOutcome =
+            ToolOutcome("状态：未连接\n说明：全工具测试宿主未配置设备控制；真实应用在「设置 → 设备控制」配对后通过 adb 读取。")
         override suspend fun previewUrlTool(guestPort: Int): ToolOutcome = guarded {
             ToolOutcome("手机访问地址：http://127.0.0.1:8080 → 虚拟机服务端口 80")
         }

@@ -19,7 +19,7 @@
 # - Android 设备控制/看屏：android-tools-adb（adb 37.0.0，QEMU 内通过无线调试连接本机 adbd）；
 # - QEMU 虚拟机内由 OpenRC 托管 wmb-guest / wmb-agent 等系统服务；应用侧仍不依赖 systemd。
 #
-# 依赖闭包从 Alpine v3.25 main/community aarch64 APKINDEX 实际解析安装后导出（426 包）。
+# 依赖闭包从 Alpine v3.25 main/community aarch64 APKINDEX 实际解析安装后导出（427 包）。
 
 7zip=26.06-r0
 abseil-cpp-base=20260817.0-r0
@@ -188,6 +188,7 @@ libpng=1.6.59-r0
 libpq=19.0-r1
 libproc2=4.0.7-r2
 libprotobuf=31.1-r4
+protobuf-vim=31.1-r4
 libprotobuf-lite=31.1-r4
 libprotoc=31.1-r4
 libpsl=0.21.5-r3
