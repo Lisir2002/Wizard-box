@@ -347,7 +347,14 @@ class ChatOverlayController(
             publishUiState()
             return
         }
-        if (!serviceRequested && host == null) ensureServiceStarted("sync")
+        if (ChatOverlayPolicy.canStartForegroundService(canStartServiceNow(), serviceRequested, host != null)) {
+            ensureServiceStarted("sync")
+        } else if (!serviceRequested && host == null) {
+            WizardLogger.i(
+                TAG,
+                "应用在后台且宿主未绑定，不发起新的前台服务启动，仅保留已有服务/通知降级（sync）",
+            )
+        }
         val shouldShow = ChatOverlayPolicy.shouldAutoShow(
             hasPermission = hasPermission,
             screenActive = active || sessionEndPending,
@@ -427,12 +434,27 @@ class ChatOverlayController(
             return
         }
         if (serviceRetryJob?.isActive == true) return
+        val foregroundForService = canStartServiceNow()
+        if (!ChatOverlayPolicy.canStartForegroundService(foregroundForService, serviceRequested, host != null)) {
+            WizardLogger.w(
+                TAG,
+                "应用在后台，跳过启动悬浮小窗前台服务（$reason，foreground=$foregroundForService，" +
+                    "appInForeground=$appInForeground，startedActivities=$startedActivities，" +
+                    "serviceRequested=$serviceRequested，host=${host != null}），保留已有服务/通知降级",
+            )
+            return
+        }
         if (!ChatOverlayPolicy.canAttemptServiceStart(serviceStartFailures)) {
             WizardLogger.w(TAG, "悬浮小窗前台服务已连续失败 $serviceStartFailures 次，暂停尝试（$reason）")
             return
         }
         val intent = Intent(appContext, ChatOverlayService::class.java)
             .setAction(ChatOverlayService.ACTION_PREPARE)
+        WizardLogger.i(
+            TAG,
+            "准备启动悬浮小窗前台服务（$reason，foreground=$appInForeground，" +
+                "startedActivities=$startedActivities，第 ${serviceStartFailures + 1} 次尝试）",
+        )
         runCatching { ChatOverlayService.start(appContext, intent) }
             .onSuccess {
                 serviceRequested = true
@@ -440,9 +462,25 @@ class ChatOverlayController(
             }
             .onFailure { t ->
                 serviceRequested = false
-                WizardLogger.e(TAG, "启动悬浮小窗前台服务失败（$reason）", t)
-                noteServiceFailure("启动前台服务异常（$reason）")
+                val kind = classifyServiceStartFailure(t)
+                WizardLogger.e(
+                    TAG,
+                    "启动悬浮小窗前台服务失败（$reason，分类=$kind，foreground=$appInForeground，" +
+                        "serviceRequested=$serviceRequested，host=${host != null}）",
+                    t,
+                )
+                noteServiceFailure("启动前台服务异常（$reason/$kind）")
             }
+    }
+
+    /** 只有应用确实在前台且有活跃 Activity 时才允许新起前台服务，避免退后台瞬间的 260ms 窗口触发后台启动限制。 */
+    private fun canStartServiceNow(): Boolean = appInForeground && startedActivities > 0
+
+    private fun classifyServiceStartFailure(t: Throwable): String = when {
+        t is SecurityException -> "安全/权限限制"
+        t.javaClass.simpleName.contains("ForegroundServiceStartNotAllowed") -> "Android 12+ 后台启动前台服务受限"
+        t is IllegalStateException -> "服务启动状态异常"
+        else -> "其他异常"
     }
 
     private fun stopOverlayService() {

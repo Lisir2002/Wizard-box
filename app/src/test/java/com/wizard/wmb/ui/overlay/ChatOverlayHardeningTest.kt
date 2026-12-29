@@ -15,6 +15,7 @@ class ChatOverlayHardeningTest {
         override var lifecycleState: Lifecycle.State = Lifecycle.State.INITIALIZED
             private set
         val events = mutableListOf<String>()
+        private var restored = false
 
         override fun attachSavedStateRegistry() {
             check(lifecycleState == Lifecycle.State.INITIALIZED) {
@@ -27,6 +28,7 @@ class ChatOverlayHardeningTest {
             check(!lifecycleState.isAtLeast(Lifecycle.State.STARTED)) {
                 "performRestore cannot be called when owner is $lifecycleState"
             }
+            restored = true
             events += "restore"
         }
 
@@ -35,17 +37,21 @@ class ChatOverlayHardeningTest {
             check(!(lifecycleState == Lifecycle.State.INITIALIZED && state == Lifecycle.State.DESTROYED)) {
                 "no transition INITIALIZED -> DESTROYED"
             }
+            // 模拟 androidx.savedstate 1.4.0：performAttach 注册的 observer 在 ON_CREATE 时消费已恢复状态
+            check(!(state == Lifecycle.State.CREATED && !restored)) {
+                "You can 'consumeRestoredStateForKey' only after the corresponding component has moved to the 'CREATED' state"
+            }
             events += "move:$state"
             lifecycleState = state
         }
     }
 
     @Test
-    fun `生命周期宿主按 saved state 约束顺序创建并销毁`() {
+    fun `生命周期宿主按 saved state 1_4 约束顺序创建并销毁`() {
         val target = FakeTarget()
         OverlayLifecycleSequencer.create(target)
         assertEquals(
-            listOf("attach", "move:CREATED", "restore", "move:RESUMED"),
+            listOf("attach", "restore", "move:CREATED", "move:RESUMED"),
             target.events,
         )
         assertEquals(Lifecycle.State.RESUMED, target.lifecycleState)
@@ -53,6 +59,16 @@ class ChatOverlayHardeningTest {
         OverlayLifecycleSequencer.destroy(target)
         assertEquals(Lifecycle.State.DESTROYED, target.lifecycleState)
         assertEquals("move:DESTROYED", target.events.last())
+    }
+
+    @Test
+    fun `saved state 1_4 未恢复先进入 CREATED 会抛 consumeRestoredStateForKey 异常`() {
+        val wrong = FakeTarget()
+        wrong.attachSavedStateRegistry()
+        val error = runCatching { wrong.moveLifecycleTo(Lifecycle.State.CREATED) }.exceptionOrNull()
+        assertNotNull(error)
+        assertTrue(error is IllegalStateException)
+        assertTrue(error!!.message.orEmpty().contains("consumeRestoredStateForKey"))
     }
 
     @Test
@@ -208,6 +224,54 @@ class ChatOverlayHardeningTest {
         assertTrue(service.contains("windowAdded=\$windowAdded rootContainer=\${rootContainer != null}"))
     }
 
+    @Test
+    fun `前台服务提升契约与后台启动限制策略`() {
+        assertTrue(ChatOverlayPolicy.canStartForegroundService(appInForeground = true, serviceRequested = false, hasHost = false))
+        assertFalse(ChatOverlayPolicy.canStartForegroundService(appInForeground = false, serviceRequested = false, hasHost = false))
+        assertFalse(ChatOverlayPolicy.canStartForegroundService(appInForeground = true, serviceRequested = true, hasHost = false))
+        assertFalse(ChatOverlayPolicy.canStartForegroundService(appInForeground = true, serviceRequested = false, hasHost = true))
+
+        val service = source("src/main/java/com/wizard/wmb/ui/overlay/ChatOverlayService.kt")
+        val startIdx = service.indexOf("override fun onStartCommand(")
+        assertTrue(startIdx > 0)
+        val bodyStart = service.indexOf("{", startIdx)
+        val promoteIdx = service.indexOf("promoteToForeground()", bodyStart)
+        val actionIdx = service.indexOf("val action = intent?.action", bodyStart)
+        val logIdx = service.indexOf("收到服务启动命令", bodyStart)
+        val whenIdx = service.indexOf("when (intent?.action)", bodyStart)
+        assertTrue("onStartCommand 必须先调用 promoteToForeground", promoteIdx > bodyStart)
+        assertTrue("promote 必须在读取 action 之前", promoteIdx < actionIdx)
+        assertTrue("promote 必须在日志之前", promoteIdx < logIdx)
+        assertTrue("promote 必须在动作分发 before", promoteIdx < whenIdx)
+        assertTrue(service.contains("if (!promoteToForeground())"))
+
+        val promoteStart = service.indexOf("private fun promoteToForeground()")
+        val promoteEnd = service.indexOf("private fun startForegroundSafe", promoteStart)
+        val promoteBody = service.substring(promoteStart, promoteEnd)
+        assertTrue(promoteBody.contains("buildMinimalNotification()"))
+        assertTrue(promoteBody.contains("emergencyStopAfterForegroundFailure("))
+        assertTrue(promoteBody.contains("startForegroundSafe(fullNotification)"))
+        assertTrue(promoteBody.contains("startForegroundSafe(minimal)"))
+        assertTrue(promoteBody.contains("catch (t: Throwable)"))
+
+        val emergencyStart = service.indexOf("private fun emergencyStopAfterForegroundFailure")
+        val emergencyEnd = service.indexOf("private fun attachHostIfNeeded", emergencyStart)
+        val emergency = service.substring(emergencyStart, emergencyEnd)
+        assertTrue(emergency.contains("stopForeground(STOP_FOREGROUND_REMOVE)"))
+        assertTrue(emergency.contains("stopSelf()"))
+        assertTrue(emergency.contains("controller.onServiceStartFailed"))
+
+        val controller = source("src/main/java/com/wizard/wmb/ui/overlay/ChatOverlayController.kt")
+        assertTrue(controller.contains("fun canStartServiceNow(): Boolean = appInForeground && startedActivities > 0"))
+        assertTrue(controller.contains("ChatOverlayPolicy.canStartForegroundService(foregroundForService, serviceRequested, host != null)"))
+        assertTrue(controller.contains("ChatOverlayPolicy.canStartForegroundService(canStartServiceNow(), serviceRequested, host != null)"))
+        assertTrue(controller.contains("应用在后台，跳过启动悬浮小窗前台服务"))
+        assertTrue(controller.contains("应用在后台且宿主未绑定，不发起新的前台服务启动"))
+        assertTrue(controller.contains("分类=\$kind"))
+        // 唯一启动入口在 ensureServiceStarted 内部
+        assertEquals(1, controller.split("ChatOverlayService.start(appContext, intent)").size - 1)
+    }
+
     private fun source(path: String): String {
         val candidates = listOf(File(path), File("app/$path"))
         return candidates.firstOrNull { it.isFile }?.readText()
@@ -275,9 +339,10 @@ class ChatOverlayHardeningTest {
         assertTrue(resumed.contains("chatOverlayController.onActivityResumed()"))
 
         val service = source("src/main/java/com/wizard/wmb/ui/overlay/ChatOverlayService.kt")
-        assertTrue(service.contains("controller.onServiceStartFailed(this, reason, failure)"))
+        assertTrue(service.contains("controller.onServiceStartFailed(this, reason, cause)"))
         assertTrue(service.contains("controller.onServiceDestroyed(this)"))
-        assertTrue(service.contains("WizardLogger.e(TAG, \"悬浮小窗前台服务提升失败：\$reason\", failure)"))
+        assertTrue(service.contains("使用完整通知调用 startForeground 失败，改用最小通知"))
+        assertTrue(service.contains("提升悬浮小窗前台服务出现未预期异常，立即停止服务"))
         assertTrue(service.contains("CoroutineExceptionHandler"))
     }
 }

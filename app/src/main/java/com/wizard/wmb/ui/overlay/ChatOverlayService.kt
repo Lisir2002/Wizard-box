@@ -105,6 +105,11 @@ class ChatOverlayService : Service(), ChatOverlayHost {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 契约优先：只要服务被 startForegroundService 拉起，无论 action 是 PREPARE/DISMISS/STOP_SCREEN/null，
+        // 第一件事必须先调用 startForeground()，不能先做日志或分发动作导致 FGS 超时崩溃。
+        if (!promoteToForeground()) {
+            return START_NOT_STICKY
+        }
         val action = intent?.action ?: "null"
         WizardLogger.i(TAG, "收到服务启动命令 action=$action startId=$startId")
         when (intent?.action) {
@@ -118,16 +123,6 @@ class ChatOverlayService : Service(), ChatOverlayHost {
                 return START_NOT_STICKY
             }
             else -> {
-                val promotion = runCatching { promoteToForeground() }
-                val failure = promotion.exceptionOrNull()
-                if (failure != null) {
-                    val reason = failure.message ?: failure.javaClass.simpleName
-                    WizardLogger.e(TAG, "悬浮小窗前台服务提升失败：$reason", failure)
-                    runCatching { controller.onServiceStartFailed(this, reason, failure) }
-                        .onFailure { WizardLogger.e(TAG, "回报服务启动失败状态异常", it) }
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
                 val attach = runCatching { attachHostIfNeeded() }
                 attach.exceptionOrNull()?.let { t ->
                     val reason = t.message ?: t.javaClass.simpleName
@@ -169,17 +164,85 @@ class ChatOverlayService : Service(), ChatOverlayHost {
         )
     }
 
-    private fun promoteToForeground() {
-        val ui = controller.uiState.value
-        val notification = buildNotification(ui)
-        lastNotificationText = notificationText(ui)
+    /**
+     * 极简、绝不向调用方抛异常的前台提升路径：
+     * 完整通知 → 最小通知兜底 → 仍失败则捕获完整异常并立即 stopForeground + stopSelf，避免留下 FGS 超时。
+     */
+    private fun promoteToForeground(): Boolean {
+        if (foregroundStarted) return true
+        return try {
+            val ui = runCatching { controller.uiState.value }.getOrElse { ChatOverlayUiState() }
+            runCatching { ensureNotificationChannel() }
+                .onFailure { WizardLogger.w(TAG, "提升前台前确保通知渠道失败：${it.message}", it) }
+            val fullNotification = runCatching { buildNotification(ui) }
+                .onFailure { WizardLogger.e(TAG, "构建悬浮小窗完整前台通知失败，改用最小通知", it) }
+                .getOrNull()
+            if (fullNotification != null) {
+                val startError = startForegroundSafe(fullNotification)
+                if (startError == null) {
+                    foregroundStarted = true
+                    lastNotificationText = runCatching { notificationText(ui) }.getOrDefault(MINIMAL_NOTIFICATION_TEXT)
+                    WizardLogger.i(TAG, "悬浮小窗前台服务已就绪")
+                    return true
+                }
+                WizardLogger.e(TAG, "使用完整通知调用 startForeground 失败，改用最小通知", startError)
+            }
+            val minimal = runCatching { buildMinimalNotification() }
+                .onFailure { WizardLogger.e(TAG, "构建悬浮小窗最小前台通知失败", it) }
+                .getOrNull()
+            if (minimal != null) {
+                val minimalError = startForegroundSafe(minimal)
+                if (minimalError == null) {
+                    foregroundStarted = true
+                    lastNotificationText = MINIMAL_NOTIFICATION_TEXT
+                    WizardLogger.i(TAG, "悬浮小窗前台服务已使用最小通知启动")
+                    return true
+                }
+                WizardLogger.e(TAG, "使用最小通知调用 startForeground 仍失败，立即停止服务避免 FGS 超时崩溃", minimalError)
+                emergencyStopAfterForegroundFailure(
+                    "最小通知 startForeground 失败：${minimalError.message ?: minimalError.javaClass.simpleName}",
+                    minimalError,
+                )
+                return false
+            }
+            WizardLogger.e(TAG, "无法构建任何前台通知，立即停止服务避免 FGS 超时崩溃")
+            emergencyStopAfterForegroundFailure("无法构建前台通知", null)
+            false
+        } catch (t: Throwable) {
+            WizardLogger.e(TAG, "提升悬浮小窗前台服务出现未预期异常，立即停止服务", t)
+            emergencyStopAfterForegroundFailure("提升前台未预期异常：${t.message ?: t.javaClass.simpleName}", t)
+            false
+        }
+    }
+
+    private fun startForegroundSafe(notification: Notification): Throwable? = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        foregroundStarted = true
-        WizardLogger.i(TAG, "悬浮小窗前台服务已就绪")
+    }.exceptionOrNull()
+
+    /** 最小可用通知：不依赖 controller 状态、Action 或自定义图标，仅保证前台服务契约。 */
+    private fun buildMinimalNotification(): Notification =
+        Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_tunnel)
+            .setContentTitle("Wizard 对话小窗")
+            .setContentText(MINIMAL_NOTIFICATION_TEXT)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .build()
+
+    private fun emergencyStopAfterForegroundFailure(reason: String, cause: Throwable?) {
+        foregroundStarted = false
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            .onFailure { WizardLogger.w(TAG, "失败后停止前台通知异常：${it.message}", it) }
+        runCatching { controller.onServiceStartFailed(this, reason, cause) }
+            .onFailure { WizardLogger.w(TAG, "回报悬浮小窗服务启动失败异常：${it.message}", it) }
+        runCatching { stopSelf() }
+            .onFailure { WizardLogger.w(TAG, "失败后停止服务异常：${it.message}", it) }
     }
 
     private fun attachHostIfNeeded() {
@@ -644,6 +707,7 @@ class ChatOverlayService : Service(), ChatOverlayHost {
         const val NOTIFICATION_ID = 0x0ADF
 
         private const val TAG = "ChatOverlayService"
+        private const val MINIMAL_NOTIFICATION_TEXT = "对话悬浮小窗运行中"
         private const val REQ_OPEN = 0x0AE0
         private const val REQ_STOP = 0x0AE1
         private const val REQ_DISMISS = 0x0AE2

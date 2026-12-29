@@ -67,6 +67,17 @@ object ChatOverlayPolicy {
         chatNeedsOverlay: Boolean = false,
     ): Boolean = hasPermission && !userClosed && (screenActive || sessionEndPending || chatNeedsOverlay)
 
+    /**
+     * 是否允许调用 ContextCompat.startForegroundService 启动悬浮小窗服务：
+     * 只在应用前台预启动，且当前没有已请求/已绑定的服务；后台缺宿主时禁止新起前台服务，
+     * 避免 Android 12+ 后台启动限制与 FGS 超时崩溃，只保留已有服务/通知降级。
+     */
+    fun canStartForegroundService(
+        appInForeground: Boolean,
+        serviceRequested: Boolean,
+        hasHost: Boolean,
+    ): Boolean = appInForeground && !serviceRequested && !hasHost
+
     /** 服务启动失败后的重试策略：最多尝试 4 次，退避 1.5s/3s/6s，避免服务失败后永久卡死或高频重启。 */
     const val MAX_SERVICE_START_ATTEMPTS = 4
 
