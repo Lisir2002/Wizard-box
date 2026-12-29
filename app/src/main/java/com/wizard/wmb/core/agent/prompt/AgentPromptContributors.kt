@@ -79,7 +79,7 @@ private object OrchestrationContributor : PromptContributor {
                 append("- 端口：VM 内 TCP 监听端口会自动映射到手机 127.0.0.1；交付手机访问地址前用 tools.preview_url 获取真实映射（返回每行 `手机地址 -> 虚拟机端口`）。\n")
             }
             if (context.hasTool("device")) {
-                append("- 查看本机设备连接状态或设备信息时调用 tools.device({action:\"status\"} 或 {action:\"info\"})；它只读，不会自己配对或连接。若返回未连接，请让用户打开「设置 → 设备控制」，在系统无线调试中完成配对码配对；回复中不要声称已连接或编造设备信息。截图与操作手机能力属于后续阶段。\n")
+                append("- 查看本机设备连接状态或设备信息时调用 tools.device({action:\"status\"} 或 {action:\"info\"})；它只读，不会自己配对或连接。设备控制默认关闭，若返回未开启，请让用户打开「设置 → 设备控制」开启「启用设备控制」开关；若提示 Linux 环境需要升级或安装，请让用户在该页完成升级后再试；若未连接，请让用户在系统无线调试中完成配对码配对；回复中不要声称已连接或编造设备信息。截图与操作手机能力属于后续阶段。\n")
             }
             append("- 文件写入与防截断：不同页面共享样式头/PDO 连接是正常工程实践，放心分别 write_file；局部调整优先 edit_file；单个文件超约 3500 字符时用 write_file 写首段再 write_file(append=true) 或 edit_file 分段追加，避免单次超长输出被 token 上限截断；用户说「继续」时先读已有文件尾部再接着写，禁止只回一句计划就结束。\n")
             if (context.hasAnyTool("math_calc", "math_solve", "math_plot")) {

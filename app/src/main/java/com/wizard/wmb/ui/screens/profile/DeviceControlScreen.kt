@@ -12,6 +12,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.wizard.wmb.data.Repository
 import com.wizard.wmb.linux.adb.AdbDeviceInfo
 import com.wizard.wmb.linux.adb.AdbDeviceState
+import com.wizard.wmb.linux.RootfsState
 import com.wizard.wmb.linux.adb.AdbProtocol
 import com.wizard.wmb.ui.components.HelpContent
 import com.wizard.wmb.ui.components.HelpSection
@@ -35,12 +37,14 @@ import com.wizard.wmb.ui.components.WizardButton
 import com.wizard.wmb.ui.components.WizardButtonStyle
 import com.wizard.wmb.ui.components.WizardCard
 import com.wizard.wmb.ui.components.WizardDivider
+import com.wizard.wmb.ui.components.WizardSwitchRow
 import com.wizard.wmb.ui.components.WizardTextField
 import com.wizard.wmb.ui.theme.LocalTokens
 import com.wizard.wmb.ui.theme.WizardSpace
 import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.theme.dangerColor
 import com.wizard.wmb.ui.theme.successColor
+import com.wizard.wmb.ui.theme.warningColor
 import kotlinx.coroutines.launch
 
 /**
@@ -51,6 +55,7 @@ import kotlinx.coroutines.launch
 internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
     val manager = repo.adbDeviceManager
     val state by manager.state.collectAsState()
+    val rootfsState by repo.linuxRuntime.state.collectAsState()
     val scope = rememberCoroutineScope()
     val t = LocalTokens.current
     var pairCode by rememberSaveable { mutableStateOf("") }
@@ -61,6 +66,15 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
     DisposableEffect(manager) {
         manager.onPageOpened()
         onDispose { manager.onPageClosed() }
+    }
+
+    // Linux 环境升级完成（系统盘已经校验并替换）后重新探测 guest adb 并刷新状态
+    LaunchedEffect(rootfsState, state.enabled) {
+        if (state.enabled && rootfsState is RootfsState.Ready &&
+            !repo.linuxRuntime.upgradePending() && state.environmentReady == false
+        ) {
+            manager.refreshEnvironment()
+        }
     }
 
     ProfileSubPage(title = "设备控制", onBack = onBack, help = DeviceControlHelp) {
@@ -81,120 +95,167 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
         }
 
         Spacer(modifier = Modifier.height(WizardSpace.sm))
-        ConnectionCard(
-            state = state,
-            onOpenSettings = { manager.openWirelessDebuggingSettings() },
-            onRefreshDiscovery = { manager.restartDiscovery() },
-            onRefreshInfo = { scope.launch { manager.refreshInfo() } },
-            onDisconnect = { scope.launch { manager.disconnect() } },
-        )
+        WizardCard(modifier = Modifier.fillMaxWidth()) {
+            WizardSwitchRow(
+                title = "启用设备控制",
+                subtitle = "开启后才能配对连接本机无线调试，并允许模型通过 device 工具只读查看设备信息；关闭会断开当前连接并停止发现。",
+                checked = state.enabled,
+                onCheckedChange = { manager.setEnabled(it) },
+            )
+        }
 
-        if (state.connected) {
-            Spacer(modifier = Modifier.height(WizardSpace.lg))
-            SectionTitle(text = "设备信息")
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
-            DeviceInfoCard(state.device, state.busy)
-        } else if (state.paired) {
-            Spacer(modifier = Modifier.height(WizardSpace.lg))
-            SectionTitle(text = "连接已配对设备")
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
+        if (!state.enabled) {
+            Spacer(modifier = Modifier.height(WizardSpace.sm))
             WizardCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
+                    Text("设备控制已关闭", style = WizardType.bodyStrong, color = t.textPrimary)
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (state.connectEndpoint != null) {
-                            "已发现本机无线调试端口：${state.connectEndpoint!!.address}"
-                        } else {
-                            "已配对过本机，但暂未发现调试端口。请确认系统无线调试已开启，并保持本页停留 1–2 秒。"
-                        },
+                        "开关关闭时不会发现无线调试服务、不会连接设备，模型也无法读取设备状态；已保存的配对授权仍保留，重新开启后可直接连接。",
                         style = WizardType.footnote,
-                        color = t.textSecondary,
+                        color = t.textTertiary,
                     )
-                    if (state.connectEndpoint == null) {
-                        Spacer(modifier = Modifier.height(WizardSpace.sm))
-                        WizardTextField(
-                            value = connectPort,
-                            onValueChange = { v -> connectPort = v.filter { it.isDigit() }.take(5) },
-                            placeholder = "调试端口（自动发现失败时填写）",
-                            keyboardType = KeyboardType.Number,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(WizardSpace.sm))
-                    Row(horizontalArrangement = Arrangement.spacedBy(WizardSpace.sm)) {
-                        WizardButton(
-                            text = "连接设备",
-                            onClick = {
-                                val port = if (state.connectEndpoint == null) AdbProtocol.parsePort(connectPort) else null
-                                scope.launch { manager.connect(port) }
+                }
+            }
+        } else if (state.environmentReady == false) {
+            Spacer(modifier = Modifier.height(WizardSpace.sm))
+            EnvironmentGateCard(
+                state = state,
+                rootfsState = rootfsState,
+                sizeBytes = remember { repo.linuxRuntime.rootfsSizeBytes() },
+                onInstall = { repo.linuxRuntime.install() },
+                onCancel = { repo.linuxRuntime.cancelInstall() },
+            )
+        } else {
+            ConnectionCard(
+                state = state,
+                onOpenSettings = { manager.openWirelessDebuggingSettings() },
+                onRefreshDiscovery = { manager.restartDiscovery() },
+                onRefreshInfo = { scope.launch { manager.refreshInfo() } },
+                onDisconnect = { scope.launch { manager.disconnect() } },
+            )
+
+            if (state.connected) {
+                Spacer(modifier = Modifier.height(WizardSpace.lg))
+                SectionTitle(text = "设备信息")
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                DeviceInfoCard(state.device, state.busy)
+            } else if (state.paired) {
+                Spacer(modifier = Modifier.height(WizardSpace.lg))
+                SectionTitle(text = "连接已配对设备")
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
+                        Text(
+                            text = if (state.connectEndpoint != null) {
+                                "已发现本机无线调试端口：${state.connectEndpoint!!.address}"
+                            } else {
+                                "已配对过本机，但暂未发现调试端口。请确认系统无线调试已开启，并保持本页停留 1–2 秒。"
                             },
-                            enabled = !state.busy,
-                            loading = state.busy && state.action?.contains("连接") == true,
+                            style = WizardType.footnote,
+                            color = t.textSecondary,
                         )
-                        WizardButton(
-                            text = "刷新发现",
-                            style = WizardButtonStyle.Outline,
-                            onClick = { manager.restartDiscovery() },
-                            enabled = !state.busy,
-                        )
+                        if (state.connectEndpoint == null) {
+                            Spacer(modifier = Modifier.height(WizardSpace.sm))
+                            WizardTextField(
+                                value = connectPort,
+                                onValueChange = { v -> connectPort = v.filter { it.isDigit() }.take(5) },
+                                placeholder = "调试端口（自动发现失败时填写）",
+                                keyboardType = KeyboardType.Number,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(WizardSpace.sm))
+                        Row(horizontalArrangement = Arrangement.spacedBy(WizardSpace.sm)) {
+                            WizardButton(
+                                text = "连接设备",
+                                onClick = {
+                                    val port = if (state.connectEndpoint == null) AdbProtocol.parsePort(connectPort) else null
+                                    scope.launch { manager.connect(port) }
+                                },
+                                enabled = !state.busy,
+                                loading = state.busy && state.action?.contains("连接") == true,
+                            )
+                            WizardButton(
+                                text = "刷新发现",
+                                style = WizardButtonStyle.Outline,
+                                onClick = { manager.restartDiscovery() },
+                                enabled = !state.busy,
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        if (!state.connected) {
-            Spacer(modifier = Modifier.height(WizardSpace.lg))
-            SectionTitle(text = "配对码配对")
-            Spacer(modifier = Modifier.height(WizardSpace.xs))
-            WizardCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
-                    Text(
-                        "1. 打开系统「无线调试」，点「使用配对码配对设备」，保持系统配对对话框不要取消。\n" +
-                            "2. 切回本应用，等待下方发现配对服务后输入 6 位配对码。",
-                        style = WizardType.footnote,
-                        color = t.textSecondary,
-                    )
-                    Spacer(modifier = Modifier.height(WizardSpace.sm))
-                    Text(
-                        text = when {
-                            state.pairingEndpoint != null -> "已发现本机配对服务：${state.pairingEndpoint!!.address}"
-                            else -> "正在等待系统配对服务广播… 若超过几秒仍未发现，可在下方手动填写配对端口。"
-                        },
-                        style = WizardType.caption,
-                        color = if (state.pairingEndpoint != null) t.successColor else t.textTertiary,
-                    )
-                    Spacer(modifier = Modifier.height(WizardSpace.sm))
-                    WizardTextField(
-                        value = pairCode,
-                        onValueChange = { v -> pairCode = v.filter { it.isDigit() }.take(6) },
-                        placeholder = "6 位配对码",
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done,
-                        onImeAction = {
-                            if (pairCode.length == 6 && !state.busy) {
-                                val port = if (state.pairingEndpoint == null) AdbProtocol.parsePort(pairPort) else null
-                                scope.launch { manager.pair(pairCode, port) }
-                            }
-                        },
-                    )
-                    if (state.pairingEndpoint == null) {
+            if (!state.connected) {
+                Spacer(modifier = Modifier.height(WizardSpace.lg))
+                SectionTitle(text = "配对码配对")
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 12.dp)) {
+                        Text(
+                            "1. 打开系统「无线调试」，点「使用配对码配对设备」，保持系统配对对话框不要取消。\n" +
+                                "2. 下拉通知栏直接输入 6 位配对码，或切回本应用在下方输入。",
+                            style = WizardType.footnote,
+                            color = t.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(WizardSpace.sm))
+                        Text(
+                            text = when {
+                                state.pairingEndpoint != null -> "已发现本机配对服务：${state.pairingEndpoint!!.address}"
+                                else -> "正在等待系统配对服务广播… 若超过几秒仍未发现，可在下方手动填写配对端口。"
+                            },
+                            style = WizardType.caption,
+                            color = if (state.pairingEndpoint != null) t.successColor else t.textTertiary,
+                        )
                         Spacer(modifier = Modifier.height(WizardSpace.sm))
                         WizardTextField(
-                            value = pairPort,
-                            onValueChange = { v -> pairPort = v.filter { it.isDigit() }.take(5) },
-                            placeholder = "配对端口（自动发现失败时填写）",
+                            value = pairCode,
+                            onValueChange = { v -> pairCode = v.filter { it.isDigit() }.take(6) },
+                            placeholder = "6 位配对码",
                             keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                            onImeAction = {
+                                if (pairCode.length == 6 && !state.busy) {
+                                    val port = if (state.pairingEndpoint == null) AdbProtocol.parsePort(pairPort) else null
+                                    scope.launch { manager.pair(pairCode, port) }
+                                }
+                            },
+                        )
+                        if (state.pairingEndpoint == null) {
+                            Spacer(modifier = Modifier.height(WizardSpace.sm))
+                            WizardTextField(
+                                value = pairPort,
+                                onValueChange = { v -> pairPort = v.filter { it.isDigit() }.take(5) },
+                                placeholder = "配对端口（自动发现失败时填写）",
+                                keyboardType = KeyboardType.Number,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(WizardSpace.sm))
+                        WizardButton(
+                            text = "配对并连接",
+                            onClick = {
+                                val port = if (state.pairingEndpoint == null) AdbProtocol.parsePort(pairPort) else null
+                                scope.launch { manager.pair(pairCode, port) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !state.busy && pairCode.length == 6,
+                            loading = state.busy && state.action?.contains("配对") == true,
+                        )
+                        Spacer(modifier = Modifier.height(WizardSpace.sm))
+                        WizardButton(
+                            text = "在通知栏输入配对码",
+                            style = WizardButtonStyle.Secondary,
+                            onClick = { manager.showPairingNotification() },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !state.busy,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "点击「打开无线调试设置」或上方按钮后，通知栏会出现配对码输入框；需要通知权限（设置 → 权限管理）。",
+                            style = WizardType.caption,
+                            color = t.textTertiary,
                         )
                     }
-                    Spacer(modifier = Modifier.height(WizardSpace.sm))
-                    WizardButton(
-                        text = "配对并连接",
-                        onClick = {
-                            val port = if (state.pairingEndpoint == null) AdbProtocol.parsePort(pairPort) else null
-                            scope.launch { manager.pair(pairCode, port) }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !state.busy && pairCode.length == 6,
-                        loading = state.busy && state.action?.contains("配对") == true,
-                    )
                 }
             }
         }
@@ -252,6 +313,89 @@ internal fun DeviceControlScreen(repo: Repository, onBack: () -> Unit) {
                 )
             },
         )
+    }
+}
+
+@Composable
+private fun EnvironmentGateCard(
+    state: AdbDeviceState,
+    rootfsState: RootfsState,
+    sizeBytes: Long,
+    onInstall: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val t = LocalTokens.current
+    val installed = state.installedVersion
+    val target = state.targetVersion ?: "含 adb 的版本"
+    val installing = rootfsState as? RootfsState.Installing
+    val sizeLabel = if (sizeBytes > 0L) "（约 ${formatBytes(sizeBytes)}）" else ""
+    WizardCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = WizardSpace.md, vertical = 14.dp)) {
+            Text(
+                text = if (installed == null) "需要安装 Linux 环境" else "需要升级 Linux 环境",
+                style = WizardType.bodyStrong,
+                color = t.textPrimary,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (installed == null) {
+                    "设备控制依赖 Linux 环境 $target 内置的官方 adb，当前尚未安装 Linux 环境。"
+                } else {
+                    "当前 Linux 环境 $installed 未内置 adb，设备控制需要 $target。请先升级系统镜像，升级完成后会自动重新检查。"
+                },
+                style = WizardType.footnote,
+                color = t.textSecondary,
+            )
+            when (rootfsState) {
+                is RootfsState.Installing -> {
+                    Spacer(modifier = Modifier.height(WizardSpace.sm))
+                    Text(
+                        "${rootfsState.message} · ${rootfsState.progress}%",
+                        style = WizardType.footnote,
+                        color = t.textPrimary,
+                    )
+                    if (rootfsState.total > 0L) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            "${formatBytes(rootfsState.downloaded)} / ${formatBytes(rootfsState.total)}",
+                            style = WizardType.caption,
+                            color = t.textTertiary,
+                        )
+                    }
+                }
+                is RootfsState.Failed -> {
+                    Spacer(modifier = Modifier.height(WizardSpace.sm))
+                    Text("上次安装失败：${rootfsState.message}", style = WizardType.footnote, color = t.dangerColor)
+                }
+                is RootfsState.Paused -> {
+                    Spacer(modifier = Modifier.height(WizardSpace.sm))
+                    Text("已暂停在 ${rootfsState.progress}%，可继续下载。", style = WizardType.caption, color = t.warningColor)
+                }
+                else -> Unit
+            }
+            Spacer(modifier = Modifier.height(WizardSpace.sm))
+            if (installing != null) {
+                WizardButton(
+                    text = "取消升级",
+                    style = WizardButtonStyle.Outline,
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                WizardButton(
+                    text = (if (installed == null) "安装 Linux 环境" else "升级 Linux 环境") + sizeLabel,
+                    style = WizardButtonStyle.Primary,
+                    onClick = onInstall,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    "只替换系统盘，独立数据盘中的记忆与工作区不受影响；升级会先自动停止虚拟机，完成后自动重启。",
+                    style = WizardType.caption,
+                    color = t.textTertiary,
+                )
+            }
+        }
     }
 }
 
@@ -404,8 +548,12 @@ private val DeviceControlHelp = HelpContent(
             body = "应用通过系统服务发现本机无线调试端口，并用 127.0.0.1 临时回环中继转发给虚拟机内的官方 adb；不会扫描或连接局域网中的其他设备，也不会把端口暴露到局域网。",
         ),
         HelpSection(
-            heading = "配对与授权",
-            body = "Android 11 及以上支持无线调试配对。配对一次后密钥保存在应用私有数据盘，重启手机或切换网络后系统通常会关闭无线调试，重新开启后应用可自动重连；清除授权会删除本机 ADB 密钥并要求重新配对。",
+            heading = "总开关与环境要求",
+            body = "设备控制默认关闭，需在本页手动开启「启用设备控制」。开启后页面会先检查 Linux 环境是否内置 adb；旧环境会直接显示升级入口，不会把 shell 报错抛给用户。关闭开关会断开连接并停止服务发现，但保留已保存的配对授权。",
+        ),
+        HelpSection(
+            heading = "配对与通知栏输入",
+            body = "Android 11 及以上支持无线调试配对。在系统无线调试页打开配对码对话框后，可以直接在通知栏的配对通知里输入 6 位配对码完成配对（需通知权限）；也可以回到本页输入。配对一次后密钥保存在应用私有数据盘，重启手机或切换网络后系统通常会关闭无线调试，重新开启后应用可自动重连；清除授权会删除本机 ADB 密钥并要求重新配对。",
         ),
     ),
 )

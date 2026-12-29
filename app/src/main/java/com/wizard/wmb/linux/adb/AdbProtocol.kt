@@ -88,6 +88,10 @@ object AdbProtocol {
     fun safeSerial(serial: String): Boolean = serial.isNotBlank() && serial.length <= 64 && SAFE_SERIAL.matches(serial)
     fun safePairCode(code: String): Boolean = PAIR_CODE.matches(code)
 
+    /** 从通知栏等入口收到的原始输入中只保留数字并截到 6 位。 */
+    fun sanitizePairCode(raw: String?): String =
+        raw.orEmpty().filter { it.isDigit() }.take(6)
+
     /** 严格解析手动端口（1..65535）。 */
     fun parsePort(raw: String): Int? = raw.trim().toIntOrNull()?.takeIf { it in 1..65535 }
 
@@ -100,9 +104,25 @@ object AdbProtocol {
             "if [ -d /root/.android ] && [ ! -L /root/.android ]; then " +
             "cp -an /root/.android/. /root/.adb/ 2>/dev/null || true; rm -rf /root/.android; fi; " +
             "[ -e /root/.android ] || ln -s /root/.adb /root/.android; " +
-            "export HOME=/root ANDROID_USER_HOME=/root/.adb; "
+            "export HOME=/root ANDROID_USER_HOME=/root/.adb " +
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH; "
 
     fun shellCommand(args: String): String = GUEST_PRELUDE + "adb " + args
+
+    /** 在调用任何 adb 子命令前确认 guest 内确实存在可执行的 adb。 */
+    fun probeCommand(): String = shellCommand("version")
+
+    fun probeSucceeded(output: String): Boolean =
+        output.contains("Android Debug Bridge", ignoreCase = true)
+
+    /** 输出/退出码是否表明 guest 缺少 adb（旧版 Linux 环境）。 */
+    fun adbUnavailable(exitCode: Int, output: String): Boolean {
+        val s = output.lowercase()
+        return exitCode == 127 ||
+            s.contains("adb: command not found") ||
+            s.contains("adb: not found") ||
+            (s.contains("/bin/bash") && s.contains("adb") && s.contains("not found"))
+    }
 
     fun devicesCommand(): String = shellCommand("devices -l")
 

@@ -10,6 +10,7 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -30,10 +31,17 @@ class LoopbackTcpRelay(
         Thread(r, "wmb-adb-relay").apply { isDaemon = true }
     }
     private val sockets: MutableSet<Socket> = Collections.synchronizedSet(HashSet())
+    private val acceptDone = CountDownLatch(1)
     val localPort: Int get() = server.localPort
 
     init {
-        pool.execute { acceptLoop() }
+        pool.execute {
+            try {
+                acceptLoop()
+            } finally {
+                acceptDone.countDown()
+            }
+        }
     }
 
     private fun acceptLoop() {
@@ -108,6 +116,8 @@ class LoopbackTcpRelay(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         try { server.close() } catch (_: Exception) {}
+        // 等 accept 线程真正退出并释放监听套接字，避免刚 close 就重连同一端口时命中残留 backlog
+        runCatching { acceptDone.await(1, TimeUnit.SECONDS) }
         synchronized(sockets) {
             sockets.forEach { closeQuietly(it) }
             sockets.clear()

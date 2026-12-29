@@ -23,9 +23,17 @@ import java.util.Locale
 /** 设备控制页与模型工具共享的单机无线调试状态。 */
 data class AdbDeviceState(
     val supported: Boolean = true,
+    /** 设备控制总开关；默认关闭，关闭时不发现、不中继、不响应模型工具。 */
+    val enabled: Boolean = false,
     val paired: Boolean = false,
     val busy: Boolean = false,
     val action: String? = null,
+    /** guest 内是否已具备可执行的 adb；null 表示正在检查或检查失败。 */
+    val environmentReady: Boolean? = null,
+    /** 当前已安装的 Linux 环境版本（未安装为 null）。 */
+    val installedVersion: String? = null,
+    /** 清单要求的目标环境版本。 */
+    val targetVersion: String? = null,
     val connected: Boolean = false,
     val serial: String? = null,
     val device: AdbDeviceInfo? = null,
@@ -48,6 +56,7 @@ class AdbDeviceManager(
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("wmb_adb_device", Context.MODE_PRIVATE)
+    private val notifier = AdbPairNotifier(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val opMutex = Mutex()
 
@@ -55,6 +64,7 @@ class AdbDeviceManager(
     private val _state = MutableStateFlow(
         AdbDeviceState(
             supported = supported,
+            enabled = prefs.getBoolean(KEY_ENABLED, false),
             paired = prefs.getBoolean(KEY_PAIRED, false),
             localIpv4 = null,
         ),
@@ -63,6 +73,14 @@ class AdbDeviceManager(
 
     @Volatile
     private var pageActive = false
+
+    /** 是否已经发出过配对通知；用于只更新用户主动唤出的通知，不在纯页面输入时打扰。 */
+    @Volatile
+    private var notificationActive = false
+
+    /** 每次开关变化递增，用来让关闭前已启动的异步操作尽快失效。 */
+    @Volatile
+    private var generation = 0L
 
     @Volatile
     private var relay: LoopbackTcpRelay? = null
@@ -82,6 +100,7 @@ class AdbDeviceManager(
     )
 
     init {
+        instance = this
         // 读取一次本机地址用于 UI 提示；调用方随后可再次刷新
         runCatching {
             val locals = discovery.localIpv4Addresses()
@@ -89,36 +108,111 @@ class AdbDeviceManager(
         }
     }
 
-    /** 设备控制页进入：启动 NSD 发现并刷新当前连接状态。 */
+    /** 设备控制总开关。关闭时立刻停止发现、关闭中继与通知，并断开当前连接（保留配对密钥）。 */
+    fun setEnabled(enabled: Boolean) {
+        if (!supported || _state.value.enabled == enabled) return
+        if (!enabled) {
+            generation++
+            prefs.edit().putBoolean(KEY_ENABLED, false).apply()
+            discovery.stop()
+            notificationActive = false
+            notifier.cancel()
+            val oldSerial = serial
+            closeRelay()
+            serial = null
+            lastAutoEndpoint = null
+            _state.update {
+                it.copy(
+                    enabled = false,
+                    busy = false,
+                    action = null,
+                    connected = false,
+                    serial = null,
+                    device = null,
+                    pairingEndpoint = null,
+                    connectEndpoint = null,
+                    error = null,
+                    message = null,
+                )
+            }
+            // 清理 adb server 侧的旧连接；若之前有操作在跑，等它释放互斥后再收尾
+            scope.launch {
+                opMutex.withLock {
+                    if (oldSerial != null) runCatching { runAdb(AdbProtocol.disconnectCommand(oldSerial), 6_000) }
+                    if (!_state.value.enabled) {
+                        closeRelay()
+                        serial = null
+                        _state.update {
+                            it.copy(
+                                busy = false,
+                                action = null,
+                                connected = false,
+                                serial = null,
+                                device = null,
+                                pairingEndpoint = null,
+                                connectEndpoint = null,
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
+        generation++
+        prefs.edit().putBoolean(KEY_ENABLED, true).apply()
+        _state.update { it.copy(enabled = true, error = null, message = null, environmentReady = null) }
+        if (pageActive) {
+            discovery.start()
+            scope.launch { refreshStatus(silent = true) }
+        }
+    }
+
+    /** 设备控制页进入：启动 NSD 发现并刷新当前连接状态；开关关闭时只记录页面状态。 */
     fun onPageOpened() {
         pageActive = true
         if (!supported) return
         runCatching {
             _state.update { it.copy(localIpv4 = discovery.localIpv4Addresses().firstOrNull()) }
         }
+        if (!_state.value.enabled) return
         discovery.start()
         scope.launch {
             refreshStatus(silent = true)
         }
     }
 
-    /** 设备控制页离开：不在配对/连接中时停止 NSD 发现，连接本身保持。 */
+    /** 设备控制页离开：不在配对/连接中时停止 NSD 发现并收起配对通知，连接本身保持。 */
     fun onPageClosed() {
         pageActive = false
-        if (!_state.value.busy) discovery.stop()
+        if (!_state.value.busy) {
+            discovery.stop()
+            notificationActive = false
+            notifier.cancel()
+        }
+    }
+
+    /** Linux 环境升级完成后重新检查 guest adb 并刷新状态。 */
+    fun refreshEnvironment() {
+        if (!supported || !_state.value.enabled) return
+        scope.launch { refreshStatus(silent = true) }
     }
 
     /** 重新开始 NSD 发现，用于用户刚打开无线调试或配对对话框后刷新端点。 */
     fun restartDiscovery() {
-        if (!supported) return
+        if (!supported || !_state.value.enabled) return
         discovery.stop()
         scope.launch {
             delay(350)
-            if (pageActive) discovery.start()
+            if (pageActive && _state.value.enabled) discovery.start()
         }
     }
 
     fun openWirelessDebuggingSettings() {
+        if (supported && _state.value.enabled) {
+            // 用户即将去系统配对对话框，顺手把通知栏配对码入口挂出来
+            val posted = notifier.showPrompt()
+            if (posted) notificationActive = true
+        }
         val intents = listOf(
             Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS"),
             Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
@@ -133,6 +227,39 @@ class AdbDeviceManager(
         }
     }
 
+    /** 主动在通知栏展示配对码输入入口。 */
+    fun showPairingNotification() {
+        if (!supported || !_state.value.enabled) return
+        val posted = notifier.showPrompt()
+        notificationActive = posted
+        _state.update {
+            if (posted) {
+                it.copy(error = null, message = "已发送到通知栏，下拉通知栏即可直接输入 6 位配对码")
+            } else {
+                it.copy(error = "无法在通知栏输入配对码：请先在「设置 → 权限管理」开启通知权限")
+            }
+        }
+    }
+
+    /** 从通知栏 RemoteInput 收到配对码。 */
+    private fun submitPairCodeFromNotification(raw: String?) {
+        if (!supported || !_state.value.enabled) {
+            notificationActive = false
+            notifier.cancel()
+            return
+        }
+        if (_state.value.busy) return
+        val code = AdbProtocol.sanitizePairCode(raw)
+        if (!AdbProtocol.safePairCode(code)) {
+            _state.update { it.copy(error = "配对码应为 6 位数字") }
+            notificationActive = true
+            notifier.showError("配对码应为 6 位数字")
+            return
+        }
+        notificationActive = true
+        scope.launch { pair(code) }
+    }
+
     private fun onDiscoveryChanged(pairing: AdbEndpoint?, connect: AdbEndpoint?) {
         _state.update {
             it.copy(
@@ -141,13 +268,20 @@ class AdbDeviceManager(
                 localIpv4 = discovery.localIpv4Addresses().firstOrNull() ?: it.localIpv4,
             )
         }
+        // 页面开启且刚发现系统配对服务时，自动把通知栏配对码入口挂出来
+        if (pairing != null && pageActive && _state.value.enabled &&
+            _state.value.environmentReady == true && !_state.value.busy && !notificationActive
+        ) {
+            val posted = notifier.showPrompt("已发现系统配对服务，直接在通知栏输入 6 位配对码即可配对。")
+            if (posted) notificationActive = true
+        }
         connect?.let { maybeAutoConnect(it) }
     }
 
     /** 已配对用户重新打开页面或无线调试自动恢复后，发现调试端口即静默重连一次。 */
     private fun maybeAutoConnect(endpoint: AdbEndpoint) {
         val s = _state.value
-        if (!pageActive || !s.paired || s.connected || s.busy) return
+        if (!pageActive || !s.enabled || s.environmentReady != true || !s.paired || s.connected || s.busy) return
         if (lastAutoEndpoint == endpoint.address) return
         lastAutoEndpoint = endpoint.address
         scope.launch {
@@ -179,12 +313,15 @@ class AdbDeviceManager(
     suspend fun refreshStatus(silent: Boolean = false) {
         if (!supported) return
         opMutex.withLock {
+            if (!_state.value.enabled) return
             if (_state.value.busy && silent) return
             _state.update {
                 it.copy(busy = true, action = "正在检查连接状态…", error = if (silent) it.error else null)
             }
             try {
-                refreshStatusLocked(forceInfo = false)
+                if (ensureEnvironmentLocked()) {
+                    refreshStatusLocked(forceInfo = false)
+                }
             } catch (e: Exception) {
                 WizardLogger.w("AdbDevice", "刷新状态失败：${e.message}", e)
                 _state.update { it.copy(error = "检查连接状态失败：${e.message ?: "未知错误"}") }
@@ -192,20 +329,110 @@ class AdbDeviceManager(
                 finishAction()
             }
         }
-        if (pageActive && _state.value.paired && !_state.value.connected) {
+        if (pageActive && _state.value.enabled && _state.value.paired && !_state.value.connected) {
             _state.value.connectEndpoint?.let { maybeAutoConnect(it) }
+        }
+    }
+
+    /**
+     * 检查设备控制所需的 Linux 环境：版本需与清单一致，且 guest 内确实存在可执行的 adb。
+     * 旧版环境直接标记 environmentReady=false 交给页面展示升级入口，不把 shell 报错抛给用户。
+     */
+    private suspend fun ensureEnvironmentLocked(): Boolean {
+        val installedReady = runtime.isReady()
+        val installed = if (installedReady) runtime.rootfsVersion().takeIf { it.isNotBlank() && it != "—" } else null
+        val target = runtime.manifest()?.rootfsVersion?.takeIf { it.isNotBlank() }
+        val versionsOk = installedReady &&
+            (target == null || installed == target) &&
+            !runtime.upgradePending()
+        if (!versionsOk) {
+            _state.update {
+                it.copy(
+                    environmentReady = false,
+                    installedVersion = installed,
+                    targetVersion = target,
+                    connected = false,
+                    device = null,
+                    error = null,
+                )
+            }
+            return false
+        }
+        if (_state.value.environmentReady == true) {
+            _state.update { it.copy(installedVersion = installed, targetVersion = target) }
+            return true
+        }
+        val probe = runAdb(AdbProtocol.probeCommand(), 20_000)
+        if (probe.exitCode == 0 && AdbProtocol.probeSucceeded(probe.output)) {
+            _state.update {
+                it.copy(
+                    environmentReady = true,
+                    installedVersion = installed,
+                    targetVersion = target,
+                    error = null,
+                )
+            }
+            return true
+        }
+        if (AdbProtocol.adbUnavailable(probe.exitCode, probe.output)) {
+            _state.update {
+                it.copy(
+                    environmentReady = false,
+                    installedVersion = installed,
+                    targetVersion = target,
+                    connected = false,
+                    device = null,
+                    error = null,
+                )
+            }
+            return false
+        }
+        val detail = cleanOutput(probe.output).ifBlank { "退出码 ${probe.exitCode}" }
+        _state.update {
+            it.copy(
+                environmentReady = null,
+                installedVersion = installed,
+                targetVersion = target,
+                error = "检查 Linux 环境失败：$detail",
+            )
+        }
+        return false
+    }
+
+    private fun refreshEnvironmentSnapshot() {
+        val installed = if (runtime.isReady()) runtime.rootfsVersion().takeIf { it.isNotBlank() && it != "—" } else null
+        val target = runtime.manifest()?.rootfsVersion?.takeIf { it.isNotBlank() }
+        _state.update {
+            it.copy(
+                environmentReady = false,
+                installedVersion = installed,
+                targetVersion = target,
+                connected = false,
+                device = null,
+                error = null,
+            )
+        }
+    }
+
+    private fun environmentProblemMessage(): String {
+        val s = _state.value
+        val target = s.targetVersion ?: "含 adb 的版本"
+        return when {
+            s.installedVersion == null -> "尚未安装 Linux 环境，需要安装 $target（内置 adb）"
+            s.environmentReady == false -> "当前 Linux 环境 ${s.installedVersion} 缺少 adb，需要升级到 $target"
+            else -> "Linux 环境缺少可用的 adb"
         }
     }
 
     private suspend fun refreshStatusLocked(forceInfo: Boolean) {
         val r = runAdb(AdbProtocol.devicesCommand(), 25_000)
         if (r.exitCode != 0) {
-            val msg = cleanOutput(r.output).ifBlank { "退出码 ${r.exitCode}" }
-            if (r.exitCode == 127) {
-                _state.update { it.copy(error = msg, connected = false) }
-            } else {
-                _state.update { it.copy(error = "读取 adb 设备列表失败：$msg", connected = false) }
+            if (AdbProtocol.adbUnavailable(r.exitCode, r.output)) {
+                refreshEnvironmentSnapshot()
+                return
             }
+            val msg = cleanOutput(r.output).ifBlank { "退出码 ${r.exitCode}" }
+            _state.update { it.copy(error = "读取 adb 设备列表失败：$msg", connected = false) }
             return
         }
         val entries = AdbProtocol.parseDevices(r.output)
@@ -258,12 +485,36 @@ class AdbDeviceManager(
         val trimmed = code.trim()
         if (!AdbProtocol.safePairCode(trimmed)) {
             _state.update { it.copy(error = "配对码应为 6 位数字") }
+            if (notificationActive) notifier.showError("配对码应为 6 位数字")
             return
         }
+        if (!_state.value.enabled) return
         opMutex.withLock {
+            if (!_state.value.enabled) return
             if (_state.value.busy) return
+            val activeGen = generation
             _state.update { it.copy(busy = true, action = "正在配对设备…", error = null, message = null) }
             try {
+                if (!ensureEnvironmentLocked()) {
+                    val envMissing = _state.value.environmentReady == false
+                    val msg = if (envMissing) environmentProblemMessage() else (_state.value.error ?: "Linux 环境暂不可用")
+                    if (envMissing) _state.update { it.copy(error = msg) }
+                    if (notificationActive) notifier.showError(msg)
+                    return
+                }
+                if (notificationActive) notifier.showBusy()
+
+                // 通知栏输入可能发生在 NSD 刚启动时，给配对服务广播留一点发现时间
+                if (manualPairPort == null && _state.value.pairingEndpoint == null) {
+                    discovery.start()
+                    _state.update { it.copy(action = "正在查找系统配对服务…") }
+                    var waited = 0
+                    while (_state.value.pairingEndpoint == null && waited < 3_500) {
+                        delay(200)
+                        waited += 200
+                        if (!isActive(activeGen)) return
+                    }
+                }
                 val endpoint = when {
                     manualPairPort != null -> null
                     _state.value.pairingEndpoint != null -> _state.value.pairingEndpoint
@@ -273,31 +524,42 @@ class AdbDeviceManager(
                     manualPairPort != null -> Target(localHostTargets(manualPairPort), "本机端口 $manualPairPort")
                     endpoint != null -> nsdTarget(endpoint)
                     else -> {
-                        _state.update {
-                            it.copy(
-                                error = "尚未发现配对服务：请先在系统无线调试页打开「使用配对码配对设备」并保持对话框，等待 1–2 秒；若仍找不到，可在下方填写配对端口。",
-                            )
-                        }
+                        val msg = "尚未发现配对服务：请先在系统无线调试页打开「使用配对码配对设备」并保持对话框，等待 1–2 秒；若仍找不到，可在下方填写配对端口。"
+                        _state.update { it.copy(error = msg) }
+                        if (notificationActive) notifier.showError(msg)
                         return
                     }
                 }
+                _state.update { it.copy(action = "正在配对设备…") }
                 var pairRelay: LoopbackTcpRelay? = null
                 val pairResult = try {
                     pairRelay = LoopbackTcpRelay(target.candidates)
                     runAdb(AdbProtocol.pairCommand(pairRelay.localPort, trimmed), 30_000)
                 } catch (e: Exception) {
-                    _state.update { it.copy(error = "配对接入失败：${e.message ?: "无法建立本地中继"}") }
+                    val msg = "配对接入失败：${e.message ?: "无法建立本地中继"}"
+                    _state.update { it.copy(error = msg) }
+                    if (notificationActive) notifier.showError(msg)
                     return
                 } finally {
                     runCatching { pairRelay?.close() }
                 }
+                if (!isActive(activeGen)) return
                 val pairOutput = cleanOutput(pairResult.output)
                 if (pairResult.exitCode != 0 || !AdbProtocol.pairSucceeded(pairOutput)) {
+                    if (AdbProtocol.adbUnavailable(pairResult.exitCode, pairResult.output)) {
+                        refreshEnvironmentSnapshot()
+                        val msg = environmentProblemMessage()
+                        if (notificationActive) notifier.showError(msg)
+                        return
+                    }
                     val detail = pairOutput.ifBlank { "退出码 ${pairResult.exitCode}" }
                     _state.update { it.copy(error = "配对失败：$detail") }
+                    if (notificationActive) notifier.showError(detail)
                     return
                 }
                 prefs.edit().putBoolean(KEY_PAIRED, true).apply()
+                notificationActive = false
+                notifier.cancel()
                 _state.update {
                     it.copy(
                         paired = true,
@@ -312,8 +574,10 @@ class AdbDeviceManager(
                 while (connectEndpoint == null && connectPort == null && waited < 12_000) {
                     delay(300)
                     waited += 300
+                    if (!isActive(activeGen)) return
                     connectEndpoint = _state.value.connectEndpoint
                 }
+                if (!isActive(activeGen)) return
                 val connectTarget = when {
                     connectEndpoint != null -> nsdTarget(connectEndpoint)
                     connectPort != null -> manualTarget(connectPort)
@@ -327,8 +591,11 @@ class AdbDeviceManager(
                 }
                 connectTargetLocked(connectTarget)
             } catch (e: Exception) {
-                WizardLogger.w("AdbDevice", "配对失败：${e.message}", e)
-                _state.update { it.copy(error = "配对失败：${e.message ?: "未知错误"}") }
+                if (isActive(activeGen)) {
+                    WizardLogger.w("AdbDevice", "配对失败：${e.message}", e)
+                    _state.update { it.copy(error = "配对失败：${e.message ?: "未知错误"}") }
+                    if (notificationActive) notifier.showError(e.message ?: "未知错误")
+                }
             } finally {
                 finishAction()
             }
@@ -341,10 +608,17 @@ class AdbDeviceManager(
             _state.update { it.copy(error = "需要 Android 11 及以上系统才支持无线调试") }
             return
         }
+        if (!_state.value.enabled) return
         opMutex.withLock {
-            if (_state.value.busy) return
+            if (!_state.value.enabled || _state.value.busy) return
             _state.update { it.copy(busy = true, action = "正在连接设备…", error = null, message = null) }
             try {
+                if (!ensureEnvironmentLocked()) {
+                    if (_state.value.environmentReady == false) {
+                        _state.update { it.copy(error = environmentProblemMessage()) }
+                    }
+                    return
+                }
                 val target = when {
                     manualConnectPort != null -> manualTarget(manualConnectPort)
                     _state.value.connectEndpoint != null -> nsdTarget(_state.value.connectEndpoint!!)
@@ -369,7 +643,8 @@ class AdbDeviceManager(
 
     private suspend fun connectTarget(target: Target, auto: Boolean) {
         opMutex.withLock {
-            if (_state.value.busy || _state.value.connected) return
+            val s = _state.value
+            if (!s.enabled || s.environmentReady != true || s.busy || s.connected) return
             if (auto) {
                 _state.update { it.copy(busy = true, action = "正在重连已配对设备…") }
             } else {
@@ -391,6 +666,7 @@ class AdbDeviceManager(
     }
 
     private suspend fun connectTargetLocked(target: Target) {
+        if (!_state.value.enabled || _state.value.environmentReady != true) return
         // 连接新端点前先关闭旧中继与旧连接
         val oldSerial = serial
         if (oldSerial != null) runCatching { runAdb(AdbProtocol.disconnectCommand(oldSerial), 6_000) }
@@ -473,6 +749,10 @@ class AdbDeviceManager(
     private suspend fun queryInfoLocked(activeSerial: String) {
         val r = runAdb(AdbProtocol.infoCommand(activeSerial), 25_000)
         if (r.exitCode != 0) {
+            if (AdbProtocol.adbUnavailable(r.exitCode, r.output)) {
+                refreshEnvironmentSnapshot()
+                return
+            }
             _state.update {
                 it.copy(error = "读取设备信息失败：${cleanOutput(r.output).ifBlank { "退出码 ${r.exitCode}" }}")
             }
@@ -490,9 +770,10 @@ class AdbDeviceManager(
 
     /** 重新读取已连接设备的型号、系统、分辨率、电量等信息。 */
     suspend fun refreshInfo() {
-        if (!supported) return
+        if (!supported || !_state.value.enabled) return
         opMutex.withLock {
-            if (_state.value.busy) return
+            if (!_state.value.enabled || _state.value.busy) return
+            if (!ensureEnvironmentLocked()) return
             val activeSerial = serial ?: _state.value.serial
             if (activeSerial == null || relay == null) {
                 refreshStatusLocked(forceInfo = false)
@@ -511,7 +792,7 @@ class AdbDeviceManager(
 
     /** 断开当前 adb 连接（保留配对密钥，下次仍可直接连接）。 */
     suspend fun disconnect() {
-        if (!supported) return
+        if (!supported || !_state.value.enabled) return
         opMutex.withLock {
             if (_state.value.busy) return
             _state.update { it.copy(busy = true, action = "正在断开连接…", error = null) }
@@ -546,6 +827,8 @@ class AdbDeviceManager(
                 if (oldSerial != null) runCatching { runAdb(AdbProtocol.disconnectCommand(oldSerial), 6_000) }
                 closeRelay()
                 serial = null
+                notificationActive = false
+                notifier.cancel()
                 runCatching { runAdb(AdbProtocol.killServerCommand(), 8_000) }
                 runAdb(AdbProtocol.forgetKeysCommand(), 10_000)
                 prefs.edit().putBoolean(KEY_PAIRED, false).apply()
@@ -573,11 +856,21 @@ class AdbDeviceManager(
         if (!supported) {
             return ToolOutcome("当前系统版本低于 Android 11，不支持无线调试配对与连接。", true)
         }
+        if (!_state.value.enabled) {
+            return ToolOutcome(
+                "设备控制未开启。请让用户打开「设置 → 设备控制」并开启「启用设备控制」开关，再开启系统无线调试完成配对。",
+            )
+        }
         val act = action.trim().lowercase(Locale.ROOT).ifEmpty { "status" }
         when (act) {
             "status" -> {
                 refreshStatus(silent = false)
                 val s = _state.value
+                if (s.environmentReady == false) {
+                    return ToolOutcome(
+                        "设备控制暂不可用：${environmentProblemMessage()}。请让用户打开「设置 → 设备控制」，点击「升级 Linux 环境」或「安装 Linux 环境」后再试。",
+                    )
+                }
                 val guidance = "若需连接：请让用户打开「设置 → 设备控制」，开启系统无线调试并完成配对码配对（只支持本机无线调试，不支持局域网其他设备）。"
                 if (s.connected) {
                     val info = s.device
@@ -601,6 +894,12 @@ class AdbDeviceManager(
                     refreshStatus(silent = false)
                 }
                 val s = _state.value
+                if (s.environmentReady == false) {
+                    return ToolOutcome(
+                        "设备控制暂不可用：${environmentProblemMessage()}。请让用户打开「设置 → 设备控制」点击升级 / 安装 Linux 环境后再试。",
+                        false,
+                    )
+                }
                 val info = s.device
                 if (s.connected && info != null) {
                     return ToolOutcome(
@@ -642,12 +941,23 @@ class AdbDeviceManager(
         runCatching { old?.close() }
     }
 
+    private fun isActive(gen: Long): Boolean = _state.value.enabled && generation == gen
+
     private fun finishAction() {
         _state.update { it.copy(busy = false, action = null) }
         if (!pageActive) discovery.stop()
     }
 
     companion object {
+        private const val KEY_ENABLED = "enabled"
         private const val KEY_PAIRED = "paired"
+
+        @Volatile
+        private var instance: AdbDeviceManager? = null
+
+        /** 通知栏接收器入口：读取配对码并交给当前进程内的管理器。 */
+        internal fun submitCodeFromNotification(raw: String?) {
+            instance?.submitPairCodeFromNotification(raw)
+        }
     }
 }

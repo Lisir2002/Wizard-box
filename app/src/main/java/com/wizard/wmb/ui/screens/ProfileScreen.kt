@@ -148,13 +148,21 @@ fun ProfileScreen(
                     WizardDivider()
                     WizardNavRow(
                         title = "设备控制",
-                        subtitle = "本机无线调试连接与设备信息（供模型只读查看）",
+                        subtitle = "本机无线调试连接与设备信息（手动开启后供模型只读查看）",
                         value = when {
+                            !adbState.supported -> "不支持"
+                            !adbState.enabled -> "已关闭"
                             adbState.connected -> "已连接"
                             adbState.busy -> "处理中"
+                            adbState.environmentReady == false -> "需升级环境"
                             else -> "未连接"
                         },
-                        valueColor = if (adbState.connected) t.successColor else t.textTertiary,
+                        valueColor = when {
+                            adbState.connected -> t.successColor
+                            adbState.enabled && adbState.environmentReady == false -> t.warningColor
+                            adbState.busy -> t.warningColor
+                            else -> t.textTertiary
+                        },
                         onClick = { page = SettingPage.Device.name },
                     )
                     WizardDivider()

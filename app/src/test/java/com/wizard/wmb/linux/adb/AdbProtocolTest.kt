@@ -119,4 +119,26 @@ class AdbProtocolTest {
         assertEquals(45678, AdbProtocol.parsePort(" 45678 "))
         assertEquals(null, AdbProtocol.parsePort("70000"))
     }
+    @Test
+    fun 环境探测命令与缺失adb识别() {
+        val probe = AdbProtocol.probeCommand()
+        assertTrue(probe.contains("/root/.adb"))
+        assertTrue(probe.endsWith("adb version"))
+        assertTrue(AdbProtocol.probeSucceeded("Android Debug Bridge version 1.0.41"))
+        assertFalse(AdbProtocol.probeSucceeded("/bin/bash: line 1: adb: command not found"))
+        assertTrue(AdbProtocol.adbUnavailable(127, ""))
+        assertTrue(AdbProtocol.adbUnavailable(1, "/bin/bash: line 1: adb: command not found"))
+        assertTrue(AdbProtocol.adbUnavailable(0, "adb: not found"))
+        assertFalse(AdbProtocol.adbUnavailable(1, "error: device offline"))
+        assertFalse(AdbProtocol.adbUnavailable(0, "List of devices attached"))
+    }
+
+    @Test
+    fun 通知栏配对码只保留六位数字并校验() {
+        assertEquals("362490", AdbProtocol.sanitizePairCode(" 362 490\n"))
+        assertEquals("123456", AdbProtocol.sanitizePairCode("1234567"))
+        assertEquals("", AdbProtocol.sanitizePairCode(null))
+        assertTrue(AdbProtocol.safePairCode(AdbProtocol.sanitizePairCode("36-24-90")))
+        assertFalse(AdbProtocol.safePairCode(AdbProtocol.sanitizePairCode("12345")))
+    }
 }

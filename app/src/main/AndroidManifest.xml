@@ -75,6 +75,15 @@
                 android:value="linux_vm_keepalive" />
         </service>
 
+        <!-- 接收通知栏 RemoteInput 返回的无线调试配对码（仅应用内显式 PendingIntent 可触发） -->
+        <receiver
+            android:name=".linux.adb.AdbPairCodeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.wizard.wmb.action.ADB_PAIR_CODE" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
