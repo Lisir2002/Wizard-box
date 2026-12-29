@@ -7,7 +7,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Linux 环境更新检测的版本比较与 1.3.4 清单一致性 */
+/** Linux 环境更新检测的版本比较与 1.3.5 清单一致性 */
 class RootfsUpdateLogicTest {
 
     private fun assetText(): String {
@@ -27,19 +27,19 @@ class RootfsUpdateLogicTest {
     }
 
     @Test
-    fun 随包环境清单已切到134且系统镜像与VM资产齐全() {
+    fun 随包环境清单已切到135且系统镜像与VM资产齐全() {
         val manifest = parseRootfsManifest(assetText())
         assertNotNull(manifest)
-        assertEquals("1.3.4", manifest!!.rootfsVersion)
+        assertEquals("1.3.5", manifest!!.rootfsVersion)
         assertEquals(64, manifest.rootfsSha256.length)
         assertTrue(manifest.rootfsSize > 0)
         assertTrue(manifest.sources.isNotEmpty())
-        assertTrue(manifest.sources.any { it.url.contains("wizard-system-1.3.4-aarch64.ext4.gz") })
-        assertEquals("1.3.4", manifest.vmVersion)
+        assertTrue(manifest.sources.any { it.url.contains("wizard-system-1.3.5-aarch64.ext4.gz") })
+        assertEquals("1.3.5", manifest.vmVersion)
         assertNotNull(manifest.vmKernel)
         assertNotNull(manifest.vmInitramfs)
         assertNotNull(manifest.vmData)
-        assertTrue(manifest.vmData!!.url.contains("wizard-data-1.3.4-aarch64.ext4.gz"))
+        assertTrue(manifest.vmData!!.url.contains("wizard-data-1.3.5-aarch64.ext4.gz"))
     }
 
     @Test

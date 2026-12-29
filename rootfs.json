@@ -1,56 +1,56 @@
 {
   "schema": 1,
   "rootfs": {
-    "version": "1.3.4",
+    "version": "1.3.5",
     "alpine": "3.25.1",
     "postgres": "19.0",
     "pgvector": "0.8.7",
-    "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/wizard-system-1.3.4-aarch64.ext4.gz",
-    "sha256": "bec64cafea48f48daab9458a177e7d7e6c1109386f54371c371cccc8086ed4e1",
-    "size": 222443617,
+    "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/wizard-system-1.3.5-aarch64.ext4.gz",
+    "sha256": "d00da211bd771e85174d109da54b36380121339c638119b235bd2d14c3d3b0dd",
+    "size": 222453129,
     "mirrors": [
       {
         "name": "gh-proxy 代理",
-        "url": "https://gh-proxy.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/wizard-system-1.3.4-aarch64.ext4.gz"
+        "url": "https://gh-proxy.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/wizard-system-1.3.5-aarch64.ext4.gz"
       },
       {
         "name": "ghfast 代理",
-        "url": "https://ghfast.top/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/wizard-system-1.3.4-aarch64.ext4.gz"
+        "url": "https://ghfast.top/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/wizard-system-1.3.5-aarch64.ext4.gz"
       },
       {
         "name": "fastgit 代理",
-        "url": "https://fastgit.cc/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/wizard-system-1.3.4-aarch64.ext4.gz"
+        "url": "https://fastgit.cc/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/wizard-system-1.3.5-aarch64.ext4.gz"
       },
       {
         "name": "ghproxy.imciel 代理",
-        "url": "https://ghproxy.imciel.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/wizard-system-1.3.4-aarch64.ext4.gz"
+        "url": "https://ghproxy.imciel.com/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/wizard-system-1.3.5-aarch64.ext4.gz"
       },
       {
         "name": "tvv.tw 代理",
-        "url": "https://tvv.tw/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/wizard-system-1.3.4-aarch64.ext4.gz"
+        "url": "https://tvv.tw/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/wizard-system-1.3.5-aarch64.ext4.gz"
       },
       {
         "name": "gh-proxy.net 代理",
-        "url": "https://gh-proxy.net/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/wizard-system-1.3.4-aarch64.ext4.gz"
+        "url": "https://gh-proxy.net/https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/wizard-system-1.3.5-aarch64.ext4.gz"
       }
     ]
   },
   "vm": {
-    "version": "1.3.4",
+    "version": "1.3.5",
     "kernel": {
-      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/vmlinuz",
+      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/vmlinuz",
       "sha256": "53f822dc351163cb7390fcee702a6f89edcac0d26a6224f9d861592eeea4873c",
       "size": 15094764
     },
     "initramfs": {
-      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/initramfs.cpio",
-      "sha256": "6e1558366d59a3688f2bfae6f0073bdb0d65f28d54a5cac9d2143a52313257a1",
-      "size": 4633677
+      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/initramfs.cpio",
+      "sha256": "82cccb2874c43068e8f740971017243b173b66b9733bcfa16e1c6d45d161d253",
+      "size": 4634371
     },
     "data": {
-      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.4/wizard-data-1.3.4-aarch64.ext4.gz",
-      "sha256": "61211ec0ebeb47645d87e308b4b39ccc7f7c9577818c39a8f178b4e52e699c4c",
-      "size": 66253
+      "url": "https://github.com/Lisir2002/Wizard-box/releases/download/rootfs-v1.3.5/wizard-data-1.3.5-aarch64.ext4.gz",
+      "sha256": "3eeded21f4ca0f955e3a415452b86f5e88b98739b180cf2020dcf6b0041bb53d",
+      "size": 66251
     }
   }
 }
