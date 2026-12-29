@@ -45,11 +45,54 @@ class AdbScreenProtocolTest {
     fun `UI 树命令与 XML 提取`() {
         val cmd = AdbProtocol.uiDumpCommand("10.0.2.2:45679")
         assertTrue(cmd.contains("uiautomator dump --compressed /data/local/tmp/wmb_ui.xml"))
+        val full = AdbProtocol.uiDumpCommand("10.0.2.2:45679", AdbProtocol.UI_DUMP_STRATEGIES.first())
+        assertTrue(full.contains("uiautomator dump /data/local/tmp/wmb_ui.xml"))
+        assertFalse(full.contains("--compressed"))
+        assertEquals(4, AdbProtocol.UI_DUMP_STRATEGIES.size)
+        assertFalse(AdbProtocol.UI_DUMP_STRATEGIES.first().compressed)
+        assertTrue(AdbProtocol.UI_DUMP_STRATEGIES.any { it.compressed && it.delayBeforeMs > 0 })
+        assertEquals(1, AdbProtocol.parseUiDumpRc("DUMP_RC=1\nDUMP_MSG=ERROR: could not get idle state"))
+        assertEquals("ERROR: could not get idle state", AdbProtocol.parseUiDumpDiagnostic("DUMP_RC=1\nDUMP_MSG=ERROR: could not get idle state\n"))
         val xml = AdbProtocol.extractUiXml("noise\n<hierarchy rotation=\"0\"><node text=\"a\"/></hierarchy>UI hierchary dumped to: /dev/tty")
         assertNotNull(xml)
         assertTrue(xml!!.startsWith("<hierarchy"))
         assertTrue(xml.endsWith("</hierarchy>"))
         assertNull(AdbProtocol.extractUiXml("uiautomator: could not get idle state"))
+    }
+
+    @Test
+    fun `输入法信息命令解析默认与已启用列表`() {
+        val cmd = AdbProtocol.imeInfoCommand("10.0.2.2:45679")
+        assertTrue(cmd.contains("settings get secure default_input_method"))
+        assertTrue(cmd.contains("ime list -a -s"))
+        val latin = "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME"
+        val wizard = AdbProtocol.WIZARD_IME_COMPONENT
+        val raw = buildString {
+            append("__WMB_IME_DEFAULT__\n").append(latin).append('\n')
+            append("__WMB_IME_ENABLED__\n").append(latin).append('\n').append(wizard).append('\n')
+            append("__WMB_IME_ALL__\n").append(latin).append('\n').append(wizard).append('\n').append("com.foo/com.foo.Ime\n")
+        }
+        val info = AdbProtocol.parseImeInfo(raw)
+        assertEquals(latin, info.defaultIme)
+        assertEquals(listOf(latin, wizard), info.enabled)
+        assertTrue(info.wizardInstalled)
+        assertTrue(info.wizardEnabled)
+        assertFalse(info.defaultIsWizard)
+        assertEquals(latin, info.fallbackSystemIme())
+        assertTrue(info.render().contains("默认输入法：$latin"))
+
+        val stuck = AdbProtocol.parseImeInfo(
+            "__WMB_IME_DEFAULT__\n$wizard\n__WMB_IME_ENABLED__\n$wizard\n__WMB_IME_ALL__\n$wizard\n$latin\n",
+        )
+        assertTrue(stuck.defaultIsWizard)
+        assertEquals(latin, stuck.fallbackSystemIme())
+        val onlyWizard = AdbProtocol.parseImeInfo(
+            "__WMB_IME_DEFAULT__\n$wizard\n__WMB_IME_ENABLED__\n$wizard\n__WMB_IME_ALL__\n$wizard\n",
+        )
+        assertNull(onlyWizard.fallbackSystemIme())
+        val empty = AdbProtocol.parseImeInfo("__WMB_IME_DEFAULT__\nnull\n__WMB_IME_ENABLED__\n__WMB_IME_ALL__\n")
+        assertNull(empty.defaultIme)
+        assertTrue(empty.defaultIme == null && empty.enabled.isEmpty() && empty.all.isEmpty())
     }
 
     @Test
@@ -119,8 +162,15 @@ class AdbScreenProtocolTest {
         assertEquals(ScreenAccessMode.VIEW, DeviceActionPolicy.requiredAccess("screen"))
         assertEquals(ScreenAccessMode.VIEW, DeviceActionPolicy.requiredAccess("ui"))
         assertEquals(ScreenAccessMode.CONTROL, DeviceActionPolicy.requiredAccess("tap"))
+        assertEquals(ScreenAccessMode.CONTROL, DeviceActionPolicy.requiredAccess("scroll"))
         assertEquals(ScreenAccessMode.CONTROL, DeviceActionPolicy.requiredAccess("input_text"))
         assertEquals(ScreenAccessMode.NONE, DeviceActionPolicy.requiredAccess("status"))
+        assertEquals(ScreenAccessMode.NONE, DeviceActionPolicy.requiredAccess("ime"))
+        assertTrue(DeviceActionPolicy.isKnown("ime"))
+        assertTrue(DeviceActionPolicy.isKnown("scroll"))
+        assertEquals("up", DeviceActionPolicy.normalizeDirection("向上"))
+        assertEquals("left", DeviceActionPolicy.normalizeDirection("LEFT"))
+        assertNull(DeviceActionPolicy.normalizeDirection("diagonal"))
         assertTrue(ScreenAccessMode.CONTROL.allows(ScreenAccessMode.VIEW))
         assertFalse(ScreenAccessMode.VIEW.allows(ScreenAccessMode.CONTROL))
         assertEquals(4, DeviceActionPolicy.parseKey("back"))
@@ -138,6 +188,90 @@ class AdbScreenProtocolTest {
         assertEquals("ime", ScreenTextInput.resolveMethod("auto", "hello", replace = true, editorAction = null))
         assertEquals("ime", ScreenTextInput.resolveMethod("auto", "hello", replace = false, editorAction = 3))
         assertNull(ScreenTextInput.resolveMethod("direct", "你好", replace = false, editorAction = null))
+        assertEquals("direct", ScreenTextInput.resolveMethod("auto", "hello", false, null, "com.foo/com.foo.Ime"))
+        assertEquals("ime", ScreenTextInput.resolveMethod("auto", "hello", false, null, AdbProtocol.WIZARD_IME_COMPONENT))
+        assertEquals("direct", ScreenTextInput.resolveMethod("auto", "hello", false, null, null))
         assertEquals("你好", ScreenTextInput.decodeBase64(ScreenTextInput.base64("你好")))
+    }
+
+    @Test
+    fun `触摸安全区避让与语义滚动轨迹`() {
+        val w = 1080
+        val h = 2400
+        val dpi = 420
+        val safe = ScreenGesturePolicy.safeBounds(w, h, dpi)!!
+        assertTrue(safe.left > 0 && safe.top > 0 && safe.right < w && safe.bottom < h)
+        val inside = ScreenGesturePolicy.clampPoint(540, 1200, w, h, dpi)
+        assertFalse(inside.adjusted)
+        assertEquals(540, inside.x)
+        assertEquals(1200, inside.y)
+        val leftEdge = ScreenGesturePolicy.clampPoint(5, 1200, w, h, dpi)
+        assertTrue(leftEdge.adjusted)
+        assertEquals(safe.left, leftEdge.x)
+        assertTrue(leftEdge.note.contains("避让"))
+        val bottomEdge = ScreenGesturePolicy.clampPoint(540, 2390, w, h, dpi)
+        assertTrue(bottomEdge.adjusted)
+        assertTrue(bottomEdge.y <= safe.bottom - 1)
+
+        val up = ScreenGesturePolicy.scrollVector("up", w, h, dpi)!!
+        assertEquals(up.x1, up.x2)
+        assertTrue(up.y1 > up.y2)
+        val down = ScreenGesturePolicy.scrollVector("down", w, h, dpi)!!
+        assertTrue(down.y1 < down.y2)
+        val left = ScreenGesturePolicy.scrollVector("left", w, h, dpi)!!
+        assertTrue(left.x1 > left.x2)
+        assertEquals(left.y1, left.y2)
+        val right = ScreenGesturePolicy.scrollVector("right", w, h, dpi)!!
+        assertTrue(right.x1 < right.x2)
+        listOf(up, down, left, right).forEach { v ->
+            assertTrue(v.x1 in safe.left until safe.right && v.x2 in safe.left until safe.right)
+            assertTrue(v.y1 in safe.top until safe.bottom && v.y2 in safe.top until safe.bottom)
+        }
+        assertNull(ScreenGesturePolicy.scrollVector("bogus", w, h, dpi))
+        assertNull(ScreenGesturePolicy.safeBounds(0, 0, dpi))
+    }
+
+    @Test
+    fun `UI 树去重与文字查找增强`() {
+        val xml = """
+            <hierarchy rotation="0">
+              <node text="登录" resource-id="com.demo:id/title" class="android.widget.TextView" package="com.demo" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[40,1200][1040,1340]" />
+              <node text="登录" resource-id="com.demo:id/btn1" class="android.widget.Button" package="com.demo" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[40,1200][1040,1340]" />
+              <node text="" resource-id="" class="android.widget.ImageView" package="com.demo" content-desc="搜索" clickable="true" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[900,80][1040,180]" />
+              <node text="设置" resource-id="com.demo:id/settings" class="android.widget.TextView" package="com.demo" clickable="true" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[40,300][400,380]" />
+            </hierarchy>
+        """.trimIndent()
+        val snap = UiHierarchyParser.parse(xml)!!
+        // 同 bounds 同文本的两个节点去重为一个，并保留可点击的那个
+        assertEquals(3, snap.nodes.size)
+        assertEquals(3, snap.totalMeaningful)
+        assertEquals("btn1", snap.nodes[0].resourceId.substringAfterLast(':'))
+        assertTrue(snap.nodes[0].clickable)
+        assertFalse(UiHierarchyParser.isSparse(snap))
+
+        val found = UiHierarchyParser.lookup(snap, "登录")
+        assertTrue(found is UiLookupResult.Found)
+        assertEquals("Button", (found as UiLookupResult.Found).node.simpleClass)
+        val byDesc = UiHierarchyParser.lookup(snap, "搜索")
+        assertTrue(byDesc is UiLookupResult.Found)
+        assertEquals(970, (byDesc as UiLookupResult.Found).node.bounds.centerX)
+        assertTrue(UiHierarchyParser.lookup(snap, "不存在的文字") is UiLookupResult.NotFound)
+        assertEquals(listOf("设置"), UiHierarchyParser.search(snap, "设置").map { it.text })
+
+        val ambiguous = UiHierarchyParser.parse(
+            """<hierarchy rotation="0">
+               <node text="确定" class="android.widget.Button" bounds="[0,100][200,200]" clickable="true"/>
+               <node text="确定" class="android.widget.Button" bounds="[300,100][500,200]" clickable="true"/>
+               <node text="取消" class="android.widget.Button" bounds="[600,100][800,200]" clickable="true"/>
+            </hierarchy>""",
+        )!!
+        val amb = UiHierarchyParser.lookup(ambiguous, "确定")
+        assertTrue(amb is UiLookupResult.Ambiguous)
+        assertEquals(2, (amb as UiLookupResult.Ambiguous).matches.size)
+
+        val sparse = UiHierarchyParser.parse(
+            "<hierarchy rotation=\"0\"><node text=\"\" class=\"android.view.View\" bounds=\"[0,0][100,100]\" clickable=\"true\"/></hierarchy>",
+        )!!
+        assertTrue(UiHierarchyParser.isSparse(sparse))
     }
 }

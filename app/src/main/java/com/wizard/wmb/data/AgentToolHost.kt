@@ -1,6 +1,7 @@
 package com.wizard.wmb.data
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import com.wizard.wmb.core.agent.CheckpointInfo
 import com.wizard.wmb.core.agent.GithubSearchParser
@@ -14,6 +15,8 @@ import com.wizard.wmb.core.web.WebLoginReason
 import com.wizard.wmb.core.agent.Checkpoints
 import com.wizard.wmb.core.agent.ContainerFiles
 import com.wizard.wmb.core.agent.ApkPackageNames
+import com.wizard.wmb.core.agent.AppCatalogPolicy
+import com.wizard.wmb.core.agent.AppEntry
 import com.wizard.wmb.core.agent.ContainerServiceSpec
 import com.wizard.wmb.core.agent.VmServiceScripts
 import com.wizard.wmb.core.agent.ExperienceMemory
@@ -5120,6 +5123,103 @@ class AgentToolHost(
 
     override suspend fun deviceTool(args: JSONObject): ToolOutcome =
         adb?.deviceTool(args) ?: ToolOutcome("设备控制尚未初始化。", true)
+
+    /**
+     * 本机应用工具：通过 PackageManager 查询可启动应用列表，并按包名或应用名直接打开外部应用。
+     * 依赖清单已声明的 QUERY_ALL_PACKAGES（AppPermissions 中归类为「其他权限」的 应用列表可见性）。
+     */
+    override suspend fun appTool(
+        action: String,
+        query: String,
+        packageName: String,
+        name: String,
+        limit: Int,
+    ): ToolOutcome = withContext(Dispatchers.IO) {
+        val act = action.trim().lowercase(Locale.ROOT).ifEmpty { "list" }
+        val cap = limit.coerceIn(1, AppCatalogPolicy.MAX_LIMIT)
+        when (act) {
+            "list", "search" -> {
+                val q = query.trim()
+                if (act == "search" && q.isEmpty()) {
+                    return@withContext ToolOutcome("search 需要 query（应用名称或包名关键字）；想查看全部应用请用 action=list。", true)
+                }
+                val all = loadLaunchableApps()
+                val matched = if (q.isEmpty()) all else AppCatalogPolicy.match(all, q)
+                if (matched.isEmpty()) {
+                    return@withContext ToolOutcome(
+                        if (q.isEmpty()) {
+                            "未找到任何可启动的本机应用（系统未返回应用列表，或应用列表可见性权限被限制）。"
+                        } else {
+                            "没有找到匹配「$q」的可启动应用。可用 action=list 查看全部应用与包名。"
+                        },
+                        act == "search",
+                    )
+                }
+                ToolOutcome(AppCatalogPolicy.formatList(matched.take(cap), matched.size, cap))
+            }
+            "open" -> {
+                val pkg = packageName.trim()
+                val nameQuery = name.trim().ifEmpty { query.trim() }
+                val target: AppEntry = if (pkg.isNotEmpty()) {
+                    val apps = loadLaunchableApps()
+                    apps.firstOrNull { it.packageName.equals(pkg, ignoreCase = true) } ?: return@withContext ToolOutcome(
+                        "未找到可启动的应用包名「$pkg」。可先用 app(action=\"search\", query=\"关键字\") 或 app(action=list) 获取准确包名。",
+                        true,
+                    )
+                } else if (nameQuery.isNotEmpty()) {
+                    when (val resolved = AppCatalogPolicy.resolve(loadLaunchableApps(), nameQuery)) {
+                        is AppCatalogPolicy.NameResolution.Exact -> resolved.app
+                        is AppCatalogPolicy.NameResolution.Ambiguous -> return@withContext ToolOutcome(
+                            "应用名称「$nameQuery」匹配到多个应用，请改用精确包名 package 打开：\n" +
+                                resolved.candidates.joinToString("\n") { "${it.packageName}\t${it.label}" },
+                            true,
+                        )
+                        is AppCatalogPolicy.NameResolution.NotFound -> return@withContext ToolOutcome(
+                            "没有找到应用「$nameQuery」。可先用 app(action=list) 或 app(action=\"search\", query=\"关键字\") 获取包名。",
+                            true,
+                        )
+                    }
+                } else {
+                    return@withContext ToolOutcome("open 需要 package（包名）或 name（应用名）；可先用 action=list 或 action=search 获取包名。", true)
+                }
+                openExternalApp(target)
+            }
+            else -> ToolOutcome("未知的 app action：$act。支持 list / search / open。", true)
+        }
+    }
+
+    private fun loadLaunchableApps(): List<AppEntry> {
+        val pm = appContext.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
+        val byPackage = LinkedHashMap<String, String>()
+        for (info in resolved) {
+            val ai = info.activityInfo?.applicationInfo ?: continue
+            val pkg = ai.packageName
+            if (pkg.isBlank() || pkg == appContext.packageName) continue
+            if (byPackage.containsKey(pkg)) continue
+            val label = runCatching { ai.loadLabel(pm).toString().trim() }.getOrDefault("").ifBlank { pkg }
+            byPackage[pkg] = label
+        }
+        return AppCatalogPolicy.sortApps(byPackage.map { AppEntry(it.key, it.value) })
+    }
+
+    private fun openExternalApp(app: AppEntry): ToolOutcome {
+        val pm = appContext.packageManager
+        val intent = pm.getLaunchIntentForPackage(app.packageName)
+            ?: pm.getLeanbackLaunchIntentForPackage(app.packageName)
+            ?: return ToolOutcome("应用「${app.label}」（${app.packageName}）没有可启动的界面（可能已停用或没有 Launcher Activity）。", true)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { appContext.startActivity(intent) }.fold(
+            onSuccess = {
+                adb?.notifyExternalUiChanged()
+                ToolOutcome("已打开应用「${app.label}」（包名 ${app.packageName}）。前台界面已切换；如需继续操作界面，请重新调用 device(action=\"ui\") 获取最新 UI 树。")
+            },
+            onFailure = { e ->
+                ToolOutcome("打开应用「${app.label}」（${app.packageName}）失败：${e.message ?: e.javaClass.simpleName}。若系统限制后台启动 Activity，请回到应用前台后再试。", true)
+            },
+        )
+    }
 
     override suspend fun previewUrlTool(guestPort: Int): ToolOutcome {
         if (guestPort != 0 && guestPort !in 1..65535) {

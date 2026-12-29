@@ -86,9 +86,12 @@ data class ScreenGrant(
 /** 设备工具动作分类与参数纯策略。 */
 object DeviceActionPolicy {
     val VIEW_ACTIONS = setOf("screen", "ui")
-    val CONTROL_ACTIONS = setOf("tap", "swipe", "long_press", "key", "input_text")
+    val CONTROL_ACTIONS = setOf("tap", "swipe", "scroll", "long_press", "key", "input_text")
     val SESSION_ACTIONS = setOf("release")
-    val SIMPLE_ACTIONS = setOf("status", "info")
+    /** 只读查询类动作：无需屏幕授权，也不属于屏幕画面查看。 */
+    val SIMPLE_ACTIONS = setOf("status", "info", "ime")
+    /** 语义化滚动的四个方向（手指移动方向，描述页面内容的浏览方向）。 */
+    val SCROLL_DIRECTIONS = listOf("up", "down", "left", "right")
 
     fun normalize(raw: String?): String = raw?.trim()?.lowercase().orEmpty().ifEmpty { "status" }
 
@@ -149,6 +152,17 @@ object DeviceActionPolicy {
         return IME_EDITOR_ACTIONS[key] ?: key.toIntOrNull()?.takeIf { it in 0..20 }
     }
 
+    fun normalizeDirection(raw: String?): String? {
+        val d = raw?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+        return when (d) {
+            "up", "向上", "上滑", "top" -> "up"
+            "down", "向下", "下滑", "bottom" -> "down"
+            "left", "向左", "左滑" -> "left"
+            "right", "向右", "右滑" -> "right"
+            else -> null
+        }
+    }
+
     fun parseResolution(raw: String?): Pair<Int, Int>? {
         val m = Regex("""(\d{3,5})\s*[x×]\s*(\d{3,5})""").find(raw.orEmpty()) ?: return null
         val w = m.groupValues[1].toIntOrNull() ?: return null
@@ -181,15 +195,103 @@ object ScreenTextInput {
 
     /**
      * 解析最终输入方式：
-     * - auto：ASCII 走 direct，其余走 ime；
+     * - auto：ASCII 且无需覆盖/编辑器动作时走 direct；其余走 ime；
+     * - 若系统默认输入法仍是内置 Wizard 自动化输入法（上次进程遗留），自动改走 ime 路径，
+     *   以便在提交后恢复系统原有输入法；
      * - replace=true 或带编辑器动作时走 ime（需要 InputConnection 清空/提交动作）；
      * - direct 明确要求时若文本不支持返回 null，由调用方给出改用 ime 的提示。
      */
-    fun resolveMethod(requested: String?, text: String, replace: Boolean, editorAction: Int?): String? {
+    fun resolveMethod(
+        requested: String?,
+        text: String,
+        replace: Boolean,
+        editorAction: Int?,
+        defaultIme: String? = null,
+    ): String? {
         val r = requested?.trim()?.lowercase().orEmpty()
         if (r == "ime") return "ime"
         if (r == "direct") return if (replace || editorAction != null || !directSupported(text)) null else "direct"
         if (r.isNotEmpty() && r != "auto") return null
-        return if (replace || editorAction != null || !directSupported(text)) "ime" else "direct"
+        if (replace || editorAction != null || !directSupported(text)) return "ime"
+        if (AdbProtocol.isWizardImeComponent(defaultIme)) return "ime"
+        return "direct"
+    }
+}
+
+/** 触摸点安全区调整结果。 */
+data class TouchAdjustment(val x: Int, val y: Int, val adjusted: Boolean, val note: String)
+
+/** 一次滑动的起止坐标。 */
+data class SwipeVector(val x1: Int, val y1: Int, val x2: Int, val y2: Int)
+
+/**
+ * 触摸安全区策略。
+ *
+ * 系统全面屏手势会在屏幕左右边缘（返回）与底部（返回桌面/导航）拦截滑动手势；用户点击/滑动靠近边缘时
+ * 很容易触发系统手势而不是目标应用。本策略计算安全触摸矩形：
+ * - 左右各留 28dp，顶部状态栏留 28dp，底部手势导航区留 40dp；
+ * - tap / long_press / swipe 的坐标统一定位到安全区内；
+ * - 语义化 scroll（up/down/left/right）直接在安全区内生成固定滑动轨迹，不依赖模型估算像素。
+ */
+object ScreenGesturePolicy {
+    const val EDGE_DP = 28
+    const val TOP_DP = 28
+    const val BOTTOM_DP = 40
+    private const val DEFAULT_DENSITY_DPI = 420
+
+    private fun px(dp: Int, densityDpi: Int): Int {
+        val dpi = if (densityDpi > 0) densityDpi else DEFAULT_DENSITY_DPI
+        return (dp * dpi / 160f).toInt().coerceAtLeast(8)
+    }
+
+    /** 安全触摸矩形（right/bottom 为开区间端点），尺寸无效时返回 null。 */
+    fun safeBounds(width: Int, height: Int, densityDpi: Int): UiRect? {
+        if (width <= 8 || height <= 8) return null
+        val edge = px(EDGE_DP, densityDpi)
+        val topInset = px(TOP_DP, densityDpi)
+        val bottomInset = px(BOTTOM_DP, densityDpi)
+        val left = edge.coerceAtMost((width - 1) / 4)
+        val rightExclusive = (width - edge).coerceAtLeast(left + 2).coerceAtMost(width)
+        val top = topInset.coerceAtMost((height - 1) / 4)
+        val bottomExclusive = (height - bottomInset).coerceAtLeast(top + 2).coerceAtMost(height)
+        return UiRect(left, top, rightExclusive, bottomExclusive)
+    }
+
+    /** 将触摸点收拢到安全区；原本已在安全区内时保持不变。 */
+    fun clampPoint(x: Int, y: Int, width: Int, height: Int, densityDpi: Int): TouchAdjustment {
+        if (width <= 0 || height <= 0) return TouchAdjustment(x, y, false, "")
+        val sx = x.coerceIn(0, width - 1)
+        val sy = y.coerceIn(0, height - 1)
+        val safe = safeBounds(width, height, densityDpi)
+            ?: return TouchAdjustment(sx, sy, sx != x || sy != y, if (sx != x || sy != y) "已收拢到屏幕范围 ($sx, $sy)" else "")
+        val cx = sx.coerceIn(safe.left, safe.right - 1)
+        val cy = sy.coerceIn(safe.top, safe.bottom - 1)
+        if (cx == x && cy == y) return TouchAdjustment(x, y, false, "")
+        return TouchAdjustment(cx, cy, true, "原坐标 ($x, $y) 靠近屏幕边缘系统手势区，已避让到安全坐标 ($cx, $cy)")
+    }
+
+    /** 语义化滚动轨迹：up/down/left/right 均限制在安全区内，方向为手指滑动方向。 */
+    fun scrollVector(direction: String, width: Int, height: Int, densityDpi: Int): SwipeVector? {
+        val dir = DeviceActionPolicy.normalizeDirection(direction) ?: return null
+        val safe = safeBounds(width, height, densityDpi) ?: return null
+        val maxX = (safe.right - 1).coerceAtLeast(safe.left + 1)
+        val maxY = (safe.bottom - 1).coerceAtLeast(safe.top + 1)
+        val cx = (safe.left + maxX) / 2
+        val cy = (safe.top + maxY) / 2
+        fun lerp(a: Int, b: Int, f: Float): Int = (a + (b - a) * f).toInt()
+        return when (dir) {
+            "up" -> SwipeVector(cx, lerp(safe.top, maxY, 0.78f), cx, lerp(safe.top, maxY, 0.20f))
+            "down" -> SwipeVector(cx, lerp(safe.top, maxY, 0.20f), cx, lerp(safe.top, maxY, 0.78f))
+            "left" -> SwipeVector(lerp(safe.left, maxX, 0.80f), cy, lerp(safe.left, maxX, 0.20f), cy)
+            else -> SwipeVector(lerp(safe.left, maxX, 0.20f), cy, lerp(safe.left, maxX, 0.80f), cy)
+        }
+    }
+
+    fun directionLabel(direction: String): String = when (DeviceActionPolicy.normalizeDirection(direction)) {
+        "up" -> "手指向上滑（查看下方内容）"
+        "down" -> "手指向下滑（查看上方内容）"
+        "left" -> "手指向左滑（查看右侧内容）"
+        "right" -> "手指向右滑（查看左侧内容）"
+        else -> direction
     }
 }

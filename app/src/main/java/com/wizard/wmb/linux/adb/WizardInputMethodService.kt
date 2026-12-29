@@ -24,11 +24,28 @@ class WizardInputMethodService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        WizardImeBridge.markEditorConnected(false)
         WizardImeBridge.detach(this)
         super.onDestroy()
     }
 
     override fun onEvaluateInputViewShown(): Boolean = false
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        // 记录系统已分发的输入连接：切换输入法后需要等待这一状态就绪再提交文本
+        WizardImeBridge.markEditorConnected(currentInputConnection != null)
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        WizardImeBridge.markEditorConnected(currentInputConnection != null)
+    }
+
+    override fun onFinishInput() {
+        super.onFinishInput()
+        WizardImeBridge.markEditorConnected(false)
+    }
 
     override fun onCreateInputView(): View {
         val density = resources.displayMetrics.density
@@ -61,7 +78,11 @@ class WizardInputMethodService : InputMethodService() {
      */
     fun commitInput(text: String?, clear: Boolean, editorAction: Int?): Pair<Boolean, String> {
         val ic = currentInputConnection
-            ?: return false to "当前没有可输入的焦点，请先点击输入框"
+        if (ic == null) {
+            WizardImeBridge.markEditorConnected(false)
+            return false to "当前没有可输入的焦点，请先点击输入框"
+        }
+        WizardImeBridge.markEditorConnected(true)
         if (text.isNullOrEmpty() && !clear && editorAction == null) {
             return false to "没有要执行的输入内容"
         }

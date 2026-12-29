@@ -483,6 +483,15 @@ class AllToolsRealInvocationTest {
 
         override suspend fun deviceTool(action: String): ToolOutcome =
             ToolOutcome("状态：未连接\n说明：全工具测试宿主未配置设备控制；真实应用在「设置 → 设备控制」配对后通过 adb 读取。")
+
+        override suspend fun appTool(action: String, query: String, packageName: String, name: String, limit: Int): ToolOutcome = guarded {
+            when (action) {
+                "open" -> ToolOutcome("已打开应用（测试宿主模拟）：${packageName.ifBlank { name }}")
+                "search" -> ToolOutcome("匹配到应用：com.tencent.mm\t微信（query=$query）")
+                else -> ToolOutcome("本机可启动应用（测试宿主模拟）：\ncom.tencent.mm\t微信\ncom.android.settings\t设置")
+            }
+        }
+
         override suspend fun previewUrlTool(guestPort: Int): ToolOutcome = guarded {
             ToolOutcome("手机访问地址：http://127.0.0.1:8080 → 虚拟机服务端口 80")
         }
@@ -693,6 +702,7 @@ class AllToolsRealInvocationTest {
                     "diff_file" to JSONObject().put("path", "created.txt").put("other", "notes.md"),
                     "ask_user" to JSONObject().put("question", "选哪个方案？").put("options", JSONArray().put("A").put("B")),
                     "context_compress" to JSONObject(),
+                    "app" to JSONObject().put("action", "list"),
                 )
 
                 // 准备 MockWebServer 响应（队列不够时由 requestHandler 兜底）

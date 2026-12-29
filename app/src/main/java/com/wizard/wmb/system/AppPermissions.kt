@@ -208,7 +208,7 @@ object AppPermissions {
                 id = PermissionId.PackageVisibility,
                 tier = PermissionTier.Other,
                 title = "应用列表可见性",
-                description = "分应用代理需要列出已安装应用，供你勾选哪些应用走隧道；应用不会上传或分析应用列表。",
+                description = "分应用代理需要列出已安装应用，供你勾选哪些应用走隧道；app 工具也用它列出可启动应用并按包名打开外部应用；应用不会上传或分析应用列表。",
                 actionLabel = "系统授予",
                 state = state(context, PermissionId.PackageVisibility),
                 action = null,

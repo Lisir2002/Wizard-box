@@ -13,7 +13,7 @@ object CodeModePolicy {
 
     /** 会改变容器、记忆、任务或检查点状态的工具；检索/读取类不计入副作用 */
     private val STATE_CHANGE_TOOLS = setOf(
-        "shell", "apk_tool", "job", "port", "device",
+        "shell", "apk_tool", "job", "port", "device", "app",
         "write_file", "edit_file", "apply_patch",
         "make_dir", "copy_path", "move_path", "delete_path", "chmod_path",
         "download_file",

@@ -41,6 +41,13 @@ data class UiSnapshot(
     val truncated: Boolean,
 )
 
+/** 按文字/描述查找 UI 节点的结果。 */
+sealed interface UiLookupResult {
+    data class Found(val node: UiNode) : UiLookupResult
+    data class Ambiguous(val matches: List<UiNode>) : UiLookupResult
+    data class NotFound(val query: String) : UiLookupResult
+}
+
 /**
  * 轻量 XML 树解析器：只读取 `<hierarchy>` 与 `<node>` 的属性，不引入平台依赖，便于 JVM 单测。
  *
@@ -113,7 +120,6 @@ object UiHierarchyParser {
         if (rawNodes.isEmpty()) return null
 
         val meaningful = ArrayList<UiNode>(rawNodes.size)
-        var index = 0
         for (raw in rawNodes) {
             val attrs = raw.attrs
             val bounds = parseBounds(attrs["bounds"]) ?: continue
@@ -137,14 +143,9 @@ object UiHierarchyParser {
             if (!hasText && resourceId.isBlank() && !clickable && !longClickable && !checkable &&
                 !scrollable && !focused && !editable && !password
             ) continue
-            if (index >= maxNodes) {
-                // 仍需统计 meaningful 总数，供截断提示使用
-                index++
-                continue
-            }
             val safeText = if (password && rawText.isNotEmpty()) "••••••" else rawText
             meaningful += UiNode(
-                index = index,
+                index = 0,
                 depth = raw.depth,
                 className = className,
                 simpleClass = simpleClass,
@@ -165,44 +166,148 @@ object UiHierarchyParser {
                 password = password,
                 editable = editable,
             )
-            index++
         }
+        // 去重：部分应用（如微信/Compose 页面）会输出多个相同 bounds 与文本的重复层级节点；
+        // 同 bounds + 同文本/描述只保留一个，优先保留可交互（clickable/editable 等）的节点。
+        val deduped = ArrayList<UiNode>(meaningful.size)
+        val seen = HashMap<String, Int>()
+        for (node in meaningful) {
+            val key = "${node.bounds.left},${node.bounds.top},${node.bounds.right},${node.bounds.bottom}|${node.text}|${node.contentDesc}"
+            val existing = seen[key]
+            if (existing != null) {
+                if (interactionScore(node) > interactionScore(deduped[existing])) deduped[existing] = node
+                continue
+            }
+            seen[key] = deduped.size
+            deduped += node
+        }
+        val nodes = if (deduped.size > maxNodes) deduped.subList(0, maxNodes) else deduped
+        val indexed = nodes.mapIndexed { i, n -> n.copy(index = i) }
         return UiSnapshot(
             rotation = rotation,
-            nodes = meaningful,
-            totalMeaningful = index,
+            nodes = indexed,
+            totalMeaningful = deduped.size,
             rawNodeCount = rawNodes.size,
-            truncated = index > meaningful.size,
+            truncated = deduped.size > indexed.size,
         )
     }
 
-    fun format(snapshot: UiSnapshot): String = buildString {
-        append("UI 树（rotation=${snapshot.rotation}，有效节点 ${snapshot.totalMeaningful} 个")
-        if (snapshot.truncated) append("，仅显示前 ${snapshot.nodes.size} 个")
-        append("）\n")
-        snapshot.nodes.forEach { n ->
-            append('[').append(n.index).append("] ")
-            append("  ".repeat(n.depth.coerceIn(0, 8)))
-            append(n.simpleClass.ifBlank { "View" })
-            if (n.text.isNotBlank()) append(" text=\"").append(cleanAttr(n.text, 80)).append('"')
-            if (n.contentDesc.isNotBlank()) append(" desc=\"").append(cleanAttr(n.contentDesc, 60)).append('"')
-            if (n.resourceId.isNotBlank()) append(" id=").append(cleanAttr(n.resourceId, 72))
-            append(" bounds=[${n.bounds.left},${n.bounds.top}][${n.bounds.right},${n.bounds.bottom}]")
-            val flags = ArrayList<String>(8)
-            if (n.clickable) flags += "click"
-            if (n.longClickable) flags += "long"
-            if (n.editable) flags += "edit"
-            if (n.checkable) flags += if (n.checked) "checked" else "checkable"
-            if (n.scrollable) flags += "scroll"
-            if (n.focusable) flags += "focus"
-            if (n.focused) flags += "focused"
-            if (n.password) flags += "password"
-            if (n.selected) flags += "selected"
-            if (!n.enabled) flags += "disabled"
-            if (flags.isNotEmpty()) append(" [").append(flags.joinToString(",")).append(']')
-            append('\n')
+    private fun interactionScore(n: UiNode): Int {
+        var score = 0
+        if (n.clickable) score += 8
+        if (n.longClickable) score += 2
+        if (n.editable) score += 4
+        if (n.checkable) score += 2
+        if (n.focused) score += 1
+        if (n.enabled) score += 1
+        return score
+    }
+
+    /** 文本/描述/资源名归一化：去首尾空白、转小写、压缩连续空白。 */
+    fun normalizeQuery(raw: String): String =
+        raw.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    private fun matchScore(node: UiNode, query: String): Int {
+        val text = normalizeQuery(node.text)
+        val desc = normalizeQuery(node.contentDesc)
+        val idTail = normalizeQuery(node.resourceId.substringAfterLast('/'))
+        fun score(value: String): Int = when {
+            value.isEmpty() -> 0
+            value == query -> 120
+            value.startsWith(query) -> 90
+            value.contains(query) -> 70
+            else -> 0
+        }
+        var best = maxOf(score(text), score(desc), score(idTail))
+        if (best == 0) return 0
+        if (node.clickable) best += 20
+        if (node.longClickable) best += 4
+        if (node.editable) best += 6
+        if (node.enabled) best += 4
+        if (node.selected) best += 2
+        return best
+    }
+
+    private fun area(bounds: UiRect): Long = bounds.width.toLong().coerceAtLeast(0) * bounds.height.toLong().coerceAtLeast(0)
+
+    /** 查找最匹配文字/描述/资源名的节点；多个同分候选判为歧义，交回模型用 node 编号确认。 */
+    fun lookup(snapshot: UiSnapshot, query: String, maxCandidates: Int = 5): UiLookupResult {
+        val q = normalizeQuery(query)
+        if (q.isEmpty()) return UiLookupResult.NotFound(query)
+        val scored = snapshot.nodes.mapNotNull { n ->
+            val s = matchScore(n, q)
+            if (s > 0) n to s else null
+        }
+        if (scored.isEmpty()) return UiLookupResult.NotFound(query)
+        val sorted = scored.sortedWith(
+            compareByDescending<Pair<UiNode, Int>> { it.second }
+                .thenBy { area(it.first.bounds) }
+                .thenBy { it.first.index },
+        )
+        val topScore = sorted.first().second
+        val tied = sorted.filter { it.second == topScore }.map { it.first }
+        return if (tied.size == 1) {
+            UiLookupResult.Found(tied.first())
+        } else {
+            UiLookupResult.Ambiguous(tied.take(maxCandidates.coerceAtLeast(1)))
+        }
+    }
+
+    /** 返回按匹配度排序的全部匹配节点（用于 ui 的 find 过滤显示）。 */
+    fun search(snapshot: UiSnapshot, query: String): List<UiNode> {
+        val q = normalizeQuery(query)
+        if (q.isEmpty()) return emptyList()
+        return snapshot.nodes.mapNotNull { n ->
+            val s = matchScore(n, q)
+            if (s > 0) n to s else null
+        }.sortedWith(
+            compareByDescending<Pair<UiNode, Int>> { it.second }
+                .thenBy { area(it.first.bounds) }
+                .thenBy { it.first.index },
+        ).map { it.first }
+    }
+
+    /** 节点过稀（少于 3 个有效节点，或没有任何带文字/描述的节点）时建议附带截图视觉回退。 */
+    fun isSparse(snapshot: UiSnapshot): Boolean {
+        if (snapshot.nodes.size < 3) return true
+        val textNodes = snapshot.nodes.count { it.text.isNotBlank() || it.contentDesc.isNotBlank() }
+        return textNodes == 0
+    }
+
+    fun format(snapshot: UiSnapshot, only: List<UiNode>? = null, label: String? = null): String = buildString {
+        if (only != null) {
+            append(label ?: "UI 树匹配结果（${only.size} 个节点）").append('\n')
+            only.forEach { appendNode(it) }
+        } else {
+            append("UI 树（rotation=${snapshot.rotation}，有效节点 ${snapshot.totalMeaningful} 个")
+            if (snapshot.truncated) append("，仅显示前 ${snapshot.nodes.size} 个")
+            append("）\n")
+            snapshot.nodes.forEach { appendNode(it) }
         }
         append("提示：节点编号只在下次操作/重新获取 UI 树前有效；坐标均为屏幕像素。")
+    }
+
+    private fun StringBuilder.appendNode(n: UiNode) {
+        append('[').append(n.index).append("] ")
+        append("  ".repeat(n.depth.coerceIn(0, 8)))
+        append(n.simpleClass.ifBlank { "View" })
+        if (n.text.isNotBlank()) append(" text=\"").append(cleanAttr(n.text, 80)).append('"')
+        if (n.contentDesc.isNotBlank()) append(" desc=\"").append(cleanAttr(n.contentDesc, 60)).append('"')
+        if (n.resourceId.isNotBlank()) append(" id=").append(cleanAttr(n.resourceId, 72))
+        append(" bounds=[${n.bounds.left},${n.bounds.top}][${n.bounds.right},${n.bounds.bottom}]")
+        val flags = ArrayList<String>(8)
+        if (n.clickable) flags += "click"
+        if (n.longClickable) flags += "long"
+        if (n.editable) flags += "edit"
+        if (n.checkable) flags += if (n.checked) "checked" else "checkable"
+        if (n.scrollable) flags += "scroll"
+        if (n.focusable) flags += "focus"
+        if (n.focused) flags += "focused"
+        if (n.password) flags += "password"
+        if (n.selected) flags += "selected"
+        if (!n.enabled) flags += "disabled"
+        if (flags.isNotEmpty()) append(" [").append(flags.joinToString(",")).append(']')
+        append('\n')
     }
 
     private fun cleanAttr(raw: String, max: Int): String =

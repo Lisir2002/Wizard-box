@@ -85,6 +85,47 @@ data class ScreenCaptureStatus(
     val error: String,
 )
 
+/** 本机输入法状态快照（默认输入法、已启用与已安装输入法组件）。 */
+data class AdbImeInfo(
+    val defaultIme: String?,
+    val enabled: List<String>,
+    val all: List<String>,
+) {
+    val defaultIsWizard: Boolean get() = AdbProtocol.isWizardImeComponent(defaultIme)
+    val wizardInstalled: Boolean get() = all.any { AdbProtocol.isWizardImeComponent(it) }
+    val wizardEnabled: Boolean get() = enabled.any { AdbProtocol.isWizardImeComponent(it) }
+
+    /** 可用于恢复的系统输入法：已启用优先，其次全部已安装；都排除内置自动化输入法。 */
+    fun fallbackSystemIme(): String? =
+        (enabled.asSequence() + all.asSequence()).firstOrNull { !AdbProtocol.isWizardImeComponent(it) }
+
+    fun render(): String = buildString {
+        val cur = defaultIme?.takeIf { it.isNotBlank() }
+        append("默认输入法：")
+        if (cur == null) {
+            append("未设置（null，系统没有可用的默认输入法）")
+        } else {
+            append(cur)
+            if (AdbProtocol.isWizardImeComponent(cur)) append("（内置 Wizard 自动化输入法）")
+        }
+        append('\n')
+        append("内置 Wizard 自动化输入法：")
+        append("已安装=${if (wizardInstalled) "是" else "否"}，")
+        append("已启用=${if (wizardEnabled) "是" else "否"}，")
+        append("当前默认=${if (defaultIsWizard) "是" else "否"}").append('\n')
+        append("已启用输入法（${enabled.size} 个）")
+        if (enabled.isEmpty()) append("：无")
+        append('\n')
+        enabled.forEach { append("  - ").append(it).append('\n') }
+        if (all.isNotEmpty() && all != enabled) {
+            append("已安装输入法（${all.size} 个）：\n")
+            all.forEach { append("  - ").append(it).append('\n') }
+        }
+        append("说明：input_text 的 method=auto 会结合默认输入法选择方式——ASCII 且无需覆盖/编辑器动作走 ADB 直接输入；" +
+            "中文等非 ASCII、replace=true、editor_action 或默认输入法为内置输入法时走内置输入法（临时切换并等待输入连接，结束后恢复系统原输入法；失败时 ASCII 自动回退直接输入）。")
+    }.trim()
+}
+
 object AdbProtocol {
     /** 这些命令中的主机与端口必须由受控解析产生，避免模型/用户输入拼进 shell。 */
     private val SAFE_HOST = Regex("^[A-Za-z0-9._:%\\[\\]-]+$")
@@ -236,13 +277,66 @@ object AdbProtocol {
         return shellScriptCommand(serial, script)
     }
 
-    const val UI_DUMP_SCRIPT: String =
-        "rm -f /data/local/tmp/wmb_ui.xml; " +
-            "uiautomator dump --compressed /data/local/tmp/wmb_ui.xml >/dev/null 2>&1; " +
-            "cat /data/local/tmp/wmb_ui.xml 2>/dev/null; " +
-            "rm -f /data/local/tmp/wmb_ui.xml"
+    const val UI_DUMP_PATH = "/data/local/tmp/wmb_ui.xml"
 
-    fun uiDumpCommand(serial: String): String = shellScriptCommand(serial, UI_DUMP_SCRIPT)
+    /** 旧版压缩脚本常量（兼容保留）；新流程按 [UI_DUMP_STRATEGIES] 依次尝试完整/压缩 dump。 */
+    const val UI_DUMP_SCRIPT: String =
+        "rm -f $UI_DUMP_PATH; " +
+            "uiautomator dump --compressed $UI_DUMP_PATH >/dev/null 2>&1; " +
+            "cat $UI_DUMP_PATH 2>/dev/null; " +
+            "rm -f $UI_DUMP_PATH"
+
+    /** 单次 UI dump 策略：完整（非压缩）优先，失败后压缩回退并带延迟重试。 */
+    data class UiDumpStrategy(
+        val key: String,
+        val label: String,
+        val compressed: Boolean,
+        val delayBeforeMs: Long,
+    )
+
+    val UI_DUMP_STRATEGIES: List<UiDumpStrategy> = listOf(
+        UiDumpStrategy("full", "完整 dump", compressed = false, delayBeforeMs = 0),
+        UiDumpStrategy("compressed", "压缩 dump", compressed = true, delayBeforeMs = 0),
+        UiDumpStrategy("full_retry", "完整 dump 重试", compressed = false, delayBeforeMs = 350),
+        UiDumpStrategy("compressed_retry", "压缩 dump 重试", compressed = true, delayBeforeMs = 550),
+    )
+
+    /**
+     * uiautomator dump 脚本：
+     * - 输出 DUMP_RC / DUMP_MSG 诊断信息（有些应用动画中会报 could not get idle state）；
+     * - dump 文件存在时才 cat 内容，随后清理临时文件。
+     */
+    fun uiDumpScript(compressed: Boolean, path: String = UI_DUMP_PATH): String {
+        require(SAFE_GUEST_PATH.matches(path) && !path.contains("..")) { "非法的 UI dump 路径" }
+        val flag = if (compressed) "--compressed " else ""
+        return "rm -f $path; out=\$(uiautomator dump $flag$path 2>&1); rc=\$?; " +
+            "echo DUMP_RC=\$rc; echo \"DUMP_MSG=\$(printf '%s' \"\$out\" | tr '\\n' ' ' | cut -c1-240)\"; " +
+            "if [ -f $path ]; then cat $path 2>/dev/null; fi; rm -f $path; true"
+    }
+
+    fun uiDumpCommand(serial: String, compressed: Boolean = true): String =
+        shellScriptCommand(serial, uiDumpScript(compressed))
+
+    fun uiDumpCommand(serial: String, strategy: UiDumpStrategy): String =
+        uiDumpCommand(serial, strategy.compressed)
+
+    fun parseUiDumpRc(output: String): Int? =
+        Regex("""(?:^|\n)DUMP_RC=(-?\d+)""").find(output)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** 提取 dump 失败时的诊断文本（去掉 XML 与 adb 噪声）。 */
+    fun parseUiDumpDiagnostic(output: String): String {
+        Regex("""(?:^|\n)DUMP_MSG=(.*)""").find(output)?.groupValues?.get(1)?.trim()?.let { if (it.isNotEmpty()) return it }
+        val xml = extractUiXml(output)
+        val body = if (xml != null) output.replace(xml, "") else output
+        return body.lineSequence()
+            .map { it.trim() }
+            .filter { line ->
+                line.isNotEmpty() && !line.startsWith("* daemon") && !line.startsWith("adb server version") &&
+                    !line.startsWith("DUMP_RC=") && !line.startsWith("UI hierchary dumped to")
+            }
+            .joinToString(" ")
+            .take(220)
+    }
 
     /** 从 adb 输出里截出 XML 文档；没有完整 hierarchy 时返回 null。 */
     fun extractUiXml(output: String): String? {
@@ -265,6 +359,28 @@ object AdbProtocol {
 
     fun currentImeCommand(serial: String): String =
         shellScriptCommand(serial, "settings get secure default_input_method")
+
+    const val IME_INFO_SCRIPT: String =
+        "echo __WMB_IME_DEFAULT__; settings get secure default_input_method; " +
+            "echo __WMB_IME_ENABLED__; ime list -s; " +
+            "echo __WMB_IME_ALL__; ime list -a -s"
+
+    fun imeInfoCommand(serial: String): String = shellScriptCommand(serial, IME_INFO_SCRIPT)
+
+    /** 解析 `settings get secure default_input_method` / `ime list` 的当前输入法组件。 */
+    fun parseImeInfo(raw: String): AdbImeInfo {
+        fun section(marker: String, next: String?): String {
+            val start = raw.indexOf(marker)
+            if (start < 0) return ""
+            val bodyStart = start + marker.length
+            val end = if (next != null) raw.indexOf(next, bodyStart).let { if (it < 0) raw.length else it } else raw.length
+            return raw.substring(bodyStart, end)
+        }
+        val default = parseCurrentIme(section("__WMB_IME_DEFAULT__", "__WMB_IME_ENABLED__"))
+        val enabled = parseImeList(section("__WMB_IME_ENABLED__", "__WMB_IME_ALL__"))
+        val all = parseImeList(section("__WMB_IME_ALL__", null)).ifEmpty { enabled }
+        return AdbImeInfo(defaultIme = default, enabled = enabled.distinct(), all = all.distinct())
+    }
 
     fun parseCurrentIme(output: String): String? {
         val line = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: return null

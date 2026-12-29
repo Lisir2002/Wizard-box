@@ -14,7 +14,7 @@
     <!-- 应用内更新：下载好的安装包由系统安装器接管 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- 分应用代理需要列出全部已装应用，含没有启动图标的组件 -->
+    <!-- 分应用代理需要列出全部已装应用，含没有启动图标的组件；app 工具也用于列出可启动应用并打开外部应用 -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />

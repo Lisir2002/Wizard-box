@@ -22,6 +22,10 @@ object WizardImeBridge {
     @Volatile
     private var lastMessage: String = ""
 
+    /** 输入法服务是否已收到系统分发的输入连接（onStartInput）；用于切换后等待连接就绪。 */
+    @Volatile
+    private var editorConnected: Boolean = false
+
     fun issueToken(): String {
         val bytes = ByteArray(16)
         random.nextBytes(bytes)
@@ -33,6 +37,7 @@ object WizardImeBridge {
 
     fun clearToken() {
         activeToken = null
+        lastMessage = ""
     }
 
     fun hasActiveToken(): Boolean = activeToken != null
@@ -44,13 +49,26 @@ object WizardImeBridge {
 
     fun attach(service: WizardInputMethodService) {
         this.service = service
+        editorConnected = false
     }
 
     fun detach(service: WizardInputMethodService) {
-        if (this.service === service) this.service = null
+        if (this.service === service) {
+            this.service = null
+            editorConnected = false
+        }
     }
 
     fun currentService(): WizardInputMethodService? = service
+
+    fun isServiceAttached(): Boolean = service != null
+
+    fun markEditorConnected(connected: Boolean) {
+        editorConnected = connected
+    }
+
+    /** 服务已绑定且系统已向它分发输入连接（目标输入框聚焦成功）。 */
+    fun isEditorConnected(): Boolean = service != null && editorConnected
 
     fun nextRequestId(): Long = requestSeq.incrementAndGet()
 

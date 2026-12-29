@@ -259,6 +259,15 @@ interface ToolHost {
     suspend fun deviceTool(args: JSONObject): ToolOutcome =
         deviceTool(args.optString("action", "status"))
 
+    /** 本机应用工具：列出/搜索可启动应用，并按包名或应用名打开外部应用。 */
+    suspend fun appTool(
+        action: String,
+        query: String,
+        packageName: String,
+        name: String,
+        limit: Int,
+    ): ToolOutcome = ToolOutcome("当前宿主不支持本机应用工具。", true)
+
     /** 工作目录检查点：创建快照、列出、对比与恢复 */
     suspend fun checkpointTool(action: String, id: String, note: String): ToolOutcome
 
@@ -340,6 +349,7 @@ object AgentTools {
         port(host),
         previewUrl(host),
         device(host),
+        app(host),
         checkpoint(host),
         todo(host),
         scratch(host),
@@ -1847,13 +1857,17 @@ object AgentTools {
             name = "device",
             title = "本机设备查看与操作",
             description = "查看或操作本机 Android 设备屏幕（需用户在「设置 → 设备控制」开启总开关并连接本机无线调试，只支持本机）。" +
-                "action=status/info 查询连接状态与设备信息；screen 获取屏幕画面流（frames=1~4 可实时短序列，interval_ms 控制帧间隔）；" +
-                "ui 获取当前界面 UI 树（bounds 为屏幕像素坐标，节点带编号可在操作时传 node）；" +
-                "tap/swipe/long_press/key/input_text 操作屏幕；release 结束屏幕会话。" +
+                "action=status/info 查询连接状态与设备信息；ime 查看系统默认输入法、已启用/已安装输入法与内置输入法状态；" +
+                "screen 获取屏幕画面流（frames=1~4 可实时短序列，interval_ms 控制帧间隔）；" +
+                "ui 获取当前界面 UI 树（bounds 为屏幕像素坐标，节点带编号可在操作时传 node；with_screen=true 同时附截图；find 按文字筛选；获取失败或节点过稀会自动附截图视觉回退）；" +
+                "tap/long_press 支持 node、x/y 坐标，或 text/desc 按界面文字描述点击；swipe 支持 x1,y1,x2,y2 或 direction=up/down/left/right；" +
+                "scroll 按方向语义滚动（up 手指向上看下方内容/down 向上看/left 看右侧/right 看左侧）；" +
+                "所有点击与滑动会自动避让屏幕边缘系统手势区（避免触发返回/回桌面）；key/input_text 操作屏幕；release 结束屏幕会话。" +
                 "首次使用 screen/ui 需要用户确认「仅查看」或「可操作」权限与画面流采样方式（按需取帧/常驻低频/混合采样）；" +
                 "操作类动作需要「可操作」权限，若用户只授予仅查看会返回未执行，不要擅自重试，需重新征得用户同意。" +
                 "授权仅在当前对话内有效，用户停止、停止生成、断开连接、关闭设备控制开关或重启应用即失效。" +
-                "input_text 的 method=auto 对 ASCII 直接输入、中文等任意文本走内置输入法；replace=true 覆盖原内容；editor_action 可执行搜索/发送/完成等动作；" +
+                "input_text 的 method=auto 会结合默认输入法选择：ASCII 直接输入，中文等非 ASCII、replace、editor_action 或默认输入法为内置输入法时走内置输入法" +
+                "（自动等待输入连接、重聚焦、重试、结束后恢复原输入法，ASCII 失败自动回退直接输入）；replace=true 覆盖原内容；editor_action 可执行搜索/发送/完成等动作；" +
                 "传 node 可先点击输入框。坐标统一使用屏幕像素；若按返回图片像素估算，请使用结果中的坐标换算公式。",
             parameters = JSONObject()
                 .put("type", "object")
@@ -1865,33 +1879,74 @@ object AgentTools {
                             JSONObject().put("type", "string")
                                 .put(
                                     "enum",
-                                    JSONArray().put("status").put("info").put("screen").put("ui").put("tap").put("swipe")
-                                        .put("long_press").put("key").put("input_text").put("release"),
+                                    JSONArray().put("status").put("info").put("ime").put("screen").put("ui").put("tap").put("swipe")
+                                        .put("scroll").put("long_press").put("key").put("input_text").put("release"),
                                 )
                                 .put(
                                     "description",
-                                    "status 连接状态；info 设备信息；screen 看屏幕画面；ui 获取 UI 树；tap 点击；swipe 滑动；" +
-                                        "long_press 长按；key 按键；input_text 输入文本；release 结束屏幕会话。默认 status",
+                                    "status 连接状态；info 设备信息；ime 默认输入法信息；screen 看屏幕画面；ui 获取 UI 树；tap 点击；swipe 滑动；" +
+                                        "scroll 语义滚动；long_press 长按；key 按键；input_text 输入文本；release 结束屏幕会话。默认 status",
                                 ),
                         )
                         .put("frames", JSONObject().put("type", "integer").put("description", "screen：1~4 帧，默认 1。按需/混合模式 >1 为实时短序列；常驻低频模式返回最近缓存帧"))
                         .put("interval_ms", JSONObject().put("type", "integer").put("description", "screen：短序列帧间隔 150~1500ms，默认 350"))
-                        .put("x", JSONObject().put("type", "integer").put("description", "tap/long_press：屏幕像素横坐标；也可用 node 代替 x/y"))
+                        .put("with_screen", JSONObject().put("type", "boolean").put("description", "ui：true 时同时附带当前屏幕截图；节点过稀/获取失败时也会自动附截图"))
+                        .put("find", JSONObject().put("type", "string").put("description", "ui：按界面文字/描述/资源名过滤显示的节点（node 编号仍对应完整 UI 树）"))
+                        .put("x", JSONObject().put("type", "integer").put("description", "tap/long_press：屏幕像素横坐标；也可用 node 或 text/desc 代替 x/y；靠近边缘会自动避让"))
                         .put("y", JSONObject().put("type", "integer").put("description", "tap/long_press：屏幕像素纵坐标"))
-                        .put("x1", JSONObject().put("type", "integer").put("description", "swipe 起点横坐标"))
+                        .put("x1", JSONObject().put("type", "integer").put("description", "swipe 起点横坐标（也可改用 direction 语义滑动）"))
                         .put("y1", JSONObject().put("type", "integer").put("description", "swipe 起点纵坐标"))
                         .put("x2", JSONObject().put("type", "integer").put("description", "swipe 终点横坐标"))
                         .put("y2", JSONObject().put("type", "integer").put("description", "swipe 终点纵坐标"))
-                        .put("duration_ms", JSONObject().put("type", "integer").put("description", "swipe 50~5000ms 默认 300；long_press 300~3000ms 默认 700"))
+                        .put("direction", JSONObject().put("type", "string").put("enum", JSONArray().put("up").put("down").put("left").put("right")).put("description", "scroll 必填 / swipe 可选：语义化滑动方向（手指滑动方向）；自动使用安全区轨迹"))
+                        .put("duration_ms", JSONObject().put("type", "integer").put("description", "swipe/scroll 50~5000ms 默认 300；long_press 300~3000ms 默认 700"))
                         .put("node", JSONObject().put("type", "integer").put("description", "UI 树节点编号：tap/long_press 取其中心点击；input_text 先点它聚焦输入框"))
+                        .put("desc", JSONObject().put("type", "string").put("description", "tap/long_press：按 content-desc 内容查找并点击节点（与 text 二选一）"))
                         .put("key", JSONObject().put("type", "string").put("description", "key：按键名，如 back/home/recents/enter/delete/tab/space/escape/search/menu/volume_up/volume_down"))
-                        .put("text", JSONObject().put("type", "string").put("description", "input_text：要输入的文本（最多 2000 字符）"))
+                        .put("text", JSONObject().put("type", "string").put("description", "input_text：要输入的文本（最多 2000 字符）；tap/long_press：按界面文字查找并点击节点"))
                         .put("method", JSONObject().put("type", "string").put("enum", JSONArray().put("auto").put("direct").put("ime")).put("description", "input_text：auto 默认；direct 仅可打印 ASCII 不切换输入法；ime 使用内置输入法支持任意文本/覆盖/编辑器动作"))
                         .put("replace", JSONObject().put("type", "boolean").put("description", "input_text：true 时先清空输入框原内容（走输入法）"))
                         .put("editor_action", JSONObject().put("type", "string").put("enum", JSONArray().put("go").put("search").put("send").put("next").put("done").put("previous")).put("description", "input_text：输入后执行输入法编辑器动作（如搜索/发送/完成）")),
                 ),
         ),
         run = { args -> host.deviceTool(args) },
+    )
+
+    private fun app(host: ToolHost) = AgentTool(
+        spec = AiToolSpec(
+            name = "app",
+            title = "本机应用",
+            description = "查看与打开手机本机已安装的外部应用（不是虚拟机内服务）：" +
+                "action=list 列出可启动应用（包名+名称）；action=search 传 query 按应用名称或包名搜索；" +
+                "action=open 传 package（由 list/search 得到）或 name（应用名，唯一匹配时自动解析）直接启动应用。" +
+                "依赖应用列表可见性（QUERY_ALL_PACKAGES，已随应用声明）；打开外部应用比在桌面找图标或点坐标更可靠，" +
+                "切换应用后界面变化，需要重新用 device(action=\"ui\") 获取最新 UI 树。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "action",
+                            JSONObject().put("type", "string")
+                                .put("enum", JSONArray().put("list").put("search").put("open"))
+                                .put("description", "list 列出可启动应用（默认）；search 按名称或包名搜索；open 直接打开应用"),
+                        )
+                        .put("query", JSONObject().put("type", "string").put("description", "search：应用名称或包名关键字（search 必填）；open 时也可作为 name 的别名"))
+                        .put("package", JSONObject().put("type", "string").put("description", "open：要打开的应用包名（如 com.tencent.mm），可由 list/search 获取"))
+                        .put("name", JSONObject().put("type", "string").put("description", "open：应用名称（如 微信），唯一匹配时自动解析；与 package 二选一"))
+                        .put("limit", JSONObject().put("type", "integer").put("description", "list/search：返回条数上限 1~300，默认 80")),
+                ),
+        ),
+        run = { args ->
+            host.appTool(
+                action = args.optString("action", "list").trim().lowercase(),
+                query = args.optString("query", "").trim(),
+                packageName = args.optString("package", "").trim(),
+                name = args.optString("name", "").trim(),
+                limit = args.optInt("limit", AppCatalogPolicy.DEFAULT_LIMIT),
+            )
+        },
     )
 
     private fun previewUrl(host: ToolHost) = AgentTool(

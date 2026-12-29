@@ -1261,13 +1261,14 @@ class AdbDeviceManager(
         val act = DeviceActionPolicy.normalize(args.optString("action", "status"))
         if (!DeviceActionPolicy.isKnown(act)) {
             return ToolOutcome(
-                "未知的 device action：$act。支持 status / info / screen / ui / tap / swipe / long_press / key / input_text / release。",
+                "未知的 device action：$act。支持 status / info / ime / screen / ui / tap / swipe / scroll / long_press / key / input_text / release。",
                 true,
             )
         }
         when (act) {
             "status" -> return deviceStatusOutcome()
             "info" -> return deviceInfoOutcome()
+            "ime" -> return deviceImeOutcome()
             "release" -> {
                 val conv = currentCoroutineContext()[WorkspaceContext]?.taskId?.takeIf { it.isNotBlank() }
                 if (conv != null) {
@@ -1290,9 +1291,10 @@ class AdbDeviceManager(
         }
         return when (act) {
             "screen" -> screenTool(args, grant)
-            "ui" -> uiTool(grant)
+            "ui" -> uiTool(args, grant)
             "tap" -> tapTool(args, grant)
             "swipe" -> swipeTool(args, grant)
+            "scroll" -> scrollTool(args, grant)
             "long_press" -> longPressTool(args, grant)
             "key" -> keyTool(args, grant)
             "input_text" -> inputTextTool(args, grant)
@@ -1321,7 +1323,7 @@ class AdbDeviceManager(
                     if (screenStateNow.activeMode != ScreenAccessMode.NONE) {
                         append("当前屏幕会话：${screenStateNow.activeMode.name.lowercase()}（${screenStateNow.streamMode.label}）。")
                     } else {
-                        append("屏幕能力可用：screen / ui 查看画面与 UI 树；tap / swipe / long_press / key / input_text 操作屏幕，首次调用会向用户发起权限确认。")
+                        append("屏幕能力可用：screen / ui 查看画面与 UI 树（ui 支持 with_screen、节点过稀/失败自动附截图）；ime 查看默认输入法信息；tap / swipe / scroll / long_press / key / input_text 操作屏幕，首次调用会向用户发起权限确认。")
                     }
                 },
             )
@@ -1352,6 +1354,31 @@ class AdbDeviceManager(
         }
         val reason = s.error ?: s.message ?: "尚未配对或未开启无线调试"
         return ToolOutcome("未连接，无法读取设备信息。\n说明：$reason\n请让用户打开「设置 → 设备控制」完成本机无线调试配对。", false)
+    }
+
+    /** `device action=ime`：查看系统默认输入法、已启用/已安装输入法与内置自动化输入法状态。 */
+    private suspend fun deviceImeOutcome(): ToolOutcome {
+        if (!_state.value.connected) refreshStatus(silent = false)
+        val s = _state.value
+        val activeSerial = serial
+        if (!s.connected || activeSerial == null) {
+            val reason = s.error ?: s.message ?: "尚未配对或未开启无线调试"
+            return ToolOutcome("未连接，无法查询输入法信息。\n说明：$reason\n请让用户打开「设置 → 设备控制」完成本机无线调试配对或重新连接后再试。", true)
+        }
+        val ws = currentCoroutineContext()[WorkspaceContext]
+        val r = runAdbIn(
+            ws?.workspaceId ?: runtime.activeWorkspaceId,
+            ws?.taskId ?: "device-ime",
+            AdbProtocol.imeInfoCommand(activeSerial),
+            10_000,
+        )
+        val raw = r.output
+        if (!raw.contains("__WMB_IME_DEFAULT__")) {
+            val detail = cleanOutput(raw).take(240).ifBlank { "退出码 ${r.exitCode}" }
+            return ToolOutcome("查询输入法信息失败：$detail", true)
+        }
+        val info = AdbProtocol.parseImeInfo(raw)
+        return ToolOutcome(info.render())
     }
 
     // ---- 屏幕画面流 ----
@@ -1429,81 +1456,232 @@ class AdbDeviceManager(
         return ToolOutcome(sb.toString(), media = collected.map { it.media })
     }
 
-    private suspend fun uiTool(grant: ScreenGrant): ToolOutcome {
-        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，请重新发起请求。", true)
-        val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
-        val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.uiDumpCommand(s), 15_000)
-        val xml = AdbProtocol.extractUiXml(r.output)
-        if (r.exitCode != 0 || xml == null) {
-            val detail = cleanOutput(r.output).take(220).ifBlank { "uiautomator 未返回界面树（退出码 ${r.exitCode}）" }
-            return ToolOutcome(
-                "获取 UI 树失败：$detail\n可能原因：目标应用禁止 uiautomator dump、界面正在持续动画，或系统限制；可稍后重试，或改用 action=screen 截图查看画面。",
-                true,
-            )
+    private data class UiDumpOutcome(
+        val snapshot: UiSnapshot?,
+        val strategy: String?,
+        val failures: List<String>,
+        val attempts: Int,
+    )
+
+    /**
+     * 获取 UI 树：完整（非压缩）uiautomator dump 优先，失败后依次压缩回退与延迟重试。
+     * 每次尝试都从原始输出提取 hierarchy XML，并在解析成功且节点非空时结束。
+     */
+    private suspend fun dumpUiTree(grant: ScreenGrant, serialAt: String): UiDumpOutcome {
+        val failures = ArrayList<String>()
+        var attempts = 0
+        for (strategy in AdbProtocol.UI_DUMP_STRATEGIES) {
+            if (!isGrantActive(grant)) break
+            if (strategy.delayBeforeMs > 0) delay(strategy.delayBeforeMs)
+            attempts++
+            val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.uiDumpCommand(serialAt, strategy), 12_000)
+            val xml = AdbProtocol.extractUiXml(r.output)
+            if (xml != null) {
+                val snap = UiHierarchyParser.parse(xml)
+                if (snap != null && snap.nodes.isNotEmpty()) {
+                    return UiDumpOutcome(snap, strategy.label, failures, attempts)
+                }
+                failures += "${strategy.label}：XML 解析为空"
+            } else {
+                val diag = AdbProtocol.parseUiDumpDiagnostic(r.output)
+                    .ifBlank { cleanOutput(r.output).take(160) }
+                    .ifBlank { "退出码 ${r.exitCode}" }
+                failures += "${strategy.label}：$diag"
+            }
         }
-        val snapshot = UiHierarchyParser.parse(xml)
-        if (snapshot == null || snapshot.nodes.isEmpty()) {
-            return ToolOutcome("UI 树为空：当前界面没有可读取的节点；可改用 action=screen 截图查看画面。", true)
-        }
-        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，本次 UI 树已作废。", true)
+        return UiDumpOutcome(null, null, failures, attempts)
+    }
+
+    private fun storeUiSnapshot(grant: ScreenGrant, snapshot: UiSnapshot) {
         synchronized(screenLock) {
             if (screenGrant?.conversationId == grant.conversationId) {
                 uiSnapshot = snapshot
                 uiSnapshotConversationId = grant.conversationId
             }
         }
+    }
+
+    private suspend fun uiTool(args: JSONObject, grant: ScreenGrant): ToolOutcome {
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，请重新发起请求。", true)
+        val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
+        val withScreen = optBoolArg(args, "with_screen") || optBoolArg(args, "withScreen") || optBoolArg(args, "attach_screen")
+        val findQuery = args.optString("find", "").trim().ifEmpty { args.optString("query", "").trim() }
+        val dump = dumpUiTree(grant, s)
+        val snapshot = dump.snapshot
+        if (snapshot == null) {
+            val detail = dump.failures.joinToString("；").take(380).ifBlank { "uiautomator 未返回界面树" }
+            // 失败视觉回退：自动抓一帧当前画面，模型可结合截图判断界面
+            return when (val frame = grabFrame(grant)) {
+                is FrameResult.Ok -> {
+                    val f = frame.frame
+                    val formula = f.media.mapping?.formula() ?: "source_x = x, source_y = y"
+                    ToolOutcome(
+                        "获取 UI 树失败：$detail\n已尝试 ${dump.attempts} 次 dump（完整优先、压缩回退与延迟重试）。\n" +
+                            "已自动附带当前屏幕截图（屏幕分辨率 ${f.sourceWidth}x${f.sourceHeight}；图片 ${f.media.width}x${f.media.height}；坐标换算：$formula）。\n" +
+                            "请根据截图视觉判断界面；若按图片像素估算位置，请按上面的公式换算为屏幕像素；也可稍后重试 action=ui。",
+                        media = listOf(f.media),
+                    )
+                }
+                is FrameResult.Error -> ToolOutcome(
+                    "获取 UI 树失败：$detail\n尝试自动附带截图也失败：${frame.message}\n可能原因：目标应用禁止 uiautomator dump、界面正在持续动画，或系统限制；可稍后重试，或改用 action=screen 截图查看画面。",
+                    true,
+                )
+            }
+        }
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，本次 UI 树已作废。", true)
+        storeUiSnapshot(grant, snapshot)
         val size = screenSize(grant)?.let { "${it.first}x${it.second}" } ?: "未知"
+        val sparse = UiHierarchyParser.isSparse(snapshot)
+        val needScreen = withScreen || sparse
+        var frame: CapturedFrame? = null
+        var frameError: String? = null
+        if (needScreen) {
+            when (val r = grabFrame(grant)) {
+                is FrameResult.Ok -> frame = r.frame
+                is FrameResult.Error -> frameError = r.message
+            }
+        }
         val sb = StringBuilder()
-        sb.append("屏幕分辨率：$size（屏幕像素）。下面 bounds 即屏幕像素坐标；操作类动作可传 node 编号。\n")
-        sb.append(UiHierarchyParser.format(snapshot))
-        return ToolOutcome(sb.toString())
+        sb.append("屏幕分辨率：$size（屏幕像素）。")
+        if (dump.strategy != null) {
+            sb.append("UI 树获取方式：${dump.strategy}")
+            if (dump.attempts > 1) sb.append("（第 ${dump.attempts} 次尝试成功）")
+            sb.append("。")
+        }
+        sb.append("\n下面 bounds 即屏幕像素坐标；操作类动作可传 node 编号，也可用 tap(text=\"…\") 或 tap(desc=\"…\") 按界面文字/描述点击，scroll(direction=up/down/left/right) 语义滚动。\n")
+        if (findQuery.isNotEmpty()) {
+            val matches = UiHierarchyParser.search(snapshot, findQuery)
+            if (matches.isEmpty()) {
+                sb.append("未找到匹配「$findQuery」的节点（node 编号仍对应完整 UI 树；可去掉 find 查看全部）。\n")
+                sb.append(UiHierarchyParser.format(snapshot))
+            } else {
+                sb.append(UiHierarchyParser.format(snapshot, only = matches, label = "匹配「$findQuery」的节点（${matches.size} 个，按匹配度排序；node 编号不变）"))
+            }
+        } else {
+            sb.append(UiHierarchyParser.format(snapshot))
+        }
+        val media = ArrayList<EncodedMedia>(1)
+        if (frame != null) {
+            val reason = when {
+                sparse && withScreen -> "节点过稀（${snapshot.nodes.size} 个有效节点）且 with_screen=true"
+                sparse -> "节点过稀（仅 ${snapshot.nodes.size} 个有效节点，可能是自绘/游戏/受限界面）"
+                else -> "with_screen=true"
+            }
+            val m = frame.media
+            val formula = m.mapping?.formula() ?: "source_x = x, source_y = y"
+            sb.append("\n已附带当前屏幕截图：$reason（屏幕分辨率 ${frame.sourceWidth}x${frame.sourceHeight}；图片 ${m.width}x${m.height}；坐标换算：$formula）。" +
+                "若 UI 树不准确，请结合截图视觉判断界面。")
+            media += m
+        } else if (frameError != null) {
+            sb.append("\n附带截图失败：$frameError（UI 树仍可使用）。")
+        }
+        return ToolOutcome(sb.toString(), media = media)
     }
 
     // ---- 屏幕操作 ----
 
     private suspend fun tapTool(args: JSONObject, grant: ScreenGrant): ToolOutcome {
-        val point = when (val p = resolveTouchPoint(args, grant.conversationId)) {
+        val point = when (val p = resolveTouchPoint(args, grant)) {
             is PointResult.Error -> return ToolOutcome(p.message, true)
             is PointResult.Ok -> p
         }
         validatePoint(point.x, point.y, grant)?.let { return ToolOutcome(it, true) }
+        val adjusted = clampTouchPoint(grant, point.x, point.y)
         val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
-        return runControlCommand(grant, AdbProtocol.tapCommand(s, point.x, point.y), "已点击${point.label}")
+        return runControlCommand(
+            grant,
+            AdbProtocol.tapCommand(s, adjusted.x, adjusted.y),
+            "已点击${point.label}${clampNote(adjusted)}",
+        )
     }
 
     private suspend fun swipeTool(args: JSONObject, grant: ScreenGrant): ToolOutcome {
+        val duration = optIntArg(args, "duration_ms") ?: 300
+        if (duration !in 50..5000) return ToolOutcome("滑动时长 duration_ms 必须在 50..5000 毫秒之间。", true)
         val x1 = optIntArg(args, "x1")
         val y1 = optIntArg(args, "y1")
         val x2 = optIntArg(args, "x2")
         val y2 = optIntArg(args, "y2")
-        if (x1 == null || y1 == null || x2 == null || y2 == null) {
-            return ToolOutcome("swipe 需要起点与终点坐标：x1, y1, x2, y2（屏幕像素）。", true)
+        val direction = DeviceActionPolicy.normalizeDirection(
+            args.optString("direction", "").ifBlank { args.optString("dir", "") },
+        )
+        val notes = ArrayList<String>()
+        val path: SwipeVector
+        if (x1 != null && y1 != null && x2 != null && y2 != null) {
+            validatePoint(x1, y1, grant)?.let { return ToolOutcome(it, true) }
+            validatePoint(x2, y2, grant)?.let { return ToolOutcome(it, true) }
+            val c1 = clampTouchPoint(grant, x1, y1)
+            val c2 = clampTouchPoint(grant, x2, y2)
+            if (c1.adjusted) notes += "起点${c1.note}"
+            if (c2.adjusted) notes += "终点${c2.note}"
+            path = SwipeVector(c1.x, c1.y, c2.x, c2.y)
+        } else if (direction != null) {
+            val v = semanticScrollVector(grant, direction)
+                ?: return ToolOutcome("无法按方向滑动：缺少屏幕分辨率。请改传 x1,y1,x2,y2 坐标，或先调用 action=info 获取分辨率后再试。", true)
+            notes += "方向=$direction（${ScreenGesturePolicy.directionLabel(direction)}），已使用安全区内轨迹"
+            path = v
+        } else {
+            return ToolOutcome("swipe 需要坐标 x1,y1,x2,y2（屏幕像素），或 direction=up/down/left/right 作为语义化滑动。", true)
         }
+        val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
+        val success = buildString {
+            append("已从 (${path.x1}, ${path.y1}) 滑动到 (${path.x2}, ${path.y2})，时长 ${duration}ms")
+            if (notes.isNotEmpty()) append("；").append(notes.joinToString("；"))
+        }
+        return runControlCommand(grant, AdbProtocol.swipeCommand(s, path.x1, path.y1, path.x2, path.y2, duration), success)
+    }
+
+    private suspend fun scrollTool(args: JSONObject, grant: ScreenGrant): ToolOutcome {
+        val direction = DeviceActionPolicy.normalizeDirection(
+            args.optString("direction", "").ifBlank { args.optString("dir", "") },
+        ) ?: return ToolOutcome(
+            "scroll 需要 direction：up（手指向上滑，查看下方内容）/ down（手指向下滑，查看上方内容）/ left（手指向左滑，查看右侧内容）/ right（手指向右滑，查看左侧内容）。",
+            true,
+        )
         val duration = optIntArg(args, "duration_ms") ?: 300
-        if (duration !in 50..5000) return ToolOutcome("滑动时长 duration_ms 必须在 50..5000 毫秒之间。", true)
-        validatePoint(x1, y1, grant)?.let { return ToolOutcome(it, true) }
-        validatePoint(x2, y2, grant)?.let { return ToolOutcome(it, true) }
+        if (duration !in 50..5000) return ToolOutcome("滚动时长 duration_ms 必须在 50..5000 毫秒之间。", true)
+        val v = semanticScrollVector(grant, direction)
+            ?: return ToolOutcome("无法按方向滚动：缺少屏幕分辨率。请先调用 action=info 或 action=ui 获取分辨率后再试。", true)
         val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
         return runControlCommand(
             grant,
-            AdbProtocol.swipeCommand(s, x1, y1, x2, y2, duration),
-            "已从 ($x1, $y1) 滑动到 ($x2, $y2)，时长 ${duration}ms",
+            AdbProtocol.swipeCommand(s, v.x1, v.y1, v.x2, v.y2, duration),
+            "已按方向 $direction 滚动（${ScreenGesturePolicy.directionLabel(direction)}）：(${v.x1}, ${v.y1}) → (${v.x2}, ${v.y2})，时长 ${duration}ms，轨迹位于安全区内",
         )
     }
 
+    private suspend fun semanticScrollVector(grant: ScreenGrant, direction: String): SwipeVector? {
+        val size = screenSize(grant) ?: ensureScreenSize(grant) ?: return null
+        val dpi = _state.value.device?.densityDpi ?: 0
+        return ScreenGesturePolicy.scrollVector(direction, size.first, size.second, dpi)
+    }
+
+    /** 设备信息里缺少分辨率时，直接查询 wm size 作为语义滚动/安全区的尺寸依据。 */
+    private suspend fun ensureScreenSize(grant: ScreenGrant): Pair<Int, Int>? {
+        val s = serial ?: return null
+        val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.shellScriptCommand(s, "wm size"), 6_000)
+        val override = Regex("""Override size:\s*(\d+)x(\d+)""").find(r.output)
+        val physical = Regex("""Physical size:\s*(\d+)x(\d+)""").find(r.output)
+        val m = override ?: physical ?: return null
+        val w = m.groupValues[1].toIntOrNull() ?: return null
+        val h = m.groupValues[2].toIntOrNull() ?: return null
+        return if (w > 0 && h > 0) w to h else null
+    }
+
     private suspend fun longPressTool(args: JSONObject, grant: ScreenGrant): ToolOutcome {
-        val point = when (val p = resolveTouchPoint(args, grant.conversationId)) {
+        val point = when (val p = resolveTouchPoint(args, grant)) {
             is PointResult.Error -> return ToolOutcome(p.message, true)
             is PointResult.Ok -> p
         }
         validatePoint(point.x, point.y, grant)?.let { return ToolOutcome(it, true) }
+        val adjusted = clampTouchPoint(grant, point.x, point.y)
         val duration = optIntArg(args, "duration_ms") ?: 700
         if (duration !in 300..3000) return ToolOutcome("长按时长 duration_ms 必须在 300..3000 毫秒之间。", true)
         val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
         return runControlCommand(
             grant,
-            AdbProtocol.longPressCommand(s, point.x, point.y, duration),
-            "已长按${point.label}，时长 ${duration}ms",
+            AdbProtocol.longPressCommand(s, adjusted.x, adjusted.y, duration),
+            "已长按${point.label}${clampNote(adjusted)}，时长 ${duration}ms",
         )
     }
 
@@ -1539,107 +1717,179 @@ class AdbDeviceManager(
         }
         val requestedMethod = args.optString("method", "auto").trim().lowercase(Locale.ROOT).ifEmpty { "auto" }
         if (requestedMethod !in setOf("auto", "direct", "ime")) {
-            return ToolOutcome("不支持的 method「$requestedMethod」。可用：auto（自动选择）/ direct（不切换输入法，仅 ASCII）/ ime（内置输入法，支持中文等任意文本与覆盖/编辑器动作）。", true)
+            return ToolOutcome("不支持的 method「$requestedMethod」。可用：auto（自动选择，结合默认输入法）/ direct（不切换输入法，仅 ASCII）/ ime（内置输入法，支持中文等任意文本与覆盖/编辑器动作）。", true)
         }
-        val method = ScreenTextInput.resolveMethod(requestedMethod, rawText, replace, editorAction)
+        val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
+        // 先查询系统默认输入法：auto 结合默认输入法选择输入方式；默认输入法异常遗留为内置输入法时走 ime 路径以便恢复
+        val defaultIme = queryCurrentIme(grant, s)
+        val method = ScreenTextInput.resolveMethod(requestedMethod, rawText, replace, editorAction, defaultIme)
             ?: return ToolOutcome(
                 "当前输入无法使用 method=direct：直接输入仅支持可打印 ASCII、不能包含 %s，且不支持 replace 或 editor_action。请改用 method=ime 或 method=auto。",
                 true,
             )
-        val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
-        var prefix = ""
+        // 解析输入框定位点（node）：内置输入法切换后重新点击以建立输入连接
         val node = optIntArg(args, "node")
+        var focusPoint: PointResult.Ok? = null
         if (node != null) {
-            val p = when (val r = resolveTouchPoint(JSONObject().put("node", node), grant.conversationId)) {
+            val p = when (val r = resolveTouchPoint(JSONObject().put("node", node), grant)) {
                 is PointResult.Error -> return ToolOutcome(r.message, true)
                 is PointResult.Ok -> r
             }
             validatePoint(p.x, p.y, grant)?.let { return ToolOutcome(it, true) }
-            val tapResult = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.tapCommand(s, p.x, p.y), 12_000)
-            val tapOut = cleanOutput(tapResult.output)
-            if (commandFailed(tapResult.exitCode, tapOut)) {
-                return ToolOutcome("点击输入框${p.label}失败：${tapOut.ifBlank { "退出码 ${tapResult.exitCode}" }}", true)
-            }
-            invalidateUiSnapshot(grant.conversationId)
-            prefix = "已先点击输入框${p.label}聚焦；"
-            delay(180)
+            val c = clampTouchPoint(grant, p.x, p.y)
+            focusPoint = PointResult.Ok(c.x, c.y, p.label + clampNote(c))
         }
-        val result = if (method == "direct") {
+        if (method == "direct") {
+            var prefix = ""
+            if (focusPoint != null) {
+                val tapResult = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.tapCommand(s, focusPoint.x, focusPoint.y), 12_000)
+                val tapOut = cleanOutput(tapResult.output)
+                if (commandFailed(tapResult.exitCode, tapOut)) {
+                    return ToolOutcome("点击输入框${focusPoint.label}失败：${tapOut.ifBlank { "退出码 ${tapResult.exitCode}" }}", true)
+                }
+                invalidateUiSnapshot(grant.conversationId)
+                prefix = "已先点击输入框${focusPoint.label}聚焦；"
+                delay(180)
+            }
             val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.inputTextCommand(s, rawText), 12_000)
             val out = cleanOutput(r.output)
             if (commandFailed(r.exitCode, out)) {
-                ToolOutcome("直接输入失败：${out.ifBlank { "退出码 ${r.exitCode}" }}。可改用 method=ime 输入任意文本。", true)
-            } else {
-                invalidateUiSnapshot(grant.conversationId)
-                ToolOutcome("${prefix}已通过 ADB 直接输入 ${rawText.length} 个字符。\n界面内容可能已变化；如需继续按 node 操作，请重新调用 action=ui。")
+                if (requestedMethod == "auto") {
+                    // 自动回退：直接输入失败时尝试内置输入法
+                    val fallback = imeInput(grant, rawText, replace, editorAction, prefix, focusPoint, defaultIme, allowDirectFallback = false)
+                    if (!fallback.isError) {
+                        return ToolOutcome("ADB 直接输入失败（${out.ifBlank { "退出码 ${r.exitCode}" }}），已自动回退为内置输入法：\n${fallback.output}")
+                    }
+                    return ToolOutcome("直接输入失败：${out.ifBlank { "退出码 ${r.exitCode}" }}；回退内置输入法也失败：${fallback.output}", true)
+                }
+                return ToolOutcome("直接输入失败：${out.ifBlank { "退出码 ${r.exitCode}" }}。可改用 method=ime 输入任意文本。", true)
             }
-        } else {
-            imeInput(grant, rawText, replace, editorAction, prefix)
+            invalidateUiSnapshot(grant.conversationId)
+            val imeNote = defaultIme?.let { "默认输入法：$it；按策略使用 ADB 直接输入。" } ?: "系统未设置默认输入法；ASCII 仍使用 ADB 直接输入。"
+            return ToolOutcome("$imeNote ${prefix}已通过 ADB 直接输入 ${rawText.length} 个字符。\n界面内容可能已变化；如需继续按 node 操作，请重新调用 action=ui。")
         }
-        return result
+        return imeInput(grant, rawText, replace, editorAction, "", focusPoint, defaultIme, allowDirectFallback = requestedMethod == "auto")
     }
 
+    private suspend fun queryCurrentIme(grant: ScreenGrant, serialAt: String): String? {
+        val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.currentImeCommand(serialAt), 8_000)
+        return AdbProtocol.parseCurrentIme(r.output)
+    }
+
+    /**
+     * 内置输入法提交：
+     * 1. 记录原系统输入法（当前默认若已是内置输入法则从已启用/已安装列表里选一个可恢复的系统输入法）；
+     * 2. 启用并切换内置输入法，轮询确认默认输入法生效，再等待输入法服务绑定与系统分发输入连接；
+     * 3. 无输入连接时重新点击输入框（node 指定或 UI 树中的可编辑节点）聚焦后重试；
+     * 4. 广播提交文本，没有焦点/服务未就绪时重聚焦并最多重试 [IME_MAX_ATTEMPTS] 次；
+     * 5. finally 中恢复原输入法并等待生效、清理令牌与会话状态；
+     * 6. auto 模式下如果最终仍失败且为纯 ASCII 普通文本，自动回退到 ADB 直接输入。
+     */
     private suspend fun imeInput(
         grant: ScreenGrant,
         text: String,
         replace: Boolean,
         editorAction: Int?,
         prefix: String,
+        focusPoint: PointResult.Ok?,
+        defaultIme: String?,
+        allowDirectFallback: Boolean,
     ): ToolOutcome {
         val s = serial ?: return ToolOutcome(screenConnectionProblem() ?: "设备未连接。", true)
-        val currentIme = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.currentImeCommand(s), 8_000)
-        val original = AdbProtocol.parseCurrentIme(currentIme.output)
-        var saved = original?.takeIf { !AdbProtocol.isWizardImeComponent(it) }
-        if (saved == null) {
-            val list = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeListCommand(s), 8_000)
-            saved = AdbProtocol.parseImeList(list.output).firstOrNull { !AdbProtocol.isWizardImeComponent(it) }
+        if (!isGrantActive(grant)) return ToolOutcome("屏幕授权已结束，未执行输入。", true)
+        var original = defaultIme?.takeIf { it.isNotBlank() && !AdbProtocol.isWizardImeComponent(it) }
+        if (original == null) {
+            val listRes = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeListCommand(s), 8_000)
+            original = AdbProtocol.parseImeList(listRes.output).firstOrNull { !AdbProtocol.isWizardImeComponent(it) }
+        }
+        if (original == null) {
+            val infoRes = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeInfoCommand(s), 10_000)
+            original = AdbProtocol.parseImeInfo(infoRes.output).fallbackSystemIme()
         }
         val token = WizardImeBridge.issueToken()
         synchronized(screenLock) {
             imeSessionActive = true
             imeConversationId = grant.conversationId
-            savedImeComponent = saved
+            savedImeComponent = original
             syncScreenStateLocked()
         }
+        var failure: String? = null
+        var success = false
+        var retries = 0
         try {
             val enable = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeEnableCommand(s), 10_000)
             val enableOut = cleanOutput(enable.output)
             if (enable.exitCode != 0 || enableOut.contains("Unknown input method", true) || enableOut.contains("not found", true)) {
-                return ToolOutcome("启用内置输入法失败：${enableOut.ifBlank { "退出码 ${enable.exitCode}" }}", true)
+                failure = "启用内置输入法失败：${enableOut.ifBlank { "退出码 ${enable.exitCode}" }}"
+            } else {
+                val set = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeSetCommand(s), 10_000)
+                val setOut = cleanOutput(set.output)
+                if (set.exitCode != 0 || setOut.contains("Unknown input method", true) || setOut.contains("not found", true)) {
+                    failure = "切换内置输入法失败：${setOut.ifBlank { "退出码 ${set.exitCode}" }}"
+                } else if (!waitForWizardImeDefault(grant, s)) {
+                    failure = "系统未能在限定时间内将默认输入法切换为内置输入法（当前默认：${queryCurrentIme(grant, s) ?: "null"}）"
+                } else if (!waitForImeService(IME_SERVICE_WAIT_MS)) {
+                    failure = "内置输入法服务未启动（系统未绑定 WizardInputMethodService）"
+                }
             }
-            val set = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeSetCommand(s), 10_000)
-            val setOut = cleanOutput(set.output)
-            if (set.exitCode != 0 || setOut.contains("Unknown input method", true) || setOut.contains("not found", true)) {
-                return ToolOutcome("切换内置输入法失败：${setOut.ifBlank { "退出码 ${set.exitCode}" }}", true)
+            if (failure == null) {
+                var connected = waitForImeEditor(IME_EDITOR_WAIT_MS)
+                if (!connected) {
+                    // 输入法刚切换时焦点输入框可能尚未把输入连接交给新输入法：重新点击输入框聚焦
+                    val refocus = focusPoint ?: refocusEditablePoint(grant, s)
+                    if (refocus != null) {
+                        retries++
+                        runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.tapCommand(s, refocus.x, refocus.y), 12_000)
+                        delay(180)
+                        connected = waitForImeEditor(IME_EDITOR_WAIT_MS)
+                    }
+                }
+                val command = AdbProtocol.imeInputBroadcastCommand(s, token, ScreenTextInput.base64(text), editorAction, replace)
+                var attempt = 1
+                while (attempt <= IME_MAX_ATTEMPTS) {
+                    if (!isGrantActive(grant)) {
+                        failure = "屏幕授权已结束，未执行输入"
+                        break
+                    }
+                    if (attempt > 1 && !WizardImeBridge.isEditorConnected()) {
+                        val refocus = focusPoint ?: refocusEditablePoint(grant, s)
+                        if (refocus != null) {
+                            runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.tapCommand(s, refocus.x, refocus.y), 12_000)
+                            delay(160)
+                        }
+                        waitForImeEditor(700)
+                    }
+                    val broadcast = runAdbIn(grant.workspaceId, grant.conversationId, command, 12_000)
+                    if (broadcast.exitCode == 0 && AdbProtocol.parseBroadcastResult(broadcast.output)) {
+                        success = true
+                        break
+                    }
+                    val bridgeMsg = WizardImeBridge.lastResultMessage().takeIf { it.isNotBlank() && it != "ok" }
+                    val retryable = bridgeMsg == null ||
+                        bridgeMsg.contains("没有可输入的焦点") || bridgeMsg.contains("尚未就绪")
+                    val detail = bridgeMsg
+                        ?: cleanOutput(broadcast.output).take(200).ifBlank { "输入广播未返回成功结果" }
+                    if (!retryable || attempt >= IME_MAX_ATTEMPTS) {
+                        failure = "输入法输入失败：$detail"
+                        break
+                    }
+                    retries++
+                    delay(260)
+                    attempt++
+                }
             }
-            // 等系统绑定输入法服务
-            delay(240)
-            val command = AdbProtocol.imeInputBroadcastCommand(s, token, ScreenTextInput.base64(text), editorAction, replace)
-            var broadcast = runAdbIn(grant.workspaceId, grant.conversationId, command, 12_000)
-            var ok = broadcast.exitCode == 0 && AdbProtocol.parseBroadcastResult(broadcast.output)
-            if (!ok) {
-                // 输入框焦点刚建立时偶发连接未就绪，短暂等待后重试一次
-                delay(300)
-                broadcast = runAdbIn(grant.workspaceId, grant.conversationId, command, 12_000)
-                ok = broadcast.exitCode == 0 && AdbProtocol.parseBroadcastResult(broadcast.output)
-            }
-            if (!ok) {
-                val bridgeMsg = WizardImeBridge.lastResultMessage().takeIf { it.isNotBlank() && it != "ok" }
-                val detail = bridgeMsg ?: cleanOutput(broadcast.output).take(200).ifBlank { "输入广播未返回成功结果" }
-                return ToolOutcome("输入法输入失败：$detail。请确认目标输入框已聚焦（可先 tap 输入框或传 node），再重试。", true)
-            }
-            invalidateUiSnapshot(grant.conversationId)
-            val suffix = buildString {
-                if (replace) append("（覆盖原内容）")
-                if (editorAction != null) append("并执行编辑器动作")
-            }
-            return ToolOutcome("${prefix}已通过内置输入法输入 ${text.length} 个字符$suffix。\n界面内容可能已变化；如需继续按 node 操作，请重新调用 action=ui。")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            failure = "内置输入法输入异常：${t.message ?: t.javaClass.simpleName}"
         } finally {
             withContext(NonCancellable) {
-                if (saved != null) {
+                if (original != null) {
                     runCatching {
-                        runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeSetCommand(s, saved), 8_000)
+                        runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.imeSetCommand(s, original), 8_000)
                     }
+                    // 等待恢复生效（最多约 800ms），避免下一次输入仍落到内置输入法
+                    waitForImeDefault(grant, s, original, IME_RESTORE_WAIT_MS)
                 }
                 WizardImeBridge.clearToken()
                 savedImeComponent = null
@@ -1652,6 +1902,89 @@ class AdbDeviceManager(
                 }
             }
         }
+        if (success) {
+            invalidateUiSnapshot(grant.conversationId)
+            val suffix = buildString {
+                if (replace) append("（覆盖原内容）")
+                if (editorAction != null) append("并执行编辑器动作")
+                if (retries > 0) append("，重试 $retries 次")
+                append("；已恢复原输入法${original?.let { "：$it" } ?: "（未找到其他系统输入法，保持内置输入法）"}")
+            }
+            val imeHint = defaultIme?.let { "默认输入法 $it → 自动切换内置输入法提交" } ?: "未设置默认输入法 → 使用内置输入法提交"
+            return ToolOutcome("${prefix}已通过内置输入法输入 ${text.length} 个字符$suffix（$imeHint）。\n界面内容可能已变化；如需继续按 node 操作，请重新调用 action=ui。")
+        }
+        val reason = failure ?: "输入法输入失败"
+        if (allowDirectFallback && !replace && editorAction == null && ScreenTextInput.directSupported(text)) {
+            val r = runAdbIn(grant.workspaceId, grant.conversationId, AdbProtocol.inputTextCommand(s, text), 12_000)
+            val out = cleanOutput(r.output)
+            if (!commandFailed(r.exitCode, out)) {
+                invalidateUiSnapshot(grant.conversationId)
+                return ToolOutcome("内置输入法输入未成功（$reason），已自动回退为 ADB 直接输入 ${text.length} 个 ASCII 字符。\n${prefix}界面内容可能已变化；如需继续按 node 操作，请重新调用 action=ui。")
+            }
+            return ToolOutcome("内置输入法输入失败：$reason；自动回退直接输入也失败：${out.ifBlank { "退出码 ${r.exitCode}" }}。请确认目标输入框已聚焦（可先 tap 输入框或传 node），再重试。", true)
+        }
+        return ToolOutcome("$reason。请确认目标输入框已聚焦（可先 tap 输入框或传 node），再重试；可用 action=ime 查看当前默认输入法与内置输入法状态。", true)
+    }
+
+    private suspend fun waitForWizardImeDefault(grant: ScreenGrant, serialAt: String): Boolean {
+        val deadline = System.currentTimeMillis() + IME_SWITCH_WAIT_MS
+        while (System.currentTimeMillis() < deadline) {
+            if (AdbProtocol.isWizardImeComponent(queryCurrentIme(grant, serialAt))) return true
+            delay(90)
+        }
+        return AdbProtocol.isWizardImeComponent(queryCurrentIme(grant, serialAt))
+    }
+
+    private suspend fun waitForImeDefault(grant: ScreenGrant, serialAt: String, expected: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val cur = queryCurrentIme(grant, serialAt)
+            if (cur != null && cur.equals(expected, ignoreCase = true)) return true
+            delay(100)
+        }
+        return false
+    }
+
+    private suspend fun waitForImeService(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (WizardImeBridge.isServiceAttached()) return true
+            delay(60)
+        }
+        return WizardImeBridge.isServiceAttached()
+    }
+
+    private suspend fun waitForImeEditor(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (WizardImeBridge.isEditorConnected()) return true
+            delay(60)
+        }
+        return WizardImeBridge.isEditorConnected()
+    }
+
+    /** 没有显式 node 时，从当前 UI 树里找聚焦/可编辑节点并重新点击聚焦；没有快照时先尝试 dump。 */
+    private suspend fun refocusEditablePoint(grant: ScreenGrant, serialAt: String): PointResult.Ok? {
+        var snap = currentUiSnapshot(grant.conversationId)
+        if (snap == null) {
+            val dump = dumpUiTree(grant, serialAt)
+            val dumped = dump.snapshot
+            if (dumped != null) {
+                storeUiSnapshot(grant, dumped)
+                snap = dumped
+            }
+        }
+        val nodes = snap?.nodes ?: return null
+        val candidate = nodes.firstOrNull { it.editable && it.focused }
+            ?: nodes.firstOrNull { it.editable }
+            ?: return null
+        val adjusted = clampTouchPoint(grant, candidate.bounds.centerX, candidate.bounds.centerY)
+        val snippet = candidate.text.ifBlank { candidate.contentDesc }.take(16).replace("\n", " ")
+        return PointResult.Ok(
+            adjusted.x,
+            adjusted.y,
+            "输入框节点 [${candidate.index}]${if (snippet.isNotBlank()) " \"$snippet\"" else ""}",
+        )
     }
 
     private suspend fun runControlCommand(grant: ScreenGrant, command: String, successText: String): ToolOutcome {
@@ -1676,16 +2009,16 @@ class AdbDeviceManager(
         exitCode != 0 || output.contains("Error:", true) || output.contains("Exception", true) ||
             output.contains("SecurityException", true)
 
-    private fun resolveTouchPoint(args: JSONObject, conversationId: String): PointResult {
+    /**
+     * 解析点击/长按目标：node 编号 → 界面文字/描述匹配（text/desc/target/label）→ 明确坐标 x/y。
+     * 按文字匹配时如果当前没有有效 UI 树快照，会先自动 dump 一次再查找。
+     */
+    private suspend fun resolveTouchPoint(args: JSONObject, grant: ScreenGrant): PointResult {
+        val conversationId = grant.conversationId
         val node = optIntArg(args, "node")
         if (node != null) {
-            val n = synchronized(screenLock) {
-                if (uiSnapshotConversationId == conversationId) {
-                    uiSnapshot?.nodes?.firstOrNull { it.index == node }
-                } else {
-                    null
-                }
-            } ?: return PointResult.Error("没有找到节点编号 [$node]（或 UI 树已失效）。请先调用 action=ui 重新获取 UI 树，再传 node。")
+            val n = currentUiSnapshot(conversationId)?.nodes?.firstOrNull { it.index == node }
+                ?: return PointResult.Error("没有找到节点编号 [$node]（或 UI 树已失效）。请先调用 action=ui 重新获取 UI 树，再传 node。")
             val snippet = n.text.ifBlank { n.contentDesc }.take(16).replace("\n", " ")
             return PointResult.Ok(
                 n.bounds.centerX,
@@ -1693,13 +2026,78 @@ class AdbDeviceManager(
                 "节点 [$node]（${n.simpleClass}${if (snippet.isNotBlank()) " \"$snippet\"" else ""}）中心 (${n.bounds.centerX}, ${n.bounds.centerY})",
             )
         }
+        val query = firstNonBlank(args, "target", "text", "desc", "description", "label")
+        if (query != null) {
+            var snapshot = currentUiSnapshot(conversationId)
+            var dumpError: String? = null
+            if (snapshot == null) {
+                val s = serial
+                if (s == null) {
+                    dumpError = screenConnectionProblem() ?: "设备未连接。"
+                } else {
+                    val dump = dumpUiTree(grant, s)
+                    val dumped = dump.snapshot
+                    if (dumped != null) {
+                        storeUiSnapshot(grant, dumped)
+                        snapshot = dumped
+                    } else {
+                        dumpError = dump.failures.joinToString("；").take(200).ifBlank { "未获取到 UI 树" }
+                    }
+                }
+            }
+            if (snapshot == null) {
+                return PointResult.Error("按文字/描述点击需要当前 UI 树，但获取失败：${dumpError ?: "无可用 UI 树"}。可先调用 action=ui(with_screen=true) 查看界面后改用 node 或坐标。")
+            }
+            return when (val found = UiHierarchyParser.lookup(snapshot, query)) {
+                is UiLookupResult.Found -> {
+                    val n = found.node
+                    val text = n.text.ifBlank { n.contentDesc }.take(20)
+                    PointResult.Ok(
+                        n.bounds.centerX,
+                        n.bounds.centerY,
+                        "匹配「$query」的节点 [${n.index}]（${n.simpleClass}${if (text.isNotBlank()) " \"$text\"" else ""}）中心 (${n.bounds.centerX}, ${n.bounds.centerY})",
+                    )
+                }
+                is UiLookupResult.Ambiguous -> PointResult.Error(
+                    "按「$query」匹配到多个同样匹配的节点，请改用更精确的文字或传 node 编号：" +
+                        found.matches.joinToString("；") { n ->
+                            "[${n.index}] ${n.simpleClass} text=\"${n.text.take(16)}\" desc=\"${n.contentDesc.take(16)}\" bounds=[${n.bounds.left},${n.bounds.top}][${n.bounds.right},${n.bounds.bottom}]"
+                        },
+                )
+                is UiLookupResult.NotFound -> PointResult.Error(
+                    "当前 UI 树中没有匹配「$query」的文字或描述。可先调用 action=ui(with_screen=true) 查看界面，或改用 node 编号/屏幕坐标；也可用 action=screen 截图视觉定位。",
+                )
+            }
+        }
         val x = optIntArg(args, "x")
         val y = optIntArg(args, "y")
         if (x == null || y == null) {
-            return PointResult.Error("缺少坐标：请传 x 与 y（屏幕像素），或先调用 action=ui 后传 node 编号。")
+            return PointResult.Error("缺少目标：请传 x 与 y（屏幕像素）、node 编号，或 text/desc 按界面文字或描述点击；也可先调用 action=ui 后传 node 编号。")
         }
         return PointResult.Ok(x, y, " ($x, $y)")
     }
+
+    private fun firstNonBlank(args: JSONObject, vararg keys: String): String? {
+        for (key in keys) {
+            val v = args.optString(key, "").trim()
+            if (v.isNotEmpty()) return v
+        }
+        return null
+    }
+
+    private fun currentUiSnapshot(conversationId: String): UiSnapshot? = synchronized(screenLock) {
+        if (uiSnapshotConversationId == conversationId) uiSnapshot else null
+    }
+
+    /** 将触摸点避让到安全区，避免误触屏幕边缘的系统手势返回/回桌面。 */
+    private fun clampTouchPoint(grant: ScreenGrant, x: Int, y: Int): TouchAdjustment {
+        val size = screenSize(grant) ?: return TouchAdjustment(x, y, false, "")
+        val dpi = _state.value.device?.densityDpi ?: 0
+        return ScreenGesturePolicy.clampPoint(x, y, size.first, size.second, dpi)
+    }
+
+    private fun clampNote(adjusted: TouchAdjustment): String =
+        if (adjusted.adjusted && adjusted.note.isNotBlank()) "（${adjusted.note}）" else ""
 
     private fun validatePoint(x: Int, y: Int, grant: ScreenGrant): String? {
         if (x < 0 || y < 0) return "坐标不能为负数：($x, $y)。"
@@ -1726,6 +2124,14 @@ class AdbDeviceManager(
                 uiSnapshot = null
                 uiSnapshotConversationId = null
             }
+        }
+    }
+
+    /** 外部工具（如 app.open 切换前台应用）导致界面变化时，使旧的 UI 树快照失效。 */
+    fun notifyExternalUiChanged() {
+        synchronized(screenLock) {
+            uiSnapshot = null
+            uiSnapshotConversationId = null
         }
     }
 
@@ -1930,6 +2336,11 @@ class AdbDeviceManager(
         private const val SCREEN_ACCESS_TIMEOUT_MS = 10 * 60 * 1000L
         private const val BACKGROUND_SAMPLE_INTERVAL_MS = 1_000L
         private const val MAX_RECENT_FRAMES = 4
+        private const val IME_SWITCH_WAIT_MS = 1_500L
+        private const val IME_SERVICE_WAIT_MS = 2_000L
+        private const val IME_EDITOR_WAIT_MS = 1_200L
+        private const val IME_RESTORE_WAIT_MS = 800L
+        private const val IME_MAX_ATTEMPTS = 3
 
         @Volatile
         private var instance: AdbDeviceManager? = null
