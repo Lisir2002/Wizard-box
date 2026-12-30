@@ -144,6 +144,7 @@ final class Kernel {
 
     private static State boot(Context c, boolean safe) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
+        StartupReport.bootStarted(c, safe);
         if (Device.current(c) == Device.PHONE) GuestAirDrop.start(c);
         if (process != null && process.isAlive()) {
             if (Device.current(c).wifiBridge()) WifiLink.start(c);
@@ -337,6 +338,7 @@ final class Kernel {
             synchronized (boot) { boot.failed = true; }
             gpuRequired = true;
             IdroidLog.e(TAG, "GPU host unavailable for " + device.system + " (see " + new File(home, "gpu-host.log") + ")");
+            StartupReport.write(c, "gpu-required", "GPU host unavailable for " + device.system + "; cpuAllowed=" + Gpu.cpuAllowed(c, home));
             return State.FAILED;
         }
         cmd.addAll(gpu);
@@ -514,6 +516,7 @@ final class Kernel {
         synchronized (boot) { boot.failed = true; }
         ExitReport.save(c, 0, 0, 0);
         IdroidLog.e(TAG, reason, e);
+        StartupReport.write(c, "launch-failed", reason + ": " + e);
         return State.FAILED;
     }
 
@@ -1057,6 +1060,7 @@ final class Kernel {
         boolean restart = displayRecovery.computeIfAbsent(device, d -> new BootWait.DisplayRecovery())
                 .restart(android.os.SystemClock.elapsedRealtime());
         IdroidLog.e(TAG, "GPU host exited with status " + status + (restart ? ", restarting" : ", stopping"));
+        StartupReport.write(app, "gpu-exited", "status=" + status + " restart=" + restart);
         LogShare.saveTail(home(app), "gpu-host.log", LogShare.LOST_GPU);
         boolean ran = stats != null && stats.wasShown();
         // A background restart cannot count on an Activity to start the
@@ -1151,8 +1155,10 @@ final class Kernel {
     private static synchronized boolean guestEnded(Context app, Process child, File marker, int boot) {
         if (process != child) return false;
         End end;
+        String requested;
         synchronized (bootLock) {
             if (boot != generation) return false;  // the marker may already belong to another guest
+            requested = BootWait.rebootRequest(marker);
             end = takeEnd(marker, child == null ? -1 : child.exitValue());
             if (end != End.UNKNOWN) ++generation;
         }
@@ -1163,7 +1169,14 @@ final class Kernel {
             return true;
         }
         boolean restart = end == End.RESTART;
-        IdroidLog.i(TAG, "iOS ended itself: " + (restart ? "restart" : "shut down"));
+        int exitCode = child == null ? -1 : child.exitValue();
+        BootStats begun = stats;
+        long elapsed = begun == null ? -1 : (android.os.SystemClock.elapsedRealtime() - begun.start);
+        String markerText = requested == null ? "" : requested;
+        IdroidLog.i(TAG, "iOS ended itself: " + (restart ? "restart" : "shut down") + " code=" + exitCode
+                + " elapsedMs=" + elapsed + " marker=" + markerText);
+        StartupReport.write(app, "guest-ended", "end=" + end + " code=" + exitCode
+                + " elapsedMs=" + elapsed + " marker=" + markerText);
         shutdown(app);
         if (restart) awaitPanelGone(app);  // both boots below look for a running system first
         EndListener listener = onEnd;
@@ -1183,6 +1196,10 @@ final class Kernel {
         boolean ran = HomeReady.isSince(app, 0) || (begun != null ? begun.wasShown() : shownBoot == boot);
         String why = phantom ? null : why(app);  // read before the others end, and log that
         EndListener listener = onEnd;
+        int exitCode = child == null ? -1 : child.exitValue();
+        long elapsed = begun == null ? -1 : (android.os.SystemClock.elapsedRealtime() - begun.start);
+        StartupReport.write(app, "guest-failed", "code=" + exitCode + " elapsedMs=" + elapsed
+                + " phantom=" + phantom + " ran=" + ran + " why=" + why);
         if (listener != null) listener.onFailure(ran, phantom, why);
         if (child == null) {
             IdroidLog.w(TAG, "iOS, booted by an earlier app process, ended unexpectedly");

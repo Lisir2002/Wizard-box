@@ -27,6 +27,7 @@ object IDroidBridge {
     private const val PROCESS_SERVICE = "com.wizard.wmb.idroid.IdroidControlService"
     private const val ACTION_STOP = "com.wizard.wmb.idroid.action.STOP"
     private const val ACTION_DELETE = "com.wizard.wmb.idroid.action.DELETE"
+    private const val LAST_REPORT_CHARS = 24000
 
     private fun appleRoot(context: Context): File = File(context.filesDir, "apple")
 
@@ -119,6 +120,13 @@ object IDroidBridge {
             .addCategory(Intent.CATEGORY_BROWSABLE)
         return runCatching { context.startActivity(intent) }.isSuccess
     }
+
+    /** 最近一次 Apple 启动诊断（由 :idroid 进程写入 files/apple/startup-report.txt）。 */
+    fun lastBootReport(context: Context): String? = runCatching {
+        val file = File(appleRoot(context), "startup-report.txt")
+        if (!file.isFile) return@runCatching null
+        file.readText().trim().take(LAST_REPORT_CHARS).ifEmpty { null }
+    }.getOrNull()
 
     /** iDroid 数据目录大小（files/apple）；由调用方放到 IO 线程执行。 */
     fun appleDataBytes(context: Context): Long {

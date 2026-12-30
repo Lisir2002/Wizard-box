@@ -29,7 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -73,6 +76,7 @@ internal fun IDroidScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val t = LocalTokens.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val clipboard = LocalClipboardManager.current
 
     var state by remember { mutableStateOf(IDroidBridge.runtimeState(context)) }
     var profile by remember { mutableStateOf(IDroidBridge.deviceProfile(context)) }
@@ -81,10 +85,12 @@ internal fun IDroidScreen(onBack: () -> Unit) {
     var pendingAction by remember { mutableStateOf<String?>(null) }
     var busyPolls by remember { mutableStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var bootReport by remember { mutableStateOf(IDroidBridge.lastBootReport(context)) }
 
     fun refresh() {
         state = IDroidBridge.runtimeState(context)
         profile = IDroidBridge.deviceProfile(context)
+        bootReport = IDroidBridge.lastBootReport(context)
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -207,6 +213,41 @@ internal fun IDroidScreen(onBack: () -> Unit) {
                 onDelete = { confirmDelete = true },
                 hint = hint,
             )
+
+            val report = bootReport
+            if (!state.running && !report.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(WizardSpace.lg))
+                SectionTitle(text = "最近启动诊断")
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(WizardSpace.md)) {
+                        Text(
+                            text = "启动记录与 ikernel / GPU 原生日志尾部；若仍无法进入 iOS，复制这段内容即可定位原因。",
+                            style = WizardType.captionLarge,
+                            color = t.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(WizardSpace.sm))
+                        Text(
+                            text = report.take(6000),
+                            style = WizardType.captionLarge,
+                            color = t.textSecondary,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 36,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(WizardSpace.sm))
+                        WizardButton(
+                            text = "复制启动诊断",
+                            onClick = {
+                                clipboard.setText(AnnotatedString(report))
+                                hint = "启动诊断已复制"
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            style = WizardButtonStyle.Secondary,
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(WizardSpace.lg))
             SectionTitle(text = "进程与数据隔离")

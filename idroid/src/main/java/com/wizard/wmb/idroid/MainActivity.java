@@ -228,12 +228,12 @@ public class MainActivity extends Activity {
         a.link.key(PanelLink.USAGE_HOME, false);
     }
 
-    /** Closes this task when Settings shuts down all instances. */
+    /** Leaves the panel when Settings shuts down all instances; never removes MagicBox's task. */
     static void closeTask() {
         MainActivity a = visible == null ? null : visible.get();
         if (a == null) return;
         a.runOnUiThread(() -> {
-            if (!a.isFinishing() && !a.isDestroyed()) a.finishAndRemoveTask();
+            if (!a.isFinishing() && !a.isDestroyed()) a.finish();
         });
     }
 
@@ -435,7 +435,21 @@ public class MainActivity extends Activity {
             @Override
             public void onEnd(boolean restart) {
                 if (!restart) {
-                    runOnUiThread(MainActivity.this::finishAndRemoveTask);
+                    android.content.Context app = getApplicationContext();
+                    boolean showedHome = HomeReady.isSince(app, 0);
+                    if (!showedHome && panel != null) {
+                        // iOS 在进入主屏前就以“关机”状态退出：这通常是内核/固件启动失败。
+                        // 留在面板上显示原因，并退出到 MagicBox 页面查看启动诊断，绝不删除宿主任务。
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            String why = Kernel.why(app);
+                            panel.showFailure(Device.current(MainActivity.this)
+                                            .words(getString(R.string.status_failed)).toString(),
+                                    why != null ? why : "iOS 内核在启动阶段退出，详见 Apple 环境页的启动诊断");
+                        });
+                    } else {
+                        runOnUiThread(MainActivity.this::finish);
+                    }
                     return;
                 }
                 if (mac) ExternalDisplay.setLaunchDisplayId(ExternalDisplay.activityDisplayId(MainActivity.this));
@@ -1792,9 +1806,7 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
-        startActivity(new android.content.Intent(this, SetupActivity.class)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                        | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        startActivity(new android.content.Intent(this, SetupActivity.class));
         finish();
     }
 
@@ -1820,10 +1832,9 @@ public class MainActivity extends Activity {
             detail = getString(R.string.settings_title) + " → " + getString(R.string.settings_logs);
         panel.showFailure(device.words(getString(R.string.status_failed)).toString(), detail);
         if (gpu) {
-            // The guide checks GPU support separately and offers a retry.
-            startActivity(new android.content.Intent(this, SetupActivity.class).putExtra(SetupActivity.GPU_STEP, true)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                            | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            // The guide checks GPU support separately and offers a retry. Stay in the
+            // caller's task so a failed guide returns to MagicBox, not to the launcher.
+            startActivity(new android.content.Intent(this, SetupActivity.class).putExtra(SetupActivity.GPU_STEP, true));
             finish();
         }
     }

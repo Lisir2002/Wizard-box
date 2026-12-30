@@ -342,8 +342,8 @@ public final class SetupActivity extends Activity {
                 switching = false;
                 if (isFinishing() || isDestroyed()) return;
                 if (!Setup.needed(app)) {  // set up already: the app opens as it
-                    startActivity(new Intent(app, MainActivity.class)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                    startActivity(new Intent(SetupActivity.this, MainActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
                     finish();
                 } else {
                     render();

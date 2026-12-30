@@ -2955,7 +2955,7 @@ public final class SettingsActivity extends Activity {
                         runOnUiThread(() -> {
                             startActivity(new android.content.Intent(app, MainActivity.class)
                                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                                            | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                                            | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP));
                             finish();
                         });
                     }, "restart guest").start();
@@ -2989,7 +2989,7 @@ public final class SettingsActivity extends Activity {
             Kernel.shutdownAll(this);
             runOnUiThread(() -> {
                 MainActivity.closeTask();
-                if (!isFinishing() && !isDestroyed()) finishAndRemoveTask();
+                if (!isFinishing() && !isDestroyed()) finish();
                 // finishAndRemoveTask removes the tasks, but Android may keep the process
                 // cached; end it after the activities are gone so no iDroid memory stays.
                 new Handler(Looper.getMainLooper()).postDelayed(
@@ -3020,7 +3020,7 @@ public final class SettingsActivity extends Activity {
                         runOnUiThread(() -> {
                             startActivity(new android.content.Intent(app, MainActivity.class)
                                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                                            | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                                            | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP));
                             finish();
                         });
                     }, "switch device").start();
@@ -3095,7 +3095,7 @@ public final class SettingsActivity extends Activity {
                                         ? new android.content.Intent(app, MainActivity.class)
                                         : new android.content.Intent(app, SetupActivity.class).putExtra(SetupActivity.FIRMWARE_STEP, true);
                                 startActivity(open.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                                        | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                                        | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP));
                                 finish();
                             } else if (!isFinishing() && !isDestroyed()) {
                                 render();
@@ -3792,7 +3792,7 @@ public final class SettingsActivity extends Activity {
         }
         if (Setup.needed(this)) {
             startActivity(new Intent(this, SetupActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
             finish();
             return;
         }
@@ -3942,7 +3942,7 @@ public final class SettingsActivity extends Activity {
                         .setNegativeButton(R.string.repair_perms_later, null)
                         .setPositiveButton(R.string.repair_perms_restart, (d, w) -> {
                             startActivity(new Intent(this, MainActivity.class)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
                             finish();
                         })
                         .show();
@@ -3960,7 +3960,7 @@ public final class SettingsActivity extends Activity {
     private void reopenMainActivityAfterRestart() {
         startActivity(new Intent(this, MainActivity.class)
                 .setAction(MainActivity.ACTION_MAC_RESTARTED)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
     }
 
     private boolean lanAllowed() {

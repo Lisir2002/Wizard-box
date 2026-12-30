@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,21 +69,72 @@ class LogFileStore(private val context: Context, private val processPrefix: Stri
      * 页面快照只存进程内的记录，重启就没了；展示与复制以文件为准才留得住历史。
      */
     fun tailLines(max: Int): List<String> {
+        if (max <= 0) return emptyList()
         val dir = ensureDir() ?: return emptyList()
+        // Apple 环境的 ikernel / GPU host 是原生进程，日志不会经过 WizardLogger。
+        // 从 files/apple 读取尾部并给日志页预留最多三分之一行数，避免被普通日志挤掉。
+        val extra = appleTailLines().let { lines ->
+            val budget = (max / 3).coerceAtLeast(0)
+            if (lines.size > budget) lines.takeLast(budget) else lines
+        }
+        val budget = (max - extra.size).coerceAtLeast(0)
         val files = dir.listFiles()
             // 主进程 app-*.log、内置 Apple 环境 apple-*.log / apple-watch-*.log，以及崩溃快照 crash-*.log
             ?.filter { it.isFile && it.name.endsWith(".log") }
             ?.sortedByDescending { it.lastModified() }
-            ?: return emptyList()
+            ?: emptyList()
         val out = ArrayDeque<String>()
-        files.forEach { file ->
+        for (file in files) {
             val lines = runCatching { file.readLines() }.getOrDefault(emptyList())
             for (index in lines.indices.reversed()) {
+                if (out.size >= budget) break
                 out.addFirst(lines[index])
-                if (out.size >= max) return out.toList()
             }
+            if (out.size >= budget) break
         }
-        return out.toList()
+        val merged = out.toMutableList()
+        merged.addAll(extra)
+        return if (merged.size > max) merged.takeLast(max) else merged
+    }
+
+    /** Apple 原生日志尾部：ikernel 输出、GPU host 输出与启动诊断快照。 */
+    private fun appleTailLines(): List<String> {
+        val apple = File(context.filesDir, "apple")
+        if (!apple.isDirectory) return emptyList()
+        val out = ArrayList<String>()
+        val parts = listOf(
+            "ikernel.log" to 90,
+            "gpu-host.log" to 45,
+            "startup-report.txt" to 90,
+        )
+        for ((name, limit) in parts) {
+            val file = File(apple, name)
+            if (!file.isFile) continue
+            val lines = runCatching {
+                tailText(file, 24_000).lineSequence()
+                    .map { it.trimEnd() }
+                    .filter { it.isNotEmpty() }
+                    .toList()
+                    .takeLast(limit)
+            }.getOrDefault(emptyList())
+            if (lines.isEmpty()) continue
+            val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US).format(Date())
+            val tag = "apple/" + name.substringBeforeLast('.')
+            out.add("$stamp INFO $tag [native] --- $name ---")
+            lines.forEach { out.add("$stamp INFO $tag [native] $it") }
+        }
+        return out
+    }
+
+    private fun tailText(file: File, maxBytes: Int): String {
+        RandomAccessFile(file, "r").use { raf ->
+            val length = raf.length()
+            val size = minOf(length, maxBytes.toLong()).toInt()
+            val bytes = ByteArray(size)
+            raf.seek(length - size)
+            raf.readFully(bytes)
+            return String(bytes, Charsets.UTF_8)
+        }
     }
 
     /** 日志目录里全部文件的总大小，用于日志页显示占用 */

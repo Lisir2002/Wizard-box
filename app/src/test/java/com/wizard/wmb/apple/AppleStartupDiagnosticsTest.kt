@@ -1,0 +1,87 @@
+package com.wizard.wmb.apple
+
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 内置 Apple 环境启动失败诊断守护：
+ * 1. 任何 idroid 页面都不再调用 finishAndRemoveTask / FLAG_ACTIVITY_CLEAR_TASK，避免把 MagicBox 宿主任务一起清掉；
+ * 2. Kernel 在启动开始、GPU 不可用、启动失败、客机退出时写 startup-report.txt（含 ikernel / gpu-host 日志尾部）；
+ * 3. MagicBox 主进程的 Apple 页面与运行日志都能直接读到这份诊断与原生日志；
+ * 4. 启动阶段以关机状态退出时留在面板显示原因，不再静默退出到桌面。
+ */
+class AppleStartupDiagnosticsTest {
+
+    private fun source(relative: String): String {
+        val candidates = listOf(File(relative), File("app/$relative"), File("../$relative"))
+        val file = candidates.firstOrNull { it.exists() }
+            ?: error("找不到测试锚点文件: $relative")
+        return file.readText()
+    }
+
+    private fun idroidDir(): File {
+        val dir = File("idroid/src/main/java/com/wizard/wmb/idroid")
+        return if (dir.exists()) dir else File("../idroid/src/main/java/com/wizard/wmb/idroid")
+    }
+
+    @Test
+    fun iDroid页面不再移除或清空宿主任务栈() {
+        val files = idroidDir().listFiles { file -> file.extension == "java" }?.toList().orEmpty()
+        assertTrue(files.size > 100)
+        for (file in files) {
+            val text = file.readText()
+            assertFalse("${file.name} 不应调用 finishAndRemoveTask", text.contains("finishAndRemoveTask()"))
+            assertFalse("${file.name} 不应使用 FLAG_ACTIVITY_CLEAR_TASK", text.contains("FLAG_ACTIVITY_CLEAR_TASK"))
+        }
+        val main = source("idroid/src/main/java/com/wizard/wmb/idroid/MainActivity.java")
+        assertTrue(main.contains("a.finish()"))
+        assertTrue(main.contains("MainActivity.this::finish"))
+        val settings = source("idroid/src/main/java/com/wizard/wmb/idroid/SettingsActivity.java")
+        assertTrue(settings.contains("FLAG_ACTIVITY_CLEAR_TOP"))
+    }
+
+    @Test
+    fun 启动路径写入包含原生日志尾部的诊断快照() {
+        val report = source("idroid/src/main/java/com/wizard/wmb/idroid/StartupReport.java")
+        assertTrue(report.contains("startup-report.txt"))
+        assertTrue(report.contains("ikernel.log"))
+        assertTrue(report.contains("gpu-host.log"))
+        assertTrue(report.contains("ikernel.reboot"))
+        assertTrue(report.contains("phase="))
+        val kernel = source("idroid/src/main/java/com/wizard/wmb/idroid/Kernel.java")
+        assertTrue(kernel.contains("StartupReport.bootStarted(c, safe)"))
+        assertTrue(kernel.contains("StartupReport.write(c, \"gpu-required\""))
+        assertTrue(kernel.contains("StartupReport.write(c, \"launch-failed\""))
+        assertTrue(kernel.contains("StartupReport.write(app, \"guest-ended\""))
+        assertTrue(kernel.contains("StartupReport.write(app, \"guest-failed\""))
+        assertTrue(kernel.contains("StartupReport.write(app, \"gpu-exited\""))
+    }
+
+    @Test
+    fun 启动阶段被判定关机退出时显示失败而不是静默关闭() {
+        val main = source("idroid/src/main/java/com/wizard/wmb/idroid/MainActivity.java")
+        assertTrue(main.contains("HomeReady.isSince(app, 0)"))
+        assertTrue(main.contains("iOS 内核在启动阶段退出"))
+        assertTrue(main.contains("panel.showFailure"))
+        assertFalse(main.contains("MainActivity.this::finishAndRemoveTask"))
+    }
+
+    @Test
+    fun 主进程页面与运行日志都能读到启动诊断和原生日志() {
+        val bridge = source("app/src/main/java/com/wizard/wmb/apple/IDroidBridge.kt")
+        assertTrue(bridge.contains("fun lastBootReport"))
+        assertTrue(bridge.contains("startup-report.txt"))
+        val screen = source("app/src/main/java/com/wizard/wmb/ui/screens/IDroidScreen.kt")
+        assertTrue(screen.contains("IDroidBridge.lastBootReport(context)"))
+        assertTrue(screen.contains("最近启动诊断"))
+        assertTrue(screen.contains("复制启动诊断"))
+        val store = source("app/src/main/java/com/wizard/wmb/log/LogFileStore.kt")
+        assertTrue(store.contains("appleTailLines"))
+        assertTrue(store.contains("ikernel.log"))
+        assertTrue(store.contains("gpu-host.log"))
+        assertTrue(store.contains("startup-report.txt"))
+        assertTrue(store.contains("INFO \$tag [native]"))
+    }
+}

@@ -93,3 +93,12 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
 - **启动加固**：移除主进程对 `IdroidProcess` 的编译期直接引用（改为纯文件状态查询 + 显式类名 Intent / 反射），
   避免主进程在启动期加载 iDroid 类触发隐藏 API / 类校验问题；`:idroid` 初始化异常会被 `CrashHandler` 落盘为
   `crash-apple-*.log` 并保留完整异常栈，供安装后直接从运行日志页导出。
+- **启动诊断快照**：`files/apple/startup-report.txt` 由 `StartupReport` 写入，记录每次启动开始与
+  `gpu-required` / `launch-failed` / `guest-ended` / `guest-failed` / `gpu-exited` 阶段、退出码、运行时长、
+  `ikernel.reboot` 标记，以及 `ikernel.log`、`gpu-host.log` 尾部；Apple 管理页在环境未运行时显示并支持一键复制，
+  运行日志页也会合并展示这三份原生输出（以 `apple/<文件名>` 标签、标准日志行格式）。
+- **宿主任务保护**：内置环境中 `MainActivity` / `SetupActivity` / `SettingsActivity` / `WatchActivity` 的内部跳转
+  不再使用 `finishAndRemoveTask()` 与 `FLAG_ACTIVITY_CLEAR_TASK`（改用 `finish()` / `FLAG_ACTIVITY_CLEAR_TOP`），
+  避免 iDroid 关闭面板、切换设备或启动向导时把 MagicBox 主任务一起移除而直接回到桌面。
+- **启动阶段静默退出处理**：若 `ikernel` 在尚未进入 iOS 主屏前以 halt 状态结束，`MainActivity` 不再关闭任务，
+  而是在面板内显示失败原因，同时主进程 Apple 页面读取 `startup-report.txt` 给出完整诊断。
