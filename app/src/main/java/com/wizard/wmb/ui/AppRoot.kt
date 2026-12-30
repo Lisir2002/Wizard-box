@@ -65,6 +65,7 @@ import com.wizard.wmb.ui.icons.WizardIcons
 import com.wizard.wmb.ui.screens.AppRoutingScreen
 import com.wizard.wmb.ui.screens.ConversationsScreen
 import com.wizard.wmb.ui.screens.HomeScreen
+import com.wizard.wmb.ui.screens.IDroidScreen
 import com.wizard.wmb.ui.screens.LoginScreen
 import com.wizard.wmb.ui.screens.NodesScreen
 import com.wizard.wmb.ui.screens.PlaceholderScreen
@@ -202,6 +203,7 @@ private fun MainScaffold(
     var chatSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var routingOpen by rememberSaveable { mutableStateOf(false) }
     var usageOpen by rememberSaveable { mutableStateOf(false) }
+    var idroidOpen by rememberSaveable { mutableStateOf(false) }
     val notice by repo.notice.collectAsState()
     val context = LocalContext.current
     val hazeState = rememberHazeState()
@@ -229,8 +231,9 @@ private fun MainScaffold(
         }
     }
 
-    BackHandler(enabled = nodesOpen || accountOpen || routingOpen || usageOpen || vpnSettingsOpen || chatSettingsOpen) {
+    BackHandler(enabled = nodesOpen || accountOpen || routingOpen || usageOpen || vpnSettingsOpen || chatSettingsOpen || idroidOpen) {
         when {
+            idroidOpen -> idroidOpen = false
             usageOpen -> usageOpen = false
             routingOpen -> routingOpen = false
             accountOpen -> accountOpen = false
@@ -252,7 +255,9 @@ private fun MainScaffold(
         // 底栏显隐是根级共享状态：覆盖页（如全部节点、模块设置）不在底栏分支里，
         // 也必须能安全读取并释放，否则会在覆盖页打开时直接崩溃。
         CompositionLocalProvider(LocalBarChrome provides barChrome) {
-            if (usageOpen) {
+            if (idroidOpen) {
+                IDroidScreen(onBack = { idroidOpen = false })
+            } else if (usageOpen) {
                 SubscriptionScreen(repo = repo, onBack = { usageOpen = false })
             } else if (routingOpen) {
                 AppRoutingScreen(repo = repo, onBack = { routingOpen = false })
@@ -311,6 +316,7 @@ private fun MainScaffold(
                                 )
                                 MainTab.Placeholder -> PlaceholderScreen(
                                     onGoHome = { tab = MainTab.Home },
+                                    onOpenIDroid = { idroidOpen = true },
                                 )
                                 MainTab.Chat -> ConversationsScreen(
                                     repo = repo,
