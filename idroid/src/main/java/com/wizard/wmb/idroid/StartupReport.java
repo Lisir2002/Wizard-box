@@ -21,10 +21,46 @@ import java.time.format.DateTimeFormatter;
 final class StartupReport {
 
     private static final String NAME = "startup-report.txt";
+    private static final String TRACE_NAME = "startup-trace.txt";
+    private static final int TRACE_MAX_CHARS = 16000;
     private static final int IKERNEL_TAIL_CHARS = 6000;
     private static final int GPU_TAIL_CHARS = 3000;
 
     private StartupReport() { }
+
+
+    /** 启动链路里程碑：独立追加写，保证在 Kernel.boot 之前崩溃/退出时也能留下现场。 */
+    static void trace(Context c, String phase) {
+        synchronized (StartupReport.class) {
+            try {
+                File f = new File(IdroidProcess.filesDir(c), TRACE_NAME);
+                File parent = f.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                String line = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS"))
+                        + " pid=" + android.os.Process.myPid()
+                        + " tid=" + Thread.currentThread().getName()
+                        + " " + phase + "\n";
+                byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
+                try (RandomAccessFile raf = new RandomAccessFile(f, "rw")) {
+                    long len = raf.length();
+                    long keep = Math.max(0, TRACE_MAX_CHARS - bytes.length);
+                    if (len > keep) {
+                        raf.seek(len - keep);
+                        byte[] tail = new byte[(int) keep];
+                        raf.readFully(tail);
+                        raf.setLength(0);
+                        raf.seek(0);
+                        raf.write(tail);
+                        len = keep;
+                    }
+                    raf.seek(len);
+                    raf.write(bytes);
+                }
+            } catch (Throwable t) {
+                IdroidLog.w("StartupReport", "cannot append trace: " + phase, t);
+            }
+        }
+    }
 
     private static File file(Context c) {
         return new File(IdroidProcess.filesDir(c), NAME);

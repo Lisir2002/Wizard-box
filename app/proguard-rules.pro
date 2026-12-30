@@ -57,6 +57,9 @@
 # 内置 Apple 实验环境（iDroid）：JNI、ContentProvider、Shizuku 与大量反射按类名/方法名绑定，整模块保留
 -keep class com.wizard.wmb.idroid.** { *; }
 -dontwarn com.wizard.wmb.idroid.**
+# libidroidpanel.so 的 JNI 导出符号固定为 Java_dev_idroid_panel_*，必须保留原始包名/类名/方法名。
+-keep class dev.idroid.panel.** { *; }
+-dontwarn dev.idroid.panel.**
 -keep class moe.shizuku.** { *; }
 -keep class rikka.shizuku.** { *; }
 -keep class rikka.sui.** { *; }

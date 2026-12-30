@@ -16,6 +16,7 @@ import com.wizard.wmb.data.WorkspaceRepository
 import com.wizard.wmb.log.CrashHandler
 import com.wizard.wmb.log.Diagnostics
 import com.wizard.wmb.log.LogLevel
+import com.wizard.wmb.apple.IDroidBridge
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.net.PersistentCookieJar
 import com.wizard.wmb.net.PortalClient
@@ -82,6 +83,7 @@ class WizardApp : Application() {
         if (appleProcess) {
             runCatching { installAppleLogBridge() }
                 .onFailure { WizardLogger.w("AppleEnv", "iDroid 日志桥接安装失败", it) }
+            runCatching { IDroidBridge.traceStartup(this, "idroid-attach") }
         }
     }
 
@@ -138,12 +140,15 @@ class WizardApp : Application() {
         // 这些进程只初始化 Apple 实验环境：绝不创建 AppContainer、不自动启动 QEMU/Linux 虚拟机、
         // 不初始化 VPN/ADB/对话数据库，避免与 MagicBox 主进程的虚拟机进程树发生任何耦合。
         if (appleProcess) {
+            runCatching { IDroidBridge.traceStartup(this, "idroid-onCreate-begin") }
             try {
                 val cls = Class.forName("com.wizard.wmb.idroid.IdroidProcess")
                 cls.getMethod("onCreate", Application::class.java).invoke(null, this)
                 appleRuntimeReady = true
                 WizardLogger.i("AppleEnv", "Apple 环境进程初始化完成 process=$processNameValue")
+                runCatching { IDroidBridge.traceStartup(this, "idroid-onCreate-ok") }
             } catch (error: Throwable) {
+                runCatching { IDroidBridge.traceStartup(this, "idroid-onCreate-fail: ${error.javaClass.name}: ${error.message}") }
                 WizardLogger.f("AppleEnv", "Apple 环境进程初始化失败", error)
                 throw RuntimeException("Apple 环境进程初始化失败", error)
             }

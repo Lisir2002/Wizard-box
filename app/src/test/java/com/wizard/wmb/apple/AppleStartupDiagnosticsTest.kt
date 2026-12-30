@@ -84,4 +84,47 @@ class AppleStartupDiagnosticsTest {
         assertTrue(store.contains("startup-report.txt"))
         assertTrue(store.contains("INFO \$tag [native]"))
     }
+
+    @Test
+    fun 重命名后的原生库仍通过原始JNI类名绑定() {
+        val anchor = source("idroid/src/main/java/dev/idroid/panel/DisplayLink.java")
+        assertTrue(anchor.contains("package dev.idroid.panel;"))
+        assertTrue(anchor.contains("class DisplayLink"))
+        assertTrue(anchor.contains("native void setSurface"))
+        assertTrue(anchor.contains("native void setPanel"))
+        assertTrue(anchor.contains("native long frameCount"))
+        assertTrue(anchor.contains("native boolean commitNativeTx"))
+        assertTrue(anchor.contains("onFrameSize"))
+        assertTrue(anchor.contains("applyWithColor"))
+        val avc = source("idroid/src/main/java/dev/idroid/panel/AvcProtocol.java")
+        assertTrue(avc.contains("native boolean packNative"))
+        val cam = source("idroid/src/main/java/dev/idroid/panel/CameraYuv.java")
+        assertTrue(cam.contains("native boolean sameBytes"))
+        val frames = source("idroid/src/main/java/dev/idroid/panel/VideoFrames.java")
+        assertTrue(frames.contains("native ByteBuffer map"))
+        assertTrue(frames.contains("native boolean reduce"))
+        val display = source("idroid/src/main/java/com/wizard/wmb/idroid/DisplayLink.java")
+        assertFalse(display.contains("private static native void setSurface"))
+        assertTrue(display.contains("dev.idroid.panel.DisplayLink.setSurface"))
+        val proguard = source("app/proguard-rules.pro")
+        assertTrue(proguard.contains("-keep class dev.idroid.panel.** { *; }"))
+    }
+
+    @Test
+    fun 内核启动前失败的链路与崩溃现场也能在页面看到() {
+        val report = source("idroid/src/main/java/com/wizard/wmb/idroid/StartupReport.java")
+        assertTrue(report.contains("startup-trace.txt"))
+        assertTrue(report.contains("static void trace(Context c, String phase)"))
+        val main = source("idroid/src/main/java/com/wizard/wmb/idroid/MainActivity.java")
+        assertTrue(main.contains("StartupReport.trace(this, \"main-onCreate\")"))
+        val setup = source("idroid/src/main/java/com/wizard/wmb/idroid/SetupActivity.java")
+        assertTrue(setup.contains("StartupReport.trace(this, \"setup-onCreate\")"))
+        val app = source("app/src/main/java/com/wizard/wmb/WizardApp.kt")
+        assertTrue(app.contains("IDroidBridge.traceStartup(this, \"idroid-attach\")"))
+        val bridge = source("app/src/main/java/com/wizard/wmb/apple/IDroidBridge.kt")
+        assertTrue(bridge.contains("fun traceStartup"))
+        assertTrue(bridge.contains("crash-apple-"))
+        assertTrue(bridge.contains("startup-trace.txt"))
+        assertTrue(bridge.contains("launch-request"))
+    }
 }

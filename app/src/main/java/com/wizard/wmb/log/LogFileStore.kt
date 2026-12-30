@@ -106,6 +106,7 @@ class LogFileStore(private val context: Context, private val processPrefix: Stri
             "ikernel.log" to 90,
             "gpu-host.log" to 45,
             "startup-report.txt" to 90,
+            "startup-trace.txt" to 60,
         )
         for ((name, limit) in parts) {
             val file = File(apple, name)

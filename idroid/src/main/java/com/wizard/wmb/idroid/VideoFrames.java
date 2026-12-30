@@ -47,9 +47,17 @@ final class VideoFrames implements Closeable {
         luma = w * h * (stream.tenBit && !stream.aerial ? 2 : 1);
     }
 
-    private static native ByteBuffer map(int fd, int length);
-    private static native void unmap(ByteBuffer data);
-    static native boolean reduce(ByteBuffer dst, ByteBuffer y, ByteBuffer u, ByteBuffer v, int width, int height);
+    private static ByteBuffer map(int fd, int length) {
+        return dev.idroid.panel.VideoFrames.map(fd, length);
+    }
+
+    private static void unmap(ByteBuffer data) {
+        dev.idroid.panel.VideoFrames.unmap(data);
+    }
+
+    static boolean reduce(ByteBuffer dst, ByteBuffer y, ByteBuffer u, ByteBuffer v, int width, int height) {
+        return dev.idroid.panel.VideoFrames.reduce(dst, y, u, v, width, height);
+    }
 
     @Override public void close() {
         if (mapped != null) {

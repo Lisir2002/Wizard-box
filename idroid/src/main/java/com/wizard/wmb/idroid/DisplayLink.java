@@ -14,7 +14,7 @@ import android.view.SurfaceView;
  * has none of it (no library, Android before 10), nothing here does anything and the panel
  * shows the frames the panel link brings.
  */
-final class DisplayLink {
+public final class DisplayLink {
     // The native display presents one panel. A previous Activity can destroy its surface
     // after the replacement has attached (for example after installing an update).
     private static volatile PanelView owner;
@@ -114,19 +114,19 @@ final class DisplayLink {
      * Called from the link's thread when the pictures' size is new (its first, or another);
      * the panel lays out again by it. The main thread's, where there is one to post to.
      */
-    private static void onFrameSize() {
+    public static void onFrameSize() {
         PanelView view = owner;
         if (view != null) view.post(view::layoutByFrameSize);
     }
 
     /** Called when the layer's first frame transaction completes on SurfaceFlinger. */
-    private static void onLayerShown() {
+    public static void onLayerShown() {
         PanelView view = owner;
         if (view != null) view.post(view::onLayerShown);
     }
 
     /** Called when GPU display-colour ownership changes on the active layer (API 29-33 fallback). */
-    private static void onColorApplied() {
+    public static void onColorApplied() {
         PanelView view = owner;
         if (view != null) view.post(view::syncColorTransform);
     }
@@ -136,13 +136,15 @@ final class DisplayLink {
      * matrix changes so parent SurfaceControl colour/corner-radius changes commit atomically with
      * the incoming GPU buffer or visibility transaction.
      */
-    private static boolean applyWithColor(float[] baked, long nativeCtx) {
+    public static boolean applyWithColor(float[] baked, long nativeCtx) {
         PanelView view = owner;
         if (view == null) return false;
         return view.applyWithColor(baked, nativeCtx);
     }
 
-    static native boolean commitNativeTx(long nativeCtx, SurfaceControl.Transaction tx);
+    static boolean commitNativeTx(long nativeCtx, SurfaceControl.Transaction tx) {
+        return dev.idroid.panel.DisplayLink.commitNativeTx(nativeCtx, tx);
+    }
 
     /** How many pictures a second the layer gets at most: what it asks the screen to refresh at. */
     static synchronized void frameRate(PanelView view, float hz) {
@@ -155,7 +157,9 @@ final class DisplayLink {
         onPress(ScrollPacing.retouchPeriodNanos(guestHz, d == null ? 0 : d.getRefreshRate()));
     }
 
-    private static native void onPress(long periodNanos);
+    private static void onPress(long periodNanos) {
+        dev.idroid.panel.DisplayLink.onPress(periodNanos);
+    }
 
     /** Renewed as the finger moves. Only wait for a commit when the two clocks match. */
     static synchronized void drag(PanelView view, int guestHz) {
@@ -174,32 +178,58 @@ final class DisplayLink {
         setPacing(period, 1_250_000_000L, false);
     }
 
-    private static native void setPacing(long periodNanos, long durationNanos, boolean drag);
+    private static void setPacing(long periodNanos, long durationNanos, boolean drag) {
+        dev.idroid.panel.DisplayLink.setPacing(periodNanos, durationNanos, drag);
+    }
 
-    private static native void setSurface(Surface surface, SurfaceControl parent, boolean companion);
+    private static void setSurface(Surface surface, SurfaceControl parent, boolean companion) {
+        dev.idroid.panel.DisplayLink.setSurface(surface, parent, companion);
+    }
 
-    private static native void setFrameRate(float hz);
+    private static void setFrameRate(float hz) {
+        dev.idroid.panel.DisplayLink.setFrameRate(hz);
+    }
 
-    private static native void setAlpha(float alpha);
+    private static void setAlpha(float alpha) {
+        dev.idroid.panel.DisplayLink.setAlpha(alpha);
+    }
 
-    private static native long frameCount();
+    private static long frameCount() {
+        return dev.idroid.panel.DisplayLink.frameCount();
+    }
 
-    private static native long frameSizeNative();
+    private static long frameSizeNative() {
+        return dev.idroid.panel.DisplayLink.frameSizeNative();
+    }
 
-    private static native boolean onScreenNative();
+    private static boolean onScreenNative() {
+        return dev.idroid.panel.DisplayLink.onScreenNative();
+    }
 
-    private static native float[] bakedColorNative();
+    private static float[] bakedColorNative() {
+        return dev.idroid.panel.DisplayLink.bakedColorNative();
+    }
 
-    private static native boolean listeningNative(String path);
+    private static boolean listeningNative(String path) {
+        return dev.idroid.panel.DisplayLink.listeningNative(path);
+    }
 
-    private static native void setPanel(int left, int top, int width, int height, int quarterTurns, boolean on);
+    private static void setPanel(int left, int top, int width, int height, int quarterTurns, boolean on) {
+        dev.idroid.panel.DisplayLink.setPanel(left, top, width, height, quarterTurns, on);
+    }
 
-    private static native void setCursorImage(int width, int height, byte[] rgba);
+    private static void setCursorImage(int width, int height, byte[] rgba) {
+        dev.idroid.panel.DisplayLink.setCursorImage(width, height, rgba);
+    }
 
-    private static native void setCursorPos(
-            int x, int y, int w, int h, int panelW, int panelH, boolean visible);
+    private static void setCursorPos(
+            int x, int y, int w, int h, int panelW, int panelH, boolean visible) {
+        dev.idroid.panel.DisplayLink.setCursorPos(x, y, w, h, panelW, panelH, visible);
+    }
 
-    private static native void setDisplayRefreshRate(int displayId, float modeHz, float liveHz, boolean capped);
+    private static void setDisplayRefreshRate(int displayId, float modeHz, float liveHz, boolean capped) {
+        dev.idroid.panel.DisplayLink.setDisplayRefreshRate(displayId, modeHz, liveHz, capped);
+    }
 
     private DisplayLink() {}
 }

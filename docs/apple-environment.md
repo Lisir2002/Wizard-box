@@ -102,3 +102,9 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
   避免 iDroid 关闭面板、切换设备或启动向导时把 MagicBox 主任务一起移除而直接回到桌面。
 - **启动阶段静默退出处理**：若 `ikernel` 在尚未进入 iOS 主屏前以 halt 状态结束，`MainActivity` 不再关闭任务，
   而是在面板内显示失败原因，同时主进程 Apple 页面读取 `startup-report.txt` 给出完整诊断。
+
+## 启动阶段原生 JNI 绑定与兜底诊断
+
+- `libidroidpanel.so` 导出固定 JNI 符号 `Java_dev_idroid_panel_DisplayLink_*`、`Java_dev_idroid_panel_AvcProtocol_packNative`、`Java_dev_idroid_panel_CameraYuv_sameBytes`、`Java_dev_idroid_panel_VideoFrames_*`，类名和包名不能随源码迁移到 `com.wizard.wmb.idroid` 后直接改名。
+- 业务实现保留在 `com.wizard.wmb.idroid`，由 `dev.idroid.panel` 下的 `DisplayLink`、`AvcProtocol`、`CameraYuv`、`VideoFrames` 作为 JNI 符号锚点；DisplayLink 的原生回调（`onFrameSize`、`onLayerShown`、`onColorApplied`、`applyWithColor`）由锚点类转发回业务类，R8 必须保留 `dev.idroid.panel.**`。
+- 启动链路追踪写入 `files/apple/startup-trace.txt`：主进程记录 `launch-request` / `launch-issued`，`:idroid` 记录 `idroid-attach`、`idroid-onCreate-*`、`main-onCreate`、`main-onResume`、`boot-thread-requested`。Apple 页“最近启动诊断”按崩溃快照 → 启动链路 → 启动报告 → Apple 进程日志尾部合并展示，因此即便崩溃发生在 `Kernel.boot` 之前也会留下可复制现场。

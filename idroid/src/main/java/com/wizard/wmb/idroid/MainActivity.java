@@ -411,14 +411,17 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         IdroidLog.i("MainActivity", "onCreate");
+        StartupReport.trace(this, "main-onCreate");
         pinAttemptedThisVisit = savedInstanceState != null && savedInstanceState.getBoolean("pin_attempted");
         if (WatchActivity.companion && (!WatchActivity.available(this) || Setup.needed(this))) {
+            StartupReport.trace(this, "main-watch-unavailable");
             finish();
             return;
         }
         visible = self;
         if (!Device.current(this).wifiBridge()) WifiLink.stop();
         if (Setup.needed(this)) {  // a device not set up yet: the guide first
+            StartupReport.trace(this, "main-setup-needed");
             WifiLink.stop();
             startActivity(new android.content.Intent(this, SetupActivity.class));
             finish();
@@ -578,6 +581,7 @@ public class MainActivity extends Activity {
         else pendingQuickActions = savedInstanceState.getBoolean("pending_quick_actions", false);
         UpdateCheck.onLaunch(this);  // a newer release on GitHub: offered in a dialog
         if (savedInstanceState == null) maybeWarnBatteryOptimization();
+        StartupReport.trace(this, "main-onCreate-done");
     }
 
     private Dialogs.Modal batteryDialog;
@@ -1527,6 +1531,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        StartupReport.trace(this, "main-onResume");
         if (!isFinishing() && (AppLanguage.needsRefresh(this)
                 || appliedThemeMode != ThemePrefs.mode(this))) {
             if (pendingQuickActions) {
@@ -1676,6 +1681,7 @@ public class MainActivity extends Activity {
             getSystemService(android.hardware.input.InputManager.class).registerInputDeviceListener(inputDevices, volumeHandler);
             inputDevicesChanged();
         }
+        StartupReport.trace(this, "boot-thread-requested");
         new Thread(() -> {  // (it looks for a running system at its panel socket first)
             if (Kernel.ended()) Kernel.awaitPhantomKill(Kernel.generation(), 1500);
             if (!defaultPasswordAnswered(app, startLink, generation)) return;

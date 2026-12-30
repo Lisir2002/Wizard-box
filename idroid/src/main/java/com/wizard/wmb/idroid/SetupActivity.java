@@ -79,6 +79,7 @@ public final class SetupActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         IdroidLog.i("SetupActivity", "onCreate");
+        StartupReport.trace(this, "setup-onCreate");
         ui = new Ui(this);
         WHITE = ui.textPrimary;
         GREY = ui.textSecondary;

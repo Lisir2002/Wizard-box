@@ -53,7 +53,9 @@ final class CameraYuv {
 
     // On ART, DirectByteBuffer.equals can make two JNI calls per chroma byte.
     // Check the same span in one call, including non-aliasing views and padding.
-    private static native boolean sameBytes(ByteBuffer a, int first, ByteBuffer b, int second, int length);
+    private static boolean sameBytes(ByteBuffer a, int first, ByteBuffer b, int second, int length) {
+        return dev.idroid.panel.CameraYuv.sameBytes(a, first, b, second, length);
+    }
 
     // A stride and a few samples cannot distinguish NV12 from separate planes
     // with flat regions. Check every byte used in place of V, without moving

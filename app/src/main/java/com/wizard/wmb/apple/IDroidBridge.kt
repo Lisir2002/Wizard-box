@@ -90,11 +90,18 @@ object IDroidBridge {
     }
 
     private fun startInternal(context: Context, className: String): Boolean = runCatching {
+        traceStartup(context, "launch-request class=$className running=${isGuestRunning()}")
+        if (className == "MainActivity") {
+            // 旧报告会让“本次没有写出报告”与“上次失败”混淆；新一次启动只保留链路追踪。
+            runCatching { File(appleRoot(context), "startup-report.txt").delete() }
+        }
         val intent = Intent().setClassName(context.packageName, "com.wizard.wmb.idroid.$className")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
+        traceStartup(context, "launch-issued class=$className")
         true
-    }.getOrDefault(false)
+    }.onFailure { traceStartup(context, "launch-failed class=$className: ${it.javaClass.name}: ${it.message}") }
+        .getOrDefault(false)
 
     private fun startControl(context: Context, action: String): Boolean = runCatching {
         val intent = Intent().setClassName(context.packageName, PROCESS_SERVICE).setAction(action)
@@ -122,10 +129,71 @@ object IDroidBridge {
     }
 
     /** 最近一次 Apple 启动诊断（由 :idroid 进程写入 files/apple/startup-report.txt）。 */
+    private const val TRACE_NAME = "startup-trace.txt"
+    private const val TRACE_MAX_CHARS = 16000
+
+    /** 启动链路里程碑：主进程与 :idroid 进程共用同一份追加文件，任何一步退出都能留下现场。 */
+    fun traceStartup(context: Context, phase: String) {
+        runCatching {
+            val root = appleRoot(context)
+            if (!root.exists()) root.mkdirs()
+            val file = File(root, TRACE_NAME)
+            val line = "${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())}" +
+                " pid=${runCatching { android.os.Process.myPid() }.getOrDefault(-1)}" +
+                " tid=${Thread.currentThread().name} $phase\n"
+            val bytes = line.toByteArray(Charsets.UTF_8)
+            java.io.RandomAccessFile(file, "rw").use { raf ->
+                var len = raf.length()
+                val keep = (TRACE_MAX_CHARS - bytes.size).coerceAtLeast(0).toLong()
+                if (len > keep) {
+                    raf.seek(len - keep)
+                    val tail = ByteArray(keep.toInt())
+                    raf.readFully(tail)
+                    raf.setLength(0)
+                    raf.seek(0)
+                    raf.write(tail)
+                    len = keep
+                }
+                raf.seek(len)
+                raf.write(bytes)
+            }
+        }
+    }
+
+    private fun tailText(file: File, maxChars: Int): String = runCatching {
+        if (!file.isFile) return@runCatching ""
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            val len = raf.length()
+            val n = minOf(len, maxChars.toLong()).toInt()
+            val buf = ByteArray(n)
+            raf.seek(len - n)
+            raf.readFully(buf)
+            String(buf, Charsets.UTF_8).trim()
+        }
+    }.getOrDefault("")
+
+    private fun newestLog(context: Context, prefix: String): File? = runCatching {
+        File(context.filesDir, "logs").listFiles()
+            ?.filter { it.isFile && it.name.startsWith(prefix) && it.name.endsWith(".log") }
+            ?.maxByOrNull { it.lastModified() }
+    }.getOrNull()
+
+    /**
+     * 最近一次启动的全部现场：崩溃快照、启动链路、启动报告、Apple 进程日志。
+     * 即使失败发生在 Kernel.boot 之前，也没有 startup-report.txt，页面仍会显示链路与崩溃记录。
+     */
     fun lastBootReport(context: Context): String? = runCatching {
-        val file = File(appleRoot(context), "startup-report.txt")
-        if (!file.isFile) return@runCatching null
-        file.readText().trim().take(LAST_REPORT_CHARS).ifEmpty { null }
+        val root = appleRoot(context)
+        val crash = newestLog(context, "crash-apple-")?.let { tailText(it, 5000) }.orEmpty()
+        val trace = tailText(File(root, TRACE_NAME), 4000)
+        val report = tailText(File(root, "startup-report.txt"), LAST_REPORT_CHARS)
+        val processLog = newestLog(context, "apple-")?.let { tailText(it, 3000) }.orEmpty()
+        val out = StringBuilder()
+        if (crash.isNotEmpty()) out.append("--- 崩溃快照 ---\n").append(crash).append("\n\n")
+        if (trace.isNotEmpty()) out.append("--- 启动链路 ---\n").append(trace).append("\n\n")
+        if (report.isNotEmpty()) out.append("--- 启动报告 ---\n").append(report).append("\n\n")
+        if (processLog.isNotEmpty()) out.append("--- Apple 进程日志尾部 ---\n").append(processLog).append('\n')
+        out.toString().trim().take(LAST_REPORT_CHARS).ifEmpty { null }
     }.getOrNull()
 
     /** iDroid 数据目录大小（files/apple）；由调用方放到 IO 线程执行。 */
