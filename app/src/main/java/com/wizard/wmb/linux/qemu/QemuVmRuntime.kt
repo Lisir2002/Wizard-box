@@ -898,6 +898,17 @@ class QemuVmRuntime(
         return qmp.resume().onSuccess { backgroundPaused = false }.isSuccess
     }
 
+    /**
+     * Apple 实验环境进入前台时暂停 QEMU vCPU，让 :idroid 独占 CPU/GPU 调度与前台 cpuset；
+     * 有活跃会话时不打断（避免冻结正在运行的任务），不停止 QEMU、不丢进程状态。
+     */
+    suspend fun suspendForAppleSession(): Boolean {
+        if (_state.value !is RuntimeState.Ready) return false
+        if (backgroundPaused) return true
+        if (hasActiveSessions()) return false
+        return qmp.pause().onSuccess { backgroundPaused = true }.isSuccess
+    }
+
     /** 宿主低内存时把 balloon 吹到较低目标；真正回收由 guest 气球驱动完成。 */
     suspend fun reclaimMemoryForPressure(targetMb: Long): Boolean {
         if (_state.value !is RuntimeState.Ready) return false

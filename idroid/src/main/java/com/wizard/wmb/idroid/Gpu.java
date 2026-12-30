@@ -1020,6 +1020,10 @@ final class Gpu {
                     && (peak == 0 || m.getRefreshRate() <= peak + 1))
                 allowed = Math.max(allowed, m.getRefreshRate());
         if (allowed == 0) allowed = peak == 0 ? active : Math.min(active, peak);
+        // Vendor per-app policies can advertise 144/165 Hz modes and peak_refresh_rate
+        // while keeping this app capped at 120 Hz; match the active mode unless it is
+        // already above 120 Hz, without letting an idle 60 Hz mode clamp 120 Hz panels.
+        if (allowed > 121f) allowed = Math.min(allowed, Math.max(120f, active));
         return allowed;
     }
 

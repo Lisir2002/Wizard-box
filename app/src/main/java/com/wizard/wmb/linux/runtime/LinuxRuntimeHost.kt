@@ -117,6 +117,9 @@ class LinuxRuntimeHost(context: Context) {
     private var keepAliveServiceStarted = false
     private var wakeLockRefreshJob: Job? = null
     @Volatile private var pausedForScreen = false
+    @Volatile private var pausedForApple = false
+    @Volatile private var appleSessionActive = false
+    @Volatile private var applePriorityJob: Job? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -877,8 +880,54 @@ class LinuxRuntimeHost(context: Context) {
         if (!selfCheckBusy.get()) _selfCheck.value = VmSelfCheckState.Idle
     }
 
+    /**
+     * Apple 实验环境（:idroid）进入前台前调用：让出 2 vCPU/内存给 iOS 环境。
+     * 虚拟机已就绪时通过 QMP 暂停 vCPU 并把 balloon 收到 768 MiB；正在启动时最多等待
+     * 20 秒，就绪后立即暂停，避免 QEMU 启动过程与 iOS 首屏争抢 CPU。
+     */
+    fun onAppleEnvironmentForeground() {
+        appleSessionActive = true
+        if (applePriorityJob?.isActive == true) return
+        applePriorityJob = scope.launch {
+            val deadline = System.currentTimeMillis() + 20_000L
+            while (appleSessionActive && qemu.state.value !is RuntimeState.Ready
+                && System.currentTimeMillis() < deadline
+            ) {
+                delay(400)
+            }
+            if (!appleSessionActive || qemu.state.value !is RuntimeState.Ready) return@launch
+            val paused = runCatching { qemu.suspendForAppleSession() }.getOrDefault(false)
+            if (paused && qemu.isBackgroundPaused()) {
+                pausedForApple = true
+                runCatching { qemu.reclaimMemoryForPressure(768L) }
+                syncBackgroundKeepAlive()
+                WizardLogger.i("LinuxRuntimeHost", "Apple 环境前台：QMP 暂停 QEMU vCPU 并回收虚拟机内存")
+            }
+        }
+    }
+
+    /** MagicBox 回到前台（离开 Apple 环境）后恢复被 Apple 优先级暂停的 QEMU 虚拟机。 */
+    fun onAppleEnvironmentLeft() {
+        appleSessionActive = false
+        applePriorityJob?.cancel()
+        applePriorityJob = null
+        if (!pausedForApple) return
+        scope.launch {
+            val resumed = runCatching { withTimeout(5_000) { qemu.resumeFromBackground() } }
+                .getOrDefault(false)
+            pausedForApple = false
+            if (resumed) {
+                runCatching { qemu.restoreMemoryBalloon() }
+                WizardLogger.i("LinuxRuntimeHost", "MagicBox 回到前台：QMP 恢复 QEMU vCPU 与内存")
+            } else {
+                WizardLogger.w("LinuxRuntimeHost", "MagicBox 回到前台但恢复虚拟机超时，等待下一次交互重试")
+            }
+            syncBackgroundKeepAlive()
+        }
+    }
+
     private suspend fun prepareVmForActivity() {
-        if (qemu.isBackgroundPaused()) {
+        if (qemu.isBackgroundPaused() && !pausedForApple) {
             val resumed = runCatching { withTimeout(5_000) { qemu.resumeFromBackground() } }.getOrDefault(false)
             if (resumed) {
                 pausedForScreen = false
@@ -886,10 +935,11 @@ class LinuxRuntimeHost(context: Context) {
                 WizardLogger.i("LinuxRuntimeHost", "虚拟机已在交互前从息屏暂停恢复")
             }
         }
-        runCatching { qemu.restoreMemoryBalloon() }
+        if (!pausedForApple) runCatching { qemu.restoreMemoryBalloon() }
     }
 
     private fun handleScreenOff() {
+        if (pausedForApple) return
         val state = qemu.state.value
         if (state !is RuntimeState.Ready || pausedForScreen) return
         if (qemu.hasActiveSessions()) {
@@ -912,6 +962,7 @@ class LinuxRuntimeHost(context: Context) {
     }
 
     private fun handleScreenOn() {
+        if (pausedForApple) return
         if (!pausedForScreen && !qemu.isBackgroundPaused()) {
             syncBackgroundKeepAlive()
             return
@@ -933,7 +984,7 @@ class LinuxRuntimeHost(context: Context) {
      */
     fun syncBackgroundKeepAlive() {
         val active = when (val state = qemu.state.value) {
-            is RuntimeState.Preparing, is RuntimeState.Booting, is RuntimeState.Ready, is RuntimeState.Degraded -> !pausedForScreen
+            is RuntimeState.Preparing, is RuntimeState.Booting, is RuntimeState.Ready, is RuntimeState.Degraded -> !pausedForScreen && !pausedForApple
             is RuntimeState.Stopping, is RuntimeState.Stopped, is RuntimeState.Error, is RuntimeState.NotInstalled -> false
         }
         synchronized(keepAliveLock) {

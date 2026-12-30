@@ -256,7 +256,11 @@ private fun MainScaffold(
         // 也必须能安全读取并释放，否则会在覆盖页打开时直接崩溃。
         CompositionLocalProvider(LocalBarChrome provides barChrome) {
             if (idroidOpen) {
-                IDroidScreen(onBack = { idroidOpen = false })
+                IDroidScreen(
+                    onBack = { idroidOpen = false },
+                    onAppleForeground = { repo.linuxRuntime.onAppleEnvironmentForeground() },
+                    onAppleLeft = { repo.linuxRuntime.onAppleEnvironmentLeft() },
+                )
             } else if (usageOpen) {
                 SubscriptionScreen(repo = repo, onBack = { usageOpen = false })
             } else if (routingOpen) {

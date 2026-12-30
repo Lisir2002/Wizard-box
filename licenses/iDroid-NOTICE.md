@@ -17,10 +17,16 @@
 
 ## 预编译组件来源
 
-`src/main/jniLibs/arm64-v8a/*.so`、`src/main/assets/*` 与 `libs/*.jar` 取自 tiann/iDroid v0.14.0 官方
+`src/main/jniLibs/arm64-v8a/*.so`、`src/main/assets/*` 与 `libs/*.jar` 取自 tiann/iDroid 官方
 Release APK / 源码树中对应的预编译产物与运行库（Android 端壳、ikernel、fwprep、GPU host、Metal bundle、
-daemon、音频/相机/手柄插件等）。当前构建环境没有 macOS/Xcode，因此第一版复用这些 GPL 兼容的上游预编译
-组件；其对应源码见上游 v0.14.0 标签，后续可在 macOS 环境从源码完整重建。
+daemon、音频/相机/手柄插件等）。其中 `libfwprep.so`、`libgpuhost.so`、`libhook_impl.so`、`libikernel.so`、
+`libreims_vgpu_compile.so`、`libreims_vgpu.so`、`libvulkan_freedreno.so`、`libvulkan_panfrost.so`
+更新自官方预发布包 `iDroid beta 0.14.0-33-g62705f51`（commit `62705f51829114c9cfebbfad99109f5650e58e4e`），
+包含 Liquid Glass/背景模糊黑块修复（#5842 fetch-tail occupancy）、FramePace CPU/GPU deadline 分离、
+固定优先级线程保留 QoS（#5850）、Mali r44p1 compute pipeline 与 PanVK 内存池等上游性能修复；其余预编译组件
+与 Java 端 194 个源文件仍基于 v0.14.0（commit `80bc3041164a58d7b3b6eb9b5d65a943c41d2015`）。当前构建环境
+没有 macOS/Xcode，因此复用这些 GPL 兼容的上游预编译组件；其对应源码见上述上游提交，后续可在 macOS 环境
+从源码完整重建。
 
 ## 许可证
 

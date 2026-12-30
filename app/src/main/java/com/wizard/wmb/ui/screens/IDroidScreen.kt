@@ -72,7 +72,11 @@ import kotlinx.coroutines.delay
  * 固件与运行数据固定在 files/apple，与 MagicBox 的 QEMU/Alpine 虚拟机进程树完全分离。
  */
 @Composable
-internal fun IDroidScreen(onBack: () -> Unit) {
+internal fun IDroidScreen(
+    onBack: () -> Unit,
+    onAppleForeground: () -> Unit = {},
+    onAppleLeft: () -> Unit = {},
+) {
     val context = LocalContext.current
     val t = LocalTokens.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -95,7 +99,10 @@ internal fun IDroidScreen(onBack: () -> Unit) {
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refresh()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onAppleLeft()
+                refresh()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -136,10 +143,20 @@ internal fun IDroidScreen(onBack: () -> Unit) {
     }
 
     fun primaryAction() {
-        hint = when {
-            state.running -> if (IDroidBridge.launch(context)) null else "无法回到 Apple 环境"
-            state.firmwareInstalled -> if (IDroidBridge.launch(context)) null else "无法启动 Apple 环境"
-            else -> if (IDroidBridge.launchSetup(context)) null else "无法打开内置配置向导"
+        val launched = when {
+            state.running -> IDroidBridge.launch(context)
+            state.firmwareInstalled -> IDroidBridge.launch(context)
+            else -> IDroidBridge.launchSetup(context)
+        }
+        if (launched) {
+            onAppleForeground()
+            hint = null
+        } else {
+            hint = when {
+                state.running -> "无法回到 Apple 环境"
+                state.firmwareInstalled -> "无法启动 Apple 环境"
+                else -> "无法打开内置配置向导"
+            }
         }
     }
 
@@ -205,10 +222,20 @@ internal fun IDroidScreen(onBack: () -> Unit) {
                     if (!busy) refresh()
                 },
                 onSettings = {
-                    hint = if (IDroidBridge.launchSettings(context)) null else "无法打开环境设置"
+                    if (IDroidBridge.launchSettings(context)) {
+                        onAppleForeground()
+                        hint = null
+                    } else {
+                        hint = "无法打开环境设置"
+                    }
                 },
                 onSetup = {
-                    hint = if (IDroidBridge.launchSetup(context)) null else "无法打开配置向导"
+                    if (IDroidBridge.launchSetup(context)) {
+                        onAppleForeground()
+                        hint = null
+                    } else {
+                        hint = "无法打开配置向导"
+                    }
                 },
                 onDelete = { confirmDelete = true },
                 hint = hint,

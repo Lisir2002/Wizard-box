@@ -77,6 +77,22 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
   首次真机下载固件与启动 iOS 需要在目标设备上实际验证。
 
 
+## 性能协调与显示修复（2026-12-30）
+
+- **原生运行库升级**：`libreims_vgpu.so`、`libikernel.so`、`libgpuhost.so`、`libvulkan_panfrost.so`、`libvulkan_freedreno.so`、
+  `libfwprep.so`、`libhook_impl.so`、`libreims_vgpu_compile.so` 更新到上游官方预发布包 `beta 0.14.0-33-g62705f51`：
+  - 合入 #5842：修复 `metal2vulkan` 在无 `nullDescriptor` GPU 上 `samples_beside()` 的 fetch-tail occupancy 采样黑块，
+    解决 Mali 系统驱动下 iOS 设置页、App 资源库、控制中心 Liquid Glass/背景模糊被渲染成黑色的问题（无需切 PanVK 牺牲性能）。
+  - 合入 FramePace CPU/GPU deadline 分离、固定优先级线程保留 QoS（#5850）、Mali r44p1 compute pipelines、
+    PanVK 内存池与延迟 `tess_heap`、最多两个 swap 等待显示等性能/内存优化。
+- **高刷新率上限**：`Gpu.allowedRate` 同步上游 #5644 修复，厂商把本应用限制在 120 Hz 时不再被 144/165 Hz 面板
+  模式带高，降低 GPU 填充率与发热；`AUTO` 驱动与显示质量继续走 iDroid 按设备档位的自动策略。
+- **MagicBox 与 Apple 环境互斥让出资源**：`IDroidScreen` 在启动/进入 Apple Activity 前调用
+  `LinuxRuntimeHost.onAppleEnvironmentForeground()`：QEMU 已就绪且没有活跃会话时通过 QMP 暂停 2 vCPU、把 balloon 收到 768 MiB
+  并释放虚拟机 WakeLock/保活前台服务；虚拟机仍在启动时最多等待 20 秒，就绪后立即暂停。返回 MagicBox（`ON_RESUME`）
+  调用 `onAppleEnvironmentLeft()` 恢复 vCPU 与内存，避免 QEMU 后台启动/常驻抢走 `:idroid` 的 CPU/GPU 与内存带宽。
+  息屏暂停逻辑与 Apple 暂停互不覆盖：Apple 让出期间不因屏幕点亮而误恢复虚拟机。
+
 ## 日志与崩溃诊断
 
 - **全进程接入**：`WizardApp.attachBaseContext` 在 `Application.onCreate` 与任何 Provider / Activity 之前初始化 `WizardLogger`
