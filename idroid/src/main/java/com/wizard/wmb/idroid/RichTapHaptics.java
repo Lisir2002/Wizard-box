@@ -7,8 +7,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationAttributes;
-import android.util.Log;
-
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
 import java.lang.reflect.Constructor;
@@ -62,7 +60,7 @@ final class RichTapHaptics extends Haptics {
         start = p.getMethod("start", int.class, int.class, int.class);
         stop = p.getMethod("stop");
         attributes = attributesOf(p);
-        guard = new RichTapWorker(workerOf(p), e -> Log.w(TAG, "RichTap worker call", e));
+        guard = new RichTapWorker(workerOf(p), e -> IdroidLog.w(TAG, "RichTap worker call", e));
     }
 
     /** MiHaptic's HapticPlayer sends start and stop from one static executor of its own. */
@@ -76,7 +74,7 @@ final class RichTapHaptics extends Haptics {
                 return (ExecutorService) f.get(null);
             }
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Log.w(TAG, "RichTap worker", e);
+            IdroidLog.w(TAG, "RichTap worker", e);
         }
         return null;
     }
@@ -91,7 +89,7 @@ final class RichTapHaptics extends Haptics {
                 return f;
             }
         } catch (RuntimeException e) {
-            Log.w(TAG, "RichTap attributes", e);
+            IdroidLog.w(TAG, "RichTap attributes", e);
         }
         return null;
     }
@@ -149,7 +147,7 @@ final class RichTapHaptics extends Haptics {
             // next vibration (measured on a Xiaomi 17 Ultra: up to 101 s).
             handler.postDelayed(tapEnd, TAP_MS);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Log.w(TAG, "RichTap tap", e);
+            IdroidLog.w(TAG, "RichTap tap", e);
             failed = true;
             stopTap();
             super.tap(strength, hz);
@@ -174,7 +172,7 @@ final class RichTapHaptics extends Haptics {
         try {
             guard.drain();
         } catch (InterruptedException | ExecutionException e) {
-            Log.w(TAG, "RichTap stop wait", e);
+            IdroidLog.w(TAG, "RichTap stop wait", e);
         }
     }
 
@@ -193,7 +191,7 @@ final class RichTapHaptics extends Haptics {
             guard.arm();
             stop.invoke(tapPlayer);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Log.w(TAG, "RichTap stop tap", e);
+            IdroidLog.w(TAG, "RichTap stop tap", e);
             failed = true;
         } finally {
             tapPlayer = null;

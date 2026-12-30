@@ -485,7 +485,7 @@ enum Device {
             if (d == PHONE) Files.deleteIfExists(choice(c).toPath());
             else Files.write(choice(c).toPath(), d.model.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            android.util.Log.w("iDroid", "cannot keep the choice of device", e);
+            IdroidLog.w("iDroid", "cannot keep the choice of device", e);
             return;
         }
         current = d;

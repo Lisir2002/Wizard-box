@@ -5,8 +5,6 @@ package com.wizard.wmb.idroid;
 import android.app.Service;
 import android.content.Intent;
 import android.os.IBinder;
-import android.util.Log;
-
 /**
  * 运行在 :idroid 进程内的控制服务：由 MagicBox 主进程的独立页面发来停止/删除指令，
  * 实际调用 iDroid 自身的 Kernel.shutdownAll() / Kernel.deleteSystem()，
@@ -21,10 +19,13 @@ public class IdroidControlService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         final String action = intent == null ? null : intent.getAction();
         final int id = startId;
+        IdroidLog.i(TAG, "onStartCommand action=" + action + " startId=" + id);
         new Thread(() -> {
             try {
                 if (ACTION_STOP.equals(action)) {
+                    IdroidLog.i(TAG, "stop: shutdownAll begin");
                     Kernel.shutdownAll(getApplicationContext());
+                    IdroidLog.i(TAG, "stop: shutdownAll done; finishing :idroid process");
                     // 让 shutdownAll 的收尾完成后再结束 :idroid 进程，回收全部内存。
                     android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
                     main.postDelayed(() -> {
@@ -35,17 +36,18 @@ public class IdroidControlService extends Service {
                 }
                 if (ACTION_DELETE.equals(action)) {
                     if (DownloadService.running()) {
-                        Log.w(TAG, "delete refused: firmware download/install is running");
+                        IdroidLog.w(TAG, "delete refused: firmware download/install is running");
                     } else if (Installer.busy()) {
-                        Log.w(TAG, "delete refused: installer is busy");
+                        IdroidLog.w(TAG, "delete refused: installer is busy");
                     } else {
+                        IdroidLog.i(TAG, "delete: begin");
                         boolean moved = Kernel.deleteSystem(getApplicationContext(), Device.current(getApplicationContext()));
                         if (moved) Kernel.finishDeleting(getApplicationContext());
-                        Log.i(TAG, "delete system moved=" + moved);
+                        IdroidLog.i(TAG, "delete system moved=" + moved);
                     }
                 }
             } catch (Throwable t) {
-                Log.w(TAG, "control action failed: " + action, t);
+                IdroidLog.w(TAG, "control action failed: " + action, t);
             } finally {
                 if (!ACTION_STOP.equals(action)) stopSelf(id);
             }

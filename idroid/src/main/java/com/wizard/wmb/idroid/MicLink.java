@@ -16,7 +16,6 @@ import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
 import android.system.StructStat;
-import android.util.Log;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -64,7 +63,7 @@ final class MicLink {
                 Os.mkfifo(new File(home, name).getPath(), 0600);
             } catch (ErrnoException e) {
                 if (e.errno != OsConstants.EEXIST) {
-                    Log.w("MicLink", "FIFO unavailable", e);
+                    IdroidLog.w("MicLink", "FIFO unavailable", e);
                     removePipes(home);
                     return;
                 }
@@ -84,7 +83,7 @@ final class MicLink {
                 StructStat st = Os.lstat(path);
                 if (OsConstants.S_ISFIFO(st.st_mode) && st.st_uid == Os.getuid()) Os.remove(path);
             } catch (ErrnoException e) {
-                if (e.errno != OsConstants.ENOENT) Log.w("MicLink", "Cannot remove microphone FIFO", e);
+                if (e.errno != OsConstants.ENOENT) IdroidLog.w("MicLink", "Cannot remove microphone FIFO", e);
             }
         }
     }
@@ -177,7 +176,7 @@ final class MicLink {
                     break;
                 } catch (Exception e) {
                     if (worker != current || !available(panel)) break;
-                    Log.w("MicLink", "Input unavailable, waiting for fresh demand: "
+                    IdroidLog.w("MicLink", "Input unavailable, waiting for fresh demand: "
                             + e.getClass().getSimpleName());
                 }
                 try { Thread.sleep(1000); } catch (InterruptedException e) { break; }
@@ -198,7 +197,7 @@ final class MicLink {
             echo = AcousticEchoCanceler.create(recorder.getAudioSessionId());
             if (echo != null && echo.setEnabled(true) == AudioEffect.SUCCESS) return echo;
         } catch (RuntimeException e) {
-            Log.w("MicLink", "Echo canceller unavailable", e);
+            IdroidLog.w("MicLink", "Echo canceller unavailable", e);
         }
         if (echo != null) echo.release();
         return null;

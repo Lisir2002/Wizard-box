@@ -14,7 +14,6 @@ import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.DocumentsContract.Root;
 import android.provider.DocumentsProvider;
-import android.util.Log;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
@@ -455,7 +454,7 @@ public final class IosFiles extends DocumentsProvider {
     /** Readable and writable by everyone, as iOS's own files there: the umask makes it this user's alone. */
     static void shared(File f) {
         if (!f.setReadable(true, false) || !f.setWritable(true, false))
-            Log.w(TAG, "cannot share " + f);
+            IdroidLog.w(TAG, "cannot share " + f);
         if (f.isDirectory()) f.setExecutable(true, false);
     }
 

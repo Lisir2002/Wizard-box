@@ -11,8 +11,6 @@ import java.util.UUID;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import android.system.OsConstants;
-import android.util.Log;
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -164,10 +162,10 @@ final class FirmwareInstall {
             if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
             status.done = total();
             status.phase = Phase.DONE;
-            Log.i(TAG, "firmware installed");
+            IdroidLog.i(TAG, "firmware installed");
             return true;
         } catch (IOException | InterruptedException | RuntimeException e) {
-            Log.e(TAG, "firmware install failed (files/fwprep.log)", e);
+            IdroidLog.e(TAG, "firmware install failed (files/fwprep.log)", e);
             String message = stopped ? null : integrityError(device, lastError);
             status.error = message != null ? message : context.getString(R.string.install_failed, e.getMessage());
             status.phase = stopped ? Phase.IDLE : Phase.FAILED;

@@ -12,8 +12,6 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructStat;
-import android.util.Log;
-
 import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;
@@ -110,7 +108,7 @@ final class AerialDecoder implements Closeable {
             decoder = null;
             return ready;
         } catch (IOException | RuntimeException unsupported) {
-            Log.w("iDroidVideo", "Aerial unavailable: " + unsupported);
+            IdroidLog.w("iDroidVideo", "Aerial unavailable: " + unsupported);
             return null;
         } finally {
             if (source != null) source.release();

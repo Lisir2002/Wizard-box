@@ -11,8 +11,6 @@ import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.util.Log;
-
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
@@ -92,7 +90,7 @@ final class VideoEncoderLink {
         try {
             infos = new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos();
         } catch (RuntimeException e) {
-            Log.w(TAG, "Hardware " + mime + " unavailable", e);
+            IdroidLog.w(TAG, "Hardware " + mime + " unavailable", e);
             return;
         }
         byte[] pixels = null;
@@ -152,10 +150,10 @@ final class VideoEncoderLink {
                 } catch (IOException | RuntimeException e) {
                     if (!retry) {
                         if (e instanceof IOException) throw (IOException) e;
-                        Log.w(TAG, "Hardware " + mime + " failed", e);
+                        IdroidLog.w(TAG, "Hardware " + mime + " failed", e);
                         return;
                     }
-                    Log.w(TAG, "Hardware " + entry.getName() + " unavailable", e);
+                    IdroidLog.w(TAG, "Hardware " + entry.getName() + " unavailable", e);
                 } finally {
                     if (codec != null) codec.release();
                 }
@@ -197,11 +195,11 @@ final class VideoEncoderLink {
                 try {
                     if (isHardware(entry, mime, NV12)) return true;
                 } catch (RuntimeException e) {
-                    Log.w(TAG, "Hardware " + entry.getName() + " unavailable", e);
+                    IdroidLog.w(TAG, "Hardware " + entry.getName() + " unavailable", e);
                 }
             }
         } catch (RuntimeException e) {
-            Log.w(TAG, "Hardware " + mime + " unavailable", e);
+            IdroidLog.w(TAG, "Hardware " + mime + " unavailable", e);
         }
         return false;
     }
@@ -243,11 +241,11 @@ final class VideoEncoderLink {
         // CameraLink bounds the handshake. A paused session can be idle for longer.
         socket.setSoTimeout(0);
         if (carplay) {
-            Log.i(TAG, codec.getName() + " ready " + width + "x" + height
+            IdroidLog.i(TAG, codec.getName() + " ready " + width + "x" + height
                     + " @" + rate + "fps " + (targetBits / 1000) + "kbps "
                     + (cbr ? "CBR" : "default") + " BT709");
         } else {
-            Log.i(TAG, codec.getName() + " ready " + width + "x" + height + " @" + rate + "fps");
+            IdroidLog.i(TAG, codec.getName() + " ready " + width + "x" + height + " @" + rate + "fps");
         }
         // Let the next input reach MediaCodec while the previous frame is encoding.
         Thread writer = new Thread(() -> drain(socket, out, startMs), "video-encoder");
@@ -316,18 +314,18 @@ final class VideoEncoderLink {
         } catch (InterruptedException done) {
             Thread.currentThread().interrupt();
         } catch (IOException | RuntimeException e) {
-            Log.w(TAG, "Output failed", e);
+            IdroidLog.w(TAG, "Output failed", e);
             try { socket.shutdownInput(); } catch (IOException ignored) {}
         } finally {
             if (carplay) {
                 long elapsedMs = Math.max(1L, SystemClock.elapsedRealtime() - startMs);
                 String avgFps = String.format(Locale.US, "%.1f", frames * 1000.0 / elapsedMs);
                 long avgKbps = (totalBytes * 8L) / elapsedMs;
-                Log.i(TAG, codec.getName() + " encoded " + frames + " frames ("
+                IdroidLog.i(TAG, codec.getName() + " encoded " + frames + " frames ("
                         + (elapsedMs / 1000L) + "s avgFps=" + avgFps
                         + " avgKbps=" + avgKbps + " idr=" + idrFrames + ")");
             } else {
-                Log.i(TAG, codec.getName() + " encoded " + frames + " frames");
+                IdroidLog.i(TAG, codec.getName() + " encoded " + frames + " frames");
             }
         }
     }

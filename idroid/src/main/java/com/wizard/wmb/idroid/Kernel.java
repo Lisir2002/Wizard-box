@@ -6,8 +6,6 @@ import android.content.Context;
 import android.os.Build;
 import android.system.ErrnoException;
 import android.system.Os;
-import android.util.Log;
-
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -92,6 +90,7 @@ final class Kernel {
 
     /** Boots iOS unless it is running already (from this or an earlier app process). */
     static synchronized State boot(Context c) {
+        IdroidLog.i("Kernel", "boot requested shuttingDown=" + shuttingDown + " companion=" + WatchActivity.companion);
         if (shuttingDown || displayFailure() != null) return State.FAILED;
         if (WatchActivity.companion) {
             return WatchActivity.locked(c, () -> {
@@ -286,7 +285,7 @@ final class Kernel {
         if (device == Device.VISION && !GuestFiles.prepareVision(c, root)) {
             visionPrepFailed = true;
             synchronized (boot) { boot.failed = true; }
-            Log.e(TAG, "visionOS preparation failed (see " + home + "/fwprep-{job,registry}.log)");
+            IdroidLog.e(TAG, "visionOS preparation failed (see " + home + "/fwprep-{job,registry}.log)");
             return State.FAILED;
         }
         if (safe && device != Device.VISION) {
@@ -313,7 +312,7 @@ final class Kernel {
             try {
                 DaemonClient.adoptLegacyBootstrap(root);
             } catch (IOException | java.nio.file.DirectoryIteratorException e) {
-                Log.w(TAG, "Cannot register the existing Irisin installation", e);
+                IdroidLog.w(TAG, "Cannot register the existing Irisin installation", e);
             }
         }
         boolean tweaks = packages
@@ -337,7 +336,7 @@ final class Kernel {
             // exit to report: nothing was started.
             synchronized (boot) { boot.failed = true; }
             gpuRequired = true;
-            Log.e(TAG, "GPU host unavailable for " + device.system + " (see " + new File(home, "gpu-host.log") + ")");
+            IdroidLog.e(TAG, "GPU host unavailable for " + device.system + " (see " + new File(home, "gpu-host.log") + ")");
             return State.FAILED;
         }
         cmd.addAll(gpu);
@@ -354,7 +353,7 @@ final class Kernel {
             if (previous != scale) {
                 if (PhoneDisplay.refreshScale(root, previous, scale))
                     prefs.edit().putInt("boot-scale", scale).commit();
-                else Log.w(TAG, "could not refresh MobileGestalt scale");
+                else IdroidLog.w(TAG, "could not refresh MobileGestalt scale");
             }
             if (display != null && !PhoneDisplay.overrides(extra)) {
                 cmd.add("--phone-display");
@@ -397,9 +396,9 @@ final class Kernel {
             try {
                 File discarded = IconCache.prepare(home, cmd);
                 if (discarded != null && !FirmwareInstall.deleteTree(discarded))
-                    Log.w(TAG, "Cannot remove old icon cache " + discarded);
+                    IdroidLog.w(TAG, "Cannot remove old icon cache " + discarded);
             } catch (IOException e) {
-                Log.w(TAG, "Cannot rebuild icons", e);
+                IdroidLog.w(TAG, "Cannot rebuild icons", e);
                 repair = false;
             }
         }
@@ -461,11 +460,11 @@ final class Kernel {
                 boot.serviceGpu = gpu.contains("--gpu-only");
             }
             if (repair && !panelPrefs.edit().remove(repairKey).commit())
-                Log.w(TAG, "Cannot clear icon rebuild request");
+                IdroidLog.w(TAG, "Cannot clear icon rebuild request");
             ExitReport.watch(c, process);
             activeMacPanelSpec = macPanelSpec;
             saveMacPanelSpec(c, macPanelSpec);
-            Log.i(TAG, "booted: " + ikernel);
+            IdroidLog.i(TAG, "booted: " + ikernel);
             BatteryLink.poke();
             TorchLink.poke();
             if (device.wifiBridge()) {
@@ -514,7 +513,7 @@ final class Kernel {
     private static State launchFailed(Context c, BootStats boot, String reason, Exception e) {
         synchronized (boot) { boot.failed = true; }
         ExitReport.save(c, 0, 0, 0);
-        Log.e(TAG, reason, e);
+        IdroidLog.e(TAG, reason, e);
         return State.FAILED;
     }
 
@@ -540,7 +539,7 @@ final class Kernel {
         try {
             java.nio.file.Files.write(f.toPath(), (alarms ? "alarms\n" : "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
-            Log.w(TAG, "Cannot record the native clock boot", e);
+            IdroidLog.w(TAG, "Cannot record the native clock boot", e);
         }
     }
 
@@ -550,7 +549,7 @@ final class Kernel {
             String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
             NativeStopwatch.start(c, s.trim().equals("alarms"));
         } catch (IOException e) {
-            Log.w(TAG, "Cannot read the native clock boot", e);
+            IdroidLog.w(TAG, "Cannot read the native clock boot", e);
         }
     }
 
@@ -606,7 +605,7 @@ final class Kernel {
             // Nothing of launchd's: the last failure in the log, and said to be just that.
             return recent == null ? null : shorten("last log: " + recent);
         } catch (IOException e) {
-            Log.w(TAG, "cannot read the end of " + log, e);
+            IdroidLog.w(TAG, "cannot read the end of " + log, e);
         }
         return null;
     }
@@ -628,7 +627,7 @@ final class Kernel {
             for (String line; (line = r.readLine()) != null; )
                 if (!line.trim().isEmpty()) args.add(line.trim());
         } catch (IOException e) {
-            Log.w(TAG, "cannot read " + f, e);
+            IdroidLog.w(TAG, "cannot read " + f, e);
         }
         return args;
     }
@@ -800,7 +799,7 @@ final class Kernel {
             if (!f.exists()) continue;
             File to = new File(trash, d.model + "-" + name + "-" + System.nanoTime());
             if (!f.renameTo(to)) {
-                Log.w(TAG, "cannot move " + f + " aside");
+                IdroidLog.w(TAG, "cannot move " + f + " aside");
                 moved = false;
             } else if ((d == Device.PHONE || d == Device.WATCH) && name.equals("root")) {
                 c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
@@ -935,7 +934,7 @@ final class Kernel {
         try (java.io.FileWriter w = new java.io.FileWriter(f)) {
             w.write(spec + "\n");
         } catch (IOException e) {
-            Log.w(TAG, "cannot keep macOS panel geometry", e);
+            IdroidLog.w(TAG, "cannot keep macOS panel geometry", e);
         }
     }
 
@@ -1057,7 +1056,7 @@ final class Kernel {
         Device device = Device.current(app);
         boolean restart = displayRecovery.computeIfAbsent(device, d -> new BootWait.DisplayRecovery())
                 .restart(android.os.SystemClock.elapsedRealtime());
-        Log.e(TAG, "GPU host exited with status " + status + (restart ? ", restarting" : ", stopping"));
+        IdroidLog.e(TAG, "GPU host exited with status " + status + (restart ? ", restarting" : ", stopping"));
         LogShare.saveTail(home(app), "gpu-host.log", LogShare.LOST_GPU);
         boolean ran = stats != null && stats.wasShown();
         // A background restart cannot count on an Activity to start the
@@ -1123,13 +1122,13 @@ final class Kernel {
                     if (phantom) Setup.clearPhantomAdb(c);
                 }
             }
-            Log.w(TAG, "ikernel ended unexpectedly: status=" + status
+            IdroidLog.w(TAG, "ikernel ended unexpectedly: status=" + status
                     + ", surviving=" + surviving
                     + ", phantom=" + Setup.phantomSummary(limit)
                     + (phantom ? " (suspected Android phantom process limit)" : ""));
             return phantom;
         }
-        Log.w(TAG, "ikernel ended unexpectedly: status=" + status);
+        IdroidLog.w(TAG, "ikernel ended unexpectedly: status=" + status);
         return false;
     }
 
@@ -1164,7 +1163,7 @@ final class Kernel {
             return true;
         }
         boolean restart = end == End.RESTART;
-        Log.i(TAG, "iOS ended itself: " + (restart ? "restart" : "shut down"));
+        IdroidLog.i(TAG, "iOS ended itself: " + (restart ? "restart" : "shut down"));
         shutdown(app);
         if (restart) awaitPanelGone(app);  // both boots below look for a running system first
         EndListener listener = onEnd;
@@ -1186,7 +1185,7 @@ final class Kernel {
         EndListener listener = onEnd;
         if (listener != null) listener.onFailure(ran, phantom, why);
         if (child == null) {
-            Log.w(TAG, "iOS, booted by an earlier app process, ended unexpectedly");
+            IdroidLog.w(TAG, "iOS, booted by an earlier app process, ended unexpectedly");
             synchronized (bootLock) { ++generation; }
             powerOff(app, false);
             awaitPanelGone(app);  // with no handle, boot would take what still answers for iOS
@@ -1448,7 +1447,7 @@ final class Kernel {
         try {
             writeLineAtomic(stamp, want);
         } catch (IOException e) {
-            Log.w(TAG, "cannot record applied serial", e);
+            IdroidLog.w(TAG, "cannot record applied serial", e);
         }
     }
 
@@ -1482,7 +1481,7 @@ final class Kernel {
                 deleteGuestRegularFile(g, "Library", "Caches", "com.apple.MobileGestalt.plist");
             }
         } catch (IOException e) {
-            Log.w(TAG, "cannot scan SystemGroup for MobileGestalt cache", e);
+            IdroidLog.w(TAG, "cannot scan SystemGroup for MobileGestalt cache", e);
         }
     }
 
@@ -1508,7 +1507,7 @@ final class Kernel {
             try {
                 Files.deleteIfExists(target);
             } catch (IOException e) {
-                Log.w(TAG, "cannot remove MobileGestalt cache " + target, e);
+                IdroidLog.w(TAG, "cannot remove MobileGestalt cache " + target, e);
             }
         }
     }
@@ -1520,6 +1519,7 @@ final class Kernel {
      * reclaim all of iDroid's memory.
      */
     static synchronized void shutdownAll(Context c) {
+        IdroidLog.i("Kernel", "shutdownAll begin");
         shuttingDown = true;  // watchEnd may already have accepted a restart under bootLock
         synchronized (bootLock) { ++generation; }  // a watcher's end belongs to this boot, not a failure
         shutdown(c);
@@ -1642,7 +1642,7 @@ final class Kernel {
         // used to readlink at nearly every one (AGENTS.md: seconds), so the number says whether
         // the uid check is doing what it is there for. Before the wait below, which is the GPU
         // host's time, not the scan's.
-        Log.i(TAG, "killAll: " + entries.length + " entries, " + mine + " ours, "
+        IdroidLog.i(TAG, "killAll: " + entries.length + " entries, " + mine + " ours, "
                 + (android.os.SystemClock.uptimeMillis() - began) + " ms");
         for (int pid : hosts) {
             try {

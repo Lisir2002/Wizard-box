@@ -19,8 +19,6 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
-import android.util.Log;
-
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.util.HashMap;
@@ -125,7 +123,7 @@ final class BluetoothInquiry extends BroadcastReceiver {
         if (!started) return;
         started = false;
         if (!finished) adapter.cancelDiscovery();
-        Log.i("iDroidBluetooth", "Classic discovery: found=" + broadcasts + " classic=" + classic
+        IdroidLog.i("iDroidBluetooth", "Classic discovery: found=" + broadcasts + " classic=" + classic
                 + " missingRssi=" + missingRssi + " forwarded=" + forwarded);
     }
 

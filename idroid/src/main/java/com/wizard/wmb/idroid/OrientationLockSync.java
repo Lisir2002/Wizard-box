@@ -11,8 +11,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.util.Log;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -293,7 +291,7 @@ final class OrientationLockSync {
             }
             if (send) {
                 boolean ok = Installer.setOrientationLocked(app, device, false);  // its echo is not the lock's
-                Log.i(TAG, "orientation sync preliminary-unlock result=" + ok);
+                IdroidLog.i(TAG, "orientation sync preliminary-unlock result=" + ok);
             }
         }
         if (decision.resyncFirst) {
@@ -338,7 +336,7 @@ final class OrientationLockSync {
     /** Records the inputs and resulting state needed to diagnose startup orientation reports. */
     private void logDecision(String event, OrientationLockSyncState state,
                              OrientationLockSyncState.Decision decision, int guestReport) {
-        Log.i(TAG, "orientation sync event=" + event
+        IdroidLog.i(TAG, "orientation sync event=" + event
                     + " android=" + flag(state.androidLocked() ? 1 : 0)
                     + " guest=" + flag(guestReport)
                     + " effective=" + (state.effectiveLocked() ? "locked" : "unlocked")
@@ -365,7 +363,7 @@ final class OrientationLockSync {
             scheduleReconcileLocked(state);
         }
         boolean ok = Installer.setOrientationLocked(app, device, locked);
-        Log.i(TAG, "orientation sync push=" + flag(locked ? 1 : 0) + " result=" + ok);
+        IdroidLog.i(TAG, "orientation sync push=" + flag(locked ? 1 : 0) + " result=" + ok);
         if (!ok) {
             synchronized (STATE_LOCK) {
                 if (current(seq, state)) {
@@ -427,11 +425,11 @@ final class OrientationLockSync {
         try (FileOutputStream out = new FileOutputStream(part)) {
             out.write((synced + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            Log.w(TAG, "orientation lock record", e);
+            IdroidLog.w(TAG, "orientation lock record", e);
             return false;
         }
         if (part.renameTo(new File(dir, SYNCED_NAME))) return true;
-        Log.w(TAG, "orientation lock record: rename failed");
+        IdroidLog.w(TAG, "orientation lock record: rename failed");
         part.delete();
         return false;
     }

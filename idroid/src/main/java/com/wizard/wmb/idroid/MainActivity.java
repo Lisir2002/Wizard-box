@@ -410,6 +410,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        IdroidLog.i("MainActivity", "onCreate");
         pinAttemptedThisVisit = savedInstanceState != null && savedInstanceState.getBoolean("pin_attempted");
         if (WatchActivity.companion && (!WatchActivity.available(this) || Setup.needed(this))) {
             finish();
@@ -1017,7 +1018,7 @@ public class MainActivity extends Activity {
         try {
             startLockTask();
         } catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
-            android.util.Log.w("iDroid", "auto startLockTask unavailable", e);
+            IdroidLog.w("iDroid", "auto startLockTask unavailable", e);
         }
     }
 
@@ -1033,7 +1034,7 @@ public class MainActivity extends Activity {
         try {
             stopLockTask();
         } catch (IllegalStateException | SecurityException e) {
-            android.util.Log.w("iDroid", "stopLockTask failed", e);
+            IdroidLog.w("iDroid", "stopLockTask failed", e);
         }
     }
 
@@ -1046,7 +1047,7 @@ public class MainActivity extends Activity {
         try {
             startLockTask();
         } catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
-            android.util.Log.w("iDroid", "startLockTask unavailable", e);
+            IdroidLog.w("iDroid", "startLockTask unavailable", e);
             android.widget.Toast.makeText(this, R.string.nav_pin_unavailable,
                     android.widget.Toast.LENGTH_LONG).show();
         }
@@ -1286,7 +1287,7 @@ public class MainActivity extends Activity {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION)
                     .putExtra(WatchActivity.AUTO_FLOAT, true));
         } catch (android.content.ActivityNotFoundException | SecurityException e) {
-            android.util.Log.w("iDroid", "Cannot open companion watch", e);
+            IdroidLog.w("iDroid", "Cannot open companion watch", e);
         }
     }
 
@@ -1344,7 +1345,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT < 31 || !resumed || panel == null || watch || !hasPip(this)
                 || isFinishing() || isDestroyed() || isInPictureInPictureMode()) return;
         try { setPictureInPictureParams(pipParams()); }
-        catch (IllegalStateException | IllegalArgumentException e) { android.util.Log.w("iDroid", "PiP unavailable", e); }
+        catch (IllegalStateException | IllegalArgumentException e) { IdroidLog.w("iDroid", "PiP unavailable", e); }
     }
 
     @android.annotation.TargetApi(29)
@@ -1364,13 +1365,13 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 31 || panel == null || watch || isFinishing()
                 || isInPictureInPictureMode() || !hasPip(this) || !wantsPip()) return;
         try { enterPictureInPictureMode(pipParams()); }
-        catch (IllegalStateException | IllegalArgumentException e) { android.util.Log.w("iDroid", "PiP unavailable", e); }
+        catch (IllegalStateException | IllegalArgumentException e) { IdroidLog.w("iDroid", "PiP unavailable", e); }
     }
 
     private void openCameraLink() {
         if (camera != null) { camera.resume(); return; }
         try { camera = new CameraLink(this); }
-        catch (java.io.IOException e) { android.util.Log.w("iDroidCamera", "Cannot serve camera", e); }
+        catch (java.io.IOException e) { IdroidLog.w("iDroidCamera", "Cannot serve camera", e); }
     }
 
     /** The window's orientation from what the orientation lock is now (any thread). */
@@ -1390,7 +1391,7 @@ public class MainActivity extends Activity {
             int previous = getRequestedOrientation();
             setRequestedOrientation(orientation);
             android.view.Display display = currentDisplay();
-            android.util.Log.i("iDroid", "orientation window requested=" + orientation
+            IdroidLog.i("iDroid", "orientation window requested=" + orientation
                     + " previous=" + previous
                     + " config=" + getResources().getConfiguration().orientation
                     + " displayRotation=" + (display != null ? display.getRotation() : -1));
@@ -2092,6 +2093,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        IdroidLog.i("MainActivity", "onDestroy");
         // A replacement activity owns the guest now: a settling lock or deferred
         // link stop from this one must not lock its guest or retire its link.
         volumeHandler.removeCallbacks(stopLinkWhenLockSettles);

@@ -17,8 +17,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.util.Log;
-
 /**
  * Keeps the app's process, and with it iOS, running while the app is not on the screen: a
  * foreground service with a quiet notification. Without it the system ended the process
@@ -66,7 +64,7 @@ public class BackgroundService extends Service {
         try {
             c.startForegroundService(new Intent(c, WatchActivity.companion ? WatchActivity.KeepAlive.class : BackgroundService.class));
         } catch (RuntimeException e) {  // ForegroundServiceStartNotAllowedException, and the like
-            Log.w("iDroid", "cannot keep iOS running in the background", e);
+            IdroidLog.w("iDroid", "cannot keep iOS running in the background", e);
         }
     }
 
@@ -176,7 +174,7 @@ public class BackgroundService extends Service {
             try {
                 PanelLink.tap(panel, usage);
             } catch (java.io.IOException e) {
-                Log.w("iDroid", "media key " + usage + " did not reach iOS", e);
+                IdroidLog.w("iDroid", "media key " + usage + " did not reach iOS", e);
             }
         }, "media-key").start();
     }

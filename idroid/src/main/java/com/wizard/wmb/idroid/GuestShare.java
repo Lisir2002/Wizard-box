@@ -3,8 +3,6 @@ package com.wizard.wmb.idroid;
 
 import android.content.Context;
 import android.os.FileObserver;
-import android.util.Log;
-
 import java.io.File;
 
 /** The iOS UI publishes a complete file after confirmation and follows its UUID in install-jobs. */
@@ -23,7 +21,7 @@ final class GuestShare {
         if (observer != null) return;
         File dir = store.shares;
         if (!dir.isDirectory() && !dir.mkdirs()) {
-            Log.e("iDroid", "Cannot create guest share directory");
+            IdroidLog.e("iDroid", "Cannot create guest share directory");
             return;
         }
         observer = new FileObserver(dir.getPath(), FileObserver.MOVED_TO) {

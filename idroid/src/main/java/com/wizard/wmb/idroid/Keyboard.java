@@ -539,7 +539,7 @@ final class Keyboard {
         if (s.lights == null) return;
         try { s.lights.close(); }
         catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
-            android.util.Log.w("iDroid", "Cannot release keyboard indicators", e);
+            IdroidLog.w("iDroid", "Cannot release keyboard indicators", e);
         }
         s.lights = null;
         s.controlled = 0;
@@ -547,7 +547,7 @@ final class Keyboard {
 
     private static void reportMismatch(int i, Slot s) {
         if (s.locks >= 0 && ((s.locks ^ s.requested) & ~s.controlled) != 0)
-            android.util.Log.d("iDroid", "Keyboard " + i + " lock indicators: iOS " + s.requested
+            IdroidLog.d("iDroid", "Keyboard " + i + " lock indicators: iOS " + s.requested
                     + ", Android " + s.locks + ", writable " + s.controlled);
     }
 
@@ -560,7 +560,7 @@ final class Keyboard {
         if (Build.VERSION.SDK_INT >= 31) {
             try { s.controlled = setLights(s); }
             catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
-                android.util.Log.w("iDroid", "Keyboard indicators unavailable", e);
+                IdroidLog.w("iDroid", "Keyboard indicators unavailable", e);
                 closeLights(s);
             }
         }

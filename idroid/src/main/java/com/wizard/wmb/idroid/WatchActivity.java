@@ -142,7 +142,7 @@ public final class WatchActivity extends MainActivity {
         try {
             if (enterPictureInPictureMode(params)) return true;
         } catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
-            android.util.Log.w("iDroid", "Watch PiP unavailable", e);
+            IdroidLog.w("iDroid", "Watch PiP unavailable", e);
         }
         android.widget.Toast.makeText(this, R.string.companion_pip_failed, android.widget.Toast.LENGTH_LONG).show();
         return false;

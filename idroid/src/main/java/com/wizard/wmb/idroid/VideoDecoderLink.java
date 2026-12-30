@@ -20,8 +20,6 @@ import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
 import android.system.StructStat;
-import android.util.Log;
-
 import java.io.Closeable;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -82,7 +80,7 @@ final class VideoDecoderLink implements Closeable {
                 if (!marker.createNewFile()) throw new IOException("Stale video decoder marker");
             } catch (IOException e) {
                 link.close();
-                Log.w(TAG, "Cannot record video decoder boot, keeping the guest decoder");
+                IdroidLog.w(TAG, "Cannot record video decoder boot, keeping the guest decoder");
                 return null;
             }
         }
@@ -99,7 +97,7 @@ final class VideoDecoderLink implements Closeable {
             link.start();
             return link;
         } catch (IOException | RuntimeException e) {
-            Log.w(TAG, "Video link unavailable, keeping the guest decoder");
+            IdroidLog.w(TAG, "Video link unavailable, keeping the guest decoder");
             return null;
         }
     }
@@ -165,7 +163,7 @@ final class VideoDecoderLink implements Closeable {
                 }
             }
         } catch (IOException e) {
-            if (!closed) Log.w(TAG, "Video listener stopped");
+            if (!closed) IdroidLog.w(TAG, "Video listener stopped");
         } finally {
             close();
             try { listener.close(); } catch (IOException ignored) {}
@@ -203,7 +201,7 @@ final class VideoDecoderLink implements Closeable {
         } catch (EOFException ignored) {
             // The guest can abandon a session without draining it, e.g. on a seek.
         } catch (IOException | ErrnoException | RuntimeException e) {
-            if (!closed) Log.w(TAG, "Video session ended: " + e);
+            if (!closed) IdroidLog.w(TAG, "Video session ended: " + e);
         } finally {
             finished(socket);
             try { socket.close(); } catch (IOException ignored) {}
@@ -293,7 +291,7 @@ final class VideoDecoderLink implements Closeable {
             }
         }
         if (name != null) return MediaCodec.createByCodecName(name);
-        if (tenBit) Log.w(TAG, "No hardware decoder with advertised P010 output for " + mime);
+        if (tenBit) IdroidLog.w(TAG, "No hardware decoder with advertised P010 output for " + mime);
         throw new IOException("No compatible hardware decoder");
     }
 
@@ -316,7 +314,7 @@ final class VideoDecoderLink implements Closeable {
             return startWithFormat(codec, format, aerial);
         } catch (IllegalArgumentException | IllegalStateException e) {
             if (!isSemiPlanar(format) || reclaimed(e)) throw e;
-            Log.w(TAG, "Retrying decoder with flexible YUV output", e);
+            IdroidLog.w(TAG, "Retrying decoder with flexible YUV output", e);
             codec.reset();
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatYUV420Flexible);
             return startWithFormat(codec, format, aerial);
@@ -340,7 +338,7 @@ final class VideoDecoderLink implements Closeable {
                     value = 0;
                 }
             } catch (IllegalArgumentException | IllegalStateException e) {
-                Log.w(TAG, "Could not query decode order", e);
+                IdroidLog.w(TAG, "Could not query decode order", e);
             }
             if (param != null) {
                 // 仅在解码器明确支持时请求按解码顺序返回，时间戳标签仍交给客体配对。
@@ -353,7 +351,7 @@ final class VideoDecoderLink implements Closeable {
                 } catch (IllegalArgumentException | IllegalStateException e) {
                     if (isSemiPlanar(format) || reclaimed(e)) throw e;
                     if (aerial) return false;
-                    Log.w(TAG, "AVC decode order unavailable, retrying the default configuration", e);
+                    IdroidLog.w(TAG, "AVC decode order unavailable, retrying the default configuration", e);
                     codec.reset();
                 }
             }
@@ -394,7 +392,7 @@ final class VideoDecoderLink implements Closeable {
             String name = stream.vp9 ? "VP9" : stream.av1 ? "AV1"
                     : stream.hevc ? (stream.tenBit ? "HEVC Main10" : "HEVC") : "AVC";
             if (stream.tenBit && Build.VERSION.SDK_INT < 33) {
-                Log.w(TAG, "10-bit video requires P010 support on API 33+");
+                IdroidLog.w(TAG, "10-bit video requires P010 support on API 33+");
                 return;
             }
             MediaFormat format = MediaFormat.createVideoFormat(mime, stream.width, stream.height);
@@ -409,7 +407,7 @@ final class VideoDecoderLink implements Closeable {
                 semiPlanar = stream.aerial ? aerial.semiPlanar : !p010 && isSemiPlanar(format);
                 if (!p010) packer = new CameraYuv(stream.width, stream.height, 0);
                 int layers = stream.aerial ? aerial.configure(stream) : 0;
-                Log.i(TAG, name + " decoder=" + codec.getName() + " output=" + frames.width + "x" + frames.height);
+                IdroidLog.i(TAG, name + " decoder=" + codec.getName() + " output=" + frames.width + "x" + frames.height);
                 out.writeInt(p010 ? 10 : 0);
                 if (stream.aerial) {
                     out.writeInt(layers);
@@ -440,7 +438,7 @@ final class VideoDecoderLink implements Closeable {
             } finally {
                 frames.close();
                 if (!stream.aerial) codec.release();
-                Log.i(TAG, name + " frames=" + delivered + " submitted=" + stream.submitted()
+                IdroidLog.i(TAG, name + " frames=" + delivered + " submitted=" + stream.submitted()
                         + " direct=" + frames.direct);
             }
             // The guest can open the next session as soon as it reads the EOS reply.
@@ -533,7 +531,7 @@ final class VideoDecoderLink implements Closeable {
         private boolean sendOrPack(DataOutputStream out, int tag, Image image) throws IOException, ErrnoException {
             int expected = p010 ? ImageFormat.YCBCR_P010 : ImageFormat.YUV_420_888;
             if (image == null || image.getFormat() != expected) {
-                if (p010) Log.w(TAG, "Decoder did not return readable P010");
+                if (p010) IdroidLog.w(TAG, "Decoder did not return readable P010");
                 throw new IOException("Unexpected decoder image format");
             }
             Rect crop = image.getCropRect();

@@ -106,13 +106,13 @@ final class NativeStopwatch {
                         pair.unconfirmed();
                         throw e;
                     }
-                    android.util.Log.i("iDroid", "Native stopwatch confirmed by "
+                    IdroidLog.i("iDroid", "Native stopwatch confirmed by "
                             + (side == 0 ? "phone" : "watch") + " state=" + reply.state);
                 }
                 Thread.sleep(100);
             }
         } catch (IOException | RuntimeException e) {
-            android.util.Log.d("iDroid", "Native stopwatch disconnected", e);
+            IdroidLog.d("iDroid", "Native stopwatch disconnected", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {

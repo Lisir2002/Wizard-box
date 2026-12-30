@@ -350,6 +350,7 @@ public final class SettingsActivity extends Activity {
     protected void onCreate(Bundle saved) {
         if (ThemePrefs.monet(this)) setTheme(R.style.Theme_Idroid_Monet);
         super.onCreate(saved);
+        IdroidLog.i("SettingsActivity", "onCreate");
         appliedModel = Device.current(this).model;
         WindowBrightness.apply(this);
         ui = new Ui(this);
@@ -3081,7 +3082,7 @@ public final class SettingsActivity extends Activity {
                         try {
                             moved = Installer.between(() -> Kernel.deleteSystem(app, d));
                         } catch (Exception e) {
-                            android.util.Log.e("iDroid", "cannot delete the system of " + d.name, e);
+                            IdroidLog.e("iDroid", "cannot delete the system of " + d.name, e);
                             moved = false;
                         }
                         final boolean all = moved;

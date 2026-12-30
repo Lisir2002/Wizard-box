@@ -14,8 +14,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.util.Log;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -261,7 +259,7 @@ final class LocationLink {
                             best = known;
                     }
                 } catch (SecurityException | IllegalArgumentException e) {
-                    Log.w(TAG, "no location updates from " + p, e);
+                    IdroidLog.w(TAG, "no location updates from " + p, e);
                 }
             }
         }

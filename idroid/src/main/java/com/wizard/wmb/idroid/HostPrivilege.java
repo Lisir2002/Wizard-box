@@ -17,8 +17,6 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.Process;
 import android.os.RemoteException;
-import android.util.Log;
-
 import java.io.File;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -137,7 +135,7 @@ final class HostPrivilege {
                 Shizuku.addBinderDeadListener(BINDER_DEAD);
                 Shizuku.addRequestPermissionResultListener(PERM_RESULT);
             } catch (Throwable t) {
-                Log.w(TAG, "shizuku listener registration failed", t);
+                IdroidLog.w(TAG, "shizuku listener registration failed", t);
             }
         }
     }
@@ -436,7 +434,7 @@ final class HostPrivilege {
                 }
                 p.waitFor();
             } catch (Throwable t) {
-                Log.w(TAG, "Direct Root launch failed", t);
+                IdroidLog.w(TAG, "Direct Root launch failed", t);
             } finally {
                 synchronized (directRootLock) {
                     if (activeLaunchGen == myLaunchGen) {
@@ -527,7 +525,7 @@ final class HostPrivilege {
                         "Landroid/content/pm/IPackageManager",
                         "Landroid/os/ServiceManager");
             } catch (Throwable t) {
-                Log.w(TAG, "HiddenApiBypass failed", t);
+                IdroidLog.w(TAG, "HiddenApiBypass failed", t);
             }
         }
     }

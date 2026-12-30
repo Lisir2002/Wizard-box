@@ -23,8 +23,6 @@ import android.os.Parcel;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.system.Os;
-import android.util.Log;
-
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -231,13 +229,13 @@ public final class PrivilegeRootServer extends Binder {
 
         IBinder clientLife = deliverBinderToApp(authority, userId, token, server);
         if (clientLife == null) {
-            Log.e(TAG, "Direct Root handshake failed; exiting");
+            IdroidLog.e(TAG, "Direct Root handshake failed; exiting");
             System.exit(3);
             return;
         }
         try {
             clientLife.linkToDeath(() -> {
-                Log.i(TAG, "Client app process died; exiting UID-0 server");
+                IdroidLog.i(TAG, "Client app process died; exiting UID-0 server");
                 System.exit(0);
             }, 0);
         } catch (RemoteException e) {
@@ -245,7 +243,7 @@ public final class PrivilegeRootServer extends Binder {
             return;
         }
 
-        Log.i(TAG, "Direct Root server active (uid=" + Os.getuid() + " pid=" + Os.getpid() + ")");
+        IdroidLog.i(TAG, "Direct Root server active (uid=" + Os.getuid() + " pid=" + Os.getpid() + ")");
         Looper.loop();
     }
 
@@ -304,7 +302,7 @@ public final class PrivilegeRootServer extends Binder {
             }
             return reply != null ? reply.getBinder(PrivilegeBinderProvider.KEY_CLIENT_LIFE) : null;
         } catch (Throwable t) {
-            Log.e(TAG, "deliverBinderToApp failed", t);
+            IdroidLog.e(TAG, "deliverBinderToApp failed", t);
             return null;
         } finally {
             try {

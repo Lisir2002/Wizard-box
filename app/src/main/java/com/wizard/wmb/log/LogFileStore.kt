@@ -18,7 +18,7 @@ import java.util.zip.GZIPOutputStream
  * 目录固定写应用内部目录 filesDir/logs（无需任何存储权限），
  * 不落外部存储，避免被其它应用读取。
  */
-class LogFileStore(private val context: Context) {
+class LogFileStore(private val context: Context, private val processPrefix: String = "app") {
 
     private val queue = LinkedBlockingQueue<LogRecord>(2000)
     private val executor = Executors.newSingleThreadExecutor()
@@ -44,14 +44,19 @@ class LogFileStore(private val context: Context) {
      * 同步写盘——崩溃后进程可能立刻被杀，不能排进日志队列（那条线程正被消费循环占着），
      * 也不能再丢给别的异步线程赌调度时机。
      */
-    fun writeCrash(record: LogRecord, deviceInfo: String) {
+    fun writeCrash(record: LogRecord, deviceInfo: String, recentLines: List<String> = emptyList()) {
         val dir = ensureDir() ?: return
-        val file = File(dir, "crash-${CRASH_STAMP.format(Date())}.log")
+        val file = File(dir, "crash-$processPrefix-${CRASH_STAMP.format(Date())}.log")
         runCatching {
             FileOutputStream(file, false).bufferedWriter().use {
                 it.appendLine(deviceInfo)
                 it.appendLine()
                 it.appendLine(record.line())
+                if (recentLines.isNotEmpty()) {
+                    it.appendLine()
+                    it.appendLine("--- 崩溃前最近日志 ---")
+                    recentLines.forEach { line -> it.appendLine(line) }
+                }
             }
         }
     }
@@ -65,7 +70,8 @@ class LogFileStore(private val context: Context) {
     fun tailLines(max: Int): List<String> {
         val dir = ensureDir() ?: return emptyList()
         val files = dir.listFiles()
-            ?.filter { it.isFile && it.name.startsWith("app-") }
+            // 主进程 app-*.log、内置 Apple 环境 apple-*.log / apple-watch-*.log，以及崩溃快照 crash-*.log
+            ?.filter { it.isFile && it.name.endsWith(".log") }
             ?.sortedByDescending { it.lastModified() }
             ?: return emptyList()
         val out = ArrayDeque<String>()
@@ -100,7 +106,7 @@ class LogFileStore(private val context: Context) {
     private fun append(record: LogRecord) {
         val dir = ensureDir() ?: return
         val today = DAY_STAMP.format(Date())
-        val file = File(dir, "app-$today.log")
+        val file = File(dir, "$processPrefix-$today.log")
         if (file.exists() && file.length() > MAX_FILE_BYTES) {
             rotate(file, dir)
         }

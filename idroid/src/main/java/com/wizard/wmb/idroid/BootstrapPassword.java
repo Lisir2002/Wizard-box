@@ -7,7 +7,6 @@ import android.content.DialogInterface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputFilter;
 import android.text.InputType;
-import android.util.Log;
 import android.util.TypedValue;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -85,7 +84,7 @@ final class BootstrapPassword {
                 message = words(takenUp() ? R.string.bootstrap_password_changed
                         : R.string.bootstrap_password_next_start).toString();
             } catch (IOException e) {
-                Log.w("idroid", "bootstrap password", e);
+                IdroidLog.w("idroid", "bootstrap password", e);
                 message = activity.getString(R.string.bootstrap_password_failed, String.valueOf(e.getMessage()));
                 next = kept;
             }
@@ -104,7 +103,7 @@ final class BootstrapPassword {
             try {
                 DaemonClient.forRoot(root).refreshAccounts();
             } catch (IOException e) {
-                Log.w("idroid", "bootstrap accounts", e);
+                IdroidLog.w("idroid", "bootstrap accounts", e);
             }
         }
         return !BootstrapAccounts.pending(root);

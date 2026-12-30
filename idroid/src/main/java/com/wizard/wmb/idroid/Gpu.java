@@ -6,7 +6,6 @@ import android.content.Context;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.provider.Settings;
-import android.util.Log;
 import android.view.Display;
 
 import java.io.File;
@@ -292,7 +291,7 @@ final class Gpu {
                 // It listens once it has its device: a moment where there is one.
                 if (listens(p, log, from, socket)) {
                     Probe probe = a.effectiveProbe(policy.device, policy.appsOnly, log, from);
-                    Log.i(TAG, "the GPU's host is up (" + a.name() + ", " + probe + ")");
+                    IdroidLog.i(TAG, "the GPU's host is up (" + a.name() + ", " + probe + ")");
                     remember(c, home, a, policy.driver, !timedOut);
                     if (beforeOptions != null && !prepDone) {
                         beforeOptions.run();
@@ -305,7 +304,7 @@ final class Gpu {
                                 PosterCache.refresh(root);
                             else PosterCache.refreshEmpty(root);
                         } catch (IOException e) {
-                            Log.w(TAG, "cannot refresh wallpaper thumbnails", e);
+                            IdroidLog.w(TAG, "cannot refresh wallpaper thumbnails", e);
                         }
                     }
                     if (a.probe == Probe.SERVICES)
@@ -317,13 +316,13 @@ final class Gpu {
                 }
                 if (p.isAlive()) timedOut = true;
                 boolean ended = end(p);
-                Log.w(TAG, "the GPU's host did not start with " + a.name());
+                IdroidLog.w(TAG, "the GPU's host did not start with " + a.name());
                 // Avoid starting another host while a driver is still stuck.
                 if (!ended) break;
             }
-            Log.w(TAG, "GPU host did not start (see " + log + ")");
+            IdroidLog.w(TAG, "GPU host did not start (see " + log + ")");
         } catch (IOException | InterruptedException e) {
-            Log.w(TAG, "GPU host startup failed", e);
+            IdroidLog.w(TAG, "GPU host startup failed", e);
         }
         return Launch.NONE;
     }
@@ -419,9 +418,9 @@ final class Gpu {
                 if (!ended) return Probe.FAILED;
                 if (timedOut || !missingCapabilities(log, from)) allRefused = false;
             }
-            Log.w(TAG, "GPU check failed (see " + log + ")");
+            IdroidLog.w(TAG, "GPU check failed (see " + log + ")");
         } catch (IOException | InterruptedException e) {
-            Log.w(TAG, "the GPU's host did not start", e);
+            IdroidLog.w(TAG, "the GPU's host did not start", e);
             return Probe.FAILED;
         }
         return allRefused ? Probe.REFUSED : Probe.FAILED;
@@ -739,7 +738,7 @@ final class Gpu {
         try (OutputStream out = new FileOutputStream(new File(home, DRIVER))) {
             out.write(record.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
-            Log.w(TAG, "cannot record the GPU's driver", e);
+            IdroidLog.w(TAG, "cannot record the GPU's driver", e);
         }
     }
 
@@ -758,7 +757,7 @@ final class Gpu {
         try {
             installed = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime;
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            Log.w(TAG, "no package info", e);
+            IdroidLog.w(TAG, "no package info", e);
         }
         return driverStamp(installed + " " + android.os.Build.FINGERPRINT, mode);
     }
@@ -1040,12 +1039,12 @@ final class Gpu {
         try {
             key = GpuCacheKey.content(host, bundleBin, Build.FINGERPRINT);
         } catch (IOException e) {
-            Log.w(TAG, "cannot verify GPU cache compatibility", e);
+            IdroidLog.w(TAG, "cannot verify GPU cache compatibility", e);
         }
         try {
             updateCaches(dir, marker, prev, fp, key);
         } catch (IOException e) {
-            Log.w(TAG, "GPU cache invalidation incomplete; will retry", e);
+            IdroidLog.w(TAG, "GPU cache invalidation incomplete; will retry", e);
         }
     }
 
@@ -1122,7 +1121,7 @@ final class Gpu {
                 .start();
         if (BootWait.exited(p, 30) && p.exitValue() == 0) return true;
         p.destroy();
-        Log.w(TAG, "cannot make the " + device.system + " Metal bundle (see " + output + ")");
+        IdroidLog.w(TAG, "cannot make the " + device.system + " Metal bundle (see " + output + ")");
         return false;
     }
 

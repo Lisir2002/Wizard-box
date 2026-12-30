@@ -13,8 +13,6 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
-import android.util.Log;
-
 import java.io.Closeable;
 import java.io.File;
 import java.io.FileDescriptor;
@@ -48,7 +46,7 @@ final class HapticLink implements Closeable {
         try {
             return new HapticLink(c, device.home(c), audioLatencyMs);
         } catch (IOException e) {
-            Log.w(TAG, "cannot serve haptics", e);
+            IdroidLog.w(TAG, "cannot serve haptics", e);
             return null;
         }
     }
@@ -107,13 +105,13 @@ final class HapticLink implements Closeable {
                     if (peer.getPeerCredentials().getUid() == android.os.Process.myUid())
                         play(peer.getFileDescriptor());
                 } catch (ErrnoException | IOException e) {  // this connection's: the next may do
-                    Log.w(TAG, "haptic link", e);
+                    IdroidLog.w(TAG, "haptic link", e);
                 } finally {
                     synchronized (this) { current = null; }
                 }
             }
         } catch (IOException e) {
-            if (!closed) Log.w(TAG, "haptic link closed", e);
+            if (!closed) IdroidLog.w(TAG, "haptic link closed", e);
         } finally {
             try { listener.close(); } catch (IOException ignored) { }
             try { bound.close(); } catch (IOException ignored) { }
@@ -182,7 +180,7 @@ final class HapticLink implements Closeable {
                 try {
                     ready = factory.get();
                 } catch (RuntimeException e) {
-                    Log.w(TAG, "cannot initialize haptics", e);
+                    IdroidLog.w(TAG, "cannot initialize haptics", e);
                     return;
                 }
                 synchronized (this) {

@@ -26,7 +26,14 @@ public final class IdroidProcess {
     private IdroidProcess() { }
 
     public static void onCreate(Application app) {
+        try {
+            IdroidLog.i("IdroidProcess", "onCreate files=" + filesDir(app) + " cache=" + cacheDir(app)
+                    + " firmware=" + hasFirmware(app) + " guestRunning=" + isGuestRunning(app));
+        } catch (Throwable t) {
+            IdroidLog.w("IdroidProcess", "onCreate state probe failed", t);
+        }
         HostPrivilege.init(app);
+        IdroidLog.i("IdroidProcess", "onCreate done");
     }
 
     /** 与 iDroid 原 IdroidApp 相同的应用级语言包装，但由 MagicBox 的 WizardApp 在 :idroid 进程调用。 */
@@ -155,8 +162,10 @@ public final class IdroidProcess {
             intent.setClassName(c.getPackageName(), className);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             c.startActivity(intent);
+            IdroidLog.i("IdroidProcess", "start " + className);
             return true;
         } catch (Throwable t) {
+            IdroidLog.e("IdroidProcess", "start failed: " + className, t);
             return false;
         }
     }
@@ -173,8 +182,10 @@ public final class IdroidProcess {
         try {
             Intent intent = new Intent(c, IdroidControlService.class).setAction(action);
             c.startService(intent);
+            IdroidLog.i("IdroidProcess", "control action=" + action);
             return true;
         } catch (Throwable t) {
+            IdroidLog.e("IdroidProcess", "control action failed: " + action, t);
             return false;
         }
     }

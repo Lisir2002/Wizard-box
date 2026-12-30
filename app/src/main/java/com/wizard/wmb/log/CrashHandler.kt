@@ -3,6 +3,7 @@ package com.wizard.wmb.log
 import android.content.Context
 import android.os.Build
 import android.os.Looper
+import java.io.File
 import java.lang.Thread.UncaughtExceptionHandler
 
 /**
@@ -17,6 +18,7 @@ object CrashHandler {
             val deviceInfo = buildDeviceInfo(context)
             WizardLogger.f("Crash", "未捕获异常", throwable)
             runCatching {
+                val recent = WizardLogger.snapshot().takeLast(120).map { it.line() }
                 WizardLogger.currentStore()?.writeCrash(
                     LogRecord(
                         timestamp = System.currentTimeMillis(),
@@ -27,6 +29,7 @@ object CrashHandler {
                         throwable = throwable?.stackTraceToString(),
                     ),
                     deviceInfo,
+                    recent,
                 )
             }
             previous?.uncaughtException(thread, throwable)
@@ -35,6 +38,7 @@ object CrashHandler {
 
     private fun buildDeviceInfo(context: Context): String {
         val fields = listOf(
+            "进程: ${currentProcessName()}",
             "应用版本: ${packageVersion(context)}",
             "设备: ${Build.MANUFACTURER} ${Build.MODEL}",
             "系统: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
@@ -42,6 +46,17 @@ object CrashHandler {
             "主线程: ${Looper.getMainLooper().thread === Thread.currentThread()}",
         )
         return fields.joinToString("\n")
+    }
+
+    private fun currentProcessName(): String {
+        runCatching {
+            File("/proc/self/cmdline").readText().substringBefore('\u0000').trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { android.app.Application.getProcessName() }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        return "unknown"
     }
 
     private fun packageVersion(context: Context): String = runCatching {

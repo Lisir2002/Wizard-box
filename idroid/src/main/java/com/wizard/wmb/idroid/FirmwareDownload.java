@@ -3,8 +3,6 @@
 package com.wizard.wmb.idroid;
 
 import android.content.Context;
-import android.util.Log;
-
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.File;
@@ -141,7 +139,7 @@ final class FirmwareDownload {
         try {
             text = new String(readAll(list), StandardCharsets.US_ASCII);
         } catch (IOException e) {
-            Log.w(TAG, "cannot read " + list, e);
+            IdroidLog.w(TAG, "cannot read " + list, e);
             return got;
         }
         // Only lines ended by a newline: one cut short when the app was ended ("1" of "12",
@@ -196,7 +194,7 @@ final class FirmwareDownload {
         boolean deleted = true;
         for (File f : new File[] {part, new File(part.getPath() + ".inflated"), list, new File(list.getPath() + ".new"), file(c, member)}) {
             if (!f.delete() && f.exists()) {
-                Log.w(TAG, "cannot delete " + f);
+                IdroidLog.w(TAG, "cannot delete " + f);
                 deleted = false;
             }
         }
@@ -263,7 +261,7 @@ final class FirmwareDownload {
                 status.phase = Phase.PAUSED;
                 return;
             } catch (Failed e) {
-                Log.e(TAG, "firmware download failed", e);
+                IdroidLog.e(TAG, "firmware download failed", e);
                 status.error = e.getMessage();
                 status.noSpace = e.noSpace;
                 status.phase = Phase.FAILED;
@@ -280,7 +278,7 @@ final class FirmwareDownload {
                     return;
                 }
                 // The network, most likely: again, after a while that grows to half a minute.
-                Log.w(TAG, "firmware download: " + e + "; again in " + wait + " s");
+                IdroidLog.w(TAG, "firmware download: " + e + "; again in " + wait + " s");
                 status.speed = 0;
                 status.phase = Phase.WAITING;
                 for (int s = wait; s > 0 && !stopped; s--) {
@@ -603,7 +601,7 @@ final class FirmwareDownload {
             }
             part.delete();
             list.delete();
-            Log.i(TAG, "firmware: " + m.name + " downloaded");
+            IdroidLog.i(TAG, "firmware: " + m.name + " downloaded");
             return;
         } else if (m.crc != NO_CRC && crc(part) != m.crc) {
             addDone(-part.length());
@@ -613,7 +611,7 @@ final class FirmwareDownload {
         }
         if (!part.renameTo(whole)) throw new Failed("cannot rename " + part, false);
         list.delete();
-        Log.i(TAG, "firmware: " + m.name + " downloaded");
+        IdroidLog.i(TAG, "firmware: " + m.name + " downloaded");
     }
 
     /**
@@ -647,7 +645,7 @@ final class FirmwareDownload {
                                 throw e;
                             } catch (IOException e) {
                                 if (attempt == 3 || failure.get() != null) throw e;
-                                Log.w(TAG, "firmware chunk " + i + " of " + m.name + ": " + e + "; again");
+                                IdroidLog.w(TAG, "firmware chunk " + i + " of " + m.name + ": " + e + "; again");
                                 // The wait ends early when the download stops or another chunk fails.
                                 for (long until = System.nanoTime() + attempt * 1_000_000_000L;
                                      System.nanoTime() < until; ) {

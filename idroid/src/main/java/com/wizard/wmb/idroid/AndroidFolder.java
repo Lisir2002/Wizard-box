@@ -13,7 +13,6 @@ import android.net.LocalSocketAddress;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
-import android.util.Log;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -74,7 +73,7 @@ final class AndroidFolder {
                     return;
                 }
             } catch (SecurityException | IllegalArgumentException e) {
-                Log.i("iDroid", "Shared folder unavailable");
+                IdroidLog.i("iDroid", "Shared folder unavailable");
             }
             a.runOnUiThread(() -> shown.setMessage(a.getString(R.string.folder_failed)));
         }, "Shared folder name").start();
@@ -101,7 +100,7 @@ final class AndroidFolder {
         else new Thread(() -> start(c, device), "Start shared folder").start();
         if (old != null && !p.getAll().containsValue(old)) {
             try { c.getContentResolver().releasePersistableUriPermission(Uri.parse(old), READ); }
-            catch (SecurityException e) { Log.i("iDroid", "Folder permission already revoked"); }
+            catch (SecurityException e) { IdroidLog.i("iDroid", "Folder permission already revoked"); }
         }
     }
 
@@ -112,7 +111,7 @@ final class AndroidFolder {
         try {
             android.system.Os.shutdown(socket.getFileDescriptor(), android.system.OsConstants.SHUT_RDWR);
         } catch (android.system.ErrnoException e) {
-            Log.w("iDroid", "Cannot shut down folder listener", e);
+            IdroidLog.w("iDroid", "Cannot shut down folder listener", e);
         }
     }
 
@@ -139,7 +138,7 @@ final class AndroidFolder {
             server = new LocalServerSocket(socket.getFileDescriptor());
         } catch (IOException e) {
             try { socket.close(); } catch (IOException close) { e.addSuppressed(close); }
-            Log.e("iDroid", "Cannot start Android folder listener", e);
+            IdroidLog.e("iDroid", "Cannot start Android folder listener", e);
             return;
         }
         active.put(device, socket);
@@ -150,16 +149,16 @@ final class AndroidFolder {
                     try {
                         readers.execute(() -> serve(app, device, client));
                     } catch (RejectedExecutionException busy) {
-                        try { client.close(); } catch (IOException e) { Log.w("iDroid", "Closing excess client", e); }
+                        try { client.close(); } catch (IOException e) { IdroidLog.w("iDroid", "Closing excess client", e); }
                     }
                 }
             } catch (IOException e) {
                 synchronized (AndroidFolder.class) {
-                    if (active.remove(device, socket)) Log.e("iDroid", "Android folder listener stopped", e);
+                    if (active.remove(device, socket)) IdroidLog.e("iDroid", "Android folder listener stopped", e);
                 }
             } finally {
-                try { server.close(); } catch (IOException e) { Log.w("iDroid", "Closing folder server", e); }
-                try { socket.close(); } catch (IOException e) { Log.w("iDroid", "Closing folder listener", e); }
+                try { server.close(); } catch (IOException e) { IdroidLog.w("iDroid", "Closing folder server", e); }
+                try { socket.close(); } catch (IOException e) { IdroidLog.w("iDroid", "Closing folder listener", e); }
             }
         }, "Android folder").start();
     }
@@ -192,7 +191,7 @@ final class AndroidFolder {
             }
             out.flush();
         } catch (IOException | JSONException | RuntimeException e) {
-            Log.w("iDroid", "Folder request failed: " + e.getClass().getSimpleName());
+            IdroidLog.w("iDroid", "Folder request failed: " + e.getClass().getSimpleName());
         }
     }
 

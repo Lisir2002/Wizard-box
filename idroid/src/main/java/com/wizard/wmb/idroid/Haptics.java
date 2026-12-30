@@ -8,8 +8,6 @@ import android.os.Build;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.util.Log;
-
 /**
  * Plays iOS's haptic events on this device's motor. A tap is a primitive of its strength where
  * the motor has those (the light one only for a light and sharp tap). Where the motor can vary
@@ -44,7 +42,7 @@ class Haptics implements HapticDetector.Sink {
             if (makers == null) makers = RichTapHaptics.create(c);
             if (makers != null) h = makers;
         }
-        Log.i(TAG, "played by " + h.getClass().getSimpleName());
+        IdroidLog.i(TAG, "played by " + h.getClass().getSimpleName());
         return h;
     }
 
@@ -61,7 +59,7 @@ class Haptics implements HapticDetector.Sink {
         try {
             vibrator.vibrate(e, ATTRIBUTES);
         } catch (RuntimeException x) {
-            Log.w(TAG, "vibrate", x);
+            IdroidLog.w(TAG, "vibrate", x);
         }
     }
 

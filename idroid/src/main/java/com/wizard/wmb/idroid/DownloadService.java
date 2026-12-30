@@ -18,7 +18,6 @@ import android.net.Uri;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.util.Log;
 import android.widget.Toast;
 
 import java.io.IOException;
@@ -51,7 +50,7 @@ public final class DownloadService extends Service {
             if (c.startService(new Intent(c, DownloadService.class).setAction(CLEAN)
                     .putExtra("model", device.model)) != null) return;
         } catch (RuntimeException e) {
-            Log.w("iDroid", "Could not request unfinished install cleanup", e);
+            IdroidLog.w("iDroid", "Could not request unfinished install cleanup", e);
         }
         cleanupRequestedUntil = 0;
         Toast.makeText(c, R.string.staging_failed, Toast.LENGTH_LONG).show();
@@ -116,7 +115,7 @@ public final class DownloadService extends Service {
         } catch (RuntimeException e) {
             // Refused all the same: rather than the app ending, the work goes on as a plain
             // service, so best with iDroid open.
-            Log.w("iDroid", "firmware download: not let into the foreground", e);
+            IdroidLog.w("iDroid", "firmware download: not let into the foreground", e);
         }
         if (running != null) return START_NOT_STICKY;
         final FirmwareDownload d = new FirmwareDownload(this);
@@ -185,7 +184,7 @@ public final class DownloadService extends Service {
                 FirmwareStaging.clear(device.home(this));
                 return R.string.staging_cleared;
             } catch (IOException | RuntimeException e) {
-                Log.w("iDroid", "Could not clean unfinished install", e);
+                IdroidLog.w("iDroid", "Could not clean unfinished install", e);
                 return R.string.staging_failed;
             }
         }

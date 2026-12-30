@@ -22,8 +22,6 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructStat;
-import android.util.Log;
-
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileDescriptor;
@@ -99,7 +97,7 @@ final class CarPlay {
             }
             if (!multicastLock.isHeld()) multicastLock.acquire();
         } catch (RuntimeException failure) {
-            Log.w(TAG, "Unable to acquire CarPlay multicast lock");
+            IdroidLog.w(TAG, "Unable to acquire CarPlay multicast lock");
         }
     }
 
@@ -310,9 +308,9 @@ final class CarPlay {
             req.pending = null;
             try {
                 owner.cm.requestNetwork(pending, req, owner.main, 45000);
-                Log.i(TAG, "Requested head unit Wi-Fi");
+                IdroidLog.i(TAG, "Requested head unit Wi-Fi");
             } catch (RuntimeException failure) {
-                Log.w(TAG, "Unable to request head unit Wi-Fi");
+                IdroidLog.w(TAG, "Unable to request head unit Wi-Fi");
                 owner.release(req);
             }
         });
@@ -414,7 +412,7 @@ final class CarPlay {
             WifiLink.refresh();
         } catch (RuntimeException | IOException failure) {
             // Framework exception messages can contain the network specifier.
-            Log.w(TAG, "Unable to request head unit Wi-Fi");
+            IdroidLog.w(TAG, "Unable to request head unit Wi-Fi");
             if (next != null) {
                 release(next);
             } else if (retryStep > 0 && handoff != null && old != null && old.handoff == handoff) {
@@ -588,7 +586,7 @@ final class CarPlay {
                 lastReadySsid = ssid;
                 lastReadyHidden = hidden;
                 acquireMulticastLock();
-                if (link == null) Log.i(TAG, "Head unit network ready");
+                if (link == null) IdroidLog.i(TAG, "Head unit network ready");
                 link = new Link(network, caps, props, ssid, resolvedPeer, session);
             } else {
                 link = null;

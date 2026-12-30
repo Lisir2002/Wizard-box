@@ -3,8 +3,6 @@
 package com.wizard.wmb.idroid;
 
 import android.content.Context;
-import android.util.Log;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -103,7 +101,7 @@ final class GuestFiles {
         int videoEncoders = device == Device.PHONE
                 ? copyCached(c, "assets/airplay/", new File(root, "System/Library/VideoEncoders")) : 0;
         if (CarPlay.enabled(c) && videoEncoders == 0) {
-            Log.w(TAG, "CarPlay disabled for this boot: the display encoder could not be installed");
+            IdroidLog.w(TAG, "CarPlay disabled for this boot: the display encoder could not be installed");
             CarPlay.stop();
         }
         copyCached(c, "assets/gamepad/", new File(root, "System/Library/HIDPlugins/ServiceFilters"));
@@ -114,7 +112,7 @@ final class GuestFiles {
                 device == Device.PHONE ? (islandFill ? "yes" : "no") : null,
                 device == Device.PHONE ? (lockScreen ? "yes" : "no") : null);
         if (!jobsReady && CarPlay.enabled(c)) {
-            Log.w(TAG, "CarPlay disabled for this boot: the guest services could not be prepared");
+            IdroidLog.w(TAG, "CarPlay disabled for this boot: the guest services could not be prepared");
             CarPlay.stop();
         }
         shallowFramebuffer(root);
@@ -213,7 +211,7 @@ final class GuestFiles {
                 return;
             }
             if (task.thread.isAlive()) {
-                Log.i(TAG, "App cryptex download continuing in background for next boot");
+                IdroidLog.i(TAG, "App cryptex download continuing in background for next boot");
                 return;
             }
             if (!stagedDmg.isFile()) return;
@@ -233,29 +231,29 @@ final class GuestFiles {
             if (!BootWait.exited(p, 60)) {
                 p.destroyForcibly();
                 BootWait.exited(p, 5);
-                Log.w(TAG, "App cryptex extraction timed out");
+                IdroidLog.w(TAG, "App cryptex extraction timed out");
                 return;
             }
             if (p.exitValue() != 0 || !new File(staging, sentinel).isFile()) {
-                Log.w(TAG, "App cryptex extraction failed (files/fwprep-cryptex.log)");
+                IdroidLog.w(TAG, "App cryptex extraction failed (files/fwprep-cryptex.log)");
                 if (fromBackfill && !isLowSpaceExtractionFailure(c, home, extractLog)) stagedDmg.delete();
                 return;
             }
             if (appRoot.exists() && !appRoot.renameTo(old)) {
                 if (!FirmwareInstall.deleteTree(appRoot)) {
-                    Log.w(TAG, "cannot replace incomplete App cryptex at " + appRoot);
+                    IdroidLog.w(TAG, "cannot replace incomplete App cryptex at " + appRoot);
                     return;
                 }
             }
             if (!staging.renameTo(appRoot)) {
-                Log.w(TAG, "cannot move App cryptex into " + appRoot);
+                IdroidLog.w(TAG, "cannot move App cryptex into " + appRoot);
                 if (old.exists()) old.renameTo(appRoot);
                 return;
             }
             FirmwareInstall.deleteTree(backfillDir);
-            Log.i(TAG, "installed App cryptex into " + appRoot);
+            IdroidLog.i(TAG, "installed App cryptex into " + appRoot);
         } catch (IOException e) {
-            Log.w(TAG, "cannot unpack App cryptex", e);
+            IdroidLog.w(TAG, "cannot unpack App cryptex", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
@@ -281,7 +279,7 @@ final class GuestFiles {
                     download.fetchMemberResumable(member, stagedDmg);
                 } catch (IOException e) {
                     if (!download.isStopped() || download.isTimedOut())
-                        Log.w(TAG, "cannot fetch App cryptex " + member, e);
+                        IdroidLog.w(TAG, "cannot fetch App cryptex " + member, e);
                 } finally {
                     synchronized (BACKFILL_LOCK) {
                         BackfillTask registered = activeBackfills.get(key);
@@ -301,7 +299,7 @@ final class GuestFiles {
     private static boolean hasAppCryptexSpace(Context c, File home) {
         if (new File(home, "setup-ignore-space").exists()) return true;
         if (Setup.freeStorage(c) >= APP_CRYPTEX_MIN_FREE_BYTES) return true;
-        Log.w(TAG, "not enough free storage to install App cryptex");
+        IdroidLog.w(TAG, "not enough free storage to install App cryptex");
         return false;
     }
 
@@ -369,7 +367,7 @@ final class GuestFiles {
                         .putBoolean(CameraLink.HAS_WIDE, lenses.has(CameraLink.ULTRA_WIDE)).apply();
             }
         } catch (android.hardware.camera2.CameraAccessException | org.json.JSONException | SecurityException e) {
-            Log.w(TAG, "Cannot refresh camera inventory", e);
+            IdroidLog.w(TAG, "Cannot refresh camera inventory", e);
         }
         try {
             ProcessBuilder camera = cameraCommand(new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so"),
@@ -380,10 +378,10 @@ final class GuestFiles {
                     .redirectOutput(new File(IdroidProcess.filesDir(c), "fwprep-camera.log")).start();
             if (!BootWait.exited(p, 30)) {
                 p.destroyForcibly();
-                Log.w(TAG, "Camera preparation timed out");
-            } else if (p.exitValue() != 0) Log.w(TAG, "Camera preparation failed (files/fwprep-camera.log)");
+                IdroidLog.w(TAG, "Camera preparation timed out");
+            } else if (p.exitValue() != 0) IdroidLog.w(TAG, "Camera preparation failed (files/fwprep-camera.log)");
         } catch (IOException | SecurityException e) {
-            Log.w(TAG, "Cannot prepare camera", e);
+            IdroidLog.w(TAG, "Cannot prepare camera", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -401,7 +399,7 @@ final class GuestFiles {
         String zone = java.util.TimeZone.getDefault().getID();
         if (!zone.matches("[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*")) return;
         if (!new File(root, "usr/share/zoneinfo.default/" + zone).isFile()) {
-            Log.w(TAG, "Guest zone data has no " + zone + ": its time zone stays as it is");
+            IdroidLog.w(TAG, "Guest zone data has no " + zone + ": its time zone stays as it is");
             return;
         }
         String target = "/var/db/timezone/zoneinfo/" + zone;
@@ -424,7 +422,7 @@ final class GuestFiles {
             android.system.Os.symlink(target, fresh.getPath());
             android.system.Os.rename(fresh.getPath(), link.getPath());
         } catch (android.system.ErrnoException e) {
-            Log.w(TAG, "cannot set guest time zone at " + link, e);
+            IdroidLog.w(TAG, "cannot set guest time zone at " + link, e);
         }
     }
 
@@ -448,9 +446,9 @@ final class GuestFiles {
                     .start();
             if (!BootWait.exited(p, 30)) p.destroy();
             else if (p.exitValue() == 0) return true;
-            else Log.w(TAG, "fwprep registry failed (files/fwprep-registry.log)");
+            else IdroidLog.w(TAG, "fwprep registry failed (files/fwprep-registry.log)");
         } catch (IOException e) {
-            Log.w(TAG, "cannot make the registry again", e);
+            IdroidLog.w(TAG, "cannot make the registry again", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -482,7 +480,7 @@ final class GuestFiles {
             fresh.setReadable(true, false);
             if (!fresh.renameTo(f)) throw new IOException("cannot put " + f + " in place");
         } catch (IOException e) {
-            Log.w(TAG, "cannot set the framebuffer's depth", e);
+            IdroidLog.w(TAG, "cannot set the framebuffer's depth", e);
         }
     }
 
@@ -497,7 +495,7 @@ final class GuestFiles {
         try {
             File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
             if (!fwprep.exists()) {
-                Log.w(TAG, "no fwprep in this build: cannot register guest daemons");
+                IdroidLog.w(TAG, "no fwprep in this build: cannot register guest daemons");
                 return false;
             }
             java.util.List<String> command = new java.util.ArrayList<>(
@@ -522,9 +520,9 @@ final class GuestFiles {
                     .start();
             if (!BootWait.exited(p, 30)) p.destroy();
             else if (p.exitValue() == 0) return true;
-            else Log.w(TAG, "fwprep job failed (files/fwprep-job.log)");
+            else IdroidLog.w(TAG, "fwprep job failed (files/fwprep-job.log)");
         } catch (IOException e) {
-            Log.w(TAG, "cannot register guest daemons", e);
+            IdroidLog.w(TAG, "cannot register guest daemons", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -629,9 +627,9 @@ final class GuestFiles {
                     .redirectOutput(new File(root.getParentFile(), "fwprep-tv-audio.log"))
                     .start();
             if (!BootWait.exited(p, 30)) p.destroy();
-            else if (p.exitValue() != 0) Log.w(TAG, "fwprep tv-binary iDroidAudio failed");
+            else if (p.exitValue() != 0) IdroidLog.w(TAG, "fwprep tv-binary iDroidAudio failed");
         } catch (IOException e) {
-            Log.w(TAG, "cannot install tvOS audio driver", e);
+            IdroidLog.w(TAG, "cannot install tvOS audio driver", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -650,7 +648,7 @@ final class GuestFiles {
             return BundleAssets.install(
                     new File(c.getApplicationInfo().sourceDir), prefix, to, true, GuestFiles::chmod, stamp);
         } catch (IOException e) {
-            Log.w(TAG, "cannot install " + prefix, e);
+            IdroidLog.w(TAG, "cannot install " + prefix, e);
             return 0;
         }
     }

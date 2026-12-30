@@ -12,8 +12,6 @@ import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
-import android.util.Log;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -84,7 +82,7 @@ final class GuestAirDrop {
                     guest.getString(R.string.airdrop_cannot_send),
                     guest.getString(R.string.airdrop_partial));
         } catch (IOException | RuntimeException e) {
-            Log.w(TAG, "cannot write AirDrop strings: " + e);
+            IdroidLog.w(TAG, "cannot write AirDrop strings: " + e);
         }
     }
 
@@ -122,7 +120,7 @@ final class GuestAirDrop {
         if (watch != null && watched != null && watched.equals(key())) return;
         unwatch();
         if (!dir.isDirectory() && !dir.mkdirs()) {
-            Log.w(TAG, "no directory for AirDrop");
+            IdroidLog.w(TAG, "no directory for AirDrop");
             return;
         }
         watch = new FileObserver(dir.getPath(),
@@ -172,12 +170,12 @@ final class GuestAirDrop {
             if (System.currentTimeMillis() - f.lastModified() > KEEP_MS) FirmwareInstall.deleteTree(f);
         MainActivity panel = MainActivity.shown();
         if (panel == null || !store.isDirectory() && !store.mkdirs() || !from.renameTo(share)) {
-            Log.w(TAG, "cannot take what AirDrop shares");
+            IdroidLog.w(TAG, "cannot take what AirDrop shares");
             FirmwareInstall.deleteTree(from);
             try {
                 new File(dir, name + ".failed").createNewFile();
             } catch (IOException e) {  // iOS stops waiting by itself
-                Log.w(TAG, "cannot answer AirDrop: " + e);
+                IdroidLog.w(TAG, "cannot answer AirDrop: " + e);
             }
             return;
         }
@@ -188,7 +186,7 @@ final class GuestAirDrop {
                 handler.post(() -> answer(share, opened));
             });
         } catch (IOException | RuntimeException e) {
-            Log.w(TAG, "AirDrop: " + e);
+            IdroidLog.w(TAG, "AirDrop: " + e);
             answer(share, false);
         }
     }
@@ -198,7 +196,7 @@ final class GuestAirDrop {
         try {
             new File(dir, share.getName() + (opened ? ".opened" : ".failed")).createNewFile();
         } catch (IOException e) {  // iOS stops waiting by itself
-            Log.w(TAG, "cannot answer AirDrop: " + e);
+            IdroidLog.w(TAG, "cannot answer AirDrop: " + e);
         }
     }
 
@@ -262,7 +260,7 @@ final class GuestAirDrop {
             }
             return true;
         } catch (RuntimeException e) {  // nothing there for it, or too many files for one intent
-            Log.w(TAG, "AirDrop: " + e);
+            IdroidLog.w(TAG, "AirDrop: " + e);
             return false;
         }
     }

@@ -12,7 +12,6 @@ import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import android.telephony.PhoneStateListener;
 import android.telephony.ServiceState;
 import android.telephony.SignalStrength;
@@ -141,7 +140,7 @@ final class CellularLink {
             subscriptionsRegistered = true;
             return true;
         } catch (RuntimeException e) {
-            Log.w("iDroid", "CellularLink registration failed", e);
+            IdroidLog.w("iDroid", "CellularLink registration failed", e);
             return false;
         }
     }

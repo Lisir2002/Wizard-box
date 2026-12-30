@@ -30,7 +30,6 @@ import android.os.HandlerThread;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
-import android.util.Log;
 import android.view.Surface;
 import java.io.Closeable;
 import java.io.DataInputStream;
@@ -210,7 +209,7 @@ final class CameraLink implements Closeable {
                 String phys = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
                 if (phys != null && !phys.equals(lastPhysicalId)) {
                     lastPhysicalId = phys;
-                    Log.i("iDroidCamera", "active physical camera -> " + phys
+                    IdroidLog.i("iDroidCamera", "active physical camera -> " + phys
                             + (zoomRatio == null ? "" : " (zoom " + zoomRatio + ")"));
                 }
             }
@@ -270,10 +269,10 @@ final class CameraLink implements Closeable {
                 } catch (IOException e) {
                     if (closed) break;
                     if (++failures > ACCEPT_RETRIES) {
-                        Log.w("iDroidCamera", "Capture listener closed", e);
+                        IdroidLog.w("iDroidCamera", "Capture listener closed", e);
                         break;
                     }
-                    Log.w("iDroidCamera", "Capture accept failed, retrying", e);
+                    IdroidLog.w("iDroidCamera", "Capture accept failed, retrying", e);
                     synchronized (this) {
                         if (closed) break;
                         try { wait(ACCEPT_RETRY_MS); }
@@ -413,7 +412,7 @@ final class CameraLink implements Closeable {
                 else break;
             }
         } catch (IOException e) {
-            if (!closed) Log.w("iDroidCamera", "Capture connection closed", e);
+            if (!closed) IdroidLog.w("iDroidCamera", "Capture connection closed", e);
         } finally {
             if (client != null) {
                 Client finishing = client;
@@ -428,7 +427,7 @@ final class CameraLink implements Closeable {
                         if (!zoomPeers.isEmpty()) staleZoomPeers = new ArrayList<>(zoomPeers);
                     }
                 }
-                if (wasCurrent) Log.i("iDroidCamera", "stream ended" + (paused ? " while away" : ""));
+                if (wasCurrent) IdroidLog.i("iDroidCamera", "stream ended" + (paused ? " while away" : ""));
                 if (staleZoomPeers != null) for (LocalSocket zp : staleZoomPeers) disconnect(zp);
                 if (wasCurrent) handler.post(() -> releaseCameraIf(finishing));
             }
@@ -535,12 +534,12 @@ final class CameraLink implements Closeable {
                         if (opened != generation) { device.close(); return; }
                         if (camera == device || camera == null) releaseCamera();
                         if (camera != device) device.close();
-                        Log.w("iDroidCamera", "Android took the camera away");
+                        IdroidLog.w("iDroidCamera", "Android took the camera away");
                         lose();  // the guest stays: iOS does not reconnect a cut stream
                     }
                     @Override public void onError(CameraDevice device, int error) {
                         if (opened != generation) { device.close(); return; }
-                        Log.w("iDroidCamera", "Camera error " + error);
+                        IdroidLog.w("iDroidCamera", "Camera error " + error);
                         if (camera == device || camera == null) releaseCamera();
                         if (camera != device) device.close();
                         if (error == ERROR_CAMERA_DEVICE || error == ERROR_CAMERA_SERVICE) errors++;
@@ -550,7 +549,7 @@ final class CameraLink implements Closeable {
                 return;
             }
         } catch (CameraAccessException | SecurityException e) {
-            Log.w("iDroidCamera", "Cannot open requested camera", e);
+            IdroidLog.w("iDroidCamera", "Cannot open requested camera", e);
             releaseCamera();
             if (e instanceof CameraAccessException) {  // in use elsewhere, for now
                 lose();
@@ -846,7 +845,7 @@ final class CameraLink implements Closeable {
         try {
             repeatPreview(client, command >= 128);
         } catch (CameraAccessException | IllegalStateException | IllegalArgumentException e) {
-            Log.w("iDroidCamera", "Cannot update metering", e);
+            IdroidLog.w("iDroidCamera", "Cannot update metering", e);
         }
     }
 
@@ -866,7 +865,7 @@ final class CameraLink implements Closeable {
                 repeatPreview(activeClient, false);
             }
         } catch (CameraAccessException | IllegalStateException | IllegalArgumentException e) {
-            Log.w("iDroidCamera", "Cannot release focus", e);
+            IdroidLog.w("iDroidCamera", "Cannot release focus", e);
         }
     };
 
@@ -1000,7 +999,7 @@ final class CameraLink implements Closeable {
             client.userGuestZoom = requested;
         } catch (CameraAccessException | IllegalStateException e) {
             client.userGuestZoom = requested;
-            Log.w("iDroidCamera", "Failed to apply zoom " + target + ", recovering", e);
+            IdroidLog.w("iDroidCamera", "Failed to apply zoom " + target + ", recovering", e);
             releaseCamera();
             lose();
         }
@@ -1065,7 +1064,7 @@ final class CameraLink implements Closeable {
         android.util.Range<Integer> resolved = resolveFpsRange(cameraInfo, preview, still, stillReaderIsJpeg, req);
         if (resolved == null ? targetFpsRange == null : resolved.equals(targetFpsRange)) return;
         targetFpsRange = resolved;
-        Log.i("iDroidCamera", "Camera2 target FPS -> "
+        IdroidLog.i("iDroidCamera", "Camera2 target FPS -> "
                 + (resolved == null ? "default (<=30)" : resolved)
                 + (req == null ? "" : " (requested " + req.min + "-" + req.max + ")"));
         // Remember the new range, but do not replace an active flash metering request.
@@ -1073,7 +1072,7 @@ final class CameraLink implements Closeable {
         try {
             repeatPreview(client, false);
         } catch (CameraAccessException | IllegalStateException e) {
-            Log.w("iDroidCamera", "Failed to apply target FPS " + resolved + ", recovering", e);
+            IdroidLog.w("iDroidCamera", "Failed to apply target FPS " + resolved + ", recovering", e);
             releaseCamera();
             lose();
         }
@@ -1171,7 +1170,7 @@ final class CameraLink implements Closeable {
             }
             configureSessionOrRetry(client);
         } catch (IOException | CameraAccessException | IllegalStateException | IllegalArgumentException e) {
-            Log.w("iDroidCamera", "Preview configuration failed", e);
+            IdroidLog.w("iDroidCamera", "Preview configuration failed", e);
             // The camera went while it was being set up, or the guest's end failed.
             if (e instanceof CameraAccessException || e instanceof IllegalStateException) lose();
             else disconnect(client.socket);
@@ -1237,7 +1236,7 @@ final class CameraLink implements Closeable {
                         client.sentStillJpeg = stillReaderIsJpeg;
                     }
                     torchOn = TorchLink.cameraConfigured(camera.getId(), !client.front && cameraHasFlash, torch);
-                    Log.i("iDroidCamera", "Camera2 " + camera.getId() + " preview " + reader.getWidth() + "x" +
+                    IdroidLog.i("iDroidCamera", "Camera2 " + camera.getId() + " preview " + reader.getWidth() + "x" +
                           reader.getHeight() + " still " + still.getWidth() + "x" + still.getHeight()
                           + (stillReaderIsJpeg ? " (JPEG)" : " (YUV)") + " copy rotation " + copyRotation
                           + (zoomRatio == null ? "" : " zoom " + zoomRatio)
@@ -1349,7 +1348,7 @@ final class CameraLink implements Closeable {
                         return;
                     }
                     if (frame == null) {
-                        Log.w("iDroidCamera", "Failed to decode Camera2 JPEG still (" + jpeg.length + " B)");
+                        IdroidLog.w("iDroidCamera", "Failed to decode Camera2 JPEG still (" + jpeg.length + " B)");
                         handler.post(() -> {
                             busy = false;
                             finishInFlightJpeg(client);
@@ -1361,7 +1360,7 @@ final class CameraLink implements Closeable {
                         if (current == client && !closed) {
                             try {
                                 out.write(frame);
-                                Log.i("iDroidCamera", "delivered Camera2 JPEG still " + wireW + "x" + wireH
+                                IdroidLog.i("iDroidCamera", "delivered Camera2 JPEG still " + wireW + "x" + wireH
                                         + " (" + (jpeg.length / 1024) + " KB)");
                             } catch (IOException e) {
                                 disconnect(client.socket);
@@ -1655,7 +1654,7 @@ final class CameraLink implements Closeable {
         if (previewFlashShot) client.previewShots.expectFlashShot(flashMode);
         try {
             if (flashMode != CameraFlash.CMD_STILL_FLASH_OFF)
-                Log.i("iDroidCamera", "capturing still with flash=" + flashMode + " ae=" + lastAeState);
+                IdroidLog.i("iDroidCamera", "capturing still with flash=" + flashMode + " ae=" + lastAeState);
             CaptureRequest shot = request(CameraDevice.TEMPLATE_STILL_CAPTURE, target,
                     flashMode, CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_IDLE);
             session.capture(shot, new CameraCaptureSession.CaptureCallback() {
@@ -1698,7 +1697,7 @@ final class CameraLink implements Closeable {
         // Closing the reader restores the unmatched shutter at the front of the queue.
         // Try it once on a fresh session, even if ordinary previews reset the camera retry count.
         if (client.retryingPreviewFlash) {
-            Log.w("iDroidCamera", "No matching preview still after camera restart");
+            IdroidLog.w("iDroidCamera", "No matching preview still after camera restart");
             disconnect(client.socket);
             return;
         }
@@ -1872,7 +1871,7 @@ final class CameraLink implements Closeable {
      *  iOS does not reconnect a stream that is cut, and its preview stayed frozen. */
     void pause() {
         paused = true;
-        Log.i("iDroidCamera", "paused, " + (current != null ? "iOS connected" : "no stream"));
+        IdroidLog.i("iDroidCamera", "paused, " + (current != null ? "iOS connected" : "no stream"));
         releaseNow();
     }
 
@@ -1882,7 +1881,7 @@ final class CameraLink implements Closeable {
         lost = false;
         retries = errors = 0;
         Client client = current;
-        Log.i("iDroidCamera", "resumed, " + (client != null ? "iOS connected" : "no stream"));
+        IdroidLog.i("iDroidCamera", "resumed, " + (client != null ? "iOS connected" : "no stream"));
         if (client != null) startWhenAllowed(client);
     }
 

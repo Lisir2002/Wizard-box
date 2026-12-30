@@ -12,8 +12,6 @@ import android.net.NetworkRequest;
 import android.net.RouteInfo;
 import android.os.Build;
 import android.system.Os;
-import android.util.Log;
-
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
@@ -103,11 +101,11 @@ final class NetworkLink extends ConnectivityManager.NetworkCallback {
             publisherLock = ch.tryLock();
             if (publisherLock == null) {
                 releaseLock();
-                Log.w("iDroid", "Cannot lock network-dns.lock: already held");
+                IdroidLog.w("iDroid", "Cannot lock network-dns.lock: already held");
             }
         } catch (IOException | RuntimeException e) {
             releaseLock();
-            Log.w("iDroid", "Cannot lock network-dns.lock", e);
+            IdroidLog.w("iDroid", "Cannot lock network-dns.lock", e);
         }
     }
 
@@ -154,7 +152,7 @@ final class NetworkLink extends ConnectivityManager.NetworkCallback {
                 current.releaseLock();
             }
             current = null;
-            Log.w("iDroid", "Default network unavailable", e);
+            IdroidLog.w("iDroid", "Default network unavailable", e);
         }
     }
 
@@ -369,7 +367,7 @@ final class NetworkLink extends ConnectivityManager.NetworkCallback {
             // No routes were published, so no DNS servers of this network either:
             // clear the previous network's list rather than leave it stale.
             writeDns(null);
-            Log.w("iDroid", "Cannot update network-v4", e);
+            IdroidLog.w("iDroid", "Cannot update network-v4", e);
         }
     }
 
@@ -431,7 +429,7 @@ final class NetworkLink extends ConnectivityManager.NetworkCallback {
         } catch (IOException e) {
             tmp.delete();
             dns.delete();
-            Log.w("iDroid", "Cannot update network-dns", e);
+            IdroidLog.w("iDroid", "Cannot update network-dns", e);
         }
     }
 

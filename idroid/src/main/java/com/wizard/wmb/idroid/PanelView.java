@@ -2249,7 +2249,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                     if (new java.io.File(dir, "vision-requested").createNewFile() && !launcher.isFile())
                         link.keyPair(PanelLink.PAGE_CONSUMER, PanelLink.USAGE_HOME, true, PanelLink.USAGE_HOME, false);
                 } catch (java.io.IOException e) {
-                    android.util.Log.w("iDroidPanel", "Cannot record Home request", e);
+                    IdroidLog.w("iDroidPanel", "Cannot record Home request", e);
                 }
             }
         }

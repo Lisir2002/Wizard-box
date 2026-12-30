@@ -1,8 +1,9 @@
 package com.wizard.wmb
 
 import android.app.Application
+import android.content.Context
 import android.content.res.Resources
-import com.wizard.wmb.idroid.IdroidProcess
+import android.os.Build
 import com.wizard.wmb.data.AccountRepository
 import com.wizard.wmb.data.AiProviderRepository
 import com.wizard.wmb.data.AppUpdateRepository
@@ -14,6 +15,7 @@ import com.wizard.wmb.data.RoutingRepository
 import com.wizard.wmb.data.WorkspaceRepository
 import com.wizard.wmb.log.CrashHandler
 import com.wizard.wmb.log.Diagnostics
+import com.wizard.wmb.log.LogLevel
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.net.PersistentCookieJar
 import com.wizard.wmb.net.PortalClient
@@ -27,37 +29,132 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
 
 class WizardApp : Application() {
 
     lateinit var container: AppContainer
         private set
 
+    private var processNameValue: String = ""
+    private var appleProcess: Boolean = false
+    private var appleRuntimeReady: Boolean = false
+    private var wrapResourcesMethod: Method? = null
+    private var wrapFailureLogged: Boolean = false
+
+    /**
+     * 通过 /proc/self/cmdline 识别进程，避免主进程为了判断进程名而加载内置 iDroid 的类。
+     * 读取失败时再回退到 API 28+ 的 Application.getProcessName。
+     */
+    private fun resolveProcessName(): String {
+        runCatching {
+            File("/proc/self/cmdline").readText().substringBefore('\u0000').trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { Application.getProcessName() }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        return packageName
+    }
+
+    private fun isAppleProcessName(name: String): Boolean =
+        name.endsWith(":idroid") || name.endsWith(":idroid_watch")
+
+    private fun logPrefixFor(name: String): String = when {
+        name.endsWith(":idroid_watch") -> "apple-watch"
+        name.endsWith(":idroid") -> "apple"
+        else -> "app"
+    }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // 日志与崩溃捕获必须在任何业务/模块初始化之前就位；:idroid 与 :idroid_watch 同样落盘，
+        // 并写入独立前缀文件，日志页统一合并展示，崩溃快照也带进程名与最近的模块日志。
+        processNameValue = resolveProcessName()
+        appleProcess = isAppleProcessName(processNameValue)
+        val prefix = logPrefixFor(processNameValue)
+        WizardLogger.init(this, prefix)
+        CrashHandler.install(this)
+        WizardLogger.i("App", "进程附加 process=$processNameValue log=$prefix")
+        if (appleProcess) {
+            runCatching { installAppleLogBridge() }
+                .onFailure { WizardLogger.w("AppleEnv", "iDroid 日志桥接安装失败", it) }
+        }
+    }
+
+    /**
+     * 只有 :idroid / :idroid_watch 进程才通过反射访问 iDroid 类；主进程代码路径中不出现任何
+     * com.wizard.wmb.idroid 类的直接引用，避免主进程启动时触发该模块的类校验与隐藏 API 依赖加载。
+     */
+    private fun installAppleLogBridge() {
+        val host = Class.forName("com.wizard.wmb.idroid.IdroidLog\$Host")
+        val proxy = Proxy.newProxyInstance(
+            host.classLoader,
+            arrayOf(host),
+            InvocationHandler { _, method, args ->
+                if (method.name == "log") {
+                    val level = when (args?.getOrNull(0) as? String) {
+                        "DEBUG" -> LogLevel.DEBUG
+                        "WARN" -> LogLevel.WARN
+                        "ERROR" -> LogLevel.ERROR
+                        "FATAL" -> LogLevel.FATAL
+                        else -> LogLevel.INFO
+                    }
+                    val tag = args?.getOrNull(1) as? String ?: "AppleEnv"
+                    val message = args?.getOrNull(2) as? String ?: ""
+                    val throwable = args?.getOrNull(3) as? Throwable
+                    WizardLogger.log(level, tag, message, throwable)
+                }
+                null
+            },
+        )
+        Class.forName("com.wizard.wmb.idroid.IdroidLog").getMethod("install", host).invoke(null, proxy)
+    }
+
     override fun getResources(): Resources {
         val base = super.getResources()
-        return if (IdroidProcess.isIdroidProcess(this)) {
-            IdroidProcess.wrapResources(this, base)
-        } else {
+        if (!appleProcess || !appleRuntimeReady) return base
+        return runCatching {
+            val method = wrapResourcesMethod ?: Class.forName("com.wizard.wmb.idroid.IdroidProcess")
+                .getMethod("wrapResources", Application::class.java, Resources::class.java)
+                .also { wrapResourcesMethod = it }
+            method.invoke(null, this, base) as? Resources ?: base
+        }.getOrElse { error ->
+            if (!wrapFailureLogged) {
+                wrapFailureLogged = true
+                WizardLogger.w("AppleEnv", "包装 iDroid 语言资源失败，回退系统资源", error)
+            }
             base
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        WizardLogger.i("App", "Application onCreate process=$processNameValue")
         // 内置 iDroid 的 Activity / Service / Provider 全部运行在 :idroid / :idroid_watch 进程。
         // 这些进程只初始化 Apple 实验环境：绝不创建 AppContainer、不自动启动 QEMU/Linux 虚拟机、
         // 不初始化 VPN/ADB/对话数据库，避免与 MagicBox 主进程的虚拟机进程树发生任何耦合。
-        if (IdroidProcess.isIdroidProcess(this)) {
-            IdroidProcess.onCreate(this)
+        if (appleProcess) {
+            try {
+                val cls = Class.forName("com.wizard.wmb.idroid.IdroidProcess")
+                cls.getMethod("onCreate", Application::class.java).invoke(null, this)
+                appleRuntimeReady = true
+                WizardLogger.i("AppleEnv", "Apple 环境进程初始化完成 process=$processNameValue")
+            } catch (error: Throwable) {
+                WizardLogger.f("AppleEnv", "Apple 环境进程初始化失败", error)
+                throw RuntimeException("Apple 环境进程初始化失败", error)
+            }
             return
         }
-        // 日志与崩溃捕获要在任何业务初始化之前就位
-        WizardLogger.init(this)
         // 公式渲染依赖的应用上下文；ContentProvider 也会初始化一次，这里再兜底一次
         runCatching { ru.noties.jlatexmath.JLatexMathAndroid.init(this) }
-        CrashHandler.install(this)
         DownloadMirrors.init(this)
-        WizardLogger.i("App", "应用启动，版本 ${packageManager.getPackageInfo(packageName, 0).versionName}")
+        runCatching {
+            WizardLogger.i("App", "应用启动，版本 ${packageManager.getPackageInfo(packageName, 0).versionName}")
+        }
         container = AppContainer(this)
         // 应用进程启动后自动拉起 QEMU 虚拟机：系统镜像已安装时后台开机并初始化内置记忆库；
         // 未安装时只刷新状态，等待用户在「Linux 环境」页点击下载。

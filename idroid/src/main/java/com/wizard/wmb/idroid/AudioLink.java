@@ -10,8 +10,6 @@ import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.os.Build;
 import android.os.Process;
-import android.util.Log;
-
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -116,7 +114,7 @@ final class AudioLink {
             // one. focus is cleared on abandon, and its generation is checked as well.
             FocusClaim claim = focus;
             if (claim == null || claim.abandoned || claim.generation != generation) {
-                Log.i(TAG, "audio focus change=" + change + " ignored (retired generation=" + generation + ")");
+                IdroidLog.i(TAG, "audio focus change=" + change + " ignored (retired generation=" + generation + ")");
                 return;
             }
             switch (change) {
@@ -152,7 +150,7 @@ final class AudioLink {
                     if (l != null) l.onFocusLost();
                     break;
             }
-            Log.i(TAG, "audio focus change=" + change + " gain=" + focusGain
+            IdroidLog.i(TAG, "audio focus change=" + change + " gain=" + focusGain
                     + " granted=" + focusGranted + " generation=" + generation);
         }
     }
@@ -292,7 +290,7 @@ final class AudioLink {
             try {
                 r = audioManager.requestAudioFocus(claim.request);
             } catch (RuntimeException e) {
-                Log.w(TAG, "audio focus request failed", e);
+                IdroidLog.w(TAG, "audio focus request failed", e);
                 r = android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED;
             }
             boolean granted = r == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
@@ -316,7 +314,7 @@ final class AudioLink {
             } else {
                 nextFocusRetryMs = 0;
             }
-            Log.i(TAG, "audio focus request=" + r + " granted=" + granted
+            IdroidLog.i(TAG, "audio focus request=" + r + " granted=" + granted
                     + " pending=" + delayed + " gain=" + focusGain + " generation=" + generation);
             // If stop() ran while the request was in flight, release the late grant now
             // instead of leaving a stopped activity holding focus.
@@ -355,7 +353,7 @@ final class AudioLink {
             try {
                 int rc = track.setVolume(gain);
                 if (isVolumeTrackLost(rc)) {
-                    Log.w(TAG, "AudioTrack.setVolume failed: " + rc + "; reconnecting");
+                    IdroidLog.w(TAG, "AudioTrack.setVolume failed: " + rc + "; reconnecting");
                     return false;
                 }
                 if (rc == AudioTrack.SUCCESS) {
@@ -367,7 +365,7 @@ final class AudioLink {
                 }
                 return true;
             } catch (IllegalStateException e) {
-                Log.w(TAG, "AudioTrack.setVolume invalid state; reconnecting", e);
+                IdroidLog.w(TAG, "AudioTrack.setVolume invalid state; reconnecting", e);
                 return false;
             }
         }
@@ -401,7 +399,7 @@ final class AudioLink {
             try {
                 audioManager.abandonAudioFocusRequest(claim.request);
             } catch (RuntimeException e) {
-                Log.w(TAG, "audio focus abandon failed", e);
+                IdroidLog.w(TAG, "audio focus abandon failed", e);
             }
         }
     }
@@ -720,7 +718,7 @@ final class AudioLink {
                     carry = rem;
                 }
             } catch (IOException | RuntimeException e) {
-                if (running) Log.d(TAG, "audio link reconnect", e);
+                if (running) IdroidLog.d(TAG, "audio link reconnect", e);
             } finally {
                 latencyMs = 0;
                 synchronized (this) {

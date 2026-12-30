@@ -12,7 +12,6 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
-import android.util.Log;
 import android.view.Display;
 
 import java.io.IOException;
@@ -65,7 +64,7 @@ final class MotionLink implements SensorEventListener {
             try {
                 instance = new MotionLink(manager, new LocalServerSocket("idroid.motion." + Process.myUid()));
             } catch (IOException e) {
-                Log.w("iDroid", "Cannot open motion link", e);
+                IdroidLog.w("iDroid", "Cannot open motion link", e);
                 return null;
             }
         }

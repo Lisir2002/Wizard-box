@@ -7,8 +7,6 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.os.LocaleList;
 import android.text.format.DateFormat;
-import android.util.Log;
-
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -118,9 +116,9 @@ final class Locales {
                     .redirectOutput(log)
                     .start();
             if (!BootWait.exited(p, 15)) p.destroy();
-            else if (p.exitValue() != 0) Log.w(TAG, "fwprep locale failed (files/fwprep-locale.log)");
+            else if (p.exitValue() != 0) IdroidLog.w(TAG, "fwprep locale failed (files/fwprep-locale.log)");
         } catch (IOException e) {
-            Log.w(TAG, "cannot hand Android's locale to iOS", e);
+            IdroidLog.w(TAG, "cannot hand Android's locale to iOS", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

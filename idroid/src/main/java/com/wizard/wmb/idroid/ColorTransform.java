@@ -5,7 +5,6 @@ package com.wizard.wmb.idroid;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import android.view.SurfaceControl;
 import android.view.SurfaceView;
 
@@ -91,7 +90,7 @@ final class ColorTransform {
                         pendingColumns = action.columns;
                     } catch (Throwable e) {
                         failed = true;
-                        Log.w(TAG, "the layer's colour transform cannot be set", e);
+                        IdroidLog.w(TAG, "the layer's colour transform cannot be set", e);
                     }
                 }
             }
@@ -159,7 +158,7 @@ final class ColorTransform {
             return true;
         } catch (Throwable e) {
             failed = true;
-            Log.w(TAG, "the layer's colour transform cannot be set", e);
+            IdroidLog.w(TAG, "the layer's colour transform cannot be set", e);
             return false;
         }
     }

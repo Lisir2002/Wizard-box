@@ -3,8 +3,6 @@
 package com.wizard.wmb.idroid;
 
 import android.content.Context;
-import android.util.Log;
-
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 
@@ -76,7 +74,7 @@ final class LinearMotorHaptics extends Haptics {
             async.invoke(b, true);
             vibrate.invoke(motor, build.invoke(b));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Log.w(TAG, "linear motor", e);
+            IdroidLog.w(TAG, "linear motor", e);
             failed = true;
             super.tap(s, hz);
         }

@@ -78,6 +78,7 @@ public final class SetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        IdroidLog.i("SetupActivity", "onCreate");
         ui = new Ui(this);
         WHITE = ui.textPrimary;
         GREY = ui.textSecondary;
@@ -176,6 +177,7 @@ public final class SetupActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        IdroidLog.i("SetupActivity", "onDestroy");
         if (batteryDialog != null) {
             batteryDialog.dismiss();
             batteryDialog = null;

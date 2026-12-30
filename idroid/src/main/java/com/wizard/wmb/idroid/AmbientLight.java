@@ -8,8 +8,6 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Handler;
 import android.os.SystemClock;
-import android.util.Log;
-
 /**
  * This phone's ambient light as the iPhone's colour light sensor (kernel/hostlink.h kAmbientLight):
  * the light's CIE XYZ, Y in lux, on while iOS wants its samples. Android's light sensor gives the
@@ -55,7 +53,7 @@ final class AmbientLight implements SensorEventListener {
             if (colour != null) break;
         }
         cct = colour;
-        Log.i(TAG, "light " + (lux != null ? lux.getName() : "none") + ", colour "
+        IdroidLog.i(TAG, "light " + (lux != null ? lux.getName() : "none") + ", colour "
                 + (cct != null ? cct.getName() + " (" + cct.getStringType() + ")" : "none"));
     }
 

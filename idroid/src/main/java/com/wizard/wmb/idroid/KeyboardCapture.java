@@ -7,8 +7,6 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
-import android.util.Log;
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -211,7 +209,7 @@ final class KeyboardCapture {
             try {
                 h = backend == Backend.SHIZUKU ? Helper.shizuku(exe, backend) : Helper.root(exe, backend);
             } catch (Throwable t) {
-                Log.w(TAG, "Keyboard capture unavailable (" + backend + ")", t);
+                IdroidLog.w(TAG, "Keyboard capture unavailable (" + backend + ")", t);
             }
             Helper started = h;
             main.post(() -> {
@@ -246,7 +244,7 @@ final class KeyboardCapture {
                 main.post(() -> deliver(h, n, code, down));
             }
         } catch (IOException | NumberFormatException e) {
-            Log.w(TAG, "Keyboard capture ended", e);
+            IdroidLog.w(TAG, "Keyboard capture ended", e);
         }
         if (h.backend == Backend.ROOT && !h.answered && !h.closed) rootAnswer(context, false);
         main.post(() -> {
@@ -303,7 +301,7 @@ final class KeyboardCapture {
                 out.write((n != 0 ? "g " + n + "\n" : "r\n").getBytes(StandardCharsets.US_ASCII));
                 out.flush();
             } catch (IOException e) {
-                Log.w(TAG, "Keyboard capture: helper gone", e);
+                IdroidLog.w(TAG, "Keyboard capture: helper gone", e);
             }
         }
 

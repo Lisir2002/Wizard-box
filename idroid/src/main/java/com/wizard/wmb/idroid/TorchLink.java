@@ -12,8 +12,6 @@ import android.net.LocalSocketAddress;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.util.Log;
-
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -240,7 +238,7 @@ final class TorchLink {
             } catch (RuntimeException e) {
                 callbackHandler = null;
                 cbThread.quitSafely();
-                Log.w(TAG, "cannot register torch callback", e);
+                IdroidLog.w(TAG, "cannot register torch callback", e);
             }
         }
         initialized = true;
@@ -269,7 +267,7 @@ final class TorchLink {
                 }
             }
         } catch (CameraAccessException | RuntimeException e) {
-            Log.w(TAG, "cannot query camera flash", e);
+            IdroidLog.w(TAG, "cannot query camera flash", e);
         }
         cameraId = fallbackId;
         maxStrength = fallbackMax;
@@ -381,7 +379,7 @@ final class TorchLink {
                     }
                 }
             } catch (CameraAccessException | IllegalArgumentException | SecurityException e) {
-                Log.w(TAG, "cannot set torch mode (" + op + ")", e);
+                IdroidLog.w(TAG, "cannot set torch mode (" + op + ")", e);
                 synchronized (lock) {
                     state.failLocalOp(e instanceof CameraAccessException, expectOffCb);
                 }
@@ -415,7 +413,7 @@ final class TorchLink {
             synchronized (lock) {
                 state.failReleaseOff(releaseAction == TorchLinkState.RELEASE_OFF_EXPECT_CB);
             }
-            Log.w(TAG, "cannot turn torch off", e);
+            IdroidLog.w(TAG, "cannot turn torch off", e);
         }
     }
 

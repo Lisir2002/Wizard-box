@@ -66,7 +66,7 @@ final class NativeAlarms extends ClockLink {
                 if (!AlarmPair.same(c.toWatch ? phone : watch, exchange(c.toWatch ? p : w, null))
                         || android.os.SystemClock.elapsedRealtime() - start > 1000 || stopped) return;
                 boolean ok = pair.confirm(c, exchange(c.toWatch ? w : p, c));
-                android.util.Log.i("iDroid", "Native alarm " + (ok ? "confirmed" : "unconfirmed")
+                IdroidLog.i("iDroid", "Native alarm " + (ok ? "confirmed" : "unconfirmed")
                         + " by " + (c.toWatch ? "watch" : "phone") + " op=" + c.op);
                 if (!ok) return;
             }

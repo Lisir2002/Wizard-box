@@ -15,7 +15,6 @@ import android.provider.OpenableColumns;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
-import android.util.Log;
 import android.widget.Toast;
 
 import java.io.BufferedInputStream;
@@ -62,7 +61,7 @@ final class Installer {
     private static void run(File home, Runnable task) {
         enqueue(() -> {
             if (new File(home, "root/sbin/launchd").exists()) task.run();
-            else Log.w(TAG, "IPA work for " + home + " dropped: its system is deleted");
+            else IdroidLog.w(TAG, "IPA work for " + home + " dropped: its system is deleted");
         });
     }
 
@@ -98,7 +97,7 @@ final class Installer {
         try (Cursor cur = c.getContentResolver().query(u, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cur != null && cur.moveToFirst() && !cur.isNull(0)) return cur.getString(0);
         } catch (RuntimeException e) {
-            Log.w(TAG, "no name for " + u, e);
+            IdroidLog.w(TAG, "no name for " + u, e);
         }
         return null;
     }
@@ -109,7 +108,7 @@ final class Installer {
         File home = device.home(c);
         run(home, () -> {
             try { new InstallJobs(home).recover(); }
-            catch (IOException e) { Log.w(TAG, "Cannot recover IPA jobs", e); }
+            catch (IOException e) { IdroidLog.w(TAG, "Cannot recover IPA jobs", e); }
         });
     }
 
@@ -126,7 +125,7 @@ final class Installer {
             try {
                 InstallJobs store = new InstallJobs(home);
                 try { store.recover(); }
-                catch (IOException e) { Log.w(TAG, "Cannot recover earlier IPA jobs", e); }
+                catch (IOException e) { IdroidLog.w(TAG, "Cannot recover earlier IPA jobs", e); }
                 Map<InstallJobs.Job, Uri> queue = new LinkedHashMap<>();
                 for (int i = 0; i < clip.getItemCount(); i++) {
                     Uri u = clip.getItemAt(i).getUri();
@@ -138,7 +137,7 @@ final class Installer {
                         store.save(j, "queued", "");
                         queue.put(j, u);
                     } catch (IOException | RuntimeException e) {
-                        Log.e(TAG, "Cannot queue IPA", e);
+                        IdroidLog.e(TAG, "Cannot queue IPA", e);
                         toast(app, app.getString(R.string.ipa_status_error));
                     }
                 }
@@ -146,13 +145,13 @@ final class Installer {
                     try {
                         install(app, store, item.getKey(), item.getValue());
                     } catch (IOException | RuntimeException e) {
-                        Log.e(TAG, "Cannot save IPA result", e);
+                        IdroidLog.e(TAG, "Cannot save IPA result", e);
                         toast(app, app.getString(R.string.ipa_status_error));
                     }
                 }
                 store.recover();
             } catch (IOException | RuntimeException e) {
-                Log.e(TAG, "IPA queue unavailable", e);
+                IdroidLog.e(TAG, "IPA queue unavailable", e);
                 toast(app, app.getString(R.string.ipa_status_error));
             }
         });
@@ -184,7 +183,7 @@ final class Installer {
             failure = e.needed < 0 ? c.getString(R.string.ipa_storage_full)
                     : c.getString(R.string.ipa_no_space, Setup.bytes(e.needed), Setup.bytes(e.free));
         } catch (IOException | RuntimeException e) {
-            Log.e(TAG, "Cannot unpack IPA", e);
+            IdroidLog.e(TAG, "Cannot unpack IPA", e);
             failure = diskFull(e) ? c.getString(R.string.ipa_storage_full)
                     : c.getString(R.string.ipa_read_failed, job.name) +
                             (e.getMessage() != null ? " " + e.getMessage() : "");
@@ -233,7 +232,7 @@ final class Installer {
                     if (installed) Dialogs.danger(shown);
                 });
             } catch (IOException e) {
-                Log.e(TAG, "Cannot inspect assistant", e);
+                IdroidLog.e(TAG, "Cannot inspect assistant", e);
                 toast(activity, activity.getString(R.string.share_failed));
             }
         });
@@ -281,7 +280,7 @@ final class Installer {
                 }
                 InstallJobs.deletePart(new File(store.pendingShares, key));
             } catch (IOException | RuntimeException e) {
-                Log.e(TAG, "Cannot install shared package", e);
+                IdroidLog.e(TAG, "Cannot install shared package", e);
                 toast(app, app.getString(R.string.ipa_status_error));
             }
         });
@@ -733,13 +732,13 @@ final class Installer {
             try { return OsConstants.S_ISFIFO(Os.fstat(fd).st_mode) && Os.write(fd, new byte[]{command}, 0, 1) == 1; }
             finally { Os.close(fd); }
         } catch (ErrnoException | IOException e) {
-            Log.i(TAG, "Guest FIFO unavailable: " + e.getMessage());
+            IdroidLog.i(TAG, "Guest FIFO unavailable: " + e.getMessage());
             return false;
         }
     }
 
     private static void toast(Context c, String text) {
-        Log.w(TAG, text);
+        IdroidLog.w(TAG, text);
         new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(c, text, Toast.LENGTH_LONG).show());
     }
 }

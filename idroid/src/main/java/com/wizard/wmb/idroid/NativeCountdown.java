@@ -39,7 +39,7 @@ final class NativeCountdown extends ClockLink {
             long t = android.os.SystemClock.elapsedRealtime();
             Reading a = exchange(p, null, null), b = exchange(w, null, null);
             if (android.os.SystemClock.elapsedRealtime() - t > 1000) {
-                android.util.Log.d("iDroid", "Slow countdown read");
+                IdroidLog.d("iDroid", "Slow countdown read");
                 return;
             }
             int target = pair.target(a, b, now());
@@ -47,7 +47,7 @@ final class NativeCountdown extends ClockLink {
                 Reading source = target == 0 ? b : a, before = target == 0 ? a : b;
                 Reading reply = exchange(target == 0 ? p : w, before, source);
                 boolean accepted = pair.confirm(source, before, reply, target);
-                android.util.Log.i("iDroid", "Native countdown " + (accepted ? "confirmed" : "unconfirmed")
+                IdroidLog.i("iDroid", "Native countdown " + (accepted ? "confirmed" : "unconfirmed")
                         + " by " + (target == 0 ? "phone" : "watch") + " state=" + reply.state);
             }
             Thread.sleep(500);

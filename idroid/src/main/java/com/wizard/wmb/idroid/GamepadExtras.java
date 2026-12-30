@@ -10,7 +10,6 @@ import android.hardware.lights.Light;
 import android.os.Build;
 import android.os.Handler;
 import android.os.SystemClock;
-import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -51,14 +50,14 @@ final class GamepadExtras implements SensorEventListener {
             if (accel != null) flags |= ACCEL;
             if (gyro != null) flags |= GYRO;
         } catch (SecurityException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) {
-            Log.w("iDroid", "Controller sensors unavailable", e);
+            IdroidLog.w("iDroid", "Controller sensors unavailable", e);
         }
         if (nintendo) return;
         try {
             for (Light light : device.getLightsManager().getLights())
                 if (light.getType() == Light.LIGHT_TYPE_INPUT && light.hasRgbControl()) flags |= RGB;
         } catch (SecurityException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) {
-            Log.w("iDroid", "Controller light query unavailable", e);
+            IdroidLog.w("iDroid", "Controller light query unavailable", e);
         }
     }
 
@@ -88,12 +87,12 @@ final class GamepadExtras implements SensorEventListener {
         try {
             if (want) {
                 if (accel != null && !manager.registerListener(this, accel, 10000, handler))
-                    Log.w("iDroid", "Controller accelerometer registration declined");
+                    IdroidLog.w("iDroid", "Controller accelerometer registration declined");
                 if (gyro != null && !manager.registerListener(this, gyro, 10000, handler))
-                    Log.w("iDroid", "Controller gyroscope registration declined");
+                    IdroidLog.w("iDroid", "Controller gyroscope registration declined");
             } else manager.unregisterListener(this);
         } catch (SecurityException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) {
-            Log.w("iDroid", "Controller sensor registration failed", e);
+            IdroidLog.w("iDroid", "Controller sensor registration failed", e);
         }
     }
 

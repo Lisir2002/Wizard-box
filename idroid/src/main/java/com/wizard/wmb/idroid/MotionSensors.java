@@ -12,7 +12,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
-import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
 import android.view.WindowManager;
@@ -525,7 +524,7 @@ final class MotionSensors implements SensorEventListener {
             cm[17] = accDeg;
             if (!loggedFirstCompass) {
                 loggedFirstCompass = true;
-                Log.i("iDroid.MotionSensors", "compass motion active: heading=" + cm[16] + " acc=" + accDeg
+                IdroidLog.i("iDroid.MotionSensors", "compass motion active: heading=" + cm[16] + " acc=" + accDeg
                         + " cal=" + calLevel + " gyro=" + hasGyro);
             }
             long nanos = e.timestamp - (SystemClock.elapsedRealtimeNanos() - System.nanoTime());

@@ -19,8 +19,9 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
 - **独立进程**：iDroid 的 `MainActivity`、`SettingsActivity`、`SetupActivity`、`BackgroundService`、
   `DownloadService`、`IdroidControlService`、ContentProvider 全部固定 `android:process=":idroid"`；
   手表侧 `WatchActivity` 及 `KeepAlive` 固定在 `:idroid_watch`。
-- **主进程短路**：`WizardApp.onCreate` 最先判断 `IdroidProcess.isIdroidProcess(this)`；是 `:idroid` 进程时只执行
-  `IdroidProcess.onCreate` 后直接 return，不创建 `AppContainer`、不启动 QEMU/Linux、VPN、ADB、对话数据库或后台协程。
+- **主进程短路**：`WizardApp.attachBaseContext` 通过 `/proc/self/cmdline` 识别进程；主进程完全不直接引用 iDroid 类，
+  `IDroidBridge` 只做文件状态查询与显式组件 Intent。`:idroid` / `:idroid_watch` 进程通过反射调用
+  `IdroidProcess.onCreate` / `wrapResources` 后直接 return，不创建 `AppContainer`、不启动 QEMU/Linux、VPN、ADB、对话数据库或后台协程。
 - **独立数据目录**：iDroid 代码中的 `getFilesDir()` / `getCacheDir()` 已统一迁移到 `IdroidProcess.filesDir` /
   `cacheDir`，即 `files/apple/` 与 `cache/apple/`；固件、日志、GPU 缓存都收拢在此，不读写 `files/linux`、`files/linux-vm`。
 - **独立原生库路径**：iDroid 的 `libikernel.so`、`libfwprep.so`、`libidroidpanel.so`、GPU/Metal 组件等全部放在
@@ -40,7 +41,8 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
 | `app/src/main/java/com/wizard/wmb/apple/IDroidBridge.kt` | 主进程唯一桥接面：状态查询、启动、停止、删除、打开链接 |
 | `app/src/main/java/com/wizard/wmb/apple/IDroidEnvironment.kt` | 版本/进程/数据目录常量与设备条件评估 |
 | `app/src/main/java/com/wizard/wmb/ui/screens/IDroidScreen.kt` | 内置环境管理页 |
-| `app/src/main/java/com/wizard/wmb/WizardApp.kt` | `:idroid` 进程短路与资源语言包装 |
+| `app/src/main/java/com/wizard/wmb/WizardApp.kt` | 多进程识别、`attachBaseContext` 早期日志/崩溃捕获、`:idroid` 反射入口与资源语言包装 |
+| `idroid/src/main/java/com/wizard/wmb/idroid/IdroidLog.java` | iDroid 模块统一日志入口，经宿主 `Host` 桥接写入 `WizardLogger`，无宿主时回退 logcat |
 
 构建要点：
 
@@ -73,3 +75,21 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
 - 设备需要约 50 GB 可用空间完成下载与解包，固件下载与首次启动耗时较长；后台/电池优化设置在白名单外可能导致中断。
 - 当前交付环境没有可用的 ADB 真机，仅完成 Debug/Release 编译、R8 产物类保留检查、签名校验与全量 JVM 单测；
   首次真机下载固件与启动 iOS 需要在目标设备上实际验证。
+
+
+## 日志与崩溃诊断
+
+- **全进程接入**：`WizardApp.attachBaseContext` 在 `Application.onCreate` 与任何 Provider / Activity 之前初始化 `WizardLogger`
+  与 `CrashHandler`，主进程、`:idroid`、`:idroid_watch` 全部生效；崩溃快照额外带进程名与崩溃前最近 120 条日志。
+- **按进程分文件**：主进程写 `files/logs/app-YYYY-MM-DD.log`，Apple 主环境写 `apple-YYYY-MM-DD.log`，手表侧写
+  `apple-watch-YYYY-MM-DD.log`；崩溃快照为 `crash-<进程前缀>-<时间戳>.log`。各进程独立文件避免并发写冲突，
+  日志页 `tailLines` 合并读取全部 `.log`（含 `crash-*`）。
+- **iDroid 日志桥**：模块内 55 个 Java 文件的 `android.util.Log` 调用统一改为 `IdroidLog`；`:idroid` 进程启动时
+  `WizardApp` 以动态代理安装 `IdroidLog.Host`，把 `IdroidLog.d/i/w/e/wtf` 转发进 `WizardLogger` 的环形缓冲、滚动文件与
+  logcat 策略。未安装宿主（脱离 MagicBox 调试模块）时回退原生 logcat。
+- **关键锚点**：进程附加/`Application.onCreate`、`IdroidProcess.onCreate`（数据目录、固件与运行状态）、
+  `SetupActivity` / `MainActivity` / `SettingsActivity` 创建销毁、`Kernel.boot` / `shutdownAll`、
+  `IdroidControlService` 停止/删除动作、`IdroidProcess` 启动与失败均记录 INFO/WARN/ERROR。
+- **启动加固**：移除主进程对 `IdroidProcess` 的编译期直接引用（改为纯文件状态查询 + 显式类名 Intent / 反射），
+  避免主进程在启动期加载 iDroid 类触发隐藏 API / 类校验问题；`:idroid` 初始化异常会被 `CrashHandler` 落盘为
+  `crash-apple-*.log` 并保留完整异常栈，供安装后直接从运行日志页导出。

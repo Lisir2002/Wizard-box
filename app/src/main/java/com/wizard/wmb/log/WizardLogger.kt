@@ -19,9 +19,14 @@ object WizardLogger {
     @Volatile
     private var store: LogFileStore? = null
 
-    fun init(context: Context) {
+    /**
+     * 按进程初始化日志落盘；[processPrefix] 决定文件前缀，避免主进程与 :idroid / :idroid_watch
+     * 并发写同一个文件：主进程 app-*、Apple 环境 apple-*、手表侧 apple-watch-*。
+     */
+    fun init(context: Context, processPrefix: String = "app") {
         if (store == null) {
-            store = LogFileStore(context.applicationContext)
+            val app = context.applicationContext ?: context
+            store = LogFileStore(app, processPrefix)
         }
     }
 

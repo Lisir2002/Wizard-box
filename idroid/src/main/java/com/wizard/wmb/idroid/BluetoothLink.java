@@ -25,8 +25,6 @@ import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
 import android.system.StructStat;
-import android.util.Log;
-
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -83,7 +81,7 @@ final class BluetoothLink {
         try {
             return new BluetoothLink(c, powerOn, reconcile, pairing);
         } catch (ErrnoException | IOException | RuntimeException e) {
-            Log.w(TAG, "Bluetooth link unavailable");
+            IdroidLog.w(TAG, "Bluetooth link unavailable");
             return null;
         }
     }
@@ -192,14 +190,14 @@ final class BluetoothLink {
                     if (peer.getPeerCredentials().getUid() == android.os.Process.myUid())
                         transferred = handle(peer);
                 } catch (ErrnoException | IOException | RuntimeException e) {
-                    if (!closed) Log.w(TAG, "Bluetooth scan unavailable");
+                    if (!closed) IdroidLog.w(TAG, "Bluetooth scan unavailable");
                 } finally {
                     synchronized (this) { current = null; }
                     if (!transferred) peer.close();
                 }
             }
         } catch (IOException e) {
-            if (!closed) Log.w(TAG, "Bluetooth link closed");
+            if (!closed) IdroidLog.w(TAG, "Bluetooth link closed");
         } finally {
             try { listener.close(); } catch (IOException ignored) { }
             try { bound.close(); } catch (IOException ignored) { }
@@ -343,7 +341,7 @@ final class BluetoothLink {
             if (classicRequest) BluetoothInquiry.scan(activity.getApplicationContext(), fds, inquiry, pairing, requested);
             else scanLe(owned.getFileDescriptor(), fds);
         } catch (ErrnoException | IOException | RuntimeException e) {
-            if (!closed) Log.w(TAG, "Bluetooth scan unavailable");
+            if (!closed) IdroidLog.w(TAG, "Bluetooth scan unavailable");
         } finally {
             synchronized (this) {
                 if (classicRequest) classic = null;
@@ -386,7 +384,7 @@ final class BluetoothLink {
 
             @Override public void onScanFailed(int error) {
                 if (closed || stopped) return;
-                Log.w(TAG, "BLE scan failed " + error);
+                IdroidLog.w(TAG, "BLE scan failed " + error);
                 shutdown(fd);
             }
 

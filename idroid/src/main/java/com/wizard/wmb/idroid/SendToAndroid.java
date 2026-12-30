@@ -16,7 +16,6 @@ import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.provider.MediaStore;
-import android.util.Log;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
@@ -145,7 +144,7 @@ final class SendToAndroid {
         try {
             lookOnce();
         } catch (RuntimeException e) {
-            Log.w(TAG, "send to Android: look failed", e);
+            IdroidLog.w(TAG, "send to Android: look failed", e);
         }
         handler.postDelayed(lookTask, PERIOD_MS);
     }
@@ -209,7 +208,7 @@ final class SendToAndroid {
             }
             sizes.remove(f.getPath());
             closed.remove(f.getName());
-            if (!f.delete()) Log.w(TAG, "send to Android: cannot remove " + f);
+            if (!f.delete()) IdroidLog.w(TAG, "send to Android: cannot remove " + f);
             announce(f.getName(), u);
         }
     }
@@ -302,16 +301,16 @@ final class SendToAndroid {
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             // Only a published copy lets sendFolder remove its source or Safari advance its mark.
             if (cr.update(item, done, null, null) != 1) throw new IOException("download not published");
-            Log.i(TAG, "send to Android: " + f.getName());
+            IdroidLog.i(TAG, "send to Android: " + f.getName());
             return item;
         } catch (IOException | RuntimeException e) {
-            Log.w(TAG, "send to Android: cannot copy " + f, e);
+            IdroidLog.w(TAG, "send to Android: cannot copy " + f, e);
             // The provider may have published the item before reporting a failure.
             if (item != null) {
                 try {
                     cr.delete(item, MediaStore.MediaColumns.IS_PENDING + " = 1", null);
                 } catch (RuntimeException cleanup) {
-                    Log.w(TAG, "send to Android: cannot discard pending download", cleanup);
+                    IdroidLog.w(TAG, "send to Android: cannot discard pending download", cleanup);
                 }
             }
             return null;
@@ -337,7 +336,7 @@ final class SendToAndroid {
         try {
             nm.notify(("ios-file:" + name).hashCode(), n);
         } catch (SecurityException e) {
-            Log.w(TAG, "send to Android: cannot notify", e);
+            IdroidLog.w(TAG, "send to Android: cannot notify", e);
         }
     }
 }
