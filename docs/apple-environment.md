@@ -1,0 +1,75 @@
+# Apple 实验环境（内置 iDroid）
+
+`待开发 → Apple 实验环境` 是 MagicBox 内置的独立实验环境入口。它基于开源项目
+[tiann/iDroid](https://github.com/tiann/iDroid) `v0.14.0`（commit `80bc3041164a58d7b3b6eb9b5d65a943c41d2015`，GPL-3.0-or-later），
+Android 壳、资源、预编译原生库与运行时资产全部编入同一个 APK，**不依赖外部安装 iDroid App**。
+
+## 入口与使用
+
+1. 打开 MagicBox 底部「待开发」Tab，点击「Apple 实验环境」进入管理页。
+2. 首次使用点击「开始配置并下载系统」，进入内置 `SetupActivity`（运行在 `:idroid` 进程）：
+   设备/GPU 检查、解除子进程限制、从 Apple 服务器按需下载固件（约 11 GB）。
+3. 固件准备好后，管理页会显示「已准备好」，点击即可启动 `MainActivity` 进入 iOS 界面；运行中可「返回 Apple 环境」。
+4. 管理页可进入内置设置页、停止环境（结束 `:idroid` 进程树）或删除已安装系统（仅清理 `files/apple`，带二次确认）。
+
+## 进程与数据隔离
+
+MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法做到独立 UID 沙盒；隔离边界是进程级 + 存储级：
+
+- **独立进程**：iDroid 的 `MainActivity`、`SettingsActivity`、`SetupActivity`、`BackgroundService`、
+  `DownloadService`、`IdroidControlService`、ContentProvider 全部固定 `android:process=":idroid"`；
+  手表侧 `WatchActivity` 及 `KeepAlive` 固定在 `:idroid_watch`。
+- **主进程短路**：`WizardApp.onCreate` 最先判断 `IdroidProcess.isIdroidProcess(this)`；是 `:idroid` 进程时只执行
+  `IdroidProcess.onCreate` 后直接 return，不创建 `AppContainer`、不启动 QEMU/Linux、VPN、ADB、对话数据库或后台协程。
+- **独立数据目录**：iDroid 代码中的 `getFilesDir()` / `getCacheDir()` 已统一迁移到 `IdroidProcess.filesDir` /
+  `cacheDir`，即 `files/apple/` 与 `cache/apple/`；固件、日志、GPU 缓存都收拢在此，不读写 `files/linux`、`files/linux-vm`。
+- **独立原生库路径**：iDroid 的 `libikernel.so`、`libfwprep.so`、`libidroidpanel.so`、GPU/Metal 组件等全部放在
+  `idroid/src/main/jniLibs/arm64-v8a/`，由 `:idroid` 进程的 `nativeLibraryDir` 拉起；主进程只读状态，不加载其原生库。
+- **进程内控制**：管理页通过 `IdroidControlService`（`:idroid` 进程）调用 iDroid 自身的 `Kernel.shutdownAll()`
+  与 `Kernel.deleteSystem()`；`IdroidProcess.isGuestRunning` 通过扫描 `/proc/*/exe` 判断 `libikernel.so` 是否存活。
+- 单个 APK 内无法使用独立 UID/独立 SELinux 域；这是与 QEMU 虚拟机进程树、文件、参数完全分离的方案，不等同于系统级沙盒。
+
+## 代码结构
+
+| 路径 | 作用 |
+| --- | --- |
+| `idroid/` | 独立 Gradle library 模块：iDroid `v0.14.0` Java 源码（包名改为 `com.wizard.wmb.idroid`）、资源、assets、15 个 arm64 原生库、运行时 jars |
+| `idroid/src/main/java/com/wizard/wmb/idroid/IdroidProcess.java` | `:idroid` 进程入口、`apple` 数据目录、语言包装、固件/运行状态、内部 Activity 启动与停止/删除指令 |
+| `idroid/src/main/java/com/wizard/wmb/idroid/IdroidControlService.java` | `:idroid` 进程内停止/删除系统控制服务 |
+| `idroid/src/main/AndroidManifest.xml` | iDroid 组件清单：进程归属、authority 改名、移除 LAUNCHER/外部分享入口 |
+| `app/src/main/java/com/wizard/wmb/apple/IDroidBridge.kt` | 主进程唯一桥接面：状态查询、启动、停止、删除、打开链接 |
+| `app/src/main/java/com/wizard/wmb/apple/IDroidEnvironment.kt` | 版本/进程/数据目录常量与设备条件评估 |
+| `app/src/main/java/com/wizard/wmb/ui/screens/IDroidScreen.kt` | 内置环境管理页 |
+| `app/src/main/java/com/wizard/wmb/WizardApp.kt` | `:idroid` 进程短路与资源语言包装 |
+
+构建要点：
+
+- `idroid/build.gradle.kts`：`compileSdk 37`、`minSdk 26`、`abiFilters arm64-v8a`、`useLegacyPackaging = true`；
+  `hidden-api.jar` / `androidx-annotation` 为 `compileOnly`，Shizuku、hiddenapibypass 为 `implementation`。
+- 主清单 `android:extractNativeLibs="true"`：iDroid 需要直接 `exec` 已解压到 `nativeLibraryDir` 的 `libikernel.so` 等可执行 `.so`。
+- `app/proguard-rules.pro` 保留 `com.wizard.wmb.idroid.**`、`moe.shizuku.**`、`rikka.shizuku.**`、`rikka.sui.**`、
+  `org.lsposed.hiddenapibypass.**`，避免 R8 裁剪 JNI/反射/Provider 所需类。
+- 已停用上游 `UpdateCheck` 的联网与外部 APK 引导；构建中若上游发布新版本不会跳出安装外部应用提示。
+
+## 预编译组件说明
+
+当前构建环境没有 macOS/Xcode，无法从源码完整重建 ikernel、reims-vgpu、Metal bundle、daemons 等 Apple 平台工具链产物，
+因此 `idroid/src/main/jniLibs/arm64-v8a/*.so`、`idroid/src/main/assets/*` 与 `idroid/libs/*.jar` 直接取自 iDroid
+`v0.14.0` 官方 Release APK 中对应的预编译产物；Android 端 194 个 Java 源文件已使用上游源码重新编译。
+后续在 macOS 环境可按上游 `CMakeLists.txt` / `docker/` 重建原生库并替换同名文件，Java 侧无需改动。
+
+## 开源合规
+
+- `idroid/` 整体按 GPL-3.0-or-later 分发；许可证全文 `licenses/iDroid-LICENSE.txt`，修改说明与预编译来源 `licenses/iDroid-NOTICE.md`。
+- 按上游 `TRADEMARKS.md` 要求：包名改为 `com.wizard.wmb.idroid`，移除独立桌面入口，保留图案（Android 机器人抱苹果）
+  的启动画面 `BootAnimation` 已替换为中性三点脉冲圆环，欢迎/关于文案改为 MagicBox 内置环境说明。
+- `licenses/iDroid-TRADEMARKS.md`、`licenses/iDroid-runtime-jars-LICENSES.txt` 与上游 `assets/NOTICES.txt` 随 APK 一并分发；
+  `THIRD_PARTY_NOTICES.md` 增加了 Apple 实验环境条目。
+- Apple 固件不随 APK 分发，由用户在首次配置时从 Apple 服务器下载；MagicBox 与 Apple、iDroid、Google 均无关联。
+
+## 已知限制与验证
+
+- 仅支持 `arm64-v8a`；需要 Android 8.0+（API 26+），但内核/子进程限制、GPU 与内存条件由内置向导进一步检查。
+- 设备需要约 50 GB 可用空间完成下载与解包，固件下载与首次启动耗时较长；后台/电池优化设置在白名单外可能导致中断。
+- 当前交付环境没有可用的 ADB 真机，仅完成 Debug/Release 编译、R8 产物类保留检查、签名校验与全量 JVM 单测；
+  首次真机下载固件与启动 iOS 需要在目标设备上实际验证。

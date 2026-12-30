@@ -39,7 +39,7 @@ import com.wizard.wmb.ui.theme.WizardSpace
 
 /**
  * 待开发页：顶部放已经开放的实验性入口，下方保留后续模块的说明。
- * Apple 实验环境只跳转到 MagicBox 自己的说明与启动页，不会在本页创建任何运行进程。
+ * Apple 实验环境入口进入 MagicBox 内置的环境管理页；只有启动后 iDroid 才在独立 :idroid 进程运行。
  */
 @Composable
 fun PlaceholderScreen(
@@ -67,7 +67,7 @@ fun PlaceholderScreen(
             WizardCard(modifier = Modifier.fillMaxWidth()) {
                 WizardNavRow(
                     title = "Apple 实验环境",
-                    subtitle = "iDroid 独立沙盒 · 与虚拟机进程完全隔离",
+                    subtitle = "内置 iDroid · 独立进程 · 与虚拟机隔离",
                     value = "实验",
                     icon = WizardIcons.spark,
                     onClick = onOpenIDroid,
@@ -133,7 +133,7 @@ private val PlaceholderHelp = HelpContent(
         ),
         HelpSection(
             heading = "Apple 实验环境",
-            body = "通过第三方 iDroid 在独立 App 沙盒中体验 iOS 用户态。MagicBox 只做设备提示、安装引导和启动，不与本地 Linux 虚拟机共享任何进程、内存、文件或端口。",
+            body = "内置 iDroid 0.14.0 运行环境已编入 MagicBox，配置、固件准备与启动全部在应用内完成；iDroid 运行在独立 :idroid 进程树中，不与本地 Linux 虚拟机共享进程、文件或端口。",
         ),
         HelpSection(
             heading = "节点去哪了",

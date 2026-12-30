@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "WizardMagicBox"
 include(":app")
+include(":idroid")

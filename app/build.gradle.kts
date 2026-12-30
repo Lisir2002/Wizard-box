@@ -114,6 +114,8 @@ tasks.configureEach {
 }
 
 dependencies {
+    // 内置 Apple 实验环境：iDroid Android 端与原生运行库（GPL-3.0-or-later）
+    implementation(project(":idroid"))
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.12.4")

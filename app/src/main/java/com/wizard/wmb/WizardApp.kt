@@ -1,6 +1,8 @@
 package com.wizard.wmb
 
 import android.app.Application
+import android.content.res.Resources
+import com.wizard.wmb.idroid.IdroidProcess
 import com.wizard.wmb.data.AccountRepository
 import com.wizard.wmb.data.AiProviderRepository
 import com.wizard.wmb.data.AppUpdateRepository
@@ -31,8 +33,24 @@ class WizardApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    override fun getResources(): Resources {
+        val base = super.getResources()
+        return if (IdroidProcess.isIdroidProcess(this)) {
+            IdroidProcess.wrapResources(this, base)
+        } else {
+            base
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        // 内置 iDroid 的 Activity / Service / Provider 全部运行在 :idroid / :idroid_watch 进程。
+        // 这些进程只初始化 Apple 实验环境：绝不创建 AppContainer、不自动启动 QEMU/Linux 虚拟机、
+        // 不初始化 VPN/ADB/对话数据库，避免与 MagicBox 主进程的虚拟机进程树发生任何耦合。
+        if (IdroidProcess.isIdroidProcess(this)) {
+            IdroidProcess.onCreate(this)
+            return
+        }
         // 日志与崩溃捕获要在任何业务初始化之前就位
         WizardLogger.init(this)
         // 公式渲染依赖的应用上下文；ContentProvider 也会初始化一次，这里再兜底一次

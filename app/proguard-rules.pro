@@ -53,3 +53,15 @@
 
 # 微信兼容无障碍读取：FQCN 必须保持系统同名 SelectToSpeakService，防止 R8 混淆改名导致微信无法识别
 -keep class com.google.android.accessibility.selecttospeak.SelectToSpeakService { *; }
+
+# 内置 Apple 实验环境（iDroid）：JNI、ContentProvider、Shizuku 与大量反射按类名/方法名绑定，整模块保留
+-keep class com.wizard.wmb.idroid.** { *; }
+-dontwarn com.wizard.wmb.idroid.**
+-keep class moe.shizuku.** { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class rikka.sui.** { *; }
+-dontwarn moe.shizuku.**
+-dontwarn rikka.shizuku.**
+-dontwarn rikka.sui.**
+-keep class org.lsposed.hiddenapibypass.** { *; }
+-dontwarn org.lsposed.hiddenapibypass.**

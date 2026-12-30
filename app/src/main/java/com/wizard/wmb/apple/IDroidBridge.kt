@@ -3,65 +3,64 @@ package com.wizard.wmb.apple
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Process
 import android.os.StatFs
+import com.wizard.wmb.idroid.IdroidProcess
 import java.io.File
 
-data class IDroidInstallState(
-    val installed: Boolean,
-    val versionName: String?,
-    val independentUid: Boolean,
-    val uid: Int?,
+/** MagicBox 内置 Apple 实验环境的运行状态。 */
+data class IDroidRuntimeState(
+    val firmwareInstalled: Boolean,
+    val running: Boolean,
+    val activeDevice: String,
 )
 
 /**
- * 与 iDroid 的唯一桥接面。
+ * MagicBox 主进程访问内置 iDroid 的唯一桥接面。
  *
- * 隔离约束：MagicBox 只查询包信息、打开官网和通过系统 Intent 启动 iDroid。
- * 这里不加载 iDroid 的原生库、不执行它的二进制、不向它传递文件描述符、挂载点或 QEMU 参数；
- * iDroid 由 Android 安装为独立包（[IDroidEnvironment.PACKAGE_NAME]）、独立 UID 的另一个应用沙盒。
+ * iDroid 的代码、资源与原生库已编入同一个 APK，但全部 Activity/Service/Provider 都固定在
+ * `:idroid` / `:idroid_watch` 进程，数据目录固定在 `files/apple` 与 `cache/apple`。
+ * 这里只负责状态查询、启动内部页面和向 :idroid 进程的控制服务发送停止/删除指令，
+ * 不在主进程加载 iDroid 原生库，也不与 QEMU/Linux 虚拟机共享任何参数或文件。
  */
 object IDroidBridge {
-    fun installState(context: Context): IDroidInstallState {
-        val pm = context.packageManager
-        return try {
-            @Suppress("DEPRECATION")
-            val info = pm.getPackageInfo(IDroidEnvironment.PACKAGE_NAME, 0)
-            val appInfo = info.applicationInfo
-            IDroidInstallState(
-                installed = true,
-                versionName = info.versionName,
-                independentUid = appInfo != null && appInfo.uid != Process.myUid(),
-                uid = appInfo?.uid,
-            )
-        } catch (_: PackageManager.NameNotFoundException) {
-            IDroidInstallState(
-                installed = false,
-                versionName = null,
-                independentUid = true,
-                uid = null,
-            )
-        }
+    fun runtimeState(context: Context): IDroidRuntimeState {
+        val installed = runCatching { IdroidProcess.hasFirmware(context) }.getOrDefault(false)
+        val running = runCatching { IdroidProcess.isGuestRunning(context) }.getOrDefault(false)
+        val device = runCatching { IdroidProcess.deviceName(context) }.getOrDefault("iPhone 14")
+        return IDroidRuntimeState(firmwareInstalled = installed, running = running, activeDevice = device)
     }
 
-    /** 只通过系统 Launcher Intent 启动已安装的 iDroid；失败返回 false，由页面如实提示。 */
-    fun launch(context: Context): Boolean {
-        val intent = context.packageManager.getLaunchIntentForPackage(IDroidEnvironment.PACKAGE_NAME)
-            ?: return false
-        return runCatching { context.startActivity(intent) }.isSuccess
-    }
+    /** 启动内置 iDroid：未准备好固件时进入它自己的首次配置向导，否则进入 iPhone 环境。 */
+    fun launch(context: Context): Boolean =
+        if (runtimeState(context).firmwareInstalled) IdroidProcess.launchMain(context)
+        else IdroidProcess.launchSetup(context)
 
-    /** 打开 iDroid 官方网页；没有可用浏览器时返回 false。 */
+    fun launchSetup(context: Context): Boolean = IdroidProcess.launchSetup(context)
+
+    fun launchSettings(context: Context): Boolean = IdroidProcess.launchSettings(context)
+
+    fun stop(context: Context): Boolean = IdroidProcess.requestStop(context)
+
+    fun deleteSystem(context: Context): Boolean = IdroidProcess.requestDeleteSystem(context)
+
     fun openUrl(context: Context, url: String): Boolean {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addCategory(Intent.CATEGORY_BROWSABLE)
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 
-    /** 读取本机条件，用于入口页的前置检测；不探测也不干预 iDroid 自身进程。 */
+    /** iDroid 数据目录大小（files/apple）；由调用方放到 IO 线程执行。 */
+    fun appleDataBytes(context: Context): Long {
+        val base = File(context.filesDir, "apple")
+        if (!base.exists()) return 0L
+        return runCatching {
+            base.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
+
+    /** 读取本机条件，用于内置环境页的前置检测；不探测也不干预 iDroid 自身进程。 */
     fun deviceProfile(context: Context): DeviceProfile {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memoryInfo = ActivityManager.MemoryInfo()

@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
+    <application>
+        <!-- 全部 iDroid 组件固定在 :idroid 进程；手表侧固定在 :idroid_watch，避免进入 MagicBox 主进程 -->
+        <activity
+            android:name=".MainActivity"
+            android:process=":idroid"
+            android:exported="false"
+            android:theme="@style/Panel"
+            android:screenOrientation="unspecified"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|keyboard|navigation" />
+
+        <activity
+            android:name=".WatchActivity"
+            android:process=":idroid_watch"
+            android:supportsPictureInPicture="true"
+            android:exported="false"
+            android:taskAffinity="com.wizard.wmb.idroid.watch"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|keyboard|navigation" />
+        <receiver
+            android:name=".WatchActivity$Crown"
+            android:process=":idroid_watch"
+            android:exported="false" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:process=":idroid"
+            android:exported="false"
+            android:label="@string/settings_title"
+            android:theme="@style/Theme.Idroid"
+            android:taskAffinity="com.wizard.wmb.idroid.settings"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".SetupActivity"
+            android:process=":idroid"
+            android:exported="false"
+            android:theme="@style/Theme.Idroid"
+            android:screenOrientation="portrait" />
+
+        <provider
+            android:name=".WatchSettings"
+            android:process=":idroid"
+            android:authorities="com.wizard.wmb.idroid.watchsettings"
+            android:exported="false" />
+        <provider
+            android:name=".LogProvider"
+            android:process=":idroid"
+            android:authorities="com.wizard.wmb.idroid.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name=".AirDropProvider"
+            android:process=":idroid"
+            android:authorities="com.wizard.wmb.idroid.airdrop"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name=".PrivilegeBinderProvider"
+            android:process=":idroid"
+            android:authorities="com.wizard.wmb.idroid.privilege"
+            android:exported="false" />
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:process=":idroid"
+            android:authorities="com.wizard.wmb.idroid.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL">
+            <meta-data
+                android:name="moe.shizuku.client.V3_SUPPORT"
+                android:value="true" />
+        </provider>
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
+
+        <service
+            android:name=".BackgroundService"
+            android:process=":idroid"
+            android:exported="false"
+            android:foregroundServiceType="specialUse|mediaPlayback">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep the user-started guest OS running while its display is in the background, until shutdown." />
+        </service>
+        <service
+            android:name=".WatchActivity$KeepAlive"
+            android:process=":idroid_watch"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep the companion watch running while the user returns to iPhone." />
+        </service>
+        <service
+            android:name=".IdroidControlService"
+            android:process=":idroid"
+            android:exported="false" />
+        <service
+            android:name=".DownloadService"
+            android:process=":idroid"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 外部分享入口默认关闭：避免 MagicBox 出现在全类型分享面板中；由独立页面内部启动 -->
+        <activity
+            android:name=".InstallActivity"
+            android:process=":idroid"
+            android:exported="false"
+            android:label="@string/ipa_target"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true" />
+        <activity
+            android:name=".SendActivity"
+            android:process=":idroid"
+            android:exported="false"
+            android:label="@string/send_target"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection" />
+
+        <provider
+            android:name=".IosFiles"
+            android:process=":idroid"
+            android:authorities="com.wizard.wmb.idroid.files"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

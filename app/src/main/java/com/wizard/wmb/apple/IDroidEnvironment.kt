@@ -5,13 +5,15 @@ import java.util.Locale
 /**
  * iDroid 实验环境的纯逻辑契约：包名、官方地址、设备条件判定。
  *
- * 这里的判定只用于 MagicBox 内的前置提示，最终兼容性仍以 iDroid 自己的首次启动向导为准。
- * 真正的运行环境是独立安装、独立 UID 的 iDroid App，不进入本应用或 Linux 虚拟机的进程树。
+ * 这里的判定只用于 MagicBox 内的前置提示，最终兼容性仍以内置 iDroid 的首次配置向导为准。
+ * 运行环境已编入本 APK，运行在独立的 :idroid 进程中，与 QEMU/Alpine 虚拟机进程树分离。
  */
 object IDroidEnvironment {
-    const val PACKAGE_NAME = "dev.idroid.panel"
-    const val OFFICIAL_SITE = "https://idroid.run/zh/"
-    const val RELEASES_PAGE = "https://github.com/tiann/iDroid/releases/latest"
+    /** 内置 iDroid 0.14.0 Android 端与原生运行库（GPL-3.0-or-later），包内进程后缀 :idroid。 */
+    const val IDROID_VERSION = "0.14.0"
+    const val INTERNAL_PROCESS = ":idroid"
+    const val WATCH_PROCESS = ":idroid_watch"
+    const val DATA_DIR = "files/apple"
     const val SOURCE_CODE = "https://github.com/tiann/iDroid"
 
     const val MIN_ANDROID_API = 30
@@ -228,9 +230,9 @@ object IDroidEnvironment {
     private fun gpuItem(): ReadinessItem = ReadinessItem(
         id = "gpu",
         title = "GPU 渲染",
-        actual = "由 iDroid 检测",
+        actual = "由内置向导检测",
         requirement = "Android 11+ 且 GPU 受支持（多数 Adreno，部分 Mali、PowerVR）",
-        detail = "MagicBox 无法可靠判断 Vulkan 驱动兼容性；iDroid 安装向导会逐项检查。不支持硬件渲染时只能选择很慢的 CPU 渲染。",
+        detail = "MagicBox 无法可靠判断 Vulkan 驱动兼容性；内置 iDroid 首次配置向导会逐项检查。不支持硬件渲染时只能选择很慢的 CPU 渲染。",
         level = ReadinessLevel.UNKNOWN,
     )
 

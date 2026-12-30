@@ -25,6 +25,7 @@ enum class PermissionId {
     Overlay,
     PackageVisibility,
     VpnServiceBinding,
+    AppleEnvironment,
 }
 
 enum class PermissionState {
@@ -69,7 +70,8 @@ data class PermissionItem(
  * - 必须权限、可选权限、其他权限均在 [snapshot] 中按分级返回，界面不再自己拼权限列表；
  * - [actionFor] 给出系统申请入口（运行期权限 / 特殊权限 Activity），业务代码只按 id 调用；
  * - [settingsIntent] 提供可选权限被拒绝后的系统设置兜底；
- * - 应用只声明实际使用到的权限与服务绑定权限，不申请存储、定位、相机、通讯录等权限。
+ * - 应用只声明实际使用到的权限与服务绑定权限；相机/麦克风/蓝牙/定位/电话状态等由内置 Apple 实验环境按需申请，
+ *   拒绝不影响 MagicBox 主功能与 Linux 虚拟机。
  */
 object AppPermissions {
 
@@ -87,6 +89,25 @@ object AppPermissions {
         Manifest.permission.REQUEST_INSTALL_PACKAGES,
         Manifest.permission.QUERY_ALL_PACKAGES,
         Manifest.permission.SYSTEM_ALERT_WINDOW,
+        // 内置 Apple 实验环境（iDroid）按需权限；由 :idroid 进程内的向导/设置页在用户开启对应功能时申请。
+        Manifest.permission.CAMERA,
+        Manifest.permission.RECORD_AUDIO,
+        Manifest.permission.BLUETOOTH_SCAN,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.BLUETOOTH_ADVERTISE,
+        "android.permission.ACCESS_LOCAL_NETWORK",
+        Manifest.permission.CHANGE_NETWORK_STATE,
+        Manifest.permission.ACCESS_WIFI_STATE,
+        Manifest.permission.CHANGE_WIFI_STATE,
+        Manifest.permission.CHANGE_WIFI_MULTICAST_STATE,
+        Manifest.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK,
+        Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC,
+        Manifest.permission.VIBRATE,
+        Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.READ_PHONE_STATE,
+        "moe.shizuku.manager.permission.API_V23",
     )
 
     fun state(context: Context, id: PermissionId): PermissionState = when (id) {
@@ -122,6 +143,8 @@ object AppPermissions {
             else -> PermissionState.Missing
         }
         PermissionId.VpnServiceBinding -> PermissionState.Granted
+        // Apple 环境权限不阻塞主应用；状态在对应向导/设置页内按需检查，这里只做信息展示。
+        PermissionId.AppleEnvironment -> PermissionState.Granted
     }
 
     /** 当前状态对应的系统申请入口；已授予或无需申请时返回 null。 */
@@ -151,6 +174,7 @@ object AppPermissions {
         PermissionId.ForegroundService,
         PermissionId.PackageVisibility,
         PermissionId.VpnServiceBinding,
+        PermissionId.AppleEnvironment,
         -> null
     }
 
@@ -243,6 +267,27 @@ object AppPermissions {
                 state = state(context, PermissionId.VpnServiceBinding),
                 action = null,
                 manifestPermissions = listOf("android.permission.BIND_VPN_SERVICE"),
+            ),
+            PermissionItem(
+                id = PermissionId.AppleEnvironment,
+                tier = PermissionTier.Other,
+                title = "Apple 实验环境按需权限",
+                description = "仅在「待开发 → Apple 实验环境」中由内置 iDroid 向导或设置页按需申请：相机、麦克风、蓝牙/附近设备、位置、电话状态、本地网络及前台播放/数据同步服务。拒绝后对应硬件直通或后台能力不可用，不影响 MagicBox 主功能、VPN 与 Linux 虚拟机；当前设备不支持或未开启时不会弹出申请。",
+                actionLabel = "按需申请",
+                state = state(context, PermissionId.AppleEnvironment),
+                action = null,
+                manifestPermissions = listOf(
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.BLUETOOTH_SCAN,
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_ADVERTISE,
+                    "android.permission.ACCESS_LOCAL_NETWORK",
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.READ_PHONE_STATE,
+                    "moe.shizuku.manager.permission.API_V23",
+                ),
             ),
         )
         return catalog.sortedBy { it.tier.ordinal }

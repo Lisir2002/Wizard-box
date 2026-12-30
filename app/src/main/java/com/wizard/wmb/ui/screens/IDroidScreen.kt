@@ -15,10 +15,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,11 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.wizard.wmb.apple.DeviceProfile
 import com.wizard.wmb.apple.IDroidBridge
 import com.wizard.wmb.apple.IDroidEnvironment
-import com.wizard.wmb.apple.IDroidInstallState
 import com.wizard.wmb.apple.IDroidReadiness
+import com.wizard.wmb.apple.IDroidRuntimeState
 import com.wizard.wmb.apple.ReadinessItem
 import com.wizard.wmb.apple.ReadinessLevel
 import com.wizard.wmb.ui.components.HelpContent
@@ -57,13 +59,14 @@ import com.wizard.wmb.ui.theme.WizardType
 import com.wizard.wmb.ui.theme.dangerColor
 import com.wizard.wmb.ui.theme.successColor
 import com.wizard.wmb.ui.theme.warningColor
+import kotlinx.coroutines.delay
 
 /**
- * Apple 实验环境入口页。
+ * 内置 Apple 实验环境管理页（MagicBox 主进程）。
  *
- * 运行环境不是 MagicBox 内的新进程或新引擎，而是独立安装的第三方 App iDroid：
- * 它拥有独立包名、独立 UID、独立沙盒与独立进程树，和本地 QEMU/Alpine 虚拟机没有任何共享进程、
- * 内存、文件、端口或环境变量。MagicBox 只做设备情况提示、安装引导和系统 Intent 启动。
+ * 运行环境已完整编入本 APK：Android 壳、资源、原生运行库与 GPU 组件都在包内，
+ * 所有 iDroid Activity / Service / ikernel 子进程固定运行在 :idroid 进程，
+ * 固件与运行数据固定在 files/apple，与 MagicBox 的 QEMU/Alpine 虚拟机进程树完全分离。
  */
 @Composable
 internal fun IDroidScreen(onBack: () -> Unit) {
@@ -71,12 +74,16 @@ internal fun IDroidScreen(onBack: () -> Unit) {
     val t = LocalTokens.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var installed by remember { mutableStateOf(IDroidBridge.installState(context)) }
+    var state by remember { mutableStateOf(IDroidBridge.runtimeState(context)) }
     var profile by remember { mutableStateOf(IDroidBridge.deviceProfile(context)) }
     var hint by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<String?>(null) }
+    var busyPolls by remember { mutableStateOf(0) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     fun refresh() {
-        installed = IDroidBridge.installState(context)
+        state = IDroidBridge.runtimeState(context)
         profile = IDroidBridge.deviceProfile(context)
     }
 
@@ -88,26 +95,80 @@ internal fun IDroidScreen(onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val readiness = remember(profile) { IDroidEnvironment.evaluate(profile) }
-
-    fun openUrl(url: String) {
-        hint = if (IDroidBridge.openUrl(context, url)) {
-            null
-        } else {
-            "没有可用的浏览器来打开这个链接"
+    // 配置向导/设置页在 :idroid 进程运行，页面在前台时低频轮询以更新安装与运行状态。
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1200)
+            refresh()
+            if (busy) {
+                busyPolls += 1
+                val next = IDroidBridge.runtimeState(context)
+                if (pendingAction == "stop" && !next.running) {
+                    busy = false
+                    pendingAction = null
+                    busyPolls = 0
+                    hint = "Apple 环境已停止"
+                } else if (pendingAction == "delete" && !next.firmwareInstalled) {
+                    busy = false
+                    pendingAction = null
+                    busyPolls = 0
+                    hint = "已删除已安装的 Apple 系统"
+                } else if (busyPolls >= 12) {
+                    busy = false
+                    pendingAction = null
+                    busyPolls = 0
+                    hint = "指令已发送，但环境状态暂未变化，请稍后刷新重试"
+                }
+            }
         }
     }
 
+    val readiness = remember(profile) { IDroidEnvironment.evaluate(profile) }
+
+    fun openUrl(url: String) {
+        hint = if (IDroidBridge.openUrl(context, url)) null else "没有可用的浏览器来打开这个链接"
+    }
+
     fun primaryAction() {
-        hint = if (installed.installed) {
-            if (IDroidBridge.launch(context)) null else "无法启动 iDroid，请确认它已正确安装"
-        } else {
-            if (IDroidBridge.openUrl(context, IDroidEnvironment.OFFICIAL_SITE)) {
-                null
-            } else {
-                "没有可用的浏览器来打开下载页"
-            }
+        hint = when {
+            state.running -> if (IDroidBridge.launch(context)) null else "无法回到 Apple 环境"
+            state.firmwareInstalled -> if (IDroidBridge.launch(context)) null else "无法启动 Apple 环境"
+            else -> if (IDroidBridge.launchSetup(context)) null else "无法打开内置配置向导"
         }
+    }
+
+    fun stopEnvironment() {
+        val ok = IDroidBridge.stop(context)
+        busy = ok
+        busyPolls = 0
+        pendingAction = if (ok) "stop" else null
+        hint = if (ok) "正在停止 Apple 环境…" else "无法发送停止指令"
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除已安装的 Apple 系统？") },
+            text = {
+                Text(
+                    "将停止并删除内置 Apple 环境已准备的 iOS 根系统与固件，释放 files/apple 下的空间；" +
+                        "不会影响 MagicBox 的 Linux 虚拟机、工作区或其他应用数据。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    val ok = IDroidBridge.deleteSystem(context)
+                    busy = ok
+                    busyPolls = 0
+                    pendingAction = if (ok) "delete" else null
+                    hint = if (ok) "正在删除 Apple 系统…" else "无法发送删除指令"
+                }) { Text("删除", color = t.dangerColor) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+            },
+        )
     }
 
     Column(
@@ -129,19 +190,28 @@ internal fun IDroidScreen(onBack: () -> Unit) {
             Spacer(modifier = Modifier.height(WizardSpace.sm))
 
             HeroCard(
-                installed = installed,
+                state = state,
+                busy = busy,
                 onPrimary = { primaryAction() },
+                onStop = { stopEnvironment() },
                 onRefresh = {
                     hint = null
-                    refresh()
+                    if (!busy) refresh()
                 },
+                onSettings = {
+                    hint = if (IDroidBridge.launchSettings(context)) null else "无法打开环境设置"
+                },
+                onSetup = {
+                    hint = if (IDroidBridge.launchSetup(context)) null else "无法打开配置向导"
+                },
+                onDelete = { confirmDelete = true },
                 hint = hint,
             )
 
             Spacer(modifier = Modifier.height(WizardSpace.lg))
             SectionTitle(text = "进程与数据隔离")
             Spacer(modifier = Modifier.height(WizardSpace.xs))
-            IsolationCard(installed = installed)
+            IsolationCard(state = state)
 
             Spacer(modifier = Modifier.height(WizardSpace.lg))
             SectionTitle(text = "设备条件")
@@ -157,12 +227,11 @@ internal fun IDroidScreen(onBack: () -> Unit) {
             NoticeCard()
 
             Spacer(modifier = Modifier.height(WizardSpace.lg))
-            SectionTitle(text = "官方资源")
+            SectionTitle(text = "开源与许可证")
             Spacer(modifier = Modifier.height(WizardSpace.xs))
             ResourcesCard(
-                onOpenSite = { openUrl(IDroidEnvironment.OFFICIAL_SITE) },
-                onOpenReleases = { openUrl(IDroidEnvironment.RELEASES_PAGE) },
                 onOpenSource = { openUrl(IDroidEnvironment.SOURCE_CODE) },
+                onOpenLicense = { openUrl("https://www.gnu.org/licenses/gpl-3.0.html") },
             )
 
             Spacer(modifier = Modifier.height(WizardSpace.xl + LocalBarReserve.current))
@@ -172,12 +241,32 @@ internal fun IDroidScreen(onBack: () -> Unit) {
 
 @Composable
 private fun HeroCard(
-    installed: IDroidInstallState,
+    state: IDroidRuntimeState,
+    busy: Boolean,
     onPrimary: () -> Unit,
+    onStop: () -> Unit,
     onRefresh: () -> Unit,
+    onSettings: () -> Unit,
+    onSetup: () -> Unit,
+    onDelete: () -> Unit,
     hint: String?,
 ) {
     val t = LocalTokens.current
+    val statusLabel = when {
+        state.running -> "运行中"
+        state.firmwareInstalled -> "已准备好"
+        else -> "尚未配置"
+    }
+    val statusColor = when {
+        state.running -> t.successColor
+        state.firmwareInstalled -> t.successColor
+        else -> t.textSecondary
+    }
+    val primaryLabel = when {
+        state.running -> "返回 Apple 环境"
+        state.firmwareInstalled -> "启动 Apple 环境"
+        else -> "开始配置并下载系统"
+    }
     WizardCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(WizardSpace.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -198,13 +287,13 @@ private fun HeroCard(
                 Spacer(modifier = Modifier.width(WizardSpace.sm))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "iDroid 实验环境",
+                        text = "内置 iDroid ${IDroidEnvironment.IDROID_VERSION}",
                         style = WizardType.headline,
                         color = t.textPrimary,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "独立 App 沙盒 · iOS 用户态",
+                        text = "独立 :idroid 进程 · iOS 用户态",
                         style = WizardType.captionLarge,
                         color = t.textSecondary,
                     )
@@ -213,7 +302,7 @@ private fun HeroCard(
 
             Spacer(modifier = Modifier.height(WizardSpace.sm))
             Text(
-                text = "通过第三方开源项目 iDroid，在 Android 上原生运行 iOS 用户态。MagicBox 只负责设备提示、安装引导和启动，不打包 iDroid 代码，也不下载或托管 Apple 固件。",
+                text = "iDroid 的 Android 端、资源与原生运行库已经编入 MagicBox 本身；配置、下载准备固件、启动和设置全部在本应用内完成，无需安装或启动任何外部应用。",
                 style = WizardType.captionLarge,
                 color = t.textSecondary,
             )
@@ -228,48 +317,88 @@ private fun HeroCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (installed.installed) "iDroid 已安装" else "尚未安装 iDroid",
+                        text = statusLabel,
                         style = WizardType.bodyStrong,
-                        color = t.textPrimary,
+                        color = statusColor,
                         modifier = Modifier.weight(1f),
                     )
-                    if (installed.installed) {
-                        Text(
-                            text = installed.versionName?.let { "v$it" } ?: "版本未知",
-                            style = WizardType.captionLarge,
-                            color = t.textSecondary,
-                        )
-                    }
+                    Text(
+                        text = state.activeDevice,
+                        style = WizardType.captionLarge,
+                        color = t.textSecondary,
+                    )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (installed.installed) {
-                        if (installed.independentUid) {
-                            "独立沙盒校验通过 · UID ${installed.uid ?: "未知"}"
-                        } else {
-                            "隔离校验异常：检测到与 MagicBox 相同的 UID"
-                        }
-                    } else {
-                        "安装官方 APK 后，返回本页会自动刷新；也可随时点击“重新检测”。"
-                    },
+                    text = "进程：${IDroidEnvironment.INTERNAL_PROCESS}  ·  数据目录：${IDroidEnvironment.DATA_DIR}",
                     style = WizardType.captionLarge,
-                    color = if (installed.installed && !installed.independentUid) t.dangerColor else t.textSecondary,
+                    color = t.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = when {
+                        state.running -> "iOS 正在独立进程中运行；可随时返回界面或在此停止。"
+                        state.firmwareInstalled -> "固件已准备好，可以直接启动；首次启动仍会执行 iDroid 自己的检查。"
+                        else -> "首次使用会打开内置配置向导：检查设备与 GPU、解除子进程限制并下载 Apple 固件（约 11 GB）。"
+                    },
+                    style = WizardType.caption,
+                    color = t.textTertiary,
                 )
             }
 
             Spacer(modifier = Modifier.height(WizardSpace.md))
             WizardButton(
-                text = if (installed.installed) "启动 iDroid" else "下载 iDroid",
+                text = primaryLabel,
                 onClick = onPrimary,
                 modifier = Modifier.fillMaxWidth(),
                 style = WizardButtonStyle.Primary,
+                enabled = !busy,
             )
             Spacer(modifier = Modifier.height(WizardSpace.xs))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                WizardButton(
+                    text = "环境设置",
+                    onClick = onSettings,
+                    modifier = Modifier.weight(1f),
+                    style = WizardButtonStyle.Secondary,
+                    enabled = !busy,
+                )
+                Spacer(modifier = Modifier.width(WizardSpace.xs))
+                WizardButton(
+                    text = "配置向导",
+                    onClick = onSetup,
+                    modifier = Modifier.weight(1f),
+                    style = WizardButtonStyle.Secondary,
+                    enabled = !busy,
+                )
+            }
+            if (state.running) {
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardButton(
+                    text = "停止 Apple 环境",
+                    onClick = onStop,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = WizardButtonStyle.Outline,
+                    enabled = !busy,
+                )
+            }
+            if (state.firmwareInstalled) {
+                Spacer(modifier = Modifier.height(WizardSpace.xs))
+                WizardButton(
+                    text = "删除已安装系统",
+                    onClick = onDelete,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = WizardButtonStyle.Outline,
+                    enabled = !busy,
+                )
+            }
+            Spacer(modifier = Modifier.height(WizardSpace.xs))
             WizardButton(
-                text = "重新检测",
+                text = "刷新状态",
                 onClick = onRefresh,
                 modifier = Modifier.fillMaxWidth(),
-                style = WizardButtonStyle.Secondary,
+                style = WizardButtonStyle.Outline,
+                enabled = !busy,
             )
             hint?.let {
                 Spacer(modifier = Modifier.height(WizardSpace.xs))
@@ -284,51 +413,43 @@ private fun HeroCard(
 }
 
 @Composable
-private fun IsolationCard(installed: IDroidInstallState) {
+private fun IsolationCard(state: IDroidRuntimeState) {
     val t = LocalTokens.current
     WizardCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(WizardSpace.md)) {
             Text(
-                text = "与本地虚拟机完全隔离",
+                text = "与 Linux 虚拟机进程完全隔离",
                 style = WizardType.bodyStrong,
                 color = t.textPrimary,
             )
             Spacer(modifier = Modifier.height(WizardSpace.sm))
             IsolationPoint(
-                title = "独立应用与 UID",
-                body = "iDroid 使用包名 ${IDroidEnvironment.PACKAGE_NAME} 单独安装，由 Android 分配独立应用 UID；与 com.wizard.wmb 不共享进程、内存、私有文件或环境变量。",
+                title = "独立 :idroid 进程",
+                body = "内置 iDroid 的全部 Activity、Service 和 ContentProvider 都声明在 ${IDroidEnvironment.INTERNAL_PROCESS}（手表侧 ${IDroidEnvironment.WATCH_PROCESS}）进程中，不进入 MagicBox 主进程。",
             )
             IsolationPoint(
-                title = "独立进程树",
-                body = "iOS 的所有进程都是 iDroid 的子进程。MagicBox 的 QEMU 与 Alpine 进程不会进入这棵进程树，iDroid 也不会挂载或读写我们的虚拟磁盘和 rootfs。",
+                title = "独立进程树，不启动 QEMU",
+                body = "WizardApp 在 :idroid 进程中只初始化 iDroid，不创建 AppContainer，不自动拉起 QEMU/Linux 虚拟机、VPN、ADB 或对话数据库。ikernel、fwprep、gpu-host 与 iOS 子进程都属于 :idroid 的进程树。",
             )
             IsolationPoint(
-                title = "只通过系统 Intent 启动",
-                body = "本页只查询包信息并通过 Android 启动接口打开 iDroid；不在 MagicBox 进程内加载它的原生库、不执行它的二进制，也不传递任何文件描述符、端口或 QEMU 参数。",
+                title = "独立数据目录",
+                body = "iDroid 的固件根、日志、GPU 缓存全部收拢到 ${IDroidEnvironment.DATA_DIR} 与 cache/apple；不读写 MagicBox 的 files/linux、files/linux-vm、files/clash、files/logs 或虚拟磁盘。",
             )
             IsolationPoint(
-                title = "卸载互不影响",
-                body = "卸载 MagicBox 不会删除 iDroid 的系统与数据；卸载 iDroid 也不会触碰我们的 Linux 环境、工作区或镜像。",
+                title = "同 APK 的隔离边界",
+                body = "单个 APK 只能共用一个 Android UID，因此这里是进程级、存储级与进程树隔离，不是独立 UID 沙盒；删除系统只清理 Apple 目录。",
             )
             Spacer(modifier = Modifier.height(WizardSpace.xs))
             WizardDivider()
             Spacer(modifier = Modifier.height(WizardSpace.sm))
             Text(
-                text = if (installed.installed) {
-                    if (installed.independentUid) {
-                        "当前校验：独立包名 + 独立 UID，满足进程级隔离边界。"
-                    } else {
-                        "当前校验失败：检测到同一应用 UID，请停止使用并检查安装来源。"
-                    }
-                } else {
-                    "安装 iDroid 后会自动校验其独立 UID；不安装时不会创建任何相关进程。"
+                text = when {
+                    !state.firmwareInstalled -> "尚未准备固件；当前不会创建任何 iDroid 运行进程。"
+                    state.running -> "当前状态：iDroid 正在 :idroid 进程树中运行，主进程只负责管理页面。"
+                    else -> "当前状态：固件已就绪，尚未启动；点击启动后才创建 iDroid 进程。"
                 },
                 style = WizardType.captionLarge,
-                color = when {
-                    installed.installed && !installed.independentUid -> t.dangerColor
-                    installed.installed -> t.successColor
-                    else -> t.textTertiary
-                },
+                color = if (state.running) t.successColor else t.textTertiary,
             )
         }
     }
@@ -383,7 +504,7 @@ private fun ReadinessCard(readiness: IDroidReadiness) {
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "这里只做前置提示，最终结果以 iDroid 首次启动向导的逐项检测为准。",
+                    text = "这里只做前置提示，最终结果以内置 iDroid 首次配置向导的逐项检测为准。",
                     style = WizardType.caption,
                     color = t.textTertiary,
                 )
@@ -453,18 +574,18 @@ private fun StepsCard() {
         Column(modifier = Modifier.padding(WizardSpace.md)) {
             StepRow(
                 number = "1",
-                title = "下载并安装官方 iDroid",
-                body = "打开官方页面或 GitHub Releases 下载 APK，用系统安装器安装。MagicBox 不会代为静默安装。",
+                title = "打开内置配置向导",
+                body = "点击本页“开始配置并下载系统”，向导会检查设备、GPU、子进程限制与后台运行权限，并从 Apple 服务器下载准备固件（约 11 GB，需要约 50 GB 可用空间）。",
             )
             StepRow(
                 number = "2",
-                title = "在 iDroid 内完成首次配置",
-                body = "按它自己的向导解除子进程限制、允许后台运行并下载准备 iOS 固件（约 11 GB，iOS 需要约 50 GB 可用空间）。",
+                title = "准备完成后启动",
+                body = "配置完成后回到本页，点击“启动 Apple 环境”进入 iOS 界面；后续可在“环境设置”中调整 GPU、显示、音频等选项。",
             )
             StepRow(
                 number = "3",
-                title = "回到本页启动",
-                body = "本页检测到安装后可直接启动。iOS 运行在独立应用沙盒中，与本地 Linux 虚拟机互不共享进程。",
+                title = "独立运行与清理",
+                body = "iOS 运行在 :idroid 独立进程树中，与 Linux 虚拟机互不共享进程、文件或端口；可随时停止环境，或删除已安装系统释放 Apple 目录空间。",
             )
         }
     }
@@ -503,19 +624,19 @@ private fun NoticeCard() {
     WizardCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(WizardSpace.md)) {
             Text(
-                text = "实验性提示",
+                text = "实验性提示与许可证",
                 style = WizardType.bodyStrong,
                 color = t.warningColor,
             )
             Spacer(modifier = Modifier.height(WizardSpace.xs))
             Text(
-                text = "iDroid 仍在快速开发中：部分系统服务、Apple 账户登录、视频解码和实验系统可能不可用；App Store 下载的加密应用不能运行。",
+                text = "内置 iDroid 基于 tiann/iDroid ${IDroidEnvironment.IDROID_VERSION}（GPL-3.0-or-later），已按上游要求更名与更换包名/包结构；完整许可证与第三方声明随 APK 与源码仓库提供。",
                 style = WizardType.captionLarge,
                 color = t.textSecondary,
             )
             Spacer(modifier = Modifier.height(WizardSpace.xs))
             Text(
-                text = "固件由 iDroid 从其官方渠道下载，不随 MagicBox 分发；使用 Apple 软件需自行遵守其许可协议。iDroid 0.14.0 的包环境带有默认 SSH 密码，安装后请先在 iDroid 设置中修改。",
+                text = "iDroid 仍在快速开发中：部分系统服务、Apple 账户登录、视频解码和实验系统可能不可用；App Store 下载的加密应用不能运行。固件由内置向导从 Apple 服务器下载，不随 APK 分发；使用 Apple 软件需自行遵守其许可协议。0.14.0 包环境带默认 SSH 密码，使用后请先在环境设置中修改。",
                 style = WizardType.captionLarge,
                 color = t.textSecondary,
             )
@@ -531,28 +652,21 @@ private fun NoticeCard() {
 
 @Composable
 private fun ResourcesCard(
-    onOpenSite: () -> Unit,
-    onOpenReleases: () -> Unit,
     onOpenSource: () -> Unit,
+    onOpenLicense: () -> Unit,
 ) {
     WizardCard(modifier = Modifier.fillMaxWidth()) {
         Column {
             WizardNavRow(
-                title = "iDroid 官网（中文）",
-                subtitle = "设备要求、使用说明与下载入口",
-                onClick = onOpenSite,
-            )
-            WizardDivider()
-            WizardNavRow(
-                title = "GitHub Releases",
-                subtitle = "官方 APK 与版本更新",
-                onClick = onOpenReleases,
-            )
-            WizardDivider()
-            WizardNavRow(
-                title = "项目源码",
-                subtitle = "tiann/iDroid · GPL-3.0",
+                title = "iDroid 上游源码",
+                subtitle = "tiann/iDroid · 本项目内置版本基于 v${IDroidEnvironment.IDROID_VERSION}",
                 onClick = onOpenSource,
+            )
+            WizardDivider()
+            WizardNavRow(
+                title = "GNU GPL-3.0 许可证",
+                subtitle = "内置 iDroid 及其衍生组合的许可证全文",
+                onClick = onOpenLicense,
             )
         }
     }
@@ -563,19 +677,19 @@ private val IDroidHelp = HelpContent(
     sections = listOf(
         HelpSection(
             heading = "这是什么",
-            body = "这是通过第三方开源项目 iDroid 体验 iOS 的入口。iDroid 不是虚拟机，也不使用 QEMU；它在 Android 普通应用沙盒内运行未经修改的 iOS 用户态。",
+            body = "这是编入 MagicBox 的 iDroid 实验环境。iDroid 不是虚拟机，也不使用 QEMU；它在普通 Android 应用进程内运行未经修改的 iOS 用户态，由 ikernel 代替 XNU 内核。",
         ),
         HelpSection(
-            heading = "为什么完全隔离",
-            body = "iDroid 作为独立 APK 安装，包名为 dev.idroid.panel，拥有独立应用 UID、独立数据目录与独立进程树。MagicBox 只通过系统 Intent 启动它，不会把任何 QEMU/Alpine 进程、文件、端口或环境变量传过去。",
+            heading = "为什么与 Linux 虚拟机隔离",
+            body = "所有 iDroid 组件固定在 :idroid 进程，WizardApp 在该进程跳过 MagicBox 的全部业务初始化，不会自动启动 QEMU/Linux 虚拟机、VPN 或 ADB；固件、日志和缓存固定在 files/apple 与 cache/apple。",
         ),
         HelpSection(
-            heading = "为什么需要自己安装",
-            body = "iDroid 使用 GPL-3.0 协议，且 Apple 固件由它自己在首次配置时下载。MagicBox 不打包它的代码、APK 或固件，只提供设备检查、安装引导和启动入口。",
+            heading = "为什么没有独立 UID",
+            body = "内置 iDroid 与 MagicBox 在同一个 APK 中，Android 只允许一个应用一个 UID；因此实现的是独立进程、独立进程树和独立数据目录，而不是另一个安装包的独立 UID 沙盒。",
         ),
         HelpSection(
             heading = "设备条件",
-            body = "官方要求 arm64 且支持 LSE 原子指令、Linux 5.13+（部分 5.10 内核回移也可）、Android 11+、6 GB 内存（8 GB 推荐）、iOS 约 50 GB 可用空间以及受支持的 GPU。最终以 iDroid 首次启动向导的检测为准。",
+            body = "官方要求 arm64 且支持 LSE 原子指令、Linux 5.13+（部分 5.10 内核回移也可）、Android 11+、6 GB 内存（8 GB 推荐）、iOS 约 50 GB 可用空间以及受支持的 GPU。最终以内置 iDroid 首次配置向导的检测为准。",
         ),
     ),
 )

@@ -25,6 +25,18 @@
 - 上述组件的源码与构建说明见各自上游仓库；PRoot 的改动只有依赖名改写一处，脚本在 scripts/patch-elf-needed.py。
 - Linux 用户态（rootfs）不随包分发：首次使用时从 Alpine 官方镜像下载，校验 SHA-256 后解包使用，许可见 https://alpinelinux.org/legal/ 。
 
+
+## Apple 实验环境（内置 iDroid 修改版）
+
+| 组件 | 来源 | 许可 | 分发形式 |
+| --- | --- | --- | --- |
+| iDroid Android 端与原生运行库 | https://github.com/tiann/iDroid （v0.14.0，commit `80bc3041164a58d7b3b6eb9b5d65a943c41d2015`） | GNU GPL v3.0 或更高版本（`licenses/iDroid-LICENSE.txt`、`licenses/GPL-3.0.txt`） | `idroid/` 模块源码；`idroid/src/main/jniLibs/arm64-v8a/*.so`、`idroid/src/main/assets/*` 与 `idroid/libs/*.jar` |
+| reims-vgpu / metal2vulkan | https://github.com/steelbrain/reims-vgpu 、https://github.com/steelbrain/metal2vulkan | GPL-2.0-or-later OR LGPL-3.0-or-later | 已编译进上述 GPU 组件，完整声明随 APK `assets/NOTICES.txt` |
+
+- 内置版本已按上游要求更换 Java 包名（`com.wizard.wmb.idroid`）、移除独立桌面入口与保留启动图案，详细修改与预编译组件来源见 `idroid/NOTICE.md`、`licenses/iDroid-TRADEMARKS.md`。
+- 对应源代码：本仓库 `idroid/` 目录（MagicBox 的修改版）及上游 `tiann/iDroid` v0.14.0 对应标签；APK 内 `assets/licenses/` 同时包含本声明、iDroid 许可证、商标说明与运行库声明。
+- Apple 固件不随本 APK 分发，由内置配置向导在用户首次配置时从 Apple 服务器下载；Apple、iOS、iPhone 是 Apple Inc. 的商标，MagicBox 与 iDroid、Apple、Google 均无关联。
+
 ## 应用依赖库
 
 | 组件 | 许可 |
