@@ -184,8 +184,8 @@ object IDroidBridge {
      */
     fun lastBootReport(context: Context): String? = runCatching {
         val root = appleRoot(context)
-        val crash = newestLog(context, "crash-apple-")?.let { tailText(it, 5000) }.orEmpty()
         val trace = tailText(File(root, TRACE_NAME), 4000)
+        val crash = latestCrashForBoot(context, root, trace)
         val report = tailText(File(root, "startup-report.txt"), LAST_REPORT_CHARS)
         val processLog = newestLog(context, "apple-")?.let { tailText(it, 3000) }.orEmpty()
         val out = StringBuilder()
@@ -195,6 +195,33 @@ object IDroidBridge {
         if (processLog.isNotEmpty()) out.append("--- Apple 进程日志尾部 ---\n").append(processLog).append('\n')
         out.toString().trim().take(LAST_REPORT_CHARS).ifEmpty { null }
     }.getOrNull()
+
+    /**
+     * 只把属于最近一次启动的崩溃快照放进诊断卡；早于最近一次 launch-request / 启动报告的历史崩溃
+     * 不应在环境已经成功启动并正常退出后继续显示，避免把旧版本问题误判为本次崩溃。
+     */
+    private fun latestCrashForBoot(context: Context, root: File, trace: String): String {
+        val file = newestLog(context, "crash-apple-") ?: return ""
+        var latestLaunchMs = trace.lineSequence()
+            .filter { it.contains("launch-request") || it.contains("idroid-attach") }
+            .mapNotNull { traceTimeMs(it) }
+            .maxOrNull() ?: 0L
+        val reportFile = File(root, "startup-report.txt")
+        if (reportFile.isFile && tailText(reportFile, 1500).contains("phase=")) {
+            latestLaunchMs = maxOf(latestLaunchMs, reportFile.lastModified())
+        }
+        if (!shouldShowCrashSnapshot(file.lastModified(), latestLaunchMs)) return ""
+        return tailText(file, 5000)
+    }
+
+    private fun traceTimeMs(line: String): Long? = runCatching {
+        if (line.length < 23) return null
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+            .parse(line.substring(0, 23))?.time
+    }.getOrNull()
+
+    internal fun shouldShowCrashSnapshot(crashAtMs: Long, latestLaunchMs: Long): Boolean =
+        latestLaunchMs <= 0L || crashAtMs + 1_000L >= latestLaunchMs
 
     /** iDroid 数据目录大小（files/apple）；由调用方放到 IO 线程执行。 */
     fun appleDataBytes(context: Context): Long {

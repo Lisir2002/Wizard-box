@@ -126,5 +126,9 @@ class AppleStartupDiagnosticsTest {
         assertTrue(bridge.contains("crash-apple-"))
         assertTrue(bridge.contains("startup-trace.txt"))
         assertTrue(bridge.contains("launch-request"))
+        assertTrue(bridge.contains("latestCrashForBoot"))
+        assertFalse("早于最近一次启动的旧崩溃快照不应继续展示", IDroidBridge.shouldShowCrashSnapshot(1_000L, 5_000L))
+        assertTrue("本次启动之后的崩溃快照必须展示", IDroidBridge.shouldShowCrashSnapshot(5_000L, 4_000L))
+        assertTrue("没有启动时间记录时保留崩溃快照", IDroidBridge.shouldShowCrashSnapshot(1_000L, 0L))
     }
 }
