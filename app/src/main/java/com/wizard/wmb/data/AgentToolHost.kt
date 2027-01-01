@@ -160,7 +160,7 @@ import java.net.InetAddress
 import java.net.URI
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
-import java.util.Base64
+import com.wizard.wmb.util.Base64Codec
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -471,10 +471,10 @@ class AgentToolHost(
             else -> cleaned
         }
         val workDir = linux.workDir(currentWorkspaceId())
-        val rootPath = workDir.canonicalFile.toPath()
+        val rootPath = workDir.canonicalFile.path
         val file = runCatching { File(workDir, relative).canonicalFile }.getOrNull()
             ?: return@withContext ToolOutcome("路径不合法：$cleaned", true)
-        if (file.toPath() == rootPath || !file.toPath().startsWith(rootPath)) {
+        if (file.path == rootPath || !file.path.startsWith(rootPath + File.separator)) {
             return@withContext ToolOutcome("路径不合法：$cleaned 超出当前工作区范围。", true)
         }
         if (!file.isFile) return@withContext ToolOutcome("文件不存在：$cleaned。请确认路径，或先用 list_dir / download_file 保存文件。", true)
@@ -552,7 +552,7 @@ class AgentToolHost(
             val reason = readResult.output.trim().ifEmpty { "退出码 " + readResult.exitCode }
             return ToolOutcome("读取待编辑文件失败：" + cleaned + "\n" + reason.take(600), true)
         }
-        val bytes = runCatchingCancellable { Base64.getMimeDecoder().decode(readResult.output.trim()) }.getOrNull()
+        val bytes = runCatchingCancellable { Base64Codec.decodeMime(readResult.output.trim()) }.getOrNull()
             ?: return ToolOutcome("待编辑文件内容无法解码，请确认它是 UTF-8 文本文件。", true)
         if (bytes.any { it == 0.toByte() }) {
             return ToolOutcome("待编辑文件包含二进制内容，edit_file 只能处理文本文件。", true)
@@ -3029,7 +3029,7 @@ class AgentToolHost(
                     id = spec.sliceId,
                     originalName = record.originalName,
                     mimeType = existing.mime.ifBlank { ImageEncodingPolicy.OUTPUT_MIME },
-                    base64 = Base64.getEncoder().encodeToString(bytes),
+                    base64 = Base64Codec.encodeToString(bytes),
                     kind = MediaKind.IMAGE,
                     width = existing.effectiveOutputWidth,
                     height = existing.effectiveOutputHeight,
@@ -3264,7 +3264,7 @@ class AgentToolHost(
                     id = frameId,
                     originalName = record.originalName,
                     mimeType = existing.mime.ifBlank { "image/jpeg" },
-                    base64 = Base64.getEncoder().encodeToString(bytes),
+                    base64 = Base64Codec.encodeToString(bytes),
                     kind = MediaKind.IMAGE,
                     width = width,
                     height = height,
@@ -3300,7 +3300,7 @@ class AgentToolHost(
                             id = frameId,
                             originalName = record.originalName,
                             mimeType = "image/jpeg",
-                            base64 = Base64.getEncoder().encodeToString(bytes),
+                            base64 = Base64Codec.encodeToString(bytes),
                             kind = MediaKind.IMAGE,
                             width = width,
                             height = height,
@@ -4068,8 +4068,9 @@ class AgentToolHost(
         val base = workDir.canonicalFile
         val local = runCatching { File(base, relative).canonicalFile }.getOrNull()
             ?: return ToolOutcome("错误码：ERR_INVALID_PATH\n检测到：路径 " + path + " 无法解析。\n建议：确认路径写法（相对 /root 或 /root/...）。", true)
-        val basePath = base.toPath()
-        if (local.toPath() != basePath && !local.toPath().startsWith(basePath)) {
+        val basePath = base.path
+        val localPath = local.path
+        if (localPath != basePath && !localPath.startsWith(basePath + File.separator)) {
             return ToolOutcome(
                 "错误码：ERR_INVALID_PATH\n检测到：路径 " + path + " 解析后超出当前工作区（可能是符号链接指向工作区外）。\n" +
                     "建议：改用工作区内文件的真实路径。",
@@ -4375,8 +4376,8 @@ class AgentToolHost(
         val relative = guest.removePrefix("/root").trimStart('/')
         val localTarget = runCatching { File(workDir, relative).canonicalFile }.getOrNull()
             ?: return ToolOutcome("目标路径不合法：$relative", true)
-        val rootPath = workDir.canonicalFile.toPath()
-        if (localTarget.toPath() != rootPath && !localTarget.toPath().startsWith(rootPath)) {
+        val rootPath = workDir.canonicalFile.path
+        if (localTarget.path != rootPath && !localTarget.path.startsWith(rootPath + File.separator)) {
             return ToolOutcome("目标路径超出当前工作区范围：$relative", true)
         }
 
@@ -5885,7 +5886,7 @@ class AgentToolHost(
                 error = out.ifEmpty { "退出码 " + result.exitCode }.take(400),
             )
         }
-        val bytes = runCatchingCancellable { Base64.getMimeDecoder().decode(result.output.trim()) }.getOrNull()
+        val bytes = runCatchingCancellable { Base64Codec.decodeMime(result.output.trim()) }.getOrNull()
             ?: return PatchRead(ok = false, exists = false, content = null, error = "文件内容无法解码")
         if (bytes.any { it == 0.toByte() }) {
             return PatchRead(ok = false, exists = false, content = null, error = "文件包含二进制内容，apply_patch 只处理文本")

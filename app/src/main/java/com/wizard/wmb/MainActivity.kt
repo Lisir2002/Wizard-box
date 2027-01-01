@@ -6,6 +6,9 @@ import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.ui.AppRoot
@@ -16,22 +19,46 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
+    private var appleLabRequest by mutableStateOf(0)
+
+    private fun handleLabIntent(intent: Intent?) {
+        handleAppleLabIntent(intent)
+    }
+
+    private fun handleAppleLabIntent(intent: Intent?): Boolean {
+        if (intent?.action != ACTION_OPEN_APPLE_LAB) return false
+        appleLabRequest += 1
+        intent.action = null
+        return true
+    }
+
+    companion object {
+        const val ACTION_OPEN_APPLE_LAB = "com.wizard.wmb.action.OPEN_APPLE_LAB"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 内容铺到状态栏与导航栏之下，由各页顶栏、底栏自己让出空间，
         // 这样顶栏位置只有一个决定处，不会有的页多让一层、有的压到状态栏
         enableEdgeToEdge()
         val repository = (application as WizardApp).container.repository
+        handleLabIntent(intent)
         handleIncomingShare(intent, repository)
         setContent {
             WizardTheme {
-                AppRoot(repo = repository)
+                AppRoot(
+                    repo = repository,
+                    appleLabRequest = appleLabRequest,
+                    onAppleLabHandled = { appleLabRequest = 0 },
+                )
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        handleLabIntent(intent)
         handleIncomingShare(intent, (application as WizardApp).container.repository)
     }
 

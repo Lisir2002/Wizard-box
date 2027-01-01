@@ -39,13 +39,14 @@ Android 多功能工具箱，包名 `com.wizard.wmb`。界面用 Kotlin + Jetpac
 | 语言 | Kotlin 2.4 |
 | 界面 | Jetpack Compose 1.12 |
 | 构建 | AGP 9.5 / Gradle 9.9 |
-| SDK | compileSdk 37 / targetSdk 35 / minSdk 26 |
+| SDK | compileSdk 37 / targetSdk 35 / minSdk 24 |
 | 目标架构 | arm64-v8a |
 
 ## 环境要求
 
 - JDK 17
 - Android SDK（compileSdk 37、build-tools 36.0.0）
+- 运行设备：Android 7.0（API 24）及以上（QEMU 虚拟机在 Android 7/7.1 上通过随包兼容层运行）；Apple 实验环境需要 Android 11（API 30）及以上
 - 本地调试需在 `local.properties` 指定 `sdk.dir`
 
 ## 构建

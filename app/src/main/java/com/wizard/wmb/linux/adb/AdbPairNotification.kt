@@ -14,6 +14,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.wizard.wmb.MainActivity
 import com.wizard.wmb.R
+import com.wizard.wmb.util.NotificationCompatUtil
 import com.wizard.wmb.log.WizardLogger
 
 /**
@@ -32,7 +33,7 @@ internal class AdbPairNotifier(context: Context) {
 
     fun showBusy(): Boolean {
         ensureChannel()
-        val notification = Notification.Builder(appContext, CHANNEL_ID)
+        val notification = NotificationCompatUtil.builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             .setLargeIcon(Icon.createWithResource(appContext, R.drawable.ic_momo_avatar))
             .setContentTitle(TITLE)
@@ -62,7 +63,7 @@ internal class AdbPairNotifier(context: Context) {
 
     private fun build(text: String, withInput: Boolean): Notification {
         ensureChannel()
-        val builder = Notification.Builder(appContext, CHANNEL_ID)
+        val builder = NotificationCompatUtil.builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             .setLargeIcon(Icon.createWithResource(appContext, R.drawable.ic_momo_avatar))
             .setContentTitle(TITLE)
@@ -103,6 +104,7 @@ internal class AdbPairNotifier(context: Context) {
     }
 
     private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
             notificationManager?.createNotificationChannel(
                 NotificationChannel(

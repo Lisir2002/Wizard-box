@@ -6,7 +6,7 @@
 
 | 组件 | 来源 | 许可 | 分发形式 |
 | --- | --- | --- | --- |
-| mihomo | https://github.com/MetaCubeX/mihomo | GNU GPL v3.0（`licenses/GPL-3.0.txt`） | `app/libs/mihomo.aar`（gomobile 绑定层）；代理内核 `libgojni-arm64-v8a.so` 由发布页按内核清单在运行时下载 |
+| mihomo | https://github.com/MetaCubeX/mihomo | GNU GPL v3.0（`licenses/GPL-3.0.txt`） | 代理内核 `libclash.so` 与 CMFA 兼容桥接 `libbridge.so` 由发布页按内核清单在运行时下载 |
 
 - mihomo 的对应源代码位于上游仓库对应版本标签：https://github.com/MetaCubeX/mihomo/tags 。本应用未修改 mihomo 内核；内核的构建参数与构建步骤见本仓库 `docs/kernel-build.md`，如发布产物未记录所用上游提交，可在本仓库 Issues 索取对应源码与构建信息。
 - `kernel.json` 及其签名随仓库公开，列出内核产物的 SHA-256 与下载地址。
@@ -36,6 +36,7 @@
 - 内置版本已按上游要求更换 Java 包名（`com.wizard.wmb.idroid`）、移除独立桌面入口与保留启动图案，详细修改与预编译组件来源见 `idroid/NOTICE.md`、`licenses/iDroid-TRADEMARKS.md`。
 - 对应源代码：本仓库 `idroid/` 目录（MagicBox 的修改版）及上游 `tiann/iDroid` v0.14.0 对应标签；APK 内 `assets/licenses/` 同时包含本声明、iDroid 许可证、商标说明与运行库声明。
 - Apple 固件不随本 APK 分发，由内置配置向导在用户首次配置时从 Apple 服务器下载；Apple、iOS、iPhone 是 Apple Inc. 的商标，MagicBox 与 iDroid、Apple、Google 均无关联。
+
 
 ## 应用依赖库
 

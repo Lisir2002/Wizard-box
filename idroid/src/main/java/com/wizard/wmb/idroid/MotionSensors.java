@@ -78,7 +78,7 @@ final class MotionSensors implements SensorEventListener {
         gravity = sensors[ACCELEROMETER];
         thread.start();
         handler = new Handler(thread.getLooper());
-        light = new AmbientLight(manager, link, handler);
+        light = new AmbientLight(context, manager, link, handler);
         displayListener = new DisplayManager.DisplayListener() {
             @Override public void onDisplayAdded(int id) { cachedPortraitRotation = readPortraitSensorRotation(); }
             @Override public void onDisplayRemoved(int id) { cachedPortraitRotation = readPortraitSensorRotation(); }

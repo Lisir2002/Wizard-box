@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.wizard.wmb.MainActivity
 import com.wizard.wmb.R
+import com.wizard.wmb.util.NotificationCompatUtil
 import com.wizard.wmb.log.WizardLogger
 
 /**
@@ -85,7 +86,7 @@ internal class AdbScreenNotifier(context: Context) {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = Notification.Builder(appContext, CHANNEL_ID)
+        val notification = NotificationCompatUtil.builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             .setLargeIcon(Icon.createWithResource(appContext, R.drawable.ic_momo_avatar))
             .setContentTitle("Wizard 屏幕自动化")
@@ -115,6 +116,7 @@ internal class AdbScreenNotifier(context: Context) {
     }
 
     private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
             notificationManager?.createNotificationChannel(
                 NotificationChannel(

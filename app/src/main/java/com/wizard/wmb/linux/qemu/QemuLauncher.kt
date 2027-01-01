@@ -1,5 +1,8 @@
 package com.wizard.wmb.linux.qemu
 
+import android.os.Build
+import android.system.Os
+import android.system.OsConstants
 import com.wizard.wmb.linux.runtime.PortRule
 import com.wizard.wmb.linux.runtime.RuntimeConfig
 import kotlinx.coroutines.Dispatchers
@@ -8,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 data class QemuLaunchSpec(
@@ -38,6 +42,23 @@ interface QemuLauncher {
 
     suspend fun start(spec: QemuLaunchSpec): QemuProcess
     suspend fun stop(process: QemuProcess, graceful: Boolean, timeoutMs: Long = 15_000)
+}
+
+/**
+ * Android 7（API 24/25）的 bionic libc 缺少预编译 QEMU/slirp 引用的少量 API 26 符号。
+ * 在这些系统上把随包的 [libwmb_android7shim.so] 注入 LD_PRELOAD；Android 8.0+ 保持原样。
+ */
+internal fun withAndroid7QemuShimEnv(
+    binaryDir: File,
+    env: Map<String, String>,
+    sdkInt: Int,
+): Map<String, String> {
+    if (sdkInt < Build.VERSION_CODES.N || sdkInt >= Build.VERSION_CODES.O) return env
+    val shim = File(binaryDir, "libwmb_android7shim.so")
+    if (!shim.isFile) return env
+    val existing = env["LD_PRELOAD"].orEmpty()
+    val preload = if (existing.isBlank()) shim.absolutePath else shim.absolutePath + ":" + existing
+    return env + ("LD_PRELOAD" to preload)
 }
 
 class AndroidQemuLauncher(
@@ -130,13 +151,26 @@ class AndroidQemuLauncher(
         val pb = ProcessBuilder(spec.argv)
             .directory(spec.workingDir)
             .redirectErrorStream(true)
-            .redirectOutput(ProcessBuilder.Redirect.appendTo(spec.qemuLog))
-        spec.env.forEach { (key, value) -> pb.environment()[key] = value }
+        val launchEnv = withAndroid7QemuShimEnv(binaryDir, spec.env, Build.VERSION.SDK_INT)
+        launchEnv.forEach { (key, value) -> pb.environment()[key] = value }
         val process = pb.start()
         val exitFlow = MutableStateFlow<Int?>(null)
         val tailFlow = MutableStateFlow("")
         val startedAt = System.currentTimeMillis()
+        // Android 7 不支持 ProcessBuilder.Redirect，由宿主线程接管合并后的标准输出并追加到 qemu.log
         Thread({
+            runCatching {
+                process.inputStream.use { input ->
+                    FileOutputStream(spec.qemuLog, true).use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+            }
             val code = runCatching { process.waitFor() }.getOrDefault(-1)
             exitFlow.value = code
             tailFlow.value = runCatching { spec.qemuLog.readText().takeLast(4000) }.getOrDefault("")
@@ -155,19 +189,46 @@ class AndroidQemuLauncher(
         val ref = processHolder[process.pid]
         if (ref == null) return@withContext
         if (graceful) {
-            val waited = runCatching { ref.waitFor(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+            val waited = runCatching { waitForMillis(ref, timeoutMs) }.getOrDefault(false)
             if (waited) {
                 processHolder.remove(process.pid)
                 return@withContext
             }
         }
         runCatching { ref.destroy() }
-        val exited = runCatching { ref.waitFor(2, TimeUnit.SECONDS) }.getOrDefault(false)
+        val exited = runCatching { waitForMillis(ref, 2_000L) }.getOrDefault(false)
         if (!exited) {
-            runCatching { ref.destroyForcibly() }
-            runCatching { ref.waitFor(2, TimeUnit.SECONDS) }
+            forceDestroy(ref, process.pid)
+            runCatching { waitForMillis(ref, 2_000L) }
         }
         processHolder.remove(process.pid)
+    }
+
+    /** Process.waitFor(timeout, unit) 需要 API 26；用 exitValue 轮询兼容 Android 7。 */
+    private fun waitForMillis(process: Process, timeoutMs: Long): Boolean {
+        if (timeoutMs <= 0L) return runCatching { process.exitValue(); true }.getOrDefault(false)
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (true) {
+            if (runCatching { process.exitValue(); true }.getOrDefault(false)) return true
+            if (System.nanoTime() >= deadline) return false
+            try {
+                Thread.sleep(25L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+    }
+
+    private fun forceDestroy(process: Process, pid: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { process.destroyForcibly() }
+                .onFailure { runCatching { process.destroy() } }
+        } else {
+            // Android 7 没有 Process.destroyForcibly()，对真实子进程直接发 SIGKILL
+            if (pid > 0) runCatching { Os.kill(pid, OsConstants.SIGKILL) }
+            runCatching { process.destroy() }
+        }
     }
 
     private fun activeVersion(paths: VmPaths): String = runCatching {

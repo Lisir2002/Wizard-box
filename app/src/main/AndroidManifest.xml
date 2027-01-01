@@ -79,7 +79,7 @@
                 android:value="linux_vm_keepalive" />
         </service>
 
-        <!-- 对话悬浮小窗承载服务：屏幕会话激活后预启动待命，退后台时显示 TYPE_APPLICATION_OVERLAY 窗口 -->
+        <!-- 对话悬浮小窗承载服务：屏幕会话激活后预启动待命，退后台时显示系统悬浮窗 -->
         <service
             android:name=".ui.overlay.ChatOverlayService"
             android:exported="false"

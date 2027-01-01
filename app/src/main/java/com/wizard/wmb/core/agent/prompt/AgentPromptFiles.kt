@@ -41,9 +41,10 @@ object AgentPromptFiles {
 
     private fun safeChild(root: File, relative: String): File? {
         return runCatching {
-            val rootPath = root.canonicalFile.toPath()
-            val childPath = File(root, relative).canonicalFile.toPath()
-            if (childPath.startsWith(rootPath)) childPath.toFile() else null
+            val rootPath = root.canonicalFile.path
+            val child = File(root, relative).canonicalFile
+            val childPath = child.path
+            if (childPath == rootPath || childPath.startsWith(rootPath + File.separator)) child else null
         }.getOrNull()
     }
 

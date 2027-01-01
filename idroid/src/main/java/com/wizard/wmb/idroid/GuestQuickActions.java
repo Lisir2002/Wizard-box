@@ -212,6 +212,11 @@ final class GuestQuickActions {
             button(companion, R.drawable.nav_remote, R.string.companion_remote,
                     () -> CompanionRemote.show(activity, Device.WATCH));
         }
+        LinearLayout labRow = row(box);
+        button(labRow, R.drawable.ic_ui_home_vm, R.string.nav_magicbox, () -> {
+            activity.unpinIfPinned();
+            WizardHost.returnToAppleLab(activity);
+        });
         LinearLayout bottom = row(box);
         button(bottom, R.drawable.nav_switch, R.string.nav_switch, () -> {
             activity.unpinIfPinned();

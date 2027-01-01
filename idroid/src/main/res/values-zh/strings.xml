@@ -5,7 +5,8 @@
     <string name="status_first_boot_detail">大约需要一分钟，以后启动会更快。</string>
     <string name="status_failed">iOS 没有启动</string>
     <string name="status_stopped">iOS 已停止运行</string>
-    <string name="status_failed_detail">日志在 files/ikernel.log</string>
+    <string name="status_failed_detail">点击底栏电源键返回 Apple 环境，打开「启动与诊断」查看启动报告。</string>
+    <string name="status_failed_usage">ikernel 拒绝了启动参数。请点击底栏电源键返回 Apple 环境，打开「启动与诊断」查看启动报告。</string>
     <string name="status_failed_phantom">可能被 Android 的 32 子进程限制终止。请在开发者选项或用 ADB 解除限制。</string>
 
     <string name="setup_step">第 %1$d 步，共 %2$d 步</string>
@@ -25,7 +26,7 @@
     <string name="device_body">iOS 直接在这台设备的处理器上运行，需要：</string>
     <string name="device_cpu">处理器</string>
     <string name="device_cpu_ok">64 位 ARM，支持 iOS 用到的指令</string>
-    <string name="device_cpu_emulated">缺少 %1$s，由软件代为执行，iOS 启动可能会慢一些。</string>
+    <string name="device_cpu_emulated">缺少 %1$s：已启用软件指令级模拟与 PACGA 缓存桩加速；不等同硬件 PAC，启动可能稍慢。</string>
     <string name="device_cpu_bad">缺少：%1$s。iOS 无法在这个处理器上运行。</string>
     <string name="device_cpu_not64">不是 64 位 ARM 处理器，iOS 无法运行。</string>
     <string name="device_kernel">Linux 内核</string>
@@ -255,6 +256,7 @@
     <string name="settings_pin_screen">固定屏幕以阻止安卓手势</string>
     <string name="settings_pin_screen_on">打开时请求安卓固定屏幕，阻止安卓的回到桌面、最近任务和通知栏下拉手势</string>
     <string name="settings_pin_screen_off">安卓系统手势在顶部和底部边缘仍然有效</string>
+    <string name="settings_pin_screen_locked">安卓设置为退出固定屏幕时锁屏，已自动跳过固定以避免关机后锁住宿主屏幕</string>
     <string name="location_access">Android 定位权限</string>
     <string name="location_allowed">已允许。还需在客体系统中为各应用授权。</string>
     <string name="location_denied">未允许。如需在地图中定位，请点按此处，进入“权限 → 位置信息”，允许仅在使用 iDroid 时访问。</string>
@@ -302,11 +304,11 @@
     <string name="settings_delete_system_done">系统已删除，释放了 %1$s</string>
     <string name="settings_delete_system_failed">系统没能全部删除。</string>
     <string name="settings_delete_system_installing">正在安装应用，请等它完成后再试。</string>
-    <string name="settings_shutdown_all">关闭所有实例</string>
-    <string name="settings_shutdown_all_detail">停止所有正在运行的 iDroid 系统并关闭应用以释放内存</string>
-    <string name="settings_shutdown_all_confirm">关闭所有实例？</string>
-    <string name="settings_shutdown_all_confirm_detail">所有正在运行的 iDroid 系统都将停止，应用也会关闭。已安装的应用和数据会保留。</string>
-    <string name="settings_shutdown_all_action">关闭</string>
+    <string name="settings_shutdown_all">关机（关闭 Apple 环境）</string>
+    <string name="settings_shutdown_all_detail">停止所有正在运行的 Apple 系统，并返回 MagicBox 的 Apple 实验室</string>
+    <string name="settings_shutdown_all_confirm">关闭 Apple 环境（关机）？</string>
+    <string name="settings_shutdown_all_confirm_detail">所有正在运行的 Apple 系统都将停止，并返回 MagicBox 的 Apple 实验室。已安装的应用和数据会保留。</string>
+    <string name="settings_shutdown_all_action">关机</string>
     <string name="settings_mac_touch">macOS 触控方式</string>
     <string name="settings_mac_resolution">显示分辨率</string>
     <string name="settings_mac_resolution_auto_detail">自动（%1$s）</string>
@@ -498,4 +500,7 @@
     <string name="settings_mac_orientation">显示方向</string>
     <string name="settings_mac_orientation_landscape">横屏</string>
     <string name="settings_mac_orientation_portrait">竖屏</string>
+    <string name="nav_home">主屏</string>
+    <string name="nav_power">关机</string>
+    <string name="nav_magicbox">MagicBox 实验室</string>
 </resources>

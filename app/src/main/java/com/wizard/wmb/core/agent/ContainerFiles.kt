@@ -1,6 +1,6 @@
 package com.wizard.wmb.core.agent
 
-import java.util.Base64
+import com.wizard.wmb.util.Base64Codec
 
 /**
  * 容器内文件操作的路径与命令构造。
@@ -141,7 +141,7 @@ object ContainerFiles {
         if (content.isNotEmpty()) {
             val bytes = content.toByteArray(Charsets.UTF_8)
             bytes.toList().chunked(BASE64_CHUNK_BYTES).forEach { chunk ->
-                val encoded = Base64.getEncoder().encodeToString(chunk.toByteArray())
+                val encoded = Base64Codec.encodeToString(chunk.toByteArray())
                 commands += "printf '%s' ${quote(encoded)} | /bin/base64 -d >> ${quote(path)}"
             }
         }

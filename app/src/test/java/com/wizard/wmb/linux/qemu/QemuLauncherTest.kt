@@ -2,8 +2,12 @@ package com.wizard.wmb.linux.qemu
 
 import com.wizard.wmb.linux.runtime.RuntimeConfig
 import com.wizard.wmb.linux.runtime.WorkspaceShareMode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,6 +122,67 @@ class QemuLauncherTest {
         assertEquals(3L, inbox.droppedBytes)
     }
 
+
+    @Test
+    fun `android 7 launch env preloads shim only on api 24 and 25`() {
+        val bin = tmp.newFolder("bin")
+        val shim = File(bin, "libwmb_android7shim.so").apply { writeText("stub") }
+        val base = mapOf("LD_LIBRARY_PATH" to bin.absolutePath)
+        val api25 = withAndroid7QemuShimEnv(bin, base, 25)
+        assertEquals(shim.absolutePath, api25["LD_PRELOAD"])
+        assertEquals(shim.absolutePath, withAndroid7QemuShimEnv(bin, base, 24)["LD_PRELOAD"])
+        assertEquals(base, withAndroid7QemuShimEnv(bin, base, 26))
+        val existing = base + ("LD_PRELOAD" to "/tmp/old.so")
+        assertEquals(shim.absolutePath + ":/tmp/old.so", withAndroid7QemuShimEnv(bin, existing, 24)["LD_PRELOAD"])
+    }
+
+    @Test
+    fun `start appends merged stdout and stderr to qemu log`() = runBlocking {
+        val root = tmp.newFolder("qemu-run")
+        val launcher = AndroidQemuLauncher(File(root, "native"), File(root, "home"), File(root, "tmp"))
+        val log = File(root, "qemu.log").apply {
+            parentFile?.mkdirs()
+            writeText("old-line\n")
+        }
+        val spec = QemuLaunchSpec(
+            executable = File("/bin/sh"),
+            argv = listOf("/bin/sh", "-c", "echo hello-qemu; echo err-line >&2"),
+            env = emptyMap(),
+            qmpSocket = File(root, "qmp.sock"),
+            agentSocket = File(root, "agent.sock"),
+            serialLog = File(root, "serial.log"),
+            workingDir = File(root, "work").apply { mkdirs() },
+            qemuLog = log,
+        )
+        val process = launcher.start(spec)
+        val code = withTimeout(5_000L) { process.exitCodeFlow.filterNotNull().first() }
+        assertEquals(0, code)
+        val text = log.readText()
+        assertTrue(text.contains("old-line"))
+        assertTrue(text.contains("hello-qemu"))
+        assertTrue(text.contains("err-line"))
+    }
+
+    @Test
+    fun `stop terminates a long running child process`() = runBlocking {
+        val root = tmp.newFolder("qemu-stop")
+        val launcher = AndroidQemuLauncher(File(root, "native"), File(root, "home"), File(root, "tmp"))
+        val spec = QemuLaunchSpec(
+            executable = File("/bin/sleep"),
+            argv = listOf("/bin/sleep", "30"),
+            env = emptyMap(),
+            qmpSocket = File(root, "qmp.sock"),
+            agentSocket = File(root, "agent.sock"),
+            serialLog = File(root, "serial.log"),
+            workingDir = File(root, "work").apply { mkdirs() },
+            qemuLog = File(root, "qemu.log"),
+        )
+        val process = launcher.start(spec)
+        delay(100L)
+        launcher.stop(process, graceful = false, timeoutMs = 500L)
+        val code = withTimeout(5_000L) { process.exitCodeFlow.filterNotNull().first() }
+        assertTrue(code != 0)
+    }
 
     @Test
     fun `vm pid parsing and cmdline guard only accept qemu processes`() {

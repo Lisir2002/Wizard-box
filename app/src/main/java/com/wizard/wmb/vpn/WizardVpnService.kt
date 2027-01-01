@@ -548,21 +548,23 @@ class WizardVpnService : VpnService() {
         text: String,
         sub: String? = null,
     ): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "隧道状态",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply { setShowBadge(false) },
-        )
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "隧道状态",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply { setShowBadge(false) },
+            )
+        }
         val contentIntent = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val builder = Notification.Builder(this, CHANNEL_ID)
+        val builder = com.wizard.wmb.util.NotificationCompatUtil.builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             // 展开后与应用图标保持一致，避免通知里还是旧标识
             .setLargeIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_momo_avatar))

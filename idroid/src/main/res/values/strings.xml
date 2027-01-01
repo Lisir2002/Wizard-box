@@ -5,7 +5,8 @@
     <string name="status_first_boot_detail">This takes about a minute. Later starts are faster.</string>
     <string name="status_failed">iOS did not start</string>
     <string name="status_stopped">iOS stopped</string>
-    <string name="status_failed_detail">Its log is files/ikernel.log</string>
+    <string name="status_failed_detail">Tap the power button on the bottom bar to return to Apple Environment, then open Startup diagnostics for the launch report.</string>
+    <string name="status_failed_usage">ikernel rejected its launch arguments. Tap the power button on the bottom bar to return to Apple Environment, then open Startup diagnostics for the report.</string>
     <string name="status_failed_phantom">Likely stopped by Android\'s 32 child-process limit. Lift it in Developer options or with ADB.</string>
 
     <!-- The first-run guide (SetupActivity). -->
@@ -26,7 +27,7 @@
     <string name="device_body">iOS runs directly on this device\'s processor. It needs:</string>
     <string name="device_cpu">Processor</string>
     <string name="device_cpu_ok">64-bit ARM with the instructions iOS uses</string>
-    <string name="device_cpu_emulated">Without %1$s: done in software. iOS may start more slowly.</string>
+    <string name="device_cpu_emulated">Without %1$s: emulated in software with cached PACGA stubs. Not hardware PAC; iOS may start a little more slowly.</string>
     <string name="device_cpu_bad">Missing: %1$s. iOS cannot run on this processor.</string>
     <string name="device_cpu_not64">Not a 64-bit ARM processor. iOS cannot run on it.</string>
     <string name="device_kernel">Linux kernel</string>
@@ -256,6 +257,7 @@
     <string name="settings_pin_screen">Pin screen to block Android gestures</string>
     <string name="settings_pin_screen_on">Requests Android Screen Pinning when opened, blocking Android Home, Recents, and notification shade swipes</string>
     <string name="settings_pin_screen_off">Android system gestures remain active at the top and bottom edges</string>
+    <string name="settings_pin_screen_locked">Android is set to lock the device when leaving App Pinning; automatic pinning is skipped so shutdown never locks the host screen</string>
     <string name="location_access">Android location permission</string>
     <string name="location_allowed">Allowed. Each app also needs permission in the guest.</string>
     <string name="location_denied">Off. To use your location in Maps, open Permissions → Location and allow access while using iDroid.</string>
@@ -303,10 +305,10 @@
     <string name="settings_delete_system_done">System deleted: %1$s freed</string>
     <string name="settings_delete_system_failed">Not all of the system could be deleted.</string>
     <string name="settings_delete_system_installing">An app is being installed. Try again when it is done.</string>
-    <string name="settings_shutdown_all">Shut down all instances</string>
-    <string name="settings_shutdown_all_detail">Stop every running iDroid system and close the app to free its memory</string>
-    <string name="settings_shutdown_all_confirm">Shut down all instances?</string>
-    <string name="settings_shutdown_all_confirm_detail">Every running iDroid system stops and the app closes. Installed apps and data stay.</string>
+    <string name="settings_shutdown_all">Shut down Apple environment</string>
+    <string name="settings_shutdown_all_detail">Stop every running Apple system and return to MagicBox\'s Apple Lab</string>
+    <string name="settings_shutdown_all_confirm">Shut down Apple environment?</string>
+    <string name="settings_shutdown_all_confirm_detail">Every running Apple system stops and MagicBox returns to its Apple Lab. Installed apps and data stay.</string>
     <string name="settings_shutdown_all_action">Shut down</string>
     <string name="settings_mac_touch">macOS touch input</string>
     <string name="settings_mac_touchscreen">Native touchscreen</string>
@@ -500,4 +502,7 @@
     <string name="settings_priv_status_shizuku_root">Active (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">Active (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Tap to connect or change mode</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_power">Power Off</string>
+    <string name="nav_magicbox">MagicBox Lab</string>
 </resources>

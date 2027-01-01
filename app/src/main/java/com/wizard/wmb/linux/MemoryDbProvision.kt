@@ -1,6 +1,7 @@
 package com.wizard.wmb.linux
 
 import android.system.Os
+import com.wizard.wmb.util.PosixFiles
 import java.io.File
 
 /**
@@ -99,9 +100,8 @@ internal object MemoryDbProvision {
     private fun existsInRootfs(rootfsDir: File, relativePath: String): Boolean {
         val file = File(rootfsDir, relativePath)
         if (file.exists()) return true
-        val path = file.toPath()
-        if (!java.nio.file.Files.isSymbolicLink(path)) return false
-        val target = runCatching { java.nio.file.Files.readSymbolicLink(path).toString() }.getOrNull() ?: return false
+        if (!PosixFiles.isSymbolicLink(file)) return false
+        val target = PosixFiles.readSymbolicLink(file) ?: return false
         if (target.startsWith("/")) {
             return File(rootfsDir, target.removePrefix("/")).exists()
         }

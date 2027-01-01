@@ -954,6 +954,14 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         syncRotation();
     }
 
+    /** 当前 guest 画面在 PanelView 坐标里的实际矩形（不含周围黑边），用于底部主题采样。 */
+    android.graphics.Rect screenBounds() {
+        synchronized (lock) {
+            return new android.graphics.Rect((int) Math.floor(screen.left), (int) Math.floor(screen.top),
+                    (int) Math.ceil(screen.right), (int) Math.ceil(screen.bottom));
+        }
+    }
+
     void setAboveNavigationBar(boolean above) {
         if (aboveNavigationBar == above) return;
         aboveNavigationBar = above;
@@ -1706,6 +1714,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** Syncs SurfaceFlinger colour transform with the GPU layer's baked display colour matrix. */
     void syncColorTransform() {
+        if (WizardConfig.neutralColor(getContext())) color.set(ColorTransformState.IDENTITY);
         color.setGpuBaked(DisplayLink.bakedColor(this));
     }
 
@@ -2092,7 +2101,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     public void onColorMatrix(PanelLink source, float[] matrix) {
         synchronized (lock) {
             if (link != source) return;
-            color.set(matrix);
+            // 标准色温：不让 iOS 下发的原彩/夜览暖色矩阵直接作用于显示；
+            // 若 GPU 路径已把暖色烘焙进帧，ColorTransformState 会用逆矩阵抵消。
+            color.set(WizardConfig.neutralColor(getContext()) ? ColorTransformState.IDENTITY : matrix);
         }
     }
 

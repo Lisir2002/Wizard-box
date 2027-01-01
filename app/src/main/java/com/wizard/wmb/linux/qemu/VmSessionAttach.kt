@@ -1,7 +1,7 @@
 package com.wizard.wmb.linux.qemu
 
 import org.json.JSONObject
-import java.util.Base64
+import com.wizard.wmb.util.Base64Codec
 
 /** 单条输出流在重新附着后的补发计划。 */
 data class StreamReplayPlan(
@@ -144,5 +144,5 @@ object JobAttachPlanner {
     }
 
     private fun decodeBase64(raw: String): ByteArray =
-        if (raw.isEmpty()) ByteArray(0) else runCatching { Base64.getDecoder().decode(raw) }.getOrDefault(ByteArray(0))
+        if (raw.isEmpty()) ByteArray(0) else runCatching { Base64Codec.decode(raw) }.getOrDefault(ByteArray(0))
 }

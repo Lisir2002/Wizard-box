@@ -209,7 +209,10 @@ class LogFileStore(private val context: Context, private val processPrefix: Stri
 
     /** 应用专属日志目录：固定写内部 filesDir/logs，不依赖外部存储 */
     private fun appLogDir(): File? {
-        val internal = File(context.filesDir, "logs")
+        // 用真实 dataDir 定位日志目录，避免实验环境自定义 Context 把日志写进模块私有目录
+        val dataDir = runCatching { context.applicationInfo.dataDir }.getOrNull()
+        val base = if (dataDir != null) File(dataDir, "files") else context.filesDir
+        val internal = File(base, "logs")
         return internal.takeIf { it.isDirectory || it.mkdirs() }
     }
 

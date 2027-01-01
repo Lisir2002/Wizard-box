@@ -8,7 +8,7 @@ import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.bouncycastle.crypto.signers.MLDSASigner
 import org.json.JSONObject
 import java.security.MessageDigest
-import java.util.Base64
+import com.wizard.wmb.util.Base64Codec
 import java.util.Locale
 
 /** 清单类型：域标识、文件名与签名语义绑定，防止把一类清单的签名挪用到另一类清单。 */
@@ -87,7 +87,7 @@ internal object ManifestEnvelope {
             Signature(
                 alg = item.getString("alg"),
                 keyId = item.getString("keyId"),
-                bytes = Base64.getDecoder().decode(sigText),
+                bytes = Base64Codec.decode(sigText),
             )
         }
         return Parsed(payload, signatures)
@@ -384,6 +384,6 @@ object ManifestVerifier {
     /** base64 解码；空串与非法字符都算失败 */
     private fun decodeBase64(text: String): ByteArray? {
         if (text.isEmpty()) return null
-        return runCatching { Base64.getDecoder().decode(text) }.getOrNull()
+        return runCatching { Base64Codec.decode(text) }.getOrNull()
     }
 }

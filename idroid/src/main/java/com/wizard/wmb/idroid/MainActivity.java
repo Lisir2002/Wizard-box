@@ -52,6 +52,15 @@ public class MainActivity extends Activity {
     private int appliedThemeMode = ThemePrefs.SYSTEM;
     private GuestQuickActions quickActions;
     private PerformanceOverlay performance;
+    private AppleNavBar appleNavBar;
+    private boolean appleShuttingDown;
+    /** 双划唤出 Android 状态栏后保持可见到此刻，期间不重新沉浸隐藏。 */
+    private long statusBarRevealUntil;
+    /** 状态栏 6 秒展示结束后，若仍要求手势屏蔽则重新固定屏幕。 */
+    private boolean repinAfterRevealNeeded;
+    /** 唤出的状态栏被内容区触摸打断：本次手势结束时再收回状态栏，避免手势中途画面跳动。 */
+    private boolean revealCancelPending;
+    private boolean pinLockGuardLogged;
     private HomeReady homeReady;
     private OrientationLockSync orientationLock;
     private int appliedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
@@ -393,11 +402,77 @@ public class MainActivity extends Activity {
         }
     }
 
-    private final Runnable reapplyImmersive = () -> {
-        if (!hasWindowFocus() || isFinishing() || isInMultiWindowMode()) return;
-        if (Build.VERSION.SDK_INT >= 30 && !shouldRehideSystemBarsApi30()) return;
-        applyImmersiveMode();
+    private final Runnable reapplyImmersive = new Runnable() {
+        @Override
+        public void run() {
+            if (!hasWindowFocus() || isFinishing() || isInMultiWindowMode()) return;
+            long remaining = statusBarRevealUntil - android.os.SystemClock.uptimeMillis();
+            if (remaining > 0) {
+                View decor = getWindow().peekDecorView();
+                if (decor != null) decor.postDelayed(this, remaining + 40);
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 30 && !shouldRehideSystemBarsApi30()) return;
+            applyImmersiveMode();
+            restorePinAfterReveal();
+        }
     };
+
+    private void restorePinAfterReveal() {
+        if (!repinAfterRevealNeeded) return;
+        repinAfterRevealNeeded = false;
+        if (wantsScreenPin() && !isScreenPinned() && !ScreenPinGuard.unpinLocksScreen(this)) {
+            pinAttemptedThisVisit = false;
+            maybePinScreen();
+        }
+    }
+
+    /** 连续两次顶部下滑：解除固定屏幕并显示 Android 原系统状态栏，6 秒后恢复沉浸。 */
+    private void onDoubleTopSwipe() {
+        if (panel == null || !panel.showsIos() || !WizardConfig.doubleSwipeStatus(this)) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (statusBarRevealUntil > now) return;  // 已在展示中，忽略重复触发，不重置倒计时
+        boolean pinned = isScreenPinned();
+        if (pinned && ScreenPinGuard.unpinLocksScreen(this)) {
+            // 系统的「退出固定屏幕时锁屏」开启时，解除固定会直接锁屏；宁可不显示状态栏。
+            IdroidLog.i("iDroid", "double-swipe status bar skipped: unpin would lock the device");
+            return;
+        }
+        repinAfterRevealNeeded = pinned && wantsScreenPin();
+        if (pinned) unpinIfPinned();
+        statusBarRevealUntil = now + 6000L;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.show(WindowInsets.Type.statusBars());
+                if (!keepsNavigationBar()) c.hide(WindowInsets.Type.navigationBars());
+            }
+        } else {
+            applyImmersiveLegacy();
+        }
+        View decor = getWindow().peekDecorView();
+        if (decor != null) {
+            decor.removeCallbacks(reapplyImmersive);
+            decor.postDelayed(reapplyImmersive, 6040L);
+        }
+        if (panel != null) panel.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+    }
+
+    /** 内容区一触摸就取消状态栏展示，回到 iOS 手势，而不是把顶部触摸继续挡到 6 秒结束。 */
+    private void cancelStatusBarRevealForTouch() {
+        if (statusBarRevealUntil <= android.os.SystemClock.uptimeMillis()) return;
+        statusBarRevealUntil = 0;
+        revealCancelPending = true;
+        View decor = getWindow().peekDecorView();
+        if (decor != null) decor.removeCallbacks(reapplyImmersive);
+    }
+
+    private void finishCancelledStatusBarReveal() {
+        if (!revealCancelPending) return;
+        revealCancelPending = false;
+        applyImmersiveMode();
+        restorePinAfterReveal();
+    }
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
@@ -448,7 +523,7 @@ public class MainActivity extends Activity {
                             String why = Kernel.why(app);
                             panel.showFailure(Device.current(MainActivity.this)
                                             .words(getString(R.string.status_failed)).toString(),
-                                    why != null ? why : "iOS 内核在启动阶段退出，详见 Apple 环境页的启动诊断");
+                                    why != null ? why : getString(R.string.status_failed_detail));
                         });
                     } else {
                         runOnUiThread(MainActivity.this::finish);
@@ -516,7 +591,7 @@ public class MainActivity extends Activity {
                     () -> { if (panel != null) panel.resyncOrientation(); });
         }
         panel = new PanelView(this);
-        if (phone) getSharedPreferences("panel", MODE_PRIVATE)
+        if (device.ios()) getSharedPreferences("panel", MODE_PRIVATE)
                 .registerOnSharedPreferenceChangeListener(lockPrefChanged);
         if (orientationLock != null) {
             panel.onOrientationResynced(orientationLock::onOrientationSettled);
@@ -539,7 +614,7 @@ public class MainActivity extends Activity {
                 });
             });
         }
-        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        android.widget.FrameLayout root = new WizardRootLayout(this, this::onDoubleTopSwipe);
         performance = new PerformanceOverlay(this, panel);
         android.view.View content;
         if (watch) content = withWatchCase(panel);
@@ -550,8 +625,8 @@ public class MainActivity extends Activity {
         } else {
             // Physical keys must reach dispatchKeyEvent before an Android IME.
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
-            if (device == Device.PAD || device == Device.HOMEVIEW) content = panel.withZoomButton();
-            else content = Build.VERSION.SDK_INT >= 30 ? aboveNavigationBar(panel) : panel;
+            View base = (device == Device.PAD || device == Device.HOMEVIEW) ? panel.withZoomButton() : panel;
+            content = Build.VERSION.SDK_INT >= 30 ? aboveNavigationBar(base, panel) : base;
             if (tv) content = withTvControls(panel, content);
         }
         root.addView(content, new android.widget.FrameLayout.LayoutParams(
@@ -698,7 +773,7 @@ public class MainActivity extends Activity {
         panel.visionHint(hint);
     }
 
-    /** A completed back with no left-edge gesture closes macOS IME, takes iOS Home, or leaves the app. */
+    /** A completed back with no left-edge gesture closes macOS IME, goes back inside iOS, or leaves the app. */
     private void backWithoutGesture() {
         if (visionKeyboard != null && visionKeyboard.close()) return;
         if (macControls != null && macControls.isBarOpen()) {
@@ -707,9 +782,20 @@ public class MainActivity extends Activity {
         }
         if (mac || !panel.showsIos()) {
             moveTaskToBack(true);
-        } else {
-            panel.home();
+            return;
         }
+        if (vision) {
+            panel.home();
+            return;
+        }
+        if (WizardConfig.backToPrevious(this)) {
+            // Android 返回键/返回手势默认回退 iOS 上一级，不再直接把 App 踢回主屏。
+            if (panel.backStart(0, panel.getHeight() / 2f, false)) {
+                panel.backEnd(true);
+            }
+            return;
+        }
+        panel.home();
     }
 
     /**
@@ -741,6 +827,10 @@ public class MainActivity extends Activity {
             } else {
                 backWithoutGesture();
             }
+            return;
+        }
+        if (edge == PanelView.EDGE_LEFT && WizardConfig.backToPrevious(this)) {
+            if (panel.backStart(0, panel.getHeight() / 2f, false)) panel.backEnd(true);
             return;
         }
         if (edge == PanelView.EDGE_NONE && hasBackButton()) backWithoutGesture();
@@ -794,7 +884,9 @@ public class MainActivity extends Activity {
                         boolean left = swipeEdge == BackEvent.EDGE_LEFT;
                         boolean right = swipeEdge == BackEvent.EDGE_RIGHT;
                         boolean rightForIos = right && rightEdgeForwardsToIos(MainActivity.this);
-                        boolean rightForHome = right && !rightForIos && Device.current(MainActivity.this).ios();
+                        boolean rightForHome = right && !rightForIos
+                                && !WizardConfig.backToPrevious(MainActivity.this)
+                                && Device.current(MainActivity.this).ios();
                         fromEdge = !mac && !vision && (left || rightForIos || rightForHome);
                         homeGesture = !mac && rightForHome;
                         float[] at = inPanel(e);
@@ -940,7 +1032,13 @@ public class MainActivity extends Activity {
     public boolean dispatchTouchEvent(android.view.MotionEvent e) {
         if (!watch && !mac && e.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD) && gamepad.touch(e)) return true;
         boolean wakeAfter = macControls != null && macControls.onPhoneTouchBeforeDispatch(e);
+        int action = e.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_DOWN) cancelStatusBarRevealForTouch();
         boolean handled = super.dispatchTouchEvent(e);
+        if (action == android.view.MotionEvent.ACTION_UP
+                || action == android.view.MotionEvent.ACTION_CANCEL) {
+            finishCancelledStatusBarReveal();
+        }
         if (wakeAfter) macControls.wakeFromBlackout();
         return handled;
     }
@@ -1015,20 +1113,29 @@ public class MainActivity extends Activity {
      * iPad, Watch, and Mac guests preserve their existing right-edge Back behavior.
      */
     static boolean rightEdgeForwardsToIos(android.content.Context c) {
-        return Device.current(c) == Device.PHONE
-                && !c.getSharedPreferences("panel", MODE_PRIVATE).getBoolean(RIGHT_EDGE_HOME, true);
+        return Device.current(c).ios()
+                && (!WizardConfig.backToPrevious(c)
+                    || !c.getSharedPreferences("panel", MODE_PRIVATE).getBoolean(RIGHT_EDGE_HOME, false));
     }
 
     private boolean wantsScreenPin() {
-        return Device.current(this) == Device.PHONE
-                && getSharedPreferences("panel", MODE_PRIVATE).getBoolean(PIN_SCREEN, false);
+        return Device.current(this).ios()
+                && (WizardConfig.gestureShield(this)
+                    || getSharedPreferences("panel", MODE_PRIVATE).getBoolean(PIN_SCREEN, false));
     }
 
     // Resume and window focus can arrive in either order. The second one
     // requests pinning once, even if Android later returns from the lock screen.
     private void maybePinScreen() {
         if (!resumed || !hasWindowFocus() || pinAttemptedThisVisit || isFinishing()
-                || isInPictureInPictureMode() || !wantsScreenPin()) return;
+                || appleShuttingDown || isInPictureInPictureMode() || !wantsScreenPin()) return;
+        if (ScreenPinGuard.unpinLocksScreen(this)) {
+            if (!pinLockGuardLogged) {
+                pinLockGuardLogged = true;
+                IdroidLog.i("iDroid", "screen pin skipped: system lock-on-unpin is enabled");
+            }
+            return;
+        }
         pinAttemptedThisVisit = true;
         if (isScreenPinned()) return;
         // Android throws IllegalArgumentException where another task is in front, and Samsung's
@@ -1049,6 +1156,11 @@ public class MainActivity extends Activity {
     /** Unpins if pinned so separate-affinity activities like SettingsActivity can launch. */
     void unpinIfPinned() {
         if (!isScreenPinned()) return;
+        if (ScreenPinGuard.unpinLocksScreen(this)) {
+            // 系统设置为退出固定时锁屏：主动 stopLockTask 会立刻锁住宿主屏幕，绝不触发。
+            IdroidLog.i("iDroid", "unpin skipped: unpin would lock the device");
+            return;
+        }
         try {
             stopLockTask();
         } catch (IllegalStateException | SecurityException e) {
@@ -1060,6 +1172,11 @@ public class MainActivity extends Activity {
     void toggleScreenPin() {
         if (isScreenPinned()) {
             unpinIfPinned();
+            return;
+        }
+        if (ScreenPinGuard.unpinLocksScreen(this)) {
+            android.widget.Toast.makeText(this, R.string.nav_pin_would_lock,
+                    android.widget.Toast.LENGTH_LONG).show();
             return;
         }
         try {
@@ -1105,12 +1222,35 @@ public class MainActivity extends Activity {
 
     /** The panel in a container padded by the navigation bar or gesture room strips. */
     @android.annotation.TargetApi(30)
-    private View aboveNavigationBar(PanelView panel) {
+    private View aboveNavigationBar(View content, PanelView panel) {
+        // 浮动玻璃胶囊叠在 iOS 底部 Home 指示条安全区（36dp ≈ 34pt），iOS 画面保持全屏满宽，
+        // 不再出现左右黑边或独立黑底条；胶囊本身对身后的真实 iOS 画面做模糊采样。
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
         root.setBackgroundColor(0xff000000);
-        root.addView(panel);
+        android.widget.FrameLayout contentWrap = new android.widget.FrameLayout(this);
+        contentWrap.setBackgroundColor(0xff000000);
+        contentWrap.addView(content, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        root.addView(contentWrap, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        appleNavBar = new AppleNavBar(this, getWindow(), panel,
+                () -> {
+                    if (panel.backStart(0, panel.getHeight() / 2f, false)) panel.backEnd(true);
+                },
+                panel::home,
+                panel::appSwitcher,
+                this::confirmAppleShutdown);
+        int navHeight = Math.round(AppleNavBar.HEIGHT_DP * getResources().getDisplayMetrics().density);
+        android.widget.FrameLayout.LayoutParams navLp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, navHeight);
+        navLp.gravity = android.view.Gravity.BOTTOM;
+        root.addView(appleNavBar, navLp);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             float density = getResources().getDisplayMetrics().density;
+            boolean customNav = showsAppleNavBar();
+            if (appleNavBar != null) appleNavBar.setVisibility(customNav ? View.VISIBLE : View.GONE);
             android.graphics.Insets nav = keepsNavigationBar()
                     ? insets.getInsets(WindowInsets.Type.navigationBars()) : android.graphics.Insets.NONE;
             int top = 0;
@@ -1119,17 +1259,64 @@ public class MainActivity extends Activity {
                         Math.round(28 * density));
                 if (top > 0) top += Math.round(4 * density);
             }
-            int bottom = nav.bottom;
-            if (bottom == 0 && leavesRoomAtBottom()) {
-                int mandatory = insets.getInsetsIgnoringVisibility(WindowInsets.Type.mandatorySystemGestures()).bottom;
-                int cap = Math.round(24 * density);
-                bottom = mandatory > 0 ? Math.min(mandatory, cap) : Math.round(16 * density);
+            panel.setAboveNavigationBar(customNav || nav.bottom > 0);
+            v.setPadding(nav.left, top, nav.right, nav.bottom);
+            // 四键底栏占独立高度，guest 显示规格同时扣除同样像素（Device.navigationRoom），
+            // 因此 iOS 画面完整结束在底栏上方，不被胶囊或底栏覆盖。
+            android.view.ViewGroup.LayoutParams clp = contentWrap.getLayoutParams();
+            if (clp instanceof android.widget.FrameLayout.LayoutParams) {
+                int margin = customNav ? Math.round(AppleNavBar.HEIGHT_DP * density) : 0;
+                if (((android.widget.FrameLayout.LayoutParams) clp).bottomMargin != margin) {
+                    ((android.widget.FrameLayout.LayoutParams) clp).bottomMargin = margin;
+                    contentWrap.setLayoutParams(clp);
+                }
             }
-            panel.setAboveNavigationBar(nav.bottom > 0);
-            v.setPadding(nav.left, top, nav.right, bottom);
             return insets;
         });
         return root;
+    }
+
+    /** 底部导航的关机键：确认后关闭全部 Apple 实例并回到 MagicBox 的 Apple 实验室。 */
+    private void confirmAppleShutdown() {
+        if (appleShuttingDown) return;
+        if (DownloadService.running()) {
+            android.widget.Toast.makeText(this, R.string.settings_device_busy,
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        Dialogs.danger(Dialogs.builder(this)
+                .setTitle(R.string.settings_shutdown_all_confirm)
+                .setMessage(R.string.settings_shutdown_all_confirm_detail)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.settings_shutdown_all_action,
+                        (dialog, which) -> shutdownAppleEnvironment())
+                .show());
+    }
+
+    private void shutdownAppleEnvironment() {
+        if (appleShuttingDown) return;
+        appleShuttingDown = true;
+        repinAfterRevealNeeded = false;
+        statusBarRevealUntil = 0;
+        revealCancelPending = false;
+        // 立即解除屏幕固定，再异步停止内核，避免关机期间或回到实验室后仍锁在 :idroid 任务里。
+        unpinIfPinned();
+        LocationLink.stop(this);
+        new Thread(() -> {
+            Kernel.shutdownAll(this);
+            runOnUiThread(() -> {
+                WizardHost.returnToAppleLab(this);
+                MainActivity.closeTask();
+                if (!isFinishing() && !isDestroyed()) finish();
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                        () -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
+            });
+        }, "apple-nav-shutdown").start();
+    }
+
+    private boolean showsAppleNavBar() {
+        return Build.VERSION.SDK_INT >= 30 && Device.current(this).ios()
+                && WizardConfig.bottomNav(this);
     }
 
     /** The system bars that immersive mode hides. */
@@ -1181,6 +1368,11 @@ public class MainActivity extends Activity {
         WindowInsetsController c = getWindow().getInsetsController();
         if (c == null) return;
         c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (statusBarRevealUntil > android.os.SystemClock.uptimeMillis()) {
+            c.show(WindowInsets.Type.statusBars());
+            if (!keepsNavigationBar()) c.hide(WindowInsets.Type.navigationBars());
+            return;
+        }
         int hide = hiddenBars();
         c.hide(hide);
         if (hide != WindowInsets.Type.systemBars()) c.show(WindowInsets.Type.navigationBars());
@@ -1201,13 +1393,14 @@ public class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void applyImmersiveLegacy() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                | View.SYSTEM_UI_FLAG_FULLSCREEN
+        boolean reveal = statusBarRevealUntil > android.os.SystemClock.uptimeMillis();
+        int flags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+        if (!reveal) flags |= View.SYSTEM_UI_FLAG_FULLSCREEN;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
     }
 
     static final String PIP = "picture-in-picture";
@@ -1250,11 +1443,12 @@ public class MainActivity extends Activity {
     /** Settings can flip the switch beside a started panel (split-screen): follow it live. */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener
             lockPrefChanged = (prefs, key) -> {
-                if (!LockScreen.LOCK_PREF.equals(key)) return;
-                if (prefs.getBoolean(LockScreen.LOCK_PREF, false)) registerLockReceiver();
-                else {
-                    unregisterLockReceiver();
-                    if (panel != null) panel.cancelGuestLock();
+                if (LockScreen.LOCK_PREF.equals(key)) {
+                    if (prefs.getBoolean(LockScreen.LOCK_PREF, false)) registerLockReceiver();
+                    else {
+                        unregisterLockReceiver();
+                        if (panel != null) panel.cancelGuestLock();
+                    }
                 }
             };
 
@@ -2116,7 +2310,7 @@ public class MainActivity extends Activity {
         volumeHandler.removeCallbacks(stopLinkWhenLockSettles);
         if (panel != null) panel.cancelGuestLock();
         if (linkRetiring) stopLink();
-        if (phone) getSharedPreferences("panel", MODE_PRIVATE)
+        if (Device.current(this).ios()) getSharedPreferences("panel", MODE_PRIVATE)
                 .unregisterOnSharedPreferenceChangeListener(lockPrefChanged);
         unregisterLockReceiver();
         if (visible == self) visible = null;

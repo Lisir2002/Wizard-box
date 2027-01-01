@@ -9,7 +9,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Insets
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.Icon
@@ -44,6 +43,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.wizard.wmb.MainActivity
 import com.wizard.wmb.R
+import com.wizard.wmb.util.NotificationCompatUtil
 import com.wizard.wmb.WizardApp
 import com.wizard.wmb.log.WizardLogger
 import com.wizard.wmb.ui.theme.Appearance
@@ -154,6 +154,7 @@ class ChatOverlayService : Service(), ChatOverlayHost {
     // ---- 前台通知 ----
 
     private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
@@ -225,7 +226,7 @@ class ChatOverlayService : Service(), ChatOverlayHost {
 
     /** 最小可用通知：不依赖 controller 状态、Action 或自定义图标，仅保证前台服务契约。 */
     private fun buildMinimalNotification(): Notification =
-        Notification.Builder(this, CHANNEL_ID)
+        NotificationCompatUtil.builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             .setContentTitle("Wizard 对话小窗")
             .setContentText(MINIMAL_NOTIFICATION_TEXT)
@@ -318,7 +319,7 @@ class ChatOverlayService : Service(), ChatOverlayHost {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val icon = Icon.createWithResource(this, R.drawable.ic_stat_tunnel)
-        return Notification.Builder(this, CHANNEL_ID)
+        return NotificationCompatUtil.builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             .setLargeIcon(Icon.createWithResource(this, R.drawable.ic_momo_avatar))
             .setContentTitle("Wizard 对话小窗")
@@ -382,7 +383,7 @@ class ChatOverlayService : Service(), ChatOverlayHost {
             val params = WindowManager.LayoutParams(
                 if (collapsed) WindowManager.LayoutParams.WRAP_CONTENT else dp(CARD_WIDTH_DP),
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                overlayWindowType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -645,6 +646,14 @@ class ChatOverlayService : Service(), ChatOverlayHost {
         }
     }
 
+    private fun overlayWindowType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
     private fun screenBounds(): Rect {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val metrics = windowManager.currentWindowMetrics
@@ -657,19 +666,21 @@ class ChatOverlayService : Service(), ChatOverlayHost {
         }
     }
 
-    private fun safeInsets(): Insets {
+    private data class SafeInsets(val top: Int, val bottom: Int)
+
+    private fun safeInsets(): SafeInsets {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val insets = windowManager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
             )
-            Insets.of(insets.left, insets.top, insets.right, insets.bottom)
+            SafeInsets(insets.top, insets.bottom)
         } else {
             val resources = resources
             val statusId = resources.getIdentifier("status_bar_height", "dimen", "android")
             val navId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
             val top = if (statusId > 0) resources.getDimensionPixelSize(statusId) else dp(24)
             val bottom = if (navId > 0) resources.getDimensionPixelSize(navId) else 0
-            Insets.of(0, top, 0, bottom)
+            SafeInsets(top, bottom)
         }
     }
 

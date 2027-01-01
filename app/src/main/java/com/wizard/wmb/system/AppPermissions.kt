@@ -70,8 +70,8 @@ data class PermissionItem(
  * - 必须权限、可选权限、其他权限均在 [snapshot] 中按分级返回，界面不再自己拼权限列表；
  * - [actionFor] 给出系统申请入口（运行期权限 / 特殊权限 Activity），业务代码只按 id 调用；
  * - [settingsIntent] 提供可选权限被拒绝后的系统设置兜底；
- * - 应用只声明实际使用到的权限与服务绑定权限；相机/麦克风/蓝牙/定位/电话状态等由内置 Apple 实验环境按需申请，
- *   拒绝不影响 MagicBox 主功能与 Linux 虚拟机。
+ * - 应用只声明实际使用到的权限与服务绑定权限；相机/麦克风/蓝牙/定位/电话状态等由内置 Apple 实验环境
+ *   在其「实验室」的向导/设置页按需申请，拒绝不影响 MagicBox 主功能与 Linux 虚拟机。
  */
 object AppPermissions {
 
@@ -107,6 +107,7 @@ object AppPermissions {
         Manifest.permission.ACCESS_COARSE_LOCATION,
         Manifest.permission.ACCESS_FINE_LOCATION,
         Manifest.permission.READ_PHONE_STATE,
+        "android.permission.READ_BASIC_PHONE_STATE",
         "moe.shizuku.manager.permission.API_V23",
     )
 
@@ -117,14 +118,18 @@ object AppPermissions {
         } else {
             PermissionState.Missing
         }
-        PermissionId.ForegroundService -> {
-            val required = buildList {
-                add(Manifest.permission.FOREGROUND_SERVICE)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    add(Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE)
+        PermissionId.ForegroundService -> when {
+            // 前台服务权限从 Android 8.0 才开始声明，Android 7 无需申请
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> PermissionState.Granted
+            else -> {
+                val required = buildList {
+                    add(Manifest.permission.FOREGROUND_SERVICE)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        add(Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE)
+                    }
                 }
+                if (allGranted(context, required)) PermissionState.Granted else PermissionState.Missing
             }
-            if (allGranted(context, required)) PermissionState.Granted else PermissionState.Missing
         }
         PermissionId.Notifications -> when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> PermissionState.Granted
@@ -132,8 +137,12 @@ object AppPermissions {
                 PermissionState.Granted
             else -> PermissionState.Missing
         }
-        PermissionId.InstallPackages ->
-            if (context.packageManager.canRequestPackageInstalls()) PermissionState.Granted else PermissionState.Missing
+        PermissionId.InstallPackages -> when {
+            // Android 8.0 起才有按应用的「安装未知应用」授权；Android 7 由系统全局开关处理
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> PermissionState.Granted
+            context.packageManager.canRequestPackageInstalls() -> PermissionState.Granted
+            else -> PermissionState.Missing
+        }
         PermissionId.Overlay ->
             if (ChatOverlayPermission.isGranted(context)) PermissionState.Granted else PermissionState.Missing
         PermissionId.PackageVisibility -> when {
@@ -143,7 +152,7 @@ object AppPermissions {
             else -> PermissionState.Missing
         }
         PermissionId.VpnServiceBinding -> PermissionState.Granted
-        // Apple 环境权限不阻塞主应用；状态在对应向导/设置页内按需检查，这里只做信息展示。
+        // 实验环境权限不阻塞主应用；状态在对应向导/设置页内按需检查，这里只做信息展示。
         PermissionId.AppleEnvironment -> PermissionState.Granted
     }
 
@@ -174,8 +183,7 @@ object AppPermissions {
         PermissionId.ForegroundService,
         PermissionId.PackageVisibility,
         PermissionId.VpnServiceBinding,
-        PermissionId.AppleEnvironment,
-        -> null
+        PermissionId.AppleEnvironment -> null
     }
 
     /** 全量权限快照，按「必须 → 可选 → 其他」排列。 */
@@ -272,7 +280,7 @@ object AppPermissions {
                 id = PermissionId.AppleEnvironment,
                 tier = PermissionTier.Other,
                 title = "Apple 实验环境按需权限",
-                description = "仅在「待开发 → Apple 实验环境」中由内置 iDroid 向导或设置页按需申请：相机、麦克风、蓝牙/附近设备、位置、电话状态、本地网络及前台播放/数据同步服务。拒绝后对应硬件直通或后台能力不可用，不影响 MagicBox 主功能、VPN 与 Linux 虚拟机；当前设备不支持或未开启时不会弹出申请。",
+                description = "仅在「实验室 → Apple 实验环境」中由内置 iDroid 向导或设置页按需申请：相机、麦克风、蓝牙/附近设备、位置、电话状态、本地网络及前台播放/数据同步服务。拒绝后对应硬件直通或后台能力不可用，不影响 MagicBox 主功能、VPN 与 Linux 虚拟机；当前设备不支持或未开启时不会弹出申请。",
                 actionLabel = "按需申请",
                 state = state(context, PermissionId.AppleEnvironment),
                 action = null,
@@ -323,12 +331,20 @@ object AppPermissions {
      */
     fun settingsIntent(context: Context, id: PermissionId): Intent {
         val primary = when (id) {
-            PermissionId.Notifications -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            PermissionId.InstallPackages -> Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}"),
-            )
+            PermissionId.Notifications -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            } else {
+                null
+            }
+            PermissionId.InstallPackages -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}"),
+                )
+            } else {
+                Intent(Settings.ACTION_SECURITY_SETTINGS)
+            }
             PermissionId.Overlay -> ChatOverlayPermission.requestIntent(context)
             else -> null
         }

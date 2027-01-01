@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import com.wizard.wmb.MainActivity
 import com.wizard.wmb.R
+import com.wizard.wmb.util.NotificationCompatUtil
 import com.wizard.wmb.log.WizardLogger
 
 /**
@@ -38,21 +39,23 @@ class VmKeepAliveService : Service() {
     }
 
     private fun promoteToForeground() {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "虚拟机运行状态",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply { setShowBadge(false) },
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "虚拟机运行状态",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply { setShowBadge(false) },
+            )
+        }
         val contentIntent = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification: Notification = Notification.Builder(this, CHANNEL_ID)
+        val notification: Notification = NotificationCompatUtil.builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tunnel)
             .setLargeIcon(Icon.createWithResource(this, R.drawable.ic_momo_avatar))
             .setContentTitle("Wizard MagicBox")

@@ -256,8 +256,14 @@ enum Device {
         int navigation = mode == null ? 0 : navigationRoom(c, d, longSide);
         boolean immersive = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE)
                 .getBoolean(PhoneDisplay.IMMERSIVE, false);
+        String perfMode = WizardConfig.perfMode(c);
+        boolean performance = WizardConfig.PERF_PERFORMANCE.equals(perfMode);
+        boolean battery = WizardConfig.PERF_BATTERY.equals(perfMode);
+        // 性能/省电档位都优先降到 2× 渲染，直接减少约一半像素填充与合成开销；
+        // 自动档位才按内存、屏幕与 GPU 档位做启发式判断。
         boolean prefer2x = quality == PhoneDisplay.AUTO
-                && ((power != null && power.isPowerSaveMode())
+                && (battery || performance
+                        || (power != null && power.isPowerSaveMode())
                         || DeviceTier.preferLightDisplay(Setup.totalMemory(c), shortSide,
                                 Gpu.rememberedSmallFloor(c), DeviceTier.isMidLowCpu()));
         return new PhoneDisplay(points, quality, prefer2x,
@@ -309,9 +315,18 @@ enum Device {
 
     /** What a navigation bar that stays shown takes of `longSide` pixels, or 0. */
     private static int navigationRoom(Context c, android.view.Display display, int longSide) {
-        return android.os.Build.VERSION.SDK_INT >= 30
-                && c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(MainActivity.NAV_BAR, false)
-                ? navigationHeight(c, display, longSide) : 0;
+        int room = 0;
+        if (android.os.Build.VERSION.SDK_INT >= 30
+                && c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(MainActivity.NAV_BAR, false)) {
+            room = navigationHeight(c, display, longSide);
+        }
+        // MagicBox 自带的四键底栏同样占底部一条安全区；把它计入 guest 的导航预留，
+        // 让 iOS 以更矮的显示规格排版，底栏不会盖住设置搜索栏、Dock 或键盘。
+        if (Device.current(c).ios() && WizardConfig.bottomNav(c)) {
+            int bar = Math.round(AppleNavBar.HEIGHT_DP * c.getResources().getDisplayMetrics().density);
+            room = Math.max(room, bar);
+        }
+        return room;
     }
 
     /** The persistent navigation bar in physical pixels, independent of transient visibility. */

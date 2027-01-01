@@ -6,8 +6,6 @@ import com.wizard.wmb.core.web.WebCookie
 import com.wizard.wmb.core.web.WebCookieJar
 import com.wizard.wmb.net.SecretStore
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
 
 /** SecretStore 支撑的加密存储：Cookie 容器与身份只落在应用私有目录的密文里 */
 class SecretWebAccountStorage(private val secretStore: SecretStore) : com.wizard.wmb.core.web.WebAccountStorage {
@@ -58,17 +56,14 @@ object WebAccountFiles {
     }
 
     private fun restrict(file: File, mode: String) {
-        val posix = runCatching {
-            Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString(mode))
-        }.isSuccess
-        if (posix) return
-        // 非 POSIX 文件系统回退：仅属主可读写，去除组与其他用户权限
+        // 只依赖 java.io.File 的属主权限接口：目录 0700，文件 0600，Android 7 也可用
         runCatching {
             file.setExecutable(false, false)
             file.setReadable(false, false)
             file.setWritable(false, false)
             file.setReadable(true, true)
             file.setWritable(true, true)
+            if (mode.startsWith("rwx")) file.setExecutable(true, true)
         }
     }
 }

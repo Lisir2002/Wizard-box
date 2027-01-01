@@ -1,6 +1,7 @@
 package com.wizard.wmb.linux.adb
 
 import org.json.JSONObject
+import com.wizard.wmb.util.Base64Codec
 
 /** 本机无线调试服务端点（NSD 发现或手动端口）。 */
 data class AdbEndpoint(val host: String, val port: Int) {
@@ -252,7 +253,7 @@ object AdbProtocol {
         if (stop < 0) return null
         val base64 = output.substring(bodyStart, stop).filterNot { it.isWhitespace() }
         if (base64.isEmpty() || base64.length > 64_000 || !SAFE_BASE64.matches(base64)) return null
-        val bytes = runCatching { java.util.Base64.getDecoder().decode(base64) }.getOrNull() ?: return null
+        val bytes = runCatching { Base64Codec.decode(base64) }.getOrNull() ?: return null
         if (bytes.size < 200 || bytes.size > 32_768) return null
         val text = String(bytes, Charsets.US_ASCII)
         if (!text.contains("PRIVATE KEY")) return null

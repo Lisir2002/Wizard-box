@@ -2,6 +2,7 @@
 
 package com.wizard.wmb.idroid;
 
+import android.content.Context;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -26,18 +27,21 @@ final class AmbientLight implements SensorEventListener {
         void sensor(long nanos, int sensor, float x, float y, float z);
     }
 
+    private final Context context;
     private final SensorManager manager;
     private final Sink sink;
     private final Handler handler;
     private final Sensor lux, cct;
     private int micros;  // what it is on at; 0: off (guarded by this)
     private float lastLux = -1, lastKelvin = DAYLIGHT_K;  // guarded by this
+    private boolean neutralColor;  // 标准色温模式：忽略暖色 CCT，避免原彩显示把画面整体拉黄
 
-    AmbientLight(SensorManager manager, PanelLink link, Handler handler) {
-        this(manager, link::sensor, handler);
+    AmbientLight(Context context, SensorManager manager, PanelLink link, Handler handler) {
+        this(context, manager, link::sensor, handler);
     }
 
-    AmbientLight(SensorManager manager, Sink sink, Handler handler) {
+    AmbientLight(Context context, SensorManager manager, Sink sink, Handler handler) {
+        this.context = context;
         this.manager = manager;
         this.sink = sink;
         this.handler = handler;
@@ -80,6 +84,7 @@ final class AmbientLight implements SensorEventListener {
         micros = 0;
         lastLux = -1;
         lastKelvin = DAYLIGHT_K;
+        neutralColor = WizardConfig.neutralColor(context);
     }
 
     @Override
@@ -95,7 +100,8 @@ final class AmbientLight implements SensorEventListener {
         if (micros == 0) return null;
         if (isCct) {
             // Xiaomi's front sensor: the temperature in kelvin first (then its raw channels).
-            if (value >= 1000 && value <= 25000) lastKelvin = value;
+            // 标准色温模式忽略传感器暖色读数，按 D65 日光上报，避免 True Tone 整体偏黄。
+            if (value >= 1000 && value <= 25000) lastKelvin = neutralColor ? DAYLIGHT_K : value;
             if (lastLux < 0) return null;
         } else {
             if (!Float.isFinite(value)) return null;

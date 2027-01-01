@@ -39,6 +39,11 @@ import android.widget.TextView;
  * guide is nothing but these.
  */
 final class Ui {
+    /** Shared spacing and corner tokens (dp), so the guide and settings stay on one rhythm. */
+    static final float SPACE_XS = 4, SPACE_SM = 8, SPACE_MD = 12, SPACE_LG = 16, SPACE_XL = 24, SPACE_XXL = 32;
+    static final float RADIUS_CARD = 16, RADIUS_CONTROL = 12, RADIUS_CHIP = 8;
+    static final float ALPHA_DISABLED = 0.4f, ALPHA_BUSY = 0.5f, ALPHA_MUTED = 0.7f;
+
     final Activity a;
     final int bg, card, line, textPrimary, textSecondary, accent, onAccent, ok, info, warn, error;
     /** The card's corner, and how tall a row stands. */
@@ -57,7 +62,7 @@ final class Ui {
         info = ThemePrefs.info(a);
         warn = a.getColor(R.color.warn);
         error = a.getColor(R.color.error);
-        radius = dp(16);
+        radius = dp(RADIUS_CARD);
         rowHeight = dp(56);
     }
 
@@ -419,6 +424,72 @@ final class Ui {
                 color == ok ? Verdict.OK : color == error ? Verdict.ERROR : Verdict.WARN);
     }
 
+    /** Token-only verdict: both the mark glyph and its colour come from the semantic palette. */
+    void check(LinearLayout body, CharSequence label, String finding, Verdict verdict) {
+        check(body, label, finding, verdictColor(verdict), verdict);
+    }
+
+    /** The semantic colour of a verdict, from the MagicBox theme tokens. */
+    int verdictColor(Verdict verdict) {
+        switch (verdict) {
+            case OK: return ok;
+            case WARN: return warn;
+            case ERROR: return error;
+            default: return info;
+        }
+    }
+
+    /**
+     * A selectable card row (the guide's device choices): card token, themed selected accent
+     * stroke, primary/secondary text and a trailing check. Tapping only selects; the caller's
+     * forward button commits the choice.
+     */
+    LinearLayout choiceCard(LinearLayout parent, CharSequence title, CharSequence detail,
+                            boolean selected, boolean enabled, int top, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(SPACE_LG), dp(SPACE_MD), dp(SPACE_LG), dp(SPACE_MD));
+        row.setMinimumHeight(rowHeight);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(card);
+        shape.setCornerRadius(radius);
+        shape.setStroke(dp(selected ? 2 : 1), selected ? accent : line);
+        if (click != null && enabled) {
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(Color.WHITE);
+            mask.setCornerRadius(radius);
+            int rippleColor = (textPrimary & 0x00FFFFFF) | 0x22000000;
+            row.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), shape, mask));
+            row.setOnClickListener(click);
+        } else {
+            row.setBackground(shape);
+        }
+        row.setEnabled(enabled);
+        row.setAlpha(enabled ? 1f : ALPHA_BUSY);
+        row.setSelected(selected);
+
+        LinearLayout words = new LinearLayout(a);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView name = label(words, title, 16, textPrimary);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        if (detail != null) {
+            TextView d = label(words, detail, 14, textSecondary);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            dlp.topMargin = dp(2);
+            d.setLayoutParams(dlp);
+        }
+        row.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView mark = label(row, selected ? "✓" : "○", 18, selected ? accent : textSecondary);
+        mark.setTypeface(Typeface.DEFAULT_BOLD);
+        mark.setGravity(Gravity.CENTER);
+        mark.setMinWidth(dp(24));
+        row.setContentDescription(detail == null ? title : title + ", " + detail);
+        parent.addView(row, wrap(top));
+        return row;
+    }
+
     /**
      * A row of a card that says something rather than going somewhere: its label and a line
      * under it, with no chevron and nothing to tap (the start notice's "what to expect").
@@ -453,6 +524,14 @@ final class Ui {
         t.setPadding(dp(12), dp(10), dp(12), dp(10));
         parent.addView(t, wrap(dp(12)));
         return t;
+    }
+
+    /** An indeterminate spinner tinted with the accent token. */
+    ProgressBar spinner(LinearLayout parent, int top) {
+        ProgressBar p = new ProgressBar(a);
+        p.setIndeterminateTintList(ColorStateList.valueOf(accent));
+        parent.addView(p, wrap(top));
+        return p;
     }
 
     /** A bar of progress, from 0 to 1000 (a permille), added to {@code parent}. */

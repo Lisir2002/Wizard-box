@@ -1,5 +1,7 @@
 package com.wizard.wmb.ui.components
 
+import android.annotation.SuppressLint
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
@@ -97,6 +99,10 @@ data class GlassBarTokens(
     val indicatorHeight: Dp,
     /** 垫在折射内容下的底色，纯透明玻璃取全透明 */
     val glassBackground: Color,
+    /** 设备不支持高级折射材质时的半透明降级底色 */
+    val fallbackColor: Color,
+    /** 降级材质的模糊半径；API 31/32 可真实模糊，更低版本退化为半透明磨砂 */
+    val fallbackBlurRadius: Dp,
     /**
      * 玻璃本体着色：把背罩内容混向这个颜色。
      * 深色主题混一点黑，边缘折射出来的内容不会再亮过胶囊本身；
@@ -179,6 +185,8 @@ val DarkGlassBarTokens = GlassBarTokens(
     indicatorHeight = 32.dp,
     glassBackground = Color.Transparent,
     glassTint = Color.Transparent,
+    fallbackColor = Color(0xFF1C1F24).copy(alpha = 0.70f),
+    fallbackBlurRadius = 24.dp,
     indicatorFill = Color.White.copy(alpha = 0.10f),
     blurRadius = 0.dp,
     blurDepth = 1f,
@@ -223,6 +231,8 @@ val LightGlassBarTokens = GlassBarTokens(
     indicatorHeight = 32.dp,
     glassBackground = Color.Transparent,
     glassTint = Color.Transparent,
+    fallbackColor = Color(0xFFF7F7FA).copy(alpha = 0.64f),
+    fallbackBlurRadius = 24.dp,
     indicatorFill = Color.Black.copy(alpha = 0.06f),
     blurRadius = 0.dp,
     blurDepth = 1f,
@@ -276,7 +286,8 @@ val LocalBarReserve = staticCompositionLocalOf { 0.dp }
  * 折射玻璃底栏。
  *
  * 胶囊浮在内容之上，对正下方区域做实时背罩采样，按轮廓做折射、深度模糊、
- * 轮廓光与内阴影。平台降级时退化为中性保底底色，描边与外投影照常绘制。
+ * 轮廓光与内阴影。设备不支持高级折射材质时，自动降级为半透明混合底色的模糊玻璃；
+ * 没有系统模糊能力的旧设备退化为半透明磨砂质感，描边、高光与外投影照常绘制。
  */
 @Composable
 fun GlassBottomBar(
@@ -443,20 +454,38 @@ private fun Modifier.graphicsScale(scale: Float): Modifier =
  *
  * 底栏与浮动操作条共用这一份参数，材质、轮廓光、折射强度才能保持一致。
  */
-fun glassPillStyle(tokens: GlassBarTokens, shape: RoundedCornerShape): GlassStyle =
+fun glassPillStyle(
+    tokens: GlassBarTokens,
+    shape: RoundedCornerShape,
+    advancedMaterial: Boolean = true,
+): GlassStyle =
     GlassStyle.regular.then {
         shape(shape)
         backgroundColor(tokens.glassBackground)
         tint(tokens.glassTint)
+        // 高级材质运行时 shader 若在个别设备上不可用，Haze 会切到 fallback 绘制；
+        // 始终提供半透明保底底色，避免降级后胶囊变成空心或实心色块。
+        fallbackColor(tokens.fallbackColor)
         optics(
-            GlassOptics.regular.copy(
-                refractionStrength = tokens.refractionStrength,
-                refractionDisplacement = tokens.refractionDisplacement,
-                refractionHeightFraction = tokens.refractionHeightFraction,
-                refractionFoldStrength = tokens.refractionFoldStrength,
-                blurRadius = OpticalSizeValue.Fixed(tokens.blurRadius),
-                depth = OpticalSizeValue.Fixed(tokens.blurDepth),
-            ),
+            if (advancedMaterial) {
+                GlassOptics.regular.copy(
+                    refractionStrength = tokens.refractionStrength,
+                    refractionDisplacement = tokens.refractionDisplacement,
+                    refractionHeightFraction = tokens.refractionHeightFraction,
+                    refractionFoldStrength = tokens.refractionFoldStrength,
+                    blurRadius = OpticalSizeValue.Fixed(tokens.blurRadius),
+                    depth = OpticalSizeValue.Fixed(tokens.blurDepth),
+                )
+            } else {
+                GlassOptics.regular.copy(
+                    refractionStrength = 0f,
+                    refractionDisplacement = 0.dp,
+                    refractionHeightFraction = 0f,
+                    refractionFoldStrength = 0f,
+                    blurRadius = OpticalSizeValue.Fixed(tokens.fallbackBlurRadius),
+                    depth = OpticalSizeValue.Fixed(1f),
+                )
+            },
         )
         // 镜面高光收窄：指数越大越像一条贴着上缘的细亮线。
         // 指数偏小时高光会铺满整条胶囊，压在深色卡片上就成了一层灰白雾。
@@ -533,7 +562,11 @@ fun GlassCapsule(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val pill = RoundedCornerShape(tokens.actionHeight / 2)
-    val glassStyle = remember(tokens, pill) { glassPillStyle(tokens, pill) }
+    val advancedMaterial = remember { AdvancedGlassSupport.isSupported }
+    val dark = LocalTokens.current.isDark
+    val glassStyle = remember(tokens, pill, advancedMaterial) {
+        glassPillStyle(tokens, pill, advancedMaterial)
+    }
 
     Box(
         modifier = modifier
@@ -579,10 +612,46 @@ fun GlassCapsule(
                     style = glassStyle,
                     // 全分辨率采样，避免大半径模糊被降采样后发糊发块
                     performanceMode = HazePerformanceMode.Quality,
+                )
+                .then(
+                    // 低版本系统没有背罩模糊：叠一层极轻的上下光感，保留磨砂玻璃的体积感
+                    if (advancedMaterial) {
+                        Modifier
+                    } else {
+                        Modifier.drawBehind {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.White.copy(alpha = if (dark) 0.10f else 0.22f),
+                                    0.42f to Color.Transparent,
+                                    1f to Color.Black.copy(alpha = if (dark) 0.12f else 0.04f),
+                                ),
+                                size = size,
+                            )
+                        }
+                    },
                 ),
             content = content,
         )
     }
+}
+
+/**
+ * 高级折射材质（Haze RuntimeShader / AGSL）支持检测。
+ *
+ * Android 13（API 33）起提供 RuntimeShader；旧系统直接走半透明磨砂降级。
+ * 即使系统版本满足，也用一段最小 AGSL 探针确认当前设备能真正编译运行时着色器，
+ * 避免部分驱动缺失的机型进入高级材质分支后静默失败。
+ */
+internal object AdvancedGlassSupport {
+    val isSupported: Boolean by lazy {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && probeRuntimeShader()
+    }
+
+    @SuppressLint("NewApi")
+    private fun probeRuntimeShader(): Boolean = runCatching {
+        android.graphics.RuntimeShader("half4 main(float2 p) { return half4(1.0); }")
+        true
+    }.getOrDefault(false)
 }
 
 /**

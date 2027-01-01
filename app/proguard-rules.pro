@@ -1,9 +1,3 @@
-# 内核绑定类：gomobile 生成的 Java 类通过类名绑定 JNI 符号，不能被混淆或移除
--keep class mobilecore.** { *; }
--keep class go.** { *; }
--dontwarn mobilecore.**
--dontwarn go.**
-
 # 工作目录切换：按类名与方法名绑定 JNI 符号
 -keep class com.wizard.wmb.vpn.NativeWorkDir { *; }
 

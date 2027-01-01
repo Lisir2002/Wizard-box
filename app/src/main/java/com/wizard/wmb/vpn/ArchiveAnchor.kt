@@ -13,7 +13,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import java.util.Base64
+import com.wizard.wmb.util.Base64Codec
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -170,7 +170,7 @@ object ArchiveAnchorVerifier {
         val slhStart = System.nanoTime()
         val slhOk = slh.keyId == ArchiveAnchorSpec.SLH_KEY_ID &&
             verifySlhDsa192sRaw(
-                Base64.getDecoder().decode(ArchiveAnchorSpec.SLH_PUBLIC_KEY_BASE64),
+                Base64Codec.decode(ArchiveAnchorSpec.SLH_PUBLIC_KEY_BASE64),
                 message,
                 slh.bytes,
             )
@@ -217,9 +217,9 @@ object ArchiveAnchorVerifier {
             val keyId = item.getString("keyId").trim()
             require(keyId.isNotEmpty()) { "锚点 keyId 为空" }
             val publicKey = item.getString("publicKey").trim()
-            val publicBytes = Base64.getDecoder().decode(publicKey)
+            val publicBytes = Base64Codec.decode(publicKey)
             require(publicBytes.size == ArchiveAnchorSpec.expectedPublicKeyBytes(alg)) { "锚点公钥长度非法：$alg" }
-            require(Base64.getEncoder().encodeToString(publicBytes) == publicKey) { "锚点公钥不是规范 base64" }
+            require(Base64Codec.encodeToString(publicBytes) == publicKey) { "锚点公钥不是规范 base64" }
             ArchiveAnchorKey(alg, keyId, publicKey)
         }
         require(keys.map { it.keyId }.toSet().size == keys.size) { "锚点 keyId 重复" }
@@ -271,7 +271,7 @@ object ArchiveAnchorVerifier {
             require(keyId.isNotEmpty()) { "锚点签名 keyId 为空" }
             val sigText = item.getString("sig").trim()
             require(sigText.isNotEmpty()) { "锚点签名为空" }
-            val bytes = Base64.getDecoder().decode(sigText)
+            val bytes = Base64Codec.decode(sigText)
             require(signatures.put(alg, AnchorSignature(alg, keyId, bytes)) == null) {
                 "锚点信封重复声明算法：$alg"
             }

@@ -72,8 +72,8 @@ class WizardApp : Application() {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        // 日志与崩溃捕获必须在任何业务/模块初始化之前就位；:idroid 与 :idroid_watch 同样落盘，
-        // 并写入独立前缀文件，日志页统一合并展示，崩溃快照也带进程名与最近的模块日志。
+        // 日志与崩溃捕获必须在任何业务/模块初始化之前就位；各实验进程写入独立前缀文件，
+        // 日志页统一合并展示，崩溃快照也带进程名与最近的模块日志。
         processNameValue = resolveProcessName()
         appleProcess = isAppleProcessName(processNameValue)
         val prefix = logPrefixFor(processNameValue)
@@ -256,3 +256,4 @@ class AppContainer(context: android.content.Context) {
         coreApi = coreApi,
     )
 }
+

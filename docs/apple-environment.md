@@ -1,12 +1,12 @@
 # Apple 实验环境（内置 iDroid）
 
-`待开发 → Apple 实验环境` 是 MagicBox 内置的独立实验环境入口。它基于开源项目
+`实验室 → Apple 实验环境` 是 MagicBox 内置的独立实验环境入口。它基于开源项目
 [tiann/iDroid](https://github.com/tiann/iDroid) `v0.14.0`（commit `80bc3041164a58d7b3b6eb9b5d65a943c41d2015`，GPL-3.0-or-later），
 Android 壳、资源、预编译原生库与运行时资产全部编入同一个 APK，**不依赖外部安装 iDroid App**。
 
 ## 入口与使用
 
-1. 打开 MagicBox 底部「待开发」Tab，点击「Apple 实验环境」进入管理页。
+1. 打开 MagicBox 底部「实验室」Tab，点击「Apple 实验环境」进入管理页。
 2. 首次使用点击「开始配置并下载系统」，进入内置 `SetupActivity`（运行在 `:idroid` 进程）：
    设备/GPU 检查、解除子进程限制、从 Apple 服务器按需下载固件（约 11 GB）。
 3. 固件准备好后，管理页会显示「已准备好」，点击即可启动 `MainActivity` 进入 iOS 界面；运行中可「返回 Apple 环境」。
@@ -46,7 +46,7 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
 
 构建要点：
 
-- `idroid/build.gradle.kts`：`compileSdk 37`、`minSdk 26`、`abiFilters arm64-v8a`、`useLegacyPackaging = true`；
+- `idroid/build.gradle.kts`：`compileSdk 37`、`minSdk 24`、`abiFilters arm64-v8a`、`useLegacyPackaging = true`；
   `hidden-api.jar` / `androidx-annotation` 为 `compileOnly`，Shizuku、hiddenapibypass 为 `implementation`。
 - 主清单 `android:extractNativeLibs="true"`：iDroid 需要直接 `exec` 已解压到 `nativeLibraryDir` 的 `libikernel.so` 等可执行 `.so`。
 - `app/proguard-rules.pro` 保留 `com.wizard.wmb.idroid.**`、`moe.shizuku.**`、`rikka.shizuku.**`、`rikka.sui.**`、
@@ -71,7 +71,7 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
 
 ## 已知限制与验证
 
-- 仅支持 `arm64-v8a`；需要 Android 8.0+（API 26+），但内核/子进程限制、GPU 与内存条件由内置向导进一步检查。
+- 仅支持 `arm64-v8a`；主应用支持 Android 7.0+（API 24+），但 Apple 实验环境需要 Android 11+（API 30+），且内核/子进程限制、GPU 与内存条件由内置向导进一步检查。
 - 设备需要约 50 GB 可用空间完成下载与解包，固件下载与首次启动耗时较长；后台/电池优化设置在白名单外可能导致中断。
 - 当前交付环境没有可用的 ADB 真机，仅完成 Debug/Release 编译、R8 产物类保留检查、签名校验与全量 JVM 单测；
   首次真机下载固件与启动 iOS 需要在目标设备上实际验证。
@@ -92,6 +92,22 @@ MagicBox 与内置 iDroid 位于同一个 APK、同一个 Android UID，无法�
   并释放虚拟机 WakeLock/保活前台服务；虚拟机仍在启动时最多等待 20 秒，就绪后立即暂停。返回 MagicBox（`ON_RESUME`）
   调用 `onAppleEnvironmentLeft()` 恢复 vCPU 与内存，避免 QEMU 后台启动/常驻抢走 `:idroid` 的 CPU/GPU 与内存带宽。
   息屏暂停逻辑与 Apple 暂停互不覆盖：Apple 让出期间不因屏幕点亮而误恢复虚拟机。
+
+## 性能、显示与交互配置（2026-12-30）
+
+- **共享配置**：MagicBox 的 Apple 实验环境页写入 `files/apple/wizard-config.properties`，`:idroid` 进程按文件修改时间读取，避免跨进程 SharedPreferences 缓存不一致；多数配置在下次启动 Apple 环境时生效。
+  - `perf_mode`：`auto` / `performance` / `battery`。`performance` 强制 2× 渲染并保留设备刷新率，`battery` 强制 2× 渲染且把刷新率上限收到 60 Hz，`auto` 沿用内存/GPU 档位的自动策略。
+  - `glass_compat`（默认关）：默认保留 GPU 模式下 iOS 原生 Liquid Glass 高级材质；开启后写入 iOS「降低透明度」，改用纯色/低透明材质以降低合成开销（处理极端兼容场景）。
+  - `bottom_nav`（默认开）：iPhone/iPad 底部显示 35dp 四键导航栏（返回上一级 / 主屏 / 多任务 / 关机），独立占据底部安全区。
+  - `neutral_color`（默认开）：标准色温，忽略原彩显示/夜览与暖色环境光传感器带来的整体偏黄，关闭后恢复 iDroid 原生色温行为。
+  - `back_previous`（默认开）：Android 返回键、返回手势与左右边缘返回转发为 iOS 上一级返回；`enableOnBackInvokedCallback=true` 让 Android 14+ 真正走现代返回回调。
+  - `gesture_shield`（默认开）：iPhone/iPad 自动请求 Android 固定屏幕，屏蔽系统主屏/多任务/通知栏手势；首次进入需在系统确认框点「固定」。
+  - `double_swipe_status`（默认开）：单次顶部下滑交给 iOS；连续两次顶部下滑临时解除固定并显示 Android 状态栏约 6 秒，结束后恢复固定屏幕。
+  - `pacga_fast`（默认开）：缺少 `paca/pacg` 时默认移除 `--pacga-trap`，走 `fwprep` 离线地址认证改写与 `ikernel` PACGA SipHash 缓存桩；关闭后恢复逐条 SIGILL 调试路径。该方案只是软件指令级模拟，不等同硬件 PAC 性能。
+- **关机/停止回实验室**：`:idroid` 的关机、关闭所有实例、停止服务统一通过 `WizardHost.returnToAppleLab` 发送 `com.wizard.wmb.action.OPEN_APPLE_LAB`，宿主 `MainActivity` 接收后直接打开 Apple 实验环境页并关闭其他覆盖页。快捷操作新增「MagicBox 实验室」入口。
+- **底部导航栏材质与布局**：`AppleNavBar` 为 35dp 独立底栏，宿主用 `Device.navigationRoom` 计算底栏占位。guest 规格不得低于 `ikernel` 原生 stock 下限（`844/390` 偶数点，否则 `configure_display()` 会打印 usage 并以状态 2 退出）；底栏造成的窄缝由 `PanelView` 在底栏上方小幅横向铺满，iOS 画面完整结束在底栏上方，不裁切、不遮挡设置搜索栏、Dock 或键盘。底栏不再用 `PixelCopy` 采样 GPU 画面判主题：`AppleNavBar` 在后台单线程每 200ms 调 `GuestAppearance` 直接读取 guest 偏好（`.GlobalPreferences.plist` 的 `AppleInterfaceStyle` 与 `com.apple.uikitservices.userInterfaceStyleMode.plist` 的 `UserInterfaceStyleMode`/`MostRecentAutomaticMode`，每次按内容重新读取，不做 mtime/size 缓存），变化后切回主线程立即重绘；浅色为 `#F2F2F7` 浅色玻璃，深色为 `#1C1C1E` 深色玻璃。中央保留 Liquid Glass 胶囊（18dp 水平留白、3dp 垂直留白、20dp 图标）与细高光/描边。关机键确认后立即 `unpinIfPinned()` / `WizardHost.releaseScreenPin` 解除屏幕固定，再 `Kernel.shutdownAll` 并返回 Apple 实验室。实验室内页使用「运行 / 性能 / 显示交互 / 维护」四段 Tab + 弹窗收纳长内容。
+- **向导状态栏**：`ImmersiveMode` 改为保留状态栏、只隐藏导航栏；legacy 分支不再设置 `SYSTEM_UI_FLAG_FULLSCREEN`。
+- **原生运行库**：继续同步上游 beta 最新原生库（`libikernel.so` 更新到 14:10 构建，含 Mali r44p1 compute pipeline 修复 #5753、fetch-tail occupancy 黑块修复 #5842、Turnip 图标/滑块黑块修复 #5785 与内核 IPC 修复）；设置页部分图标（如蓝牙）不显示属于上游已修复的 Mali/Turnip 渲染问题，新包内置修复后的运行库。
 
 ## 日志与崩溃诊断
 

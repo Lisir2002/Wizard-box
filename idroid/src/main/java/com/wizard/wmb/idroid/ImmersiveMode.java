@@ -15,10 +15,10 @@ import android.view.WindowManager;
 /**
  * 初始化 / 固件下载向导等页面的粘性全屏。
  *
- * <p>行为与 {@link MainActivity} 的沉浸实现保持一致：隐藏状态栏与导航栏，内容延伸到刘海区域；
- * 从边缘滑动只会短暂唤出系统栏，延迟 {@link #REHIDE_DELAY_MS} 后重新隐藏；输入法可见时不抢
- * 系统栏，避免影响填写。与画面页不同，向导是可滚动表单，因此额外把刘海 / 系统栏安全区作为
- * 内边距叠加到内容容器上，避免标题和底部按钮贴进挖孔或手势区域。
+ * <p>向导页面保留 Android 状态栏（显示时间、电量与通知图标），只隐藏导航栏，内容仍延伸
+ * 到刘海区域；从底部/侧边滑动只短暂唤出导航栏，延迟 {@link #REHIDE_DELAY_MS} 后重新隐藏；
+ * 输入法可见时不抢系统栏，避免影响填写。向导是可滚动表单，因此额外把状态栏 / 刘海 /
+ * 导航栏安全区作为内边距叠加到内容容器上，避免标题和底部按钮贴进挖孔或手势区域。
  *
  * <p>这只是显示层沉浸：Android 仍保留边缘滑动的临时逃生手势，顶部下滑可短暂打开通知栏；
  * 要彻底禁用系统手势和通知栏需要 Device Owner 的 Lock Task 模式。
@@ -57,10 +57,9 @@ final class ImmersiveMode {
     private void install() {
         if (Build.VERSION.SDK_INT >= 30) {
             decor.setOnApplyWindowInsetsListener((v, insets) -> {
-                boolean barsVisible = insets.isVisible(WindowInsets.Type.statusBars())
-                        || insets.isVisible(WindowInsets.Type.navigationBars());
+                boolean navVisible = insets.isVisible(WindowInsets.Type.navigationBars());
                 if (activity.hasWindowFocus() && !activity.isInMultiWindowMode()
-                        && !insets.isVisible(WindowInsets.Type.ime()) && barsVisible) {
+                        && !insets.isVisible(WindowInsets.Type.ime()) && navVisible) {
                     v.removeCallbacks(rehide);
                     v.postDelayed(rehide, REHIDE_DELAY_MS);
                 } else {
@@ -78,9 +77,10 @@ final class ImmersiveMode {
                 // 底部按钮就可能被遮住；忽略可见性，始终为导航栏保留稳定空间。
                 Insets navigation = insets.getInsetsIgnoringVisibility(
                         WindowInsets.Type.navigationBars());
+                Insets status = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars());
                 Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
                 left = Math.max(navigation.left, cutout.left);
-                top = cutout.top;
+                top = Math.max(status.top, cutout.top);
                 right = Math.max(navigation.right, cutout.right);
                 bottom = Math.max(navigation.bottom, cutout.bottom);
             } else {
@@ -112,7 +112,7 @@ final class ImmersiveMode {
         content.requestApplyInsets();
     }
 
-    /** 隐藏系统栏并允许内容绘制到刘海区；可在 onResume / 窗口重新获得焦点时重复调用。 */
+    /** 保留状态栏、隐藏导航栏并允许内容绘制到刘海区；可在 onResume / 窗口重新获得焦点时重复调用。 */
     void apply() {
         if (activity.isFinishing()) return;
         Window window = activity.getWindow();
@@ -123,12 +123,12 @@ final class ImmersiveMode {
             if (controller != null) {
                 controller.setSystemBarsBehavior(
                         WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                controller.hide(WindowInsets.Type.systemBars());
+                controller.show(WindowInsets.Type.statusBars());
+                controller.hide(WindowInsets.Type.navigationBars());
             }
         } else {
             window.getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN
                             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                             | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                             | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION

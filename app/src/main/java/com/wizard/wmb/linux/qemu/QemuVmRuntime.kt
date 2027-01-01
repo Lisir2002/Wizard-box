@@ -62,8 +62,8 @@ import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
-import java.nio.file.StandardOpenOption
-import java.util.Base64
+import java.io.RandomAccessFile
+import com.wizard.wmb.util.Base64Codec
 import java.util.concurrent.ConcurrentHashMap
 
 /** 从 vm.pid 文本解析正整数 pid；非法内容返回 null，绝不把脏文件当成可 kill 的目标。 */
@@ -817,11 +817,9 @@ class QemuVmRuntime(
     private fun acquireInstanceLock(paths: VmPaths) {
         releaseInstanceLock()
         paths.runDir.mkdirs()
-        val channel = FileChannel.open(
-            File(paths.runDir, "vm.lock").toPath(),
-            StandardOpenOption.CREATE,
-            StandardOpenOption.WRITE,
-        )
+        val lockFile = File(paths.runDir, "vm.lock")
+        // FileChannel.open(Path, …) 是 API 26+；Android 7 用 RandomAccessFile 创建读写通道
+        val channel = RandomAccessFile(lockFile, "rw").channel
         val lock = try {
             channel.tryLock()
         } catch (_: OverlappingFileLockException) {
@@ -1329,7 +1327,7 @@ class QemuVmRuntime(
             timeoutMs = 30_000,
         )
         val raw = result.optString("dataBase64")
-        if (raw.isEmpty()) ByteArray(0) else Base64.getDecoder().decode(raw)
+        if (raw.isEmpty()) ByteArray(0) else Base64Codec.decode(raw)
     }
 
     override suspend fun writeBytes(path: String, bytes: ByteArray, append: Boolean): Result<Unit> = runCatching {
@@ -1349,7 +1347,7 @@ class QemuVmRuntime(
             val chunk = bytes.copyOfRange(offset, offset + len)
             val params = JSONObject()
                 .put("path", path)
-                .put("dataBase64", Base64.getEncoder().encodeToString(chunk))
+                .put("dataBase64", Base64Codec.encodeToString(chunk))
                 .put("append", append || !first)
                 .put("truncate", !append && first)
             agent.requestOk(GuestAgentProtocol.METHOD_FS_WRITE, params, timeoutMs = 30_000)

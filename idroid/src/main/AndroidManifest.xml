@@ -36,7 +36,7 @@
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
-    <application>
+    <application android:enableOnBackInvokedCallback="true">
         <!-- 全部 iDroid 组件固定在 :idroid 进程；手表侧固定在 :idroid_watch，避免进入 MagicBox 主进程 -->
         <activity
             android:name=".MainActivity"

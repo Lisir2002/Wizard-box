@@ -2339,7 +2339,7 @@ public final class SettingsActivity extends Activity {
         }
         if (current == Device.PHONE) {
             android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
-            boolean rightHome = prefs.getBoolean(MainActivity.RIGHT_EDGE_HOME, true);
+            boolean rightHome = prefs.getBoolean(MainActivity.RIGHT_EDGE_HOME, false);
             ui.switchRow(g, getString(R.string.settings_right_edge_home),
                     getString(rightHome ? R.string.settings_right_edge_home_on : R.string.settings_right_edge_home_off),
                     rightHome, (button, checked) -> {
@@ -2348,7 +2348,9 @@ public final class SettingsActivity extends Activity {
                     });
             boolean pinScreen = prefs.getBoolean(MainActivity.PIN_SCREEN, false);
             ui.switchRow(g, getString(R.string.settings_pin_screen),
-                    getString(pinScreen ? R.string.settings_pin_screen_on : R.string.settings_pin_screen_off),
+                    getString(ScreenPinGuard.unpinLocksScreen(this)
+                            ? R.string.settings_pin_screen_locked
+                            : pinScreen ? R.string.settings_pin_screen_on : R.string.settings_pin_screen_off),
                     pinScreen, (button, checked) -> {
                         prefs.edit().putBoolean(MainActivity.PIN_SCREEN, checked).apply();
                         button.post(this::render);
@@ -2984,10 +2986,14 @@ public final class SettingsActivity extends Activity {
     private void shutdownAll() {
         if (shuttingDown) return;
         shuttingDown = true;
+        // 立即解除屏幕固定，不等内核异步关机结束，避免之后一直锁在 Apple 任务里。
+        WizardHost.releaseScreenPin(this);
         LocationLink.stop(this);
         new Thread(() -> {
             Kernel.shutdownAll(this);
             runOnUiThread(() -> {
+                // 关机默认返回 MagicBox 的 Apple 实验环境页，而不是停在桌面或退出整个应用。
+                WizardHost.returnToAppleLab(this);
                 MainActivity.closeTask();
                 if (!isFinishing() && !isDestroyed()) finish();
                 // finishAndRemoveTask removes the tasks, but Android may keep the process

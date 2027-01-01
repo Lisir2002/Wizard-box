@@ -64,10 +64,16 @@ final class PhoneDisplay {
         // Extend the iPhone layout on tall phones, up to 22.5:9 when Immersive is on.
         // Keep the stock layout on tablets, foldable inner displays and unusually long screens.
         float ratio = shortSide > 0 ? (float) usableHeight / shortSide : 0;
+        // ikernel's configure_display() rejects a display below the stock 844/390 aspect
+        // (even-rounded per width) and exits with usage status 2. A bottom navigation bar
+        // only shortens the host panel below that floor; the guest keeps the stock minimum
+        // and PanelView absorbs the small horizontal seam (no crop, no overlap with the bar).
+        float minRatio = 844f / 390;
         if (fillTall && ratio > 21f / 9) ratio = Math.min(ratio, TALL_MAX);
-        else if (ratio < 844f / 390 || ratio > 21f / 9) ratio = 844f / 390;
-        // The iPhone 14 preset stays 390 × 844 pt even when Immersive would extend the layout.
-        height = (requested == IPHONE_14 ? 844 : 2 * Math.round(points * ratio / 2)) * scale;
+        else if (ratio < minRatio || ratio > 21f / 9) ratio = 844f / 390;
+        // Every width, including the 390 pt iPhone 14 preset, follows the usable panel ratio
+        // when it is at or above the native stock floor (and up to 22.5:9 with Immersive).
+        height = 2 * Math.round(points * ratio / 2) * scale;
     }
 
     /** How an Auto width choice relates to the host panel's physical dimensions. */
@@ -167,10 +173,11 @@ final class PhoneDisplay {
     String spec() { return mode() + "@" + scale; }
 
     /** Below the stock aspect the kernel cannot reduce the guest height any further.
-     * Fill a remaining seam of at most one stock point per side above the navigation bar. */
+     * Above a bottom navigation bar PanelView stretches that small width seam (<= 1/32 of
+     * the width per side) to fill the panel instead of drawing black bars or cropping. */
     static boolean navigationSeam(int width, int height, float fittedWidth) {
         return width > 0 && height > width && height < width * (844f / 390)
-                && fittedWidth < width && (width - fittedWidth) * 0.5f <= width / 390f;
+                && fittedWidth < width && (width - fittedWidth) * 0.5f <= width / 32f;
     }
 
     /** View pixels to drawing pixels on one axis, including a surface still at its old size. */

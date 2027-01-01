@@ -3,7 +3,7 @@ package com.wizard.wmb.core.agent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
-import java.util.Base64
+import com.wizard.wmb.util.Base64Codec
 
 /** 一条网页搜索结果 */
 data class WebSearchHit(
@@ -387,7 +387,7 @@ object WebSearchParser {
             ?: return trimmed
         val decoded = runCatching {
             val padded = param + "=".repeat((4 - param.length % 4) % 4)
-            String(Base64.getUrlDecoder().decode(padded), Charsets.UTF_8)
+            String(Base64Codec.decodeUrl(padded), Charsets.UTF_8)
         }.getOrNull() ?: return trimmed
         return if (decoded.startsWith("http://") || decoded.startsWith("https://")) decoded else trimmed
     }

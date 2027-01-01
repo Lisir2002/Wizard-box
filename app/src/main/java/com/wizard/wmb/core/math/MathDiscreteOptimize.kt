@@ -38,6 +38,8 @@ data class TruthTable(
 
 object MathDiscreteEngine {
 
+    private val TWO: BigInteger = BigInteger.valueOf(2L)
+
     // —— 数论 ——
 
     fun gcd(a: BigInteger, b: BigInteger): BigInteger {
@@ -99,7 +101,7 @@ object MathDiscreteEngine {
         return x to m
     }
 
-    fun isPrime(n: BigInteger): Boolean = n >= BigInteger.TWO && n.isProbablePrime(60)
+    fun isPrime(n: BigInteger): Boolean = n >= TWO && n.isProbablePrime(60)
 
     fun factorize(nRaw: BigInteger): List<Pair<BigInteger, Int>> {
         if (nRaw <= BigInteger.ONE) throw MathFailure("分解质因数需要整数 n ≥ 2。")
@@ -123,11 +125,11 @@ object MathDiscreteEngine {
     }
 
     private fun pollardRho(n: BigInteger): BigInteger {
-        if (n % BigInteger.TWO == BigInteger.ZERO) return BigInteger.TWO
+        if (n % TWO == BigInteger.ZERO) return TWO
         var c = BigInteger.ONE
         while (true) {
-            var x = BigInteger.TWO
-            var y = BigInteger.TWO
+            var x = TWO
+            var y = TWO
             var d = BigInteger.ONE
             var steps = 0
             while (d == BigInteger.ONE && steps < 200000) {
@@ -171,7 +173,7 @@ object MathDiscreteEngine {
         if (n < 0) throw MathFailure("斐波那契下标必须为非负整数。")
         if (n == 0L) return BigInteger.ZERO to BigInteger.ONE
         val (a, b) = fibonacciPair(n / 2)
-        val c = a * (b * BigInteger.TWO - a)
+        val c = a * (b * TWO - a)
         val d = a * a + b * b
         return if (n % 2 == 0L) c to d else d to (c + d)
     }

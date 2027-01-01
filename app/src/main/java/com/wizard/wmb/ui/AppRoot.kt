@@ -68,7 +68,7 @@ import com.wizard.wmb.ui.screens.HomeScreen
 import com.wizard.wmb.ui.screens.IDroidScreen
 import com.wizard.wmb.ui.screens.LoginScreen
 import com.wizard.wmb.ui.screens.NodesScreen
-import com.wizard.wmb.ui.screens.PlaceholderScreen
+import com.wizard.wmb.ui.screens.LabScreen
 import com.wizard.wmb.ui.screens.ProfileScreen
 import com.wizard.wmb.ui.screens.profile.AccountScreen
 import com.wizard.wmb.ui.screens.profile.ChatSettingsScreen
@@ -94,13 +94,17 @@ import kotlinx.coroutines.delay
 /** 底部导航四栏 */
 enum class MainTab(val label: String, val icon: ImageVector) {
     Home("VPN", WizardIcons.home),
-    Placeholder("待开发", WizardIcons.cube),
+    Lab("实验室", WizardIcons.cube),
     Chat("对话", WizardIcons.chat),
     Settings("设置", WizardIcons.settings),
 }
 
 @Composable
-fun AppRoot(repo: Repository) {
+fun AppRoot(
+    repo: Repository,
+    appleLabRequest: Int = 0,
+    onAppleLabHandled: () -> Unit = {},
+) {
     val auth by repo.auth.collectAsState()
     val webLoginSite by repo.webLoginRequest.collectAsState()
     val (appearance, setAppearance) = rememberAppearance()
@@ -155,6 +159,8 @@ fun AppRoot(repo: Repository) {
                     appearance = appearance,
                     onAppearance = setAppearance,
                     ready = splashDone,
+                    appleLabRequest = appleLabRequest,
+                    onAppleLabHandled = onAppleLabHandled,
                 )
                 // 首次启动、未登录、会话失效与退出登录都进入本地模式，不再出现强制登录页
                 AuthState.Guest, AuthState.LoggedOut, AuthState.Checking -> {
@@ -168,6 +174,8 @@ fun AppRoot(repo: Repository) {
                             isGuest = true,
                             onLogin = { loginOverlay = true },
                             ready = splashDone,
+                            appleLabRequest = appleLabRequest,
+                            onAppleLabHandled = onAppleLabHandled,
                         )
                     }
                 }
@@ -195,6 +203,8 @@ private fun MainScaffold(
     isGuest: Boolean = false,
     onLogin: (() -> Unit)? = null,
     ready: Boolean = true,
+    appleLabRequest: Int = 0,
+    onAppleLabHandled: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Home) }
     var nodesOpen by rememberSaveable { mutableStateOf(false) }
@@ -204,6 +214,19 @@ private fun MainScaffold(
     var routingOpen by rememberSaveable { mutableStateOf(false) }
     var usageOpen by rememberSaveable { mutableStateOf(false) }
     var idroidOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(appleLabRequest) {
+        if (appleLabRequest > 0) {
+            // 关机/停止 Apple 环境后统一回到 Apple 实验室，并关闭其他覆盖页。
+            nodesOpen = false
+            accountOpen = false
+            routingOpen = false
+            usageOpen = false
+            vpnSettingsOpen = false
+            chatSettingsOpen = false
+            idroidOpen = true
+            onAppleLabHandled()
+        }
+    }
     val notice by repo.notice.collectAsState()
     val context = LocalContext.current
     val hazeState = rememberHazeState()
@@ -318,8 +341,7 @@ private fun MainScaffold(
                                     isGuest = isGuest,
                                     onLogin = onLogin,
                                 )
-                                MainTab.Placeholder -> PlaceholderScreen(
-                                    onGoHome = { tab = MainTab.Home },
+                                MainTab.Lab -> LabScreen(
                                     onOpenIDroid = { idroidOpen = true },
                                 )
                                 MainTab.Chat -> ConversationsScreen(

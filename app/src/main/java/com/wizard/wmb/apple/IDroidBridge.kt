@@ -1,9 +1,11 @@
 package com.wizard.wmb.apple
 
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import android.os.StatFs
 import java.io.File
@@ -90,6 +92,7 @@ object IDroidBridge {
     }
 
     private fun startInternal(context: Context, className: String): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT < IDroidEnvironment.MIN_ANDROID_API) return@runCatching false
         traceStartup(context, "launch-request class=$className running=${isGuestRunning()}")
         if (className == "MainActivity") {
             // 旧报告会让“本次没有写出报告”与“上次失败”混淆；新一次启动只保留链路追踪。
@@ -119,6 +122,65 @@ object IDroidBridge {
     fun launchSettings(context: Context): Boolean = startInternal(context, "SettingsActivity")
 
     fun stop(context: Context): Boolean = startControl(context, ACTION_STOP)
+
+    private const val CONFIG_NAME = "wizard-config.properties"
+
+    /** 宿主与 :idroid 共享的 Apple 环境配置；放在 files/apple，避免跨进程 SharedPreferences 缓存不一致。 */
+    private fun configFile(context: Context): File = File(appleRoot(context), CONFIG_NAME)
+
+    @Synchronized
+    fun readAppleConfig(context: Context): Map<String, String> {
+        val props = java.util.Properties()
+        val file = configFile(context)
+        if (file.isFile) {
+            runCatching { java.io.FileInputStream(file).use { props.load(it) } }
+        }
+        val out = LinkedHashMap<String, String>()
+        for (name in props.stringPropertyNames()) out[name] = props.getProperty(name, "")
+        return out
+    }
+
+    fun appleConfig(context: Context, key: String, fallback: String): String =
+        readAppleConfig(context)[key]?.takeIf { it.isNotEmpty() } ?: fallback
+
+    /**
+     * 系统「退出固定屏幕时锁屏」开启（或缺省且设备有安全锁屏）时，stopLockTask 会立刻锁屏；
+     * :idroid 侧会跳过自动固定以避免关机/返回实验室时锁住宿主屏幕。
+     */
+    fun appleScreenPinWouldLock(context: Context): Boolean = runCatching {
+        val value = Settings.Secure.getInt(context.contentResolver, "lock_to_app_exit_locked", -1)
+        if (value >= 0) value != 0 else {
+            val keyguard = context.getSystemService(KeyguardManager::class.java)
+            keyguard?.isDeviceSecure == true
+        }
+    }.getOrDefault(false)
+
+    fun appleConfigBool(context: Context, key: String, fallback: Boolean): Boolean {
+        val value = readAppleConfig(context)[key] ?: return fallback
+        return value.equals("true", true) || value == "1" || value.equals("yes", true)
+    }
+
+    @Synchronized
+    fun writeAppleConfig(context: Context, key: String, value: String): Boolean = runCatching {
+        val root = appleRoot(context)
+        if (!root.exists()) root.mkdirs()
+        val props = java.util.Properties()
+        val file = configFile(context)
+        if (file.isFile) {
+            runCatching { java.io.FileInputStream(file).use { props.load(it) } }
+        }
+        props.setProperty(key, value)
+        val tmp = File(root, "$CONFIG_NAME.tmp")
+        java.io.FileOutputStream(tmp).use { out ->
+            props.store(out, "MagicBox Apple Lab config")
+            out.fd.sync()
+        }
+        if (!tmp.renameTo(file)) {
+            tmp.copyTo(file, overwrite = true)
+            tmp.delete()
+        }
+        true
+    }.getOrDefault(false)
 
     fun deleteSystem(context: Context): Boolean = startControl(context, ACTION_DELETE)
 
@@ -178,23 +240,39 @@ object IDroidBridge {
             ?.maxByOrNull { it.lastModified() }
     }.getOrNull()
 
+    /** 启动诊断的一个片段，独立诊断页逐卡片展示并支持单独复制。 */
+    data class AppleDiagnosticSection(val title: String, val body: String)
+
     /**
-     * 最近一次启动的全部现场：崩溃快照、启动链路、启动报告、Apple 进程日志。
-     * 即使失败发生在 Kernel.boot 之前，也没有 startup-report.txt，页面仍会显示链路与崩溃记录。
+     * 最近一次启动的全部现场：崩溃快照、启动链路、启动报告、Apple 进程日志，
+     * 以及 ikernel / gpu-host 原生日志尾部。空片段会被省略。
      */
-    fun lastBootReport(context: Context): String? = runCatching {
+    fun diagnosticSections(context: Context): List<AppleDiagnosticSection> = runCatching {
         val root = appleRoot(context)
-        val trace = tailText(File(root, TRACE_NAME), 4000)
+        val trace = tailText(File(root, TRACE_NAME), 8000)
         val crash = latestCrashForBoot(context, root, trace)
         val report = tailText(File(root, "startup-report.txt"), LAST_REPORT_CHARS)
-        val processLog = newestLog(context, "apple-")?.let { tailText(it, 3000) }.orEmpty()
-        val out = StringBuilder()
-        if (crash.isNotEmpty()) out.append("--- 崩溃快照 ---\n").append(crash).append("\n\n")
-        if (trace.isNotEmpty()) out.append("--- 启动链路 ---\n").append(trace).append("\n\n")
-        if (report.isNotEmpty()) out.append("--- 启动报告 ---\n").append(report).append("\n\n")
-        if (processLog.isNotEmpty()) out.append("--- Apple 进程日志尾部 ---\n").append(processLog).append('\n')
-        out.toString().trim().take(LAST_REPORT_CHARS).ifEmpty { null }
-    }.getOrNull()
+        val processLog = newestLog(context, "apple-")?.let { tailText(it, 6000) }.orEmpty()
+        val ikernel = tailText(File(root, "ikernel.log"), 12000)
+        val gpuHost = tailText(File(root, "gpu-host.log"), 8000)
+        buildList {
+            if (crash.isNotBlank()) add(AppleDiagnosticSection("崩溃快照", crash))
+            if (trace.isNotBlank()) add(AppleDiagnosticSection("启动链路", trace))
+            if (report.isNotBlank()) add(AppleDiagnosticSection("启动报告", report))
+            if (processLog.isNotBlank()) add(AppleDiagnosticSection("Apple 进程日志尾部", processLog))
+            if (ikernel.isNotBlank()) add(AppleDiagnosticSection("ikernel 内核日志", ikernel))
+            if (gpuHost.isNotBlank()) add(AppleDiagnosticSection("GPU Host 日志", gpuHost))
+        }
+    }.getOrDefault(emptyList())
+
+    /** 最近一次启动诊断的纯文本拼装（兼容旧入口与分享/复制）。 */
+    fun lastBootReport(context: Context): String? {
+        val text = diagnosticSections(context)
+            .joinToString("\n\n") { "--- ${it.title} ---\n${it.body}" }
+            .trim()
+            .take(LAST_REPORT_CHARS * 2)
+        return text.ifEmpty { null }
+    }
 
     /**
      * 只把属于最近一次启动的崩溃快照放进诊断卡；早于最近一次 launch-request / 启动报告的历史崩溃

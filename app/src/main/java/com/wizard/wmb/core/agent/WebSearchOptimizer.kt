@@ -1,13 +1,12 @@
 package com.wizard.wmb.core.agent
 
 import java.net.URI
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneOffset
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /** 搜索结果站点过滤与时效选项；默认值保持与旧行为兼容 */
 data class WebSearchRankOptions(
@@ -46,6 +45,9 @@ object WebSearchOptimizer {
     private val MONTHS = mapOf(
         "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4, "may" to 5, "jun" to 6,
         "jul" to 7, "aug" to 8, "sep" to 9, "oct" to 10, "nov" to 11, "dec" to 12,
+    )
+    private val ISO_DATETIME = Regex(
+        """^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|z|[+-]\d{2}:?\d{2})?$""",
     )
 
     /** 支持的搜索来源；auto 会按查询词判断是否走垂直搜索 */
@@ -588,12 +590,13 @@ object WebSearchOptimizer {
     fun parseDateOnlyStart(raw: String): Long? {
         val value = raw.trim()
         if (!DATE_ONLY.matches(value)) return null
-        return runCatching {
-            LocalDate.parse(value)
-                .atStartOfDay(ZoneOffset.UTC)
-                .toInstant()
-                .toEpochMilli()
-        }.getOrNull()
+        val parts = value.split('-')
+        val year = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val month = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        val day = parts.getOrNull(2)?.toIntOrNull() ?: return null
+        return utcMillis(year, month, day) { calendar, _ ->
+            calendar.set(year, month - 1, day, 0, 0, 0)
+        }
     }
 
     /** 解析 RSS / ISO / 常见网页日期为毫秒时间戳；无法识别返回 null */
@@ -601,10 +604,8 @@ object WebSearchOptimizer {
         val value = raw.trim()
         if (value.isEmpty()) return null
         if (DATE_ONLY.matches(value)) return parseDateOnlyStart(value)
-        runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()?.let { return it }
-        runCatching { java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
-        runCatching { ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }
-            .getOrNull()?.let { return it }
+        parseIsoDateTime(value)?.let { return it }
+        parseWithPattern(value, "EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)?.let { return it }
         val rfcLike = Regex("\\b(\\d{1,2})\\s+([A-Za-z]{3})\\s+(\\d{4})\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(GMT|UTC|\\+0000)?", RegexOption.IGNORE_CASE)
             .find(value)
         if (rfcLike != null) {
@@ -614,9 +615,9 @@ object WebSearchOptimizer {
             val hour = rfcLike.groupValues[4].toIntOrNull() ?: return null
             val minute = rfcLike.groupValues[5].toIntOrNull() ?: return null
             val second = rfcLike.groupValues[6].ifBlank { "0" }.toIntOrNull() ?: 0
-            return runCatching {
-                LocalDateTime.of(year, month, day, hour, minute, second).toInstant(ZoneOffset.UTC).toEpochMilli()
-            }.getOrNull()
+            return utcMillis(year, month, day) { calendar, _ ->
+                calendar.set(year, month - 1, day, hour, minute, second)
+            }
         }
         val patterns = listOf(
             "yyyy-MM-dd HH:mm:ss",
@@ -625,20 +626,72 @@ object WebSearchOptimizer {
             "yyyy/MM/dd HH:mm",
         )
         for (pattern in patterns) {
-            val parsed = runCatching {
-                LocalDateTime.parse(value, DateTimeFormatter.ofPattern(pattern))
-                    .toInstant(ZoneOffset.UTC).toEpochMilli()
-            }.getOrNull()
-            if (parsed != null) return parsed
+            parseWithPattern(value, pattern, Locale.US)?.let { return it }
         }
-        return runCatching { LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+        return null
     }
 
     /** 把抓到的发布时间统一成 YYYY-MM-DD，便于模型快速判断时效 */
     fun formatPublished(raw: String): String {
         val ms = parsePublishedMs(raw) ?: return raw.trim().take(40)
-        return DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(ms))
+        val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        return format.format(Date(ms))
     }
+
+    private fun parseIsoDateTime(value: String): Long? {
+        val match = ISO_DATETIME.matchEntire(value) ?: return null
+        val year = match.groupValues[1].toIntOrNull() ?: return null
+        val month = match.groupValues[2].toIntOrNull() ?: return null
+        val day = match.groupValues[3].toIntOrNull() ?: return null
+        val hour = match.groupValues[4].toIntOrNull() ?: return null
+        val minute = match.groupValues[5].toIntOrNull() ?: return null
+        val second = match.groupValues[6].ifBlank { "0" }.toIntOrNull() ?: 0
+        val millis = match.groupValues[7].let { fraction ->
+            if (fraction.isEmpty()) 0 else fraction.take(3).padEnd(3, '0').toIntOrNull() ?: 0
+        }
+        val zone = match.groupValues[8]
+        val offsetMillis = when {
+            zone.isEmpty() || zone.equals("Z", true) -> 0
+            else -> {
+                val sign = if (zone.startsWith("-")) -1 else 1
+                val digits = zone.substring(1).replace(":", "")
+                val hours = digits.take(2).toIntOrNull() ?: return null
+                val minutes = digits.drop(2).toIntOrNull() ?: 0
+                sign * (hours * 3_600_000 + minutes * 60_000)
+            }
+        }
+        return utcMillis(year, month, day) { calendar, _ ->
+            calendar.set(year, month - 1, day, hour, minute, second)
+            calendar.set(Calendar.MILLISECOND, millis)
+        }?.minus(offsetMillis.toLong())
+    }
+
+    private fun parseWithPattern(value: String, pattern: String, locale: Locale): Long? {
+        val format = SimpleDateFormat(pattern, locale).apply {
+            isLenient = false
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val position = ParsePosition(0)
+        val date = runCatching { format.parse(value, position) }.getOrNull() ?: return null
+        if (position.index != value.length) return null
+        return date.time
+    }
+
+    private fun utcMillis(
+        year: Int,
+        month: Int,
+        day: Int,
+        configure: (Calendar, TimeZone) -> Unit,
+    ): Long? = runCatching {
+        val zone = TimeZone.getTimeZone("UTC")
+        val calendar = Calendar.getInstance(zone, Locale.US)
+        calendar.isLenient = false
+        calendar.clear()
+        configure(calendar, zone)
+        calendar.timeInMillis
+    }.getOrNull()
 
     private fun freshnessScore(ms: Long?, options: WebSearchRankOptions, start: Long?, end: Long?): Double {
         if (ms == null) return 0.0

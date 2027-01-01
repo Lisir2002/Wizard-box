@@ -5,14 +5,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.FileVisitResult
-import java.nio.file.Files
-import java.nio.file.LinkOption
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.BasicFileAttributes
+import com.wizard.wmb.util.PosixFiles
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -293,13 +286,18 @@ object ScratchWorkspace {
         var files = 0
         var bytes = 0L
         runCatching {
-            Files.walkFileTree(taskDir.toPath(), object : SimpleFileVisitor<Path>() {
-                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+            val stack = ArrayDeque<File>()
+            stack.add(taskDir)
+            while (stack.isNotEmpty()) {
+                val entry = stack.removeLast()
+                if (PosixFiles.isSymbolicLink(entry) || !entry.isDirectory) {
                     files++
-                    bytes += attrs.size()
-                    return FileVisitResult.CONTINUE
+                    bytes += entry.length()
+                    continue
                 }
-            })
+                val children = entry.listFiles()
+                if (children != null) children.forEach { stack.add(it) }
+            }
         }
         return ScratchStats(files, bytes)
     }
@@ -323,8 +321,7 @@ object ScratchWorkspace {
         if (!root.isDirectory) return 0
         val keepName = safeTaskId(keepTaskId)
         val children = root.listFiles().orEmpty().filter { child ->
-            child.name != keepName && Files.isDirectory(child.toPath(), LinkOption.NOFOLLOW_LINKS) &&
-                !Files.isSymbolicLink(child.toPath())
+            child.name != keepName && !PosixFiles.isSymbolicLink(child) && child.isDirectory
         }
         if (children.isEmpty()) return 0
         val sorted = children.sortedByDescending { it.lastModified() }
@@ -350,26 +347,37 @@ object ScratchWorkspace {
     }
 
     private fun deleteTaskDirSafely(root: File, target: File) {
-        val rootPath = root.canonicalFile.toPath()
-        val targetPath = target.canonicalFile.toPath()
-        if (Files.isSymbolicLink(target.toPath())) {
+        if (PosixFiles.isSymbolicLink(target)) {
             throw IOException("临时目录是符号链接，拒绝清理")
         }
-        if (targetPath == rootPath || targetPath.parent != rootPath) {
+        val rootCanonical = root.canonicalFile
+        val targetCanonical = target.canonicalFile
+        if (targetCanonical == rootCanonical || targetCanonical.parentFile?.canonicalFile != rootCanonical) {
             throw IOException("临时目录不在允许的清理范围内")
         }
-        Files.walkFileTree(targetPath, object : SimpleFileVisitor<Path>() {
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                Files.deleteIfExists(file)
-                return FileVisitResult.CONTINUE
-            }
+        deleteTreeNoFollow(targetCanonical)
+    }
 
-            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-                if (exc != null) throw exc
-                Files.deleteIfExists(dir)
-                return FileVisitResult.CONTINUE
-            }
-        })
+    private fun deleteTreeNoFollow(file: File) {
+        if (PosixFiles.isSymbolicLink(file) || !file.isDirectory) {
+            deleteEntry(file)
+            return
+        }
+        val children = file.listFiles() ?: if (file.exists()) {
+            throw IOException("无法读取目录：" + file.absolutePath)
+        } else {
+            return
+        }
+        children.forEach { deleteTreeNoFollow(it) }
+        deleteEntry(file)
+    }
+
+    private fun deleteEntry(file: File) {
+        if (!PosixFiles.isSymbolicLink(file) && !file.exists()) return
+        if (PosixFiles.deleteIfExists(file)) return
+        if (PosixFiles.isSymbolicLink(file) || file.exists()) {
+            throw IOException("删除失败：" + file.absolutePath)
+        }
     }
 
     private fun atomicWriteText(target: File, content: String) {
@@ -382,16 +390,7 @@ object ScratchWorkspace {
                 output.flush()
                 output.fd.sync()
             }
-            try {
-                Files.move(
-                    temp.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
+            PosixFiles.renameReplace(temp, target)
         } finally {
             if (temp.exists()) runCatching { temp.delete() }
         }

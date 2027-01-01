@@ -5,9 +5,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.Paths
+import com.wizard.wmb.util.PosixFiles
 
 /**
  * 极简 tar 解包器。
@@ -42,7 +40,7 @@ internal object TarReader {
     /** 解包到 [target]，返回解出的文件数 */
     fun extract(input: InputStream, target: File): Int {
         val root = target.canonicalFile
-        val rootPath = root.toPath()
+        val rootPath = root.canonicalPath
         var count = 0
         var totalBytes = 0L
         var longName: String? = null
@@ -113,8 +111,8 @@ internal object TarReader {
                         continue
                     }
                     runCatching {
-                        Files.deleteIfExists(outFile.toPath())
-                        Files.createSymbolicLink(outFile.toPath(), Paths.get(link))
+                        PosixFiles.deleteIfExists(outFile)
+                        PosixFiles.createSymbolicLink(outFile, link)
                     }
                     skipPayload(input, size)
                 }
@@ -124,14 +122,14 @@ internal object TarReader {
                     val link = cleanName(header.linkName)
                     val source = if (link == null) null else File(root, link)
                     if (source == null || !parentInside(root, rootPath, outFile) ||
-                        !source.canonicalFile.toPath().startsWith(rootPath)
+                        !isInsideRoot(source.canonicalPath, rootPath)
                     ) {
                         skipPayload(input, size)
                         continue
                     }
                     runCatching {
-                        Files.deleteIfExists(outFile.toPath())
-                        Files.createLink(outFile.toPath(), source.toPath())
+                        PosixFiles.deleteIfExists(outFile)
+                        PosixFiles.createLink(outFile, source)
                     }
                     skipPayload(input, size)
                 }
@@ -171,26 +169,29 @@ internal object TarReader {
      * 确认要写入的条目父目录真实路径仍在 rootfs 内。
      * 父目录实际解析到符号链接指向的目录时也能拦下来。
      */
-    private fun parentInside(root: File, rootPath: Path, outFile: File): Boolean {
+    private fun parentInside(root: File, rootPath: String, outFile: File): Boolean {
         val parent = outFile.parentFile ?: return false
         // 先找最近的已存在祖先确认真实路径在 rootfs 内，再补建缺失的目录，
         // 避免 mkdirs 顺着已有的符号链接在 rootfs 外建目录
         var probe: File? = parent
         while (probe != null && !probe.exists()) probe = probe.parentFile
         if (probe == null) return false
-        val canonicalExisting = runCatching { probe.canonicalFile.toPath() }.getOrNull() ?: return false
-        if (!canonicalExisting.startsWith(rootPath)) return false
+        val canonicalExisting = runCatching { probe.canonicalPath }.getOrNull() ?: return false
+        if (!isInsideRoot(canonicalExisting, rootPath)) return false
         if (!parent.exists() && !parent.mkdirs()) return false
-        val canonicalParent = runCatching { parent.canonicalFile.toPath() }.getOrNull() ?: return false
-        if (!canonicalParent.startsWith(rootPath)) return false
+        val canonicalParent = runCatching { parent.canonicalPath }.getOrNull() ?: return false
+        if (!isInsideRoot(canonicalParent, rootPath)) return false
         // 条目本身在写入前若已经是指向 rootfs 外的符号链接，也不允许
-        if (Files.isSymbolicLink(outFile.toPath())) return false
+        if (PosixFiles.isSymbolicLink(outFile)) return false
         return true
     }
 
+    private fun isInsideRoot(path: String, rootPath: String): Boolean =
+        path == rootPath || path.startsWith(rootPath + File.separator)
+
     private fun deleteIfSymlink(file: File) {
         runCatching {
-            if (Files.isSymbolicLink(file.toPath())) Files.deleteIfExists(file.toPath())
+            if (PosixFiles.isSymbolicLink(file)) PosixFiles.deleteIfExists(file)
         }
     }
 

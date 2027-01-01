@@ -63,7 +63,7 @@ class AppleStartupDiagnosticsTest {
     fun 启动阶段被判定关机退出时显示失败而不是静默关闭() {
         val main = source("idroid/src/main/java/com/wizard/wmb/idroid/MainActivity.java")
         assertTrue(main.contains("HomeReady.isSince(app, 0)"))
-        assertTrue(main.contains("iOS 内核在启动阶段退出"))
+        assertTrue(main.contains("getString(R.string.status_failed_detail)"))
         assertTrue(main.contains("panel.showFailure"))
         assertFalse(main.contains("MainActivity.this::finishAndRemoveTask"))
     }
@@ -73,10 +73,16 @@ class AppleStartupDiagnosticsTest {
         val bridge = source("app/src/main/java/com/wizard/wmb/apple/IDroidBridge.kt")
         assertTrue(bridge.contains("fun lastBootReport"))
         assertTrue(bridge.contains("startup-report.txt"))
+        val bridgeText = source("app/src/main/java/com/wizard/wmb/apple/IDroidBridge.kt")
+        assertTrue(bridgeText.contains("fun diagnosticSections"))
+        assertTrue(bridgeText.contains("AppleDiagnosticSection"))
         val screen = source("app/src/main/java/com/wizard/wmb/ui/screens/IDroidScreen.kt")
-        assertTrue(screen.contains("IDroidBridge.lastBootReport(context)"))
         assertTrue(screen.contains("最近启动诊断"))
-        assertTrue(screen.contains("复制启动诊断"))
+        assertTrue(screen.contains("IDroidDiagnosticsScreen"))
+        val diagnostics = source("app/src/main/java/com/wizard/wmb/ui/screens/IDroidDiagnosticsScreen.kt")
+        assertTrue(diagnostics.contains("IDroidBridge.diagnosticSections(context)"))
+        assertTrue(diagnostics.contains("复制启动诊断"))
+        assertTrue(diagnostics.contains("已复制「"))
         val store = source("app/src/main/java/com/wizard/wmb/log/LogFileStore.kt")
         assertTrue(store.contains("appleTailLines"))
         assertTrue(store.contains("ikernel.log"))
@@ -130,5 +136,29 @@ class AppleStartupDiagnosticsTest {
         assertFalse("早于最近一次启动的旧崩溃快照不应继续展示", IDroidBridge.shouldShowCrashSnapshot(1_000L, 5_000L))
         assertTrue("本次启动之后的崩溃快照必须展示", IDroidBridge.shouldShowCrashSnapshot(5_000L, 4_000L))
         assertTrue("没有启动时间记录时保留崩溃快照", IDroidBridge.shouldShowCrashSnapshot(1_000L, 0L))
+    }
+
+    @Test
+    fun 实验环境页使用自有令牌弹窗与顶栏刷新且性能模式无省略() {
+        val screen = source("app/src/main/java/com/wizard/wmb/ui/screens/IDroidScreen.kt")
+        assertFalse("不应残留 Material AlertDialog", screen.contains("AlertDialog("))
+        assertTrue("弹窗应走自有令牌组件", screen.contains("private fun AppleDialog("))
+        assertTrue(screen.contains("elevated = true"))
+        assertTrue("刷新按钮应位于顶栏动作区", screen.contains("contentDescription = \"刷新状态\""))
+        assertFalse("HeroCard 内不应再有独立刷新按钮", screen.contains("text = \"刷新状态\""))
+        assertTrue(screen.contains("listOf(\"auto\" to \"自动\", \"performance\" to \"性能\", \"battery\" to \"省电\")"))
+    }
+
+    @Test
+    fun 启动诊断独立页具备刷新折叠分段复制与分享() {
+        val diagnostics = source("app/src/main/java/com/wizard/wmb/ui/screens/IDroidDiagnosticsScreen.kt")
+        assertTrue(diagnostics.contains("contentDescription = \"刷新诊断\""))
+        assertTrue(diagnostics.contains("contentDescription = \"分享启动诊断\""))
+        assertTrue(diagnostics.contains("DiagnosticSectionCard"))
+        assertTrue(diagnostics.contains("onCopy"))
+        assertTrue(diagnostics.contains("allCollapsed"))
+        assertTrue(diagnostics.contains("行 · \$sizeLabel"))
+        assertTrue(diagnostics.contains("暂无诊断记录"))
+        assertTrue(diagnostics.contains("SimpleDateFormat(\"HH:mm:ss\""))
     }
 }

@@ -182,6 +182,12 @@ final class Kernel {
         boolean customArgs = !extra.isEmpty();
         BootStats.CarPlayMode carPlay = BootStats.takeCarPlay(extra);
         if (!device.ios() && !device.tvos()) extra = BootStats.withoutPhonePackageFlags(extra);
+        if (!safe) {
+            // 软件 PAC 加速：缺少 paca/pacg 硬件时默认走 fwprep 离线改写 + ikernel PACGA
+            // SipHash 缓存桩；只有用户明确关闭兼容加速时才保留逐条 SIGILL 的 --pacga-trap。
+            while (extra.remove("--pacga-trap")) { }
+            if (!WizardConfig.pacgaFast(c)) extra.add("--pacga-trap");
+        }
         java.util.List<String> decoders = takeDecoderOptions(extra, device == Device.MAC);
         String customSerial = serial(c);
         String bootSerial = resolveBootSerial(defaultSerial(c), customSerial, extra);
@@ -430,7 +436,9 @@ final class Kernel {
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
-        if (device.ios()) Locales.reduceTransparency(c, root, cpuDisplay);
+        // 默认保留 GPU 模式下的 iOS 原生 Liquid Glass 高级材质；
+        // 仅在 CPU 渲染或用户显式开启兼容模式时关闭透明模糊。
+        if (device.ios()) Locales.reduceTransparency(c, root, cpuDisplay || WizardConfig.glassCompat(c));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
         File ended = new File(home, "ikernel.reboot");
         ended.delete();  // what an earlier system said as it ended
@@ -593,6 +601,9 @@ final class Kernel {
             f.readFully(b);
             String[] lines = new String(b, java.nio.charset.StandardCharsets.UTF_8).split("\n");
             String recent = null;
+            for (String raw : lines) {
+                if (raw.trim().startsWith("usage: ikernel")) return c.getString(R.string.status_failed_usage);
+            }
             for (int i = lines.length - 1; i >= 0; i--) {
                 String line = lines[i].trim();
                 if (line.isEmpty()) continue;

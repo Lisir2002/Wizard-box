@@ -19,12 +19,12 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "com.wizard.wmb"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "com.wizard.wmb"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
         versionCode = 1
         versionName = "0.0.1-alpha1"
@@ -44,7 +44,7 @@ android {
             storePassword = keystoreProperties.getProperty("storePassword")
             keyAlias = keystoreProperties.getProperty("keyAlias")
             keyPassword = keystoreProperties.getProperty("keyPassword")
-            // minSdk 26 已覆盖 V2/V3 校验，不再启用存在历史风险的 V1 签名
+            // minSdk 24（Android 7.0）已覆盖 V2/V3 校验，不再启用存在历史风险的 V1 签名
             enableV1Signing = false
             enableV2Signing = true
             enableV3Signing = true
@@ -101,6 +101,8 @@ android {
 
 // 把许可全文与第三方声明打进安装包 assets/licenses，随 APK 一起分发
 val copyLicenseAssets = tasks.register<Copy>("copyLicenseAssets") {
+    // 先清理旧产物，避免删掉的许可文件继续残留在 APK 中
+    doFirst { delete(layout.buildDirectory.dir("generated/licenseAssets")) }
     into(layout.buildDirectory.dir("generated/licenseAssets/licenses"))
     from(rootProject.file("LICENSE"))
     from(rootProject.file("THIRD_PARTY_NOTICES.md"))
@@ -134,7 +136,7 @@ dependencies {
     implementation("org.mozilla:rhino:1.7.15.1")
     // 聊天公式渲染：JLatexMath 的 Android 版，把 LaTeX 画成位图（资源与字体在 AAR 内）
     implementation("ru.noties:jlatexmath-android:0.2.0")
-    // 清单验签：Ed25519。java.security 原生 Ed25519 要 API 33+（minSdk 26 不够），
+    // 清单验签：Ed25519。java.security 原生 Ed25519 要 API 33+（minSdk 24 不够），
     // 用 BouncyCastle 纯 Java 实现，见 ManifestVerifier
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     // PDF 正文提取：离线 PDFBox Android 移植版。其加密/公钥处理器才引用 BouncyCastle，
@@ -142,8 +144,6 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0") {
         exclude(group = "org.bouncycastle")
     }
-    // mihomo 内核：gomobile 编译出的 arm64-v8a 库
-    implementation(files("libs/mihomo.aar"))
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // —— 单元测试（JVM）——

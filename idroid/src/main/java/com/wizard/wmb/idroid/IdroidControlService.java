@@ -25,9 +25,10 @@ public class IdroidControlService extends Service {
                 if (ACTION_STOP.equals(action)) {
                     IdroidLog.i(TAG, "stop: shutdownAll begin");
                     Kernel.shutdownAll(getApplicationContext());
-                    IdroidLog.i(TAG, "stop: shutdownAll done; finishing :idroid process");
-                    // 让 shutdownAll 的收尾完成后再结束 :idroid 进程，回收全部内存。
+                    IdroidLog.i(TAG, "stop: shutdownAll done; returning to Apple lab");
+                    // 无论从快捷操作、设置还是宿主“停止 Apple 环境”关闭，都回到 Apple 实验环境页。
                     android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+                    main.post(() -> WizardHost.returnToAppleLab(getApplicationContext()));
                     main.postDelayed(() -> {
                         stopSelf(id);
                         android.os.Process.killProcess(android.os.Process.myPid());

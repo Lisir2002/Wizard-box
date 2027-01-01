@@ -928,12 +928,16 @@ final class Gpu {
         // or mid/low-tier CPUs) and on low-RAM/small-floor non-phone guests so high-refresh
         // panels do not saturate GPU bandwidth or swap.
         // The single visionOS framebuffer runs at the compositor's fixed 60 Hz.
-        boolean cap60 = device == Device.PHONE
+        // MagicBox 性能档位：省电优先强制 60Hz 上限；性能优先保留设备刷新率，由分辨率减负；
+        // 自动档位沿用内存/GPU 档位判断。
+        boolean battery = WizardConfig.isBattery(c);
+        boolean cap60 = battery || (device == Device.PHONE
                 ? capsAutoRefreshTo60(device, a, Setup.totalMemory(c),
                         defaultDisplayShortSide(c), DeviceTier.isMidLowCpu())
-                : capsAutoRefreshTo60(device, a, Setup.totalMemory(c), 0, false);
+                : capsAutoRefreshTo60(device, a, Setup.totalMemory(c), 0, false));
         float allowed = device == Device.VISION ? 60 : allowedRate(c, device, cap60);
         int limit = device == Device.VISION ? 60 : RefreshMode.current(c).hz;
+        if (battery && (limit == 0 || limit > 60)) limit = 60;
         if (limit > 0 && allowed > limit) allowed = limit;
         if (allowed >= 10) Collections.addAll(o, "--refresh", String.valueOf(Math.round(allowed)));
         return o;
@@ -981,6 +985,7 @@ final class Gpu {
      */
     static int limitedRate(Context c) {
         int limit = RefreshMode.current(c).hz;
+        if (WizardConfig.isBattery(c) && (limit <= 0 || limit > 60)) limit = 60;
         if (limit <= 0) return 0;
         float rate = Math.min(limit, allowedRate(c, false));
         return rate >= 10 ? Math.round(rate) : 0;

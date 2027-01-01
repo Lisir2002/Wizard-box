@@ -2,7 +2,7 @@ package com.wizard.wmb.core.agent
 
 import java.net.InetAddress
 import java.net.URI
-import java.util.Base64
+import com.wizard.wmb.util.Base64Codec
 
 /** 容器内一次 HTTP 请求的结果 */
 data class ContainerHttpResponse(
@@ -91,7 +91,7 @@ object ContainerHttp {
         }
         val headerPart = if (headerArgs.isBlank()) "" else "$headerArgs "
         val requestBody = if (verb == "POST" && !body.isNullOrEmpty()) {
-            val encoded = Base64.getEncoder().encodeToString(body.toByteArray(Charsets.UTF_8))
+            val encoded = Base64Codec.encodeToString(body.toByteArray(Charsets.UTF_8))
             "printf '%s' ${ContainerFiles.quote(encoded)} | /bin/base64 -d > \"\$d/request\" || exit 1\n"
         } else {
             ""

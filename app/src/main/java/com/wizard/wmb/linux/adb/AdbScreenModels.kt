@@ -1,6 +1,7 @@
 package com.wizard.wmb.linux.adb
 
 import java.io.File
+import com.wizard.wmb.util.Base64Codec
 
 /**
  * 屏幕访问权限档位。
@@ -377,10 +378,10 @@ object ScreenTextInput {
     fun directArg(text: String): String = text.replace(" ", "%s")
 
     fun base64(text: String): String =
-        java.util.Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
+        Base64Codec.encodeToString(text.toByteArray(Charsets.UTF_8))
 
     fun decodeBase64(raw: String): String? = runCatching {
-        String(java.util.Base64.getDecoder().decode(raw), Charsets.UTF_8)
+        String(Base64Codec.decode(raw), Charsets.UTF_8)
     }.getOrNull()
 
     /**

@@ -24,13 +24,7 @@
    git checkout <发布所用的上游标签或提交>
    ```
 
-4. 构建 Android 绑定库（输出包含 `libgojni.so` 的 AAR，应用内 `app/libs/mihomo.aar` 即此产物）：
-
-   ```bash
-   gomobile bind -target=android/arm64 -androidapi 26 -tags "with_gvisor" \
-     -ldflags "-X github.com/metacubex/mihomo/constant.Version=<版本号>" \
-     -o mihomo.aar ./mobile
-   ```
+4. 按 CMFA 的内核桥接约定构建 Android 动态库：`libclash.so`（mihomo 核心）与 `libbridge.so`（JNI 桥接，依赖 `libclash.so`），目标 `android/arm64`，最低支持 Android 5.0（API 21），与应用 minSdk 24 兼容。应用不再内置 gomobile AAR 绑定层。
 
 5. 内核组件压缩包包含以下文件，应用下载后先校验整包，再逐个文件核对大小与 SHA-256，最后解压到私有目录：
    - `libclash.so`：mihomo 核心动态库（无 SONAME 的构建需补上 `SONAME=libclash.so`，供 `libbridge.so` 依赖解析）；
@@ -47,3 +41,15 @@
 
 mihomo 内核未做修改，遵循 GNU GPL v3.0；应用自有代码采用 MIT License，应用整体分发适用 GNU GPL v3.0 或更高版本，
 详见仓库根目录 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`。
+
+## 本地 Linux 虚拟机（QEMU）与 Android 7 兼容
+
+`app/src/main/jniLibs/arm64-v8a/libqemu-system-aarch64.so` 与 `libslirp.so` 仍由 NDK API 26 工具链预编译，
+它们引用了少量 Android 8.0 才提供给应用的 libc 符号：`hasmntopt`、`nl_langinfo`、`pthread_getname_np`、
+`sync_file_range`、`strtod_l`，以及弱符号 `memfd_create`。
+
+为了在 Android 7.0/7.1（API 24/25）上直接运行而不重新构建 QEMU：
+
+- `app/src/main/cpp/android7shim.c` 提供上述符号的兼容实现，随 CMake 一起编译为 API 24 的 `libwmb_android7shim.so`；
+- `AndroidQemuLauncher` 仅在 API 24/25 启动 QEMU 时把 `libwmb_android7shim.so` 注入 `LD_PRELOAD`，Android 8.0+ 不加载该兼容层；
+- 新增或升级 QEMU/slirp 原生库后，需要用 NDK API 24 的 stub 库重新核对强未定义符号是否都被 `libc`、`libm`、`libdl`、`libz`、`libslirp` 与兼容层覆盖。

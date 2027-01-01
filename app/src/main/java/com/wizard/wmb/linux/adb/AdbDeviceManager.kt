@@ -41,6 +41,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
+import com.wizard.wmb.util.Base64Codec
 
 /** 设备控制页与模型工具共享的单机无线调试状态。 */
 data class AdbDeviceState(
@@ -604,7 +605,7 @@ class AdbDeviceManager(
             if (guestKey == null || !guestKey.contentEquals(backupKey)) {
                 // adb server 会把密钥缓存在内存，必须先停掉再恢复，否则新连接仍用旧/新生成的密钥。
                 runCatching { runAdb(AdbProtocol.killServerCommand(), 8_000) }
-                val encoded = java.util.Base64.getEncoder().encodeToString(backupKey)
+                val encoded = Base64Codec.encodeToString(backupKey)
                 val restore = runAdb(AdbProtocol.adbKeyRestoreCommand(encoded), 12_000)
                 val restored = restore.exitCode == 0 && restore.output.contains("__WMB_ADBKEY_RESTORED__")
                 if (!restored) {
